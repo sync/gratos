@@ -72,7 +72,8 @@
     },
     "test:e2e": {
       "cache": false,
-      "dependsOn": ["^transit"]
+      "dependsOn": ["^transit"],
+      "passThroughEnv": ["DOCS_URL", "CI"]
     }
   }
 }
