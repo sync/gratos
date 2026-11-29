@@ -4,5 +4,6 @@
   "artifactDirectory": "./src/generated/relay",
   "language": "typescript",
   "eagerEsModules": true,
-  "excludes": ["**/node_modules/**", "**/generated/**"]
+  "excludes": ["**/node_modules/**", "**/generated/**"],
+  "useImportTypeSyntax": true
 }

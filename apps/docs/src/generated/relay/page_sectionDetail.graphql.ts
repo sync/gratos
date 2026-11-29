@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9ea31fe329667a416835532ec7ec81d1>>
+ * @generated SignedSource<<21dd807d12559fe2be3d269eccb47e80>>
  * @lightSyntaxTransform
  */
 
@@ -7,8 +7,8 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { ReaderFragment } from 'relay-runtime';
-import { FragmentRefs } from "relay-runtime";
+import type { ReaderFragment } from 'relay-runtime';
+import type { FragmentRefs } from "relay-runtime";
 export type page_sectionDetail$data = {
   readonly detail: string | null | undefined;
   readonly " $fragmentType": "page_sectionDetail";

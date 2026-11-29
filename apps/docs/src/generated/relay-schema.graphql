@@ -72,7 +72,8 @@ type Query {
 """One section of a page."""
 type Section {
   """
-  Where the section lives. Slow on purpose, to defer inside a streamed list.
+  Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)
+  detail steps.
   """
   detail: String @semanticNonNull
   heading: String @semanticNonNull

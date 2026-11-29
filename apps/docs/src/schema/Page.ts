@@ -87,14 +87,18 @@ export class Section {
     );
   }
 
-  /** Where the section lives. Slow on purpose, to defer inside a streamed list. @gqlField */
+  /**
+   * Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)
+   * detail steps.
+   * @gqlField
+   */
   detail(): Effect.Effect<string, never, Pages | Probe> {
     const { slug, index } = this;
     return probed(
       "Section.detail",
       Effect.gen(function* () {
         const pages = yield* Pages;
-        yield* Effect.sleep(pages.delays.detailMs);
+        yield* Effect.sleep(pages.delays.detailMs * (index + 1));
         return `/docs/${slug}#section-${index + 1}`;
       }),
     );

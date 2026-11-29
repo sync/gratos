@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<133a0a539fe1951fc7c63b992f03a354>>
+ * @generated SignedSource<<707b554c5c9aad866eab59fa45915dd9>>
  * @lightSyntaxTransform
  */
 
@@ -7,7 +7,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-import { ConcreteRequest } from 'relay-runtime';
+import type { ConcreteRequest } from 'relay-runtime';
 export type liveTickSubscription$variables = {
   count: number;
   everyMs: number;

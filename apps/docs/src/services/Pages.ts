@@ -20,7 +20,7 @@ export interface Delays {
   readonly slowMs: number;
   /** Section i's text arrives (i + 1) steps after the list. */
   readonly stepMs: number;
-  /** How long Section.detail takes. */
+  /** Section i's detail takes (i + 1) of these. */
   readonly detailMs: number;
 }
 
@@ -61,5 +61,5 @@ export class Pages extends Context.Service<
       delays,
     });
 
-  static readonly layer = Pages.layerWith({ slowMs: 600, stepMs: 300, detailMs: 400 });
+  static readonly layer = Pages.layerWith({ slowMs: 600, stepMs: 300, detailMs: 200 });
 }

@@ -28,7 +28,7 @@ export function getSchema(): GraphQLSchema {
         fields() {
             return {
                 detail: {
-                    description: "Where the section lives. Slow on purpose, to defer inside a streamed list.",
+                    description: "Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)\ndetail steps.",
                     name: "detail",
                     type: GraphQLString,
                     extensions: {
