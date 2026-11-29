@@ -20,6 +20,20 @@
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
     },
+    "relay": {
+      "dependsOn": ["codegen"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": ["src/generated/relay-schema.graphql", "src/generated/relay/**"]
+    },
+    "relay:check": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "build": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"],
+      "outputs": ["build/**"]
+    },
     "typecheck": {
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
@@ -45,7 +59,8 @@
         "//#typecheck:root",
         "typecheck",
         "test",
-        "codegen:check"
+        "codegen:check",
+        "relay:check"
       ]
     },
     "dev": {
@@ -54,6 +69,10 @@
     },
     "//#typecheck:root": {
       "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "test:e2e": {
+      "cache": false,
+      "dependsOn": ["^transit"]
     }
   }
 }

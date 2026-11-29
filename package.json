@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "turbo run check",
-    "codegen": "turbo run codegen",
+    "codegen": "turbo run codegen relay",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "lint": "oxlint .",
@@ -16,7 +16,8 @@
     "release:pack": "node scripts/release.ts --pack-only",
     "release:gate": "pnpm check && pnpm --filter gratos vendor:verify",
     "release:publish": "changeset publish --from-pack-dir .pack",
-    "release:test": "node scripts/install-test.ts .pack --peers min && node scripts/install-test.ts .pack --peers newest && node scripts/install-test.ts .pack --peers core"
+    "release:test": "node scripts/install-test.ts .pack --peers min && node scripts/install-test.ts .pack --peers newest && node scripts/install-test.ts .pack --peers core",
+    "test:e2e": "turbo run test:e2e"
   },
   "devDependencies": {
     "@changesets/changelog-github": "catalog:",
