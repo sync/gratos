@@ -995,7 +995,7 @@ ol.q li{margin:0 0 10px}
   <li>erasable syntax only;</li>
   <li><code>file=</code> code blocks match their files.</li>
 </ul>
-<div class="note"><em>(Revised after council round 1. The SSR contract, the host process, the core changes in D1 and D2, the split of the content work, the separate browser-test job, the playground's limits, and the shutdown mechanism are the council's corrections.)</em></div>
+<div class="note"><em>(Revised after council rounds 1 and 2. The SSR contract, the host process, the core changes in D1 and D2, the split of the content work, the separate browser-test job, the playground's limits, the shutdown mechanism, the schema-replacement contract and the read-driven heartbeat are the council's corrections.)</em></div>
 
 <div class="note"><strong>Your decisions (2026-11-30).</strong>
 <ul>
@@ -1014,6 +1014,7 @@ ol.q li{margin:0 0 10px}
 <tr><td><strong>The 2022 format runs a field once per branch</strong>, so a field selected both deferred and not runs twice. A probe on graphql 17.1 confirmed it: twice with <code>legacyExecuteIncrementally</code>, once with <code>experimentalExecuteIncrementally</code>. Relay 21 handles the deduplicated format with <code>deferDeduplicatedFields: true</code> on the environment, an option missing from its TypeScript declarations</td><td><a href="https://www.graphql-js.org/upgrade-guides/v16-v17/">graphql-js v16 to v17 guide</a>; <a href="https://github.com/robrichard/defer-relay-example">robrichard/defer-relay-example</a> (Relay 21, graphql 17); <a href="https://github.com/facebook/relay/pull/5083">relay#5083</a></td><td>D2 adds the new format to <code>gratos-server</code>, chosen by the Accept header. Apollo Client keeps the 2022 format</td></tr>
 <tr><td><strong>Relay with SSR</strong> has no official React Router guide. Two patterns exist: the server loader returns the finished, serialized response, which the client puts into Relay's network cache (<code>RelayQueryResponseCache</code> accepts an array of payloads); or the loader streams later payloads to the client</td><td><a href="https://github.com/relayjs/relay-examples/tree/main/issue-tracker-next-v13">relay-examples, issue-tracker-next-v13</a> (<code>loadSerializableQuery.ts</code>, the cache); <a href="https://github.com/dantrain/remix-relay">dantrain/remix-relay</a> (React Router 8, graphql 17, streaming loaders)</td><td>The site uses the first pattern; see "The SSR contract" below</td></tr>
 <tr><td><strong>Versions:</strong> <code>react-router</code> 8.5.3 (framework mode is the main mode; Node 22.22 and React 19.2.7 at least; <code>@react-router/dev</code> takes Vite 7 or 8 and TypeScript 7). <code>react-relay</code>, <code>relay-runtime</code> and <code>relay-compiler</code> 21.0.1</td><td>npm registry; <a href="https://remix.run/blog/react-router-v8">React Router v8 announcement</a></td><td>Pinned in the catalog, as every other dependency is</td></tr>
+<tr><td><strong>Vite 8's React plugin has no Babel.</strong> <code>@vitejs/plugin-react</code> 6, the version for Vite 8, uses Oxc and removed its <code>babel</code> option. Relay's <code>graphql</code> tag transform (<code>babel-plugin-relay</code>) runs through <code>@rolldown/plugin-babel</code>, listed before <code>react()</code></td><td><a href="https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md">plugin-react README</a>; <a href="https://vite.dev/blog/announcing-vite8.html">Vite 8 announcement</a></td><td>D0 wires the transform that way</td></tr>
 <tr><td><strong>Relay persisted queries</strong>: <code>relay-compiler</code>'s <code>persistConfig</code> writes a local map of id to text, hashed with <code>MD5</code>, <code>SHA1</code> or <code>SHA256</code>, and merges into an existing map. The generated <code>params.text</code> is then <code>null</code>, and the fetch function chooses the parameter that carries the id. <code>graphql-sse</code>'s client requires a <code>query</code> string</td><td><a href="https://relay.dev/docs/guides/persisted-queries/">Relay persisted queries</a>; <code>relay-compiler-config-schema.json</code>; <a href="https://github.com/graphql/graphql-over-http/pull/264">persisted documents proposal</a> (<code>documentId</code>); <code>graphql-sse/lib/common.d.ts</code></td><td>D1 reads a top-level <code>documentId</code>, and the map is rebuilt from scratch on each compile. The app's subscribe function is its own <code>fetch</code> and event-stream reader, which can send a <code>documentId</code></td></tr>
 <tr><td><strong>The server today.</strong> The core keeps only <code>query</code>, <code>operationName</code>, <code>variables</code> and <code>extensions</code> from the body. <code>onServer</code> gets only the schema and the control, in plugin order, and <code>incremental()</code> adds <code>@defer</code> and <code>@stream</code> in its own <code>onServer</code>. The error helpers read <code>errors</code> and <code>incremental[].errors</code>. Negotiation knows one multipart type. The drain waits for mutations only</td><td><code>src/core/types.ts:25-30</code> and <code>:109-112</code>; <code>src/core/http.ts:157-166</code> and <code>:356-380</code>; <code>src/core/stream.ts:146</code>; <code>src/core/payload.ts:18-28</code>, <code>:73-99</code>; <code>src/plugins/incremental.ts:88-93</code>; <code>server.md</code>: "Queries and subscriptions are not drained"</td><td>D1 and D2 change the core, not only plugins. D8's shutdown relies on the HTTP server's graceful close, not on the drain</td></tr>
 <tr><td><strong>Railway</strong>: an HTTP response may last up to 15 minutes while data flows, and is closed after 5 minutes with no data. SSE needs no setting, but needs a heartbeat. Users have reported the edge proxy buffering streamed responses. Healthchecks run only at deploy time. Railway's edge is not a CDN. A <code>Dockerfile</code> at the source root is used automatically, and <code>RAILWAY_DOCKERFILE_PATH</code> names one elsewhere. Config as Code (<code>railway.json</code>) is deprecated in favour of <code>.railway/railway.ts</code> (Railway's pages give two cut-off dates, 2026-12-01 and 2027-01-01)</td><td><a href="https://docs.railway.com/networking/public-networking/specs-and-limits">specs and limits</a>; <a href="https://railway.com/guides/sse-vs-websockets">SSE guide</a>; <a href="https://station.railway.com/questions/edge-proxy-buffers-streaming-responses-4084b96c">buffering report</a>; <a href="https://docs.railway.com/deployments/healthchecks">healthchecks</a>; <a href="https://docs.railway.com/builds/dockerfiles">Dockerfiles</a>; <a href="https://docs.railway.com/infrastructure-as-code">infrastructure as code</a></td><td>The server's SSE has no heartbeat today (<code>src/core/stream.ts</code> sets <code>x-accel-buffering: no</code>, nothing more): D1 adds one. D0 proves streaming through Railway's edge before anything else is built, and commits <code>.railway/railway.ts</code></td></tr>
@@ -1021,7 +1022,7 @@ ol.q li{margin:0 0 10px}
 
 <h3>What we build</h3>
 <div class="grid g2">
-  <div class="card hatch"><div class="k">host</div><div class="t">One Node 26 process</div><p>Effect's <code>NodeHttpServer</code> owns the listener. It sends <code>/graphql</code> to <code>effectRoute</code>, and every other path to React Router's request handler: the built server in production, Vite in middleware mode in development. <code>pnpm dev</code> serves both from one port. Resolvers are Effect services over a content index built at build time. There is no database.</p></div>
+  <div class="card hatch"><div class="k">host</div><div class="t">One Node 26 process</div><p>Effect's <code>NodeHttpServer</code> owns the listener. It sends <code>/graphql</code> to <code>effectRoute</code>, and every other path to React Router's request handler: the built server in production. In development, a Node <code>http</code> server runs Vite's middleware (connect-style) first and hands every other request to <code>NodeHttpServer</code>'s handler, so <code>pnpm dev</code> serves both from one port. Resolvers are Effect services over a content index built at build time. There is no database.</p></div>
   <div class="card hatch"><div class="k">client</div><div class="t">React + Relay</div><p>A route's server <code>loader</code> runs its query in process and returns the serialized response; the browser puts it into Relay's network cache, so hydration fetches nothing. A route's <code>clientLoader</code> starts the same query over <code>/graphql</code> on client navigation, so deferred and streamed parts arrive as they are ready. A Relay environment is created per request on the server, and once in the browser.</p></div>
   <div class="card"><div class="k">schema</div><div class="t">Written with Gratos</div><p>The schema is docblock-annotated TypeScript, compiled by the <code>gratos</code> CLI to <code>schema.graphql</code>. <code>relay-compiler</code> reads it, with <code>@defer</code> and <code>@stream</code> declared through its <code>schemaExtensions</code> (the CLI does not emit them). Relay's conventions are written by hand in Gratos: a <code>Node</code> interface with global ids and <code>node(id:)</code>, connections, and refetchable fragments.</p></div>
   <div class="card"><div class="k">features that test Gratos</div><div class="t">Every transport</div><p><code>@defer</code> for slow panels (related pages, the resolver behind a page). <code>@stream_connection</code> for the changelog. A subscription for search as you type. Persisted queries from <code>relay-compiler</code>. A playground that runs any read-only query against the docs schema.</p></div>
@@ -1029,9 +1030,9 @@ ol.q li{margin:0 0 10px}
 
 <h3>The SSR contract</h3>
 <ul>
-  <li><strong>On a document request</strong>, the loader waits for every payload of its query, <code>@defer</code> and <code>@stream</code> included, converts them into Relay payloads, and returns them as one array. The HTML is complete, a CDN can cache it, and hydration makes no <code>/graphql</code> request. Streaming the deferred parts during SSR is not planned; it can follow the launch as its own milestone.</li>
+  <li><strong>On a document request</strong>, the loader waits for every payload of its query, <code>@defer</code> and <code>@stream</code> included, converts them into Relay payloads, and returns them as one array. The HTML is complete, a CDN can cache it, and hydration makes no <code>/graphql</code> request. Once the page has hydrated, the client removes that entry from Relay's response cache, so a later back navigation never reads stale payloads. Streaming the deferred parts during SSR is not planned; it can follow the launch as its own milestone.</li>
   <li><strong>On client navigation</strong>, the route's <code>clientLoader</code> calls <code>loadQuery</code> over <code>/graphql</code> and never calls the server loader. Deferred and streamed parts render as they arrive.</li>
-  <li><strong>In process means through the route.</strong> The loader builds a <code>Request</code> for its query and runs <code>effectRoute(server)</code> on it, inside the document request's Effect context, which React Router's load context passes down. So the query shares the page's trace and is cancelled with it. The loader calls <code>server.handle()</code> directly only if D0 shows the route cannot be reused this way; then D1 adds the missing entry point to <code>gratos-server/effect</code>.</li>
+  <li><strong>In process means through the route.</strong> The loader builds a <code>Request</code> for its query, wraps it with <code>HttpServerRequest.fromWeb</code>, and runs <code>effectRoute(server)</code> on it inside the document request's Effect context, which React Router's load context passes down. The run is <code>Effect.scoped</code>, and the scope stays open until the response body has been read to the end (closing it earlier counts as a cancel); the response is read through <code>HttpServerResponse.toWeb</code>. The run is tied to the document request's <code>signal</code>, because the route's own signal aborts only when its fiber is interrupted. So the query shares the page's trace and is cancelled with it. The loader calls <code>server.handle()</code> directly only if D0 shows the route cannot be reused this way; then D1 adds the missing entry point to <code>gratos-server/effect</code>.</li>
   <li><strong>One copy of each module.</strong> The server build leaves <code>gratos-server</code>, <code>effect</code> and <code>graphql</code> external (<code>ssr.external</code>), so the host and the build share one instance of each, and their module state (<code>signalOf</code>, the route state) is not split.</li>
 </ul>
 
@@ -1090,7 +1091,7 @@ ol.q li{margin:0 0 10px}
   <li>D0 proves every risky integration end to end, deployed, before anything is built on it.</li>
   <li>D1 and D2 change the server package, where those fixes belong, with that package's tests and a changeset each. D2 is the one milestone launch could do without, because the app works on the 2022 format; it stays here so the app is built on the format it will keep.</li>
   <li>D3 and D4 add the content and the schema, and D5 makes them look right.</li>
-  <li>D6 and D7 add the live features, and D8 hardens the site and launches it.</li>
+  <li>D6 and D7 add the live features, and D8 hardens the site and launches it. D8 also adds one control to the server package (<code>closeStreams()</code>), with a changeset.</li>
 </ul>
 Each starts only after the previous one is merged.</div>
 
@@ -1099,7 +1100,7 @@ Each starts only after the previous one is merged.</div>
 <ul>
   <li>React Router SSR with Relay hydration, per the SSR contract above;</li>
   <li>one host process serving React Router and <code>/graphql</code>, in development and in production;</li>
-  <li>Relay reading a Gratos schema, with the <code>graphql</code> tag transform on Vite 8 (<code>babel-plugin-relay</code> through <code>@vitejs/plugin-react</code>'s Babel hook);</li>
+  <li>Relay reading a Gratos schema, with the <code>graphql</code> tag transform on Vite 8 (<code>babel-plugin-relay</code> through <code>@rolldown/plugin-babel</code>, before <code>react()</code>);</li>
   <li>Relay's incremental delivery against <code>gratos-server</code>'s wire format;</li>
   <li>Relay subscriptions over the server's SSE;</li>
   <li>a Vite-built server beside Node 26 type stripping of the workspace packages;</li>
@@ -1113,7 +1114,7 @@ Each starts only after the previous one is merged.</div>
   <li><strong>The host process</strong> described under "What we build", and one route that follows the SSR contract.</li>
   <li><strong>A converter</strong> in the fetch function, from the 2022 <code>multipart/mixed</code> payloads to Relay payloads: it unwraps <code>incremental[]</code>, splits <code>@stream</code> <code>items</code> into one payload per item, and turns <code>hasNext: false</code> into completion.</li>
   <li><strong>A subscribe function</strong>: the app's own <code>fetch</code> and event-stream reader for the server's SSE ("distinct connections"). It reconnects only when a stream ends without <code>event: complete</code>.</li>
-  <li><strong>A <code>Dockerfile</code></strong>, as described under "Tests and CI", a <code>.railway/railway.ts</code> for the preview service, and the <code>docs-e2e</code> CI job. Production is D8's.</li>
+  <li><strong>A <code>Dockerfile</code></strong>, as described under "Tests and CI", a <code>.railway/railway.ts</code> for the preview service, and the <code>docs-e2e</code> CI job. Committing that file changes nothing by itself: D0 records how it is applied (Railway's CLI or its GitHub integration) and applies it. Production is D8's.</li>
 </ul>
 <p><strong>Out of scope.</strong> Design, content, search, the playground, persisted queries (D1) and the new incremental format (D2). Caching and the domain are D8's.</p>
 <p><strong>What D0 records.</strong> A findings note in this plan: what worked as is, what needed a workaround, and what moves to D1 or D2. If an integration fails in a way that changes the architecture, D0 stops and suggests a council. For example: Railway's edge buffers <code>multipart/mixed</code> and no header fixes it, or the route cannot run a loader's query in the document request's context.</p>
@@ -1147,7 +1148,11 @@ Each starts only after the previous one is merged.</div>
 <p><strong>Scope.</strong></p>
 <ul>
   <li><strong>The core reads <code>documentId</code>.</strong> <code>Params</code> gains a top-level <code>documentId</code> (a string), as in the persisted documents proposal; anything else in that field is a 400. A request with both <code>documentId</code> and <code>query</code> is a 400. The HTTP matrix in <code>server.md</code> gets both rows.</li>
-  <li><strong>The core validates at startup, once the schema is final.</strong> A new plugin hook, <code>onReady</code>, runs after every <code>onServer</code> hook, so after <code>incremental()</code> has added its directives. It receives the final schema and the server's validation rules, <code>NoIncrementalMutationsRule</code> included. A plugin that replaces the schema later must make the check again: <code>replaceSchema</code> runs <code>onReady</code> again.</li>
+  <li><strong>The core validates every schema before it serves it.</strong> A new plugin hook, <code>onReady</code>, is synchronous, like <code>onPhase</code>. It receives a schema and the server's validation rules, <code>NoIncrementalMutationsRule</code> included, and throws to refuse the schema.
+    <ul>
+      <li><strong>At startup</strong>, it runs once, inside the startup barrier, after every <code>onServer</code> hook has settled, so after <code>incremental()</code> has added its directives. <code>replaceSchema</code> calls made by <code>onServer</code> hooks do not run it. When startup is synchronous, a refusal throws from <code>createServer</code>. When an <code>onServer</code> hook is async, a refusal fails the startup, as an async hook's failure does today: every request gets a 500, and the error is reported once. <code>server.md</code> says so.</li>
+      <li><strong>After startup</strong>, <code>replaceSchema(next)</code> runs every <code>onReady</code> on <code>next</code> before it publishes it. If one throws, the current schema and its generation keep serving, and <code>replaceSchema</code> rethrows.</li>
+    </ul></li>
   <li><strong>A <code>trustedDocuments()</code> plugin.</strong>
     <ul>
       <li>It loads a map of id to document text, the shape <code>relay-compiler</code>'s persist step writes, and in <code>onReady</code> validates every entry against the final schema and rules. An invalid entry makes <code>createServer</code> throw.</li>
@@ -1155,8 +1160,8 @@ Each starts only after the previous one is merged.</div>
       <li>It refuses an unknown <code>documentId</code>, or a query sent as text, with a GraphQL error whose code is <code>PERSISTED_DOCUMENT_NOT_FOUND</code> or <code>PERSISTED_DOCUMENT_REQUIRED</code>. D8's client reloads the page once on the first code, which is what an old tab sees after a deploy.</li>
       <li>It has no per-route exception. A route that takes text queries, such as D7's playground, is a second <code>createServer</code> without the plugin.</li>
     </ul></li>
-  <li><strong>The app builds its map from scratch.</strong> <code>apps/docs</code> deletes the map before each <code>relay-compiler</code> run, because the compiler merges into an existing file, so a removed operation would otherwise stay trusted.</li>
-  <li><strong>An SSE heartbeat.</strong> A comment line (<code>:</code>) after an interval with no event, by default 30 s, set or turned off on <code>createServer</code>. It is enqueued only while the stream is open and its reader has room (<code>desiredSize &gt; 0</code>), so a stalled reader never makes it buffer. The timer is cleared on every way the stream ends.</li>
+  <li><strong>The app builds its map from scratch.</strong> The compiler merges into an existing map, so a removed operation would stay trusted, and it reuses the ids in its existing artifacts without persisting those operations again, so an empty map alone would drop unchanged operations. <code>apps/docs</code> therefore writes an empty map and runs <code>relay-compiler --repersist</code>.</li>
+  <li><strong>An SSE heartbeat.</strong> A comment line (<code>:</code>) after an interval with no event, by default 30 s, set or turned off on <code>createServer</code>. The stream is created with a high-water mark of 0, so its <code>desiredSize</code> is never above 0 and cannot drive the heartbeat. The heartbeat is driven by reads instead: in <code>pull()</code>, the one pending <code>next()</code> of the source (never more than one in flight) races a one-shot timer. If the timer wins, <code>pull()</code> enqueues the comment and returns, and the <code>next()</code> stays pending for the following <code>pull()</code>. A reader that stops reading triggers no <code>pull()</code>, so it is never sent anything to buffer. The timer is cleared on every way the stream ends.</li>
   <li><strong>A changeset</strong> (<code>minor</code>): <code>documentId</code>, <code>onReady</code>, the plugin and the heartbeat are new public API.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
@@ -1166,10 +1171,11 @@ Each starts only after the previous one is merged.</div>
         <li>a known id is served over JSON, <code>multipart/mixed</code> and SSE, including a persisted document that uses <code>@defer</code>, with <code>incremental()</code> listed before or after the plugin;</li>
         <li>an unknown id gets <code>PERSISTED_DOCUMENT_NOT_FOUND</code>, a text query gets <code>PERSISTED_DOCUMENT_REQUIRED</code>, and in both cases no executor runs;</li>
         <li><code>documentId</code> with <code>query</code>, and a <code>documentId</code> that is not a string, each get a 400;</li>
-        <li>a map entry that fails validation makes <code>createServer</code> throw, and so does an entry that fails only after a <code>replaceSchema</code>;</li>
+        <li>a map entry that fails validation makes a synchronous <code>createServer</code> throw, and fails an async startup (every request gets a 500);</li>
+        <li>a <code>replaceSchema</code> after startup to a schema an entry fails against rethrows, and the previous schema keeps serving every trusted id;</li>
       </ul></li>
-    <li>in <code>apps/docs</code>: every document <code>relay-compiler</code> persisted is served by id, and the app sends no query text; removing an operation and recompiling makes its old id refused;</li>
-    <li>the heartbeat's tests use fake timers: an idle stream gets a comment line per interval, a busy one gets none, a stalled reader gets none, and none is sent after the stream ends or is cancelled;</li>
+    <li>in <code>apps/docs</code>: every document <code>relay-compiler</code> persisted is served by id, and the app sends no query text; removing an operation and recompiling, with the other artifacts in place, makes its old id refused while an unchanged operation's id still resolves;</li>
+    <li>the heartbeat's tests use fake timers: an idle stream with a waiting reader gets a comment line per interval; a busy one gets none; a reader that stops reading gets nothing queued while it is stopped; the source never has two <code>next()</code> calls in flight; none is sent after the stream ends or is cancelled;</li>
     <li>the core still never imports <code>effect</code>; the <code>gratos-server</code> README and <code>server.md</code> document every new option and hook.</li>
   </ul>
 </div>
@@ -1181,21 +1187,23 @@ Each starts only after the previous one is merged.</div>
 <p><strong>Scope.</strong></p>
 <ul>
   <li><strong>Negotiation, once, in the core.</strong> <code>Accepted.multipart</code> becomes the negotiated format instead of a boolean. <code>multipart/mixed; incrementalSpec=v0.2</code> (the <a href="https://specs.apollo.dev/incremental/v0.2/#sec-Accept">Apollo incremental v0.2</a> media type, which graphql 17's format follows) selects the new format; <code>deferSpec=20220824</code>, a bare <code>multipart/mixed</code>, a wildcard or no Accept header select the 2022 one. Quality values decide between the two when both are listed. The response's <code>Content-Type</code> names the format sent.</li>
-  <li><strong>Execution follows the negotiation.</strong> The default executor and <code>incremental()</code> read the negotiated format, and run <code>experimentalExecuteIncrementally</code> or <code>legacyExecuteIncrementally</code> to match, so negotiation, execution and framing cannot disagree.</li>
-  <li><strong>Errors in <code>completed[]</code>.</strong> The new format reports a failed deferred fragment or stream in <code>completed[].errors</code>. <code>payloadErrors</code> and <code>mapPayloadErrors</code> cover it, so <code>maskErrors()</code>, <code>reportErrors()</code> and the Effect layer's error count see those errors.</li>
+  <li><strong>Execution follows the negotiation.</strong> <code>ExecuteInput</code> gains the negotiated format, so every executor sees it: the default executor, <code>incremental()</code>, and any third-party executor plugin. The built-in ones run <code>experimentalExecuteIncrementally</code> or <code>legacyExecuteIncrementally</code> to match. Before it sends a byte, the core checks that the first result has the negotiated shape, and answers a 500 when it does not, so an executor cannot frame a result under the wrong <code>Content-Type</code>. A deferred query over SSE gets the 2022 format.</li>
+  <li><strong>Errors in <code>completed[]</code>.</strong> The new format reports a failed deferred fragment or stream in <code>completed[].errors</code>. A failed fragment can arrive as a payload with <code>completed</code> and no <code>incremental</code> at all. <code>payloadErrors</code> and <code>mapPayloadErrors</code> cover both shapes, so <code>maskErrors()</code>, <code>reportErrors()</code> and the Effect layer's error count see those errors.</li>
+  <li><strong>How Relay sees a failed fragment.</strong> One chunk can hold both a failed fragment's <code>completed[].errors</code> and a successful sibling's patch, and Relay rejects a payload that has errors and no data before it applies the rest of the emission. The converter therefore emits every patch of the chunk first, and only then reports the failure, in a way that does not tear down the operation. D2 chooses between two such ways (a payload for the failed fragment's label and path with its errors as field errors, or an error channel of the app's own) and records why.</li>
   <li><strong>The app moves to the new format.</strong> <code>apps/docs</code>'s converter reads <code>pending</code>, <code>incremental</code> (with <code>id</code>) and <code>completed</code>, modelled on <code>robrichard/defer-relay-example</code>, and its Relay environment sets <code>deferDeduplicatedFields: true</code>. The 2022 converter stays, tested, as the fallback.</li>
   <li><strong>A changeset</strong> (<code>minor</code>).</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
   <ul>
     <li>the negotiation tests cover each Accept value above, mixed lists with quality values, <code>q=0</code> on either format, and an unknown <code>incrementalSpec</code> (406), and each response's <code>Content-Type</code> matches its body;</li>
+    <li>a custom executor that returns the 2022 shape is served under either Accept value only in that shape: as the 2022 format when it was negotiated, and as a 500 when the new format was;</li>
     <li>the server's tests show, on the new format, with the wire shapes checked against graphql 17.1's own output:
       <ul>
         <li>a field selected both deferred and not runs once;</li>
         <li>a failed deferred fragment's error in <code>completed[].errors</code> is masked by <code>maskErrors()</code>, reported once by <code>reportErrors()</code>, and counted by the Effect layer;</li>
         <li>cancelling the request mid-stream ends the work, with the abort kinds F5 defined;</li>
       </ul></li>
-    <li>the converter shows a failed deferred fragment's error to Relay, and still applies the final payload;</li>
+    <li>a test with a real Relay environment, fed a recorded chunk that holds a failed fragment and a successful sibling, shows the sibling's data in the store, the failure visible to the component, and the operation still running until completion;</li>
     <li><code>examples/orders</code>' Apollo end-to-end tests pass unchanged;</li>
     <li>D0's SSR and browser tests pass on the new format;</li>
     <li><code>server.md</code> documents the negotiation, and the HTTP matrix in this plan gets its rows.</li>
@@ -1224,7 +1232,7 @@ Each starts only after the previous one is merged.</div>
     <li>every <code>file=</code> block matches its file, and every model sample compiles with the <code>gratos</code> CLI to the SDL shown beside it;</li>
     <li>refetching any node through <code>node(id:)</code> returns the same record (a test over every id in the index);</li>
     <li>paging the changelog with <code>usePaginationFragment</code> and <code>first: 1</code> returns every entry once (each changelog has one entry today, so the test adds fixture entries);</li>
-    <li>a highlighted block renders correctly in light and dark from the same HTML.</li>
+    <li>a highlighted block renders in light and dark from the same HTML: the computed token colours differ per theme, and match that theme's variables.</li>
   </ul>
 </div>
 <p><strong>Dependencies.</strong> D2.</p>
@@ -1275,7 +1283,7 @@ Each starts only after the previous one is merged.</div>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
   <ul>
-    <li>with a test <code>SearchIndex</code> that holds its second stage until the test releases it, so the next keystroke always arrives first: each keystroke aborts the previous subscription, whose resolver sees the abort; at most one SSE connection is open at a time; none is open once the last search completes;</li>
+    <li>with a test <code>SearchIndex</code> that holds its second stage until the test releases it, so the next keystroke always arrives first: each keystroke aborts the previous subscription in the browser, so at most one search is active there at a time, and none once the last search completes; on the server, every replaced subscription's resolver sees its abort within 1 s (a new request can reach the server before the previous one's cancellation does);</li>
     <li>a result of a replaced search never renders, even when it arrives after the next search's;</li>
     <li>results for a known query arrive in stage order, and the final stage equals the plain query's result;</li>
     <li>the palette passes the design council at 9/10 or better, against both sites' search UIs, and passes the axe check;</li>
@@ -1320,8 +1328,9 @@ Each starts only after the previous one is merged.</div>
     <ul>
       <li>the host stops accepting connections;</li>
       <li>in-flight SSR requests, queries and multipart responses finish within <code>NodeHttpServer</code>'s <code>gracefulShutdownTimeout</code>, set below Railway's <code>drainingSeconds</code> (for example 15 s and 30 s);</li>
-      <li>open SSE streams are ended without <code>event: complete</code>, so clients resubscribe to the new instance.</li>
+      <li>open SSE streams are ended at once, without <code>event: complete</code>, so clients resubscribe to the new instance and the deploy does not wait out the grace period for them.</li>
     </ul>
+    Today nothing can end an open SSE stream that way: <code>NodeHttpServer</code>'s close waits for it until <code>gracefulShutdownTimeout</code>, then destroys the response. So D8 adds <code>control.closeStreams()</code> to <code>gratos-server</code>, with a changeset. It ends every open SSE stream through the path a departing client takes: the source is stopped, and the response ends cleanly without <code>event: complete</code>. The host calls it on <code>SIGTERM</code>, before <code>NodeHttpServer</code>'s close starts waiting.
     A healthcheck route serves Railway's deploy check, and <code>overlapSeconds</code> lets the new instance take traffic first.</li>
   <li><strong>Old tabs after a deploy.</strong> A page built before the deploy can send a retired <code>documentId</code>. On <code>PERSISTED_DOCUMENT_NOT_FOUND</code>, the client reloads the page once.</li>
   <li><strong>Traces:</strong> OTLP (F6's tracer), sent to an endpoint you choose.</li>
@@ -1329,9 +1338,10 @@ Each starts only after the previous one is merged.</div>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
   <ul>
-    <li>a local test sends <code>SIGTERM</code> to the production container while an SSR request, a query and a held multipart response are in flight: all three complete, and an open SSE stream ends without <code>event: complete</code>;</li>
-    <li>the client's unit tests show it resubscribes after a stream that ends without <code>event: complete</code>, and does not after one that completes;</li>
-    <li>a browser test with a page from build A and a server from build B, where an operation's id changed, sees exactly one reload and then a working page;</li>
+    <li><code>closeStreams()</code>'s tests in <code>gratos-server</code>: an open stream ends cleanly without <code>event: complete</code>, its source is stopped, and other requests are untouched;</li>
+    <li>a local test sends <code>SIGTERM</code> to the production container while an SSR request, a query, a held multipart response and an SSE stream are open: the first three complete, the SSE stream ends without <code>event: complete</code> at once, and the process exits without waiting out the grace period;</li>
+    <li>the client's unit tests show it resubscribes after a stream that ends without <code>event: complete</code> and after a read error before it, and does not after one that completes;</li>
+    <li>a browser test with a page from build A and a server from build B, where an operation's id changed and the route chunks were renamed, sees exactly one reload and then a working page, both when the first failure is a retired <code>documentId</code> and when it is a missing chunk;</li>
     <li>one request's trace shows the SSR loader, the in-process query and the resolvers under one trace id;</li>
     <li>one real Railway deploy, with a subscription open and a page loading, is recorded in the PR;</li>
     <li>the production URL passes D5's Lighthouse and axe checks.</li>
