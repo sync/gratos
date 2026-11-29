@@ -243,6 +243,9 @@ catalogs:
     oxlint:
       specifier: 1.95.0
       version: 1.95.0
+    railway:
+      specifier: 3.17.0
+      version: 3.17.0
     react:
       specifier: 19.2.9
       version: 19.2.9
@@ -308,6 +311,9 @@ importers:
       oxlint:
         specifier: 'catalog:'
         version: 1.95.0
+      railway:
+        specifier: 'catalog:'
+        version: 3.17.0
       tsrs:
         specifier: 'catalog:'
         version: 7.1.0-beta.tsrs5
@@ -2053,6 +2059,11 @@ packages:
   promise@7.3.1:
     resolution: {integrity: sha512-nolQXZ/4L+bP/UGlkfaIujX9BKxGwmQ9OT4mOt5yvy8iK1h3wqTEJCijzGANTCCl9nWjY41juyAn2K3Q1hLLTg==}
 
+  railway@3.17.0:
+    resolution: {integrity: sha512-bVyzBcLUJfKuSvYT+8MFg0p2AUzylSdjJoCWpx2uk05p6DoAnhrq0Xm4VIoJ+gZ7BGI8YddYlEpp4rgsZIr8Ww==}
+    engines: {node: '>=22'}
+    hasBin: true
+
   react-dom@19.2.9:
     resolution: {integrity: sha512-YceU74W21fXEHszKBLj16MY0CmvpFKOs60iVrIyW/cCgOPsZJNaB6GVJEtIUqt6AG6EjzKLui5lPRrxAeS328Q==}
     peerDependencies:
@@ -2654,6 +2665,10 @@ snapshots:
   '@fastify/merge-json-schemas@0.2.2':
     dependencies:
       dequal: 2.0.3
+
+  '@graphql-typed-document-node/core@3.2.0(graphql@16.15.0)':
+    dependencies:
+      graphql: 16.15.0
 
   '@graphql-typed-document-node/core@3.2.0(graphql@17.1.0)':
     dependencies:
@@ -3604,6 +3619,11 @@ snapshots:
   promise@7.3.1:
     dependencies:
       asap: 2.0.6
+
+  railway@3.17.0:
+    dependencies:
+      '@graphql-typed-document-node/core': 3.2.0(graphql@16.15.0)
+      graphql: 16.15.0
 
   react-dom@19.2.9(react@19.2.9):
     dependencies:

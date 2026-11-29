@@ -28,6 +28,7 @@
     "effect": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
+    "railway": "catalog:",
     "tsrs": "catalog:",
     "turbo": "catalog:",
     "typescript": "catalog:",
