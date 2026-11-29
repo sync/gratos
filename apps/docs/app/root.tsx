@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { Link, Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
 
@@ -25,5 +26,9 @@ export function Layout({ children }: { readonly children: ReactNode }) {
 }
 
 export default function App() {
+  useEffect(() => {
+    // Hydrated: the browser tests wait for this before they look at the network.
+    document.documentElement.dataset["hydrated"] = "true";
+  }, []);
   return <Outlet />;
 }
