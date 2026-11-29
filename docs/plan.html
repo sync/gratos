@@ -984,6 +984,334 @@ ol.q li{margin:0 0 10px}
 
 </section>
 
+<section id="docs-site">
+<h2>Documentation site plan (after 0.1.0)</h2>
+
+<p><code>gratos@0.1.0</code> and <code>gratos-server@0.1.0</code> are on npm (<code>main</code> = <code>4656d71</code>). This section plans the documentation site as eight milestones, D0 to D7. <strong>The site is the demo.</strong> It is a Gratos GraphQL server plus a React app that uses Relay and React Router, and the docs are served through that app. Relay is the strictest real client Gratos can get, so the site is also the compatibility test for Relay, <code>@defer</code>, <code>@stream</code> and subscriptions.</p>
+<p>The rules of <code>AGENTS.md</code> still apply:</p>
+<ul>
+  <li>one PR per milestone, by full send, and one milestone at a time;</li>
+  <li>no edits to generated files;</li>
+  <li>erasable syntax only;</li>
+  <li><code>file=</code> code blocks match their files.</li>
+</ul>
+
+<div class="note"><strong>Your decisions (2026-11-30).</strong>
+<ul>
+  <li><strong>The docs site is the demo.</strong></li>
+  <li><strong>It lives in this monorepo</strong> as <code>apps/docs</code>, so it always runs the current Gratos code.</li>
+  <li><strong>It runs on Railway</strong>, as one long-running Node 26 service. Cloudflare Workers was considered and dropped: <code>gratos-server/jit</code> cannot run there, and subscriptions would need Durable Objects.</li>
+  <li><strong>Everything is in scope for launch:</strong> Relay compatibility, <code>@defer</code>, <code>@stream</code>, subscriptions (search uses one) and a playground.</li>
+  <li><strong>The visual style</strong> starts from <a href="https://reactrouter.com/home">reactrouter.com</a> and <a href="https://grats.capt.dev/docs/getting-started/">grats.capt.dev</a>. Every design milestone passes a design council that compares it with both sites, at 9/10 or better.</li>
+</ul></div>
+
+<h3>Facts checked for this plan</h3>
+<p>Checked on 2026-11-30 in the published sources of <code>relay-runtime@21.0.1</code>, <code>relay-compiler@21.0.1</code> and <code>graphql@17.1.0</code>, in this repo, and in the official docs linked.</p>
+<div class="tw"><table>
+<tr><th>Fact</th><th>Evidence</th><th>Consequence</th></tr>
+<tr><td><strong>Relay reads neither incremental format.</strong> Its network layer expects flat payloads, <code>{data, label?, path?}</code>, with one payload per <code>@stream</code> item. It ends the operation on <code>extensions.is_final</code> or when the Observable completes, and never reads <code>hasNext</code>. <code>gratos-server</code> sends the 2022 format (<code>multipart/mixed; deferSpec=20220824</code>, through <code>legacyExecuteIncrementally</code>), and graphql 17's own format (<code>pending</code>, <code>incremental</code>, <code>completed</code>) is not read either</td><td><code>relay-runtime/lib/store/OperationExecutor.js</code> (no code for <code>pending</code>, <code>incremental</code> or <code>completed</code>); <code>network/RelayNetworkTypes.js.flow</code>; <code>packages/gratos-server/src/plugins/incremental.ts:1-5</code>; <a href="https://relay.dev/docs/guides/network-layer/">Relay network layer</a>: defer and stream "will require additional logic"</td><td>The app's fetch function converts each format into Relay payloads: D0 for the 2022 format, D2 for the new one. That converter is code the docs teach</td></tr>
+<tr><td><strong>The 2022 format runs a field once per branch</strong>, so a field selected both deferred and not can be executed twice and disagree. graphql 17's <code>experimentalExecuteIncrementally</code> deduplicates. Relay 21 handles that with <code>deferDeduplicatedFields: true</code> on the environment (missing from its TypeScript types)</td><td><a href="https://www.graphql-js.org/upgrade-guides/v16-v17/">graphql-js v16 to v17 guide</a>; <a href="https://github.com/robrichard/defer-relay-example">robrichard/defer-relay-example</a> (Relay 21, graphql 17); <a href="https://github.com/facebook/relay/pull/5083">relay#5083</a></td><td>D2 adds the new format to <code>gratos-server</code>, negotiated by the Accept header; Apollo Client keeps the 2022 format</td></tr>
+<tr><td><strong>Relay with SSR</strong> has no official guide for React Router. The established pattern: the server loader runs the query and returns the serialized response (<code>{params, variables, response}</code>); the client puts it into Relay's network cache and renders with <code>usePreloadedQuery</code></td><td><a href="https://github.com/relayjs/relay-examples/tree/main/issue-tracker-next-v13">relay-examples, issue-tracker-next-v13</a> (<code>loadSerializableQuery.ts</code>); <a href="https://github.com/dantrain/remix-relay">dantrain/remix-relay</a> (React Router 8, graphql 17)</td><td>D0 uses this pattern, written in <code>apps/docs</code> rather than taken from a library, so the docs can show it. remix-relay is the reference to compare with</td></tr>
+<tr><td><strong>Versions:</strong> <code>react-router</code> 8.5.3 (framework mode is the main mode; Node 22.22 and React 19.2.7 at least), <code>react-relay</code>, <code>relay-runtime</code> and <code>relay-compiler</code> 21.0.1</td><td>npm registry; <a href="https://remix.run/blog/react-router-v8">React Router v8 announcement</a></td><td>Pinned in the catalog, as every other dependency is</td></tr>
+<tr><td><strong>Relay persisted queries</strong>: <code>relay-compiler</code>'s <code>persistConfig</code> writes a local map of id to text, hashed with <code>MD5</code>, <code>SHA1</code> or <code>SHA256</code>. The generated <code>params.text</code> is then <code>null</code>, and the fetch function chooses the parameter that carries the id</td><td><a href="https://relay.dev/docs/guides/persisted-queries/">Relay persisted queries</a>; <code>relay-compiler-config-schema.json</code></td><td>D1's plugin reads that map, with <code>SHA256</code> ids. The subscription transport must send the id too, because <code>operation.text</code> is empty</td></tr>
+<tr><td><strong>Railway</strong>: an HTTP response may last up to 15 minutes while data flows, and is closed after 5 minutes with no data; SSE needs no setting, but needs a heartbeat. Users have reported the edge proxy buffering streamed responses. Healthchecks run only at deploy time. A <code>Dockerfile</code> is used whenever one exists. Config as Code (<code>railway.json</code>) is deprecated in favour of <code>.railway/railway.ts</code></td><td><a href="https://docs.railway.com/networking/public-networking/specs-and-limits">specs and limits</a>; <a href="https://railway.com/guides/sse-vs-websockets">SSE guide</a>; <a href="https://station.railway.com/questions/edge-proxy-buffers-streaming-responses-4084b96c">buffering report</a>; <a href="https://docs.railway.com/deployments/healthchecks">healthchecks</a>; <a href="https://docs.railway.com/infrastructure-as-code">infrastructure as code</a></td><td>The server's SSE has no heartbeat today (<code>src/core/stream.ts</code> sets <code>x-accel-buffering: no</code>, nothing more): D1 adds one. D0 proves <code>multipart/mixed</code> and SSE through Railway's edge before anything else is built</td></tr>
+</table></div>
+
+<h3>What we build</h3>
+<div class="grid g2">
+  <div class="card hatch"><div class="k">server</div><div class="t">One Node 26 process</div><p>React Router in framework mode serves the pages with SSR. The same process serves <code>/graphql</code> through <code>gratos-server</code> and its Effect layer (<code>effectRoute</code>). Resolvers are Effect services over a content index built from markdown at build time. There is no database at launch.</p></div>
+  <div class="card hatch"><div class="k">client</div><div class="t">React + Relay</div><p>Each route's loader preloads its Relay query. On the server the loader runs it in process, with no HTTP round trip, and returns the serialized response. The browser puts that response into Relay's network cache, so hydration fetches nothing. On client navigation the loader starts the same query before the route renders.</p></div>
+  <div class="card"><div class="k">schema</div><div class="t">Written with Gratos</div><p>The schema is docblock-annotated TypeScript, compiled by the <code>gratos</code> CLI to <code>schema.graphql</code>, which <code>relay-compiler</code> reads. Relay's conventions are written by hand in Gratos: a <code>Node</code> interface with global ids and <code>node(id:)</code>, connections, and refetchable fragments.</p></div>
+  <div class="card"><div class="k">features that test Gratos</div><div class="t">Every transport</div><p><code>@defer</code> for slow panels (related pages, the resolver behind a page). <code>@stream</code> for long lists (the changelog). A subscription for search as you type. Persisted queries from <code>relay-compiler</code>. A playground that runs any read-only query against the docs schema.</p></div>
+</div>
+
+<h3>Content</h3>
+<ul>
+  <li><strong>The site has its own pages</strong>, in <code>apps/docs/content/</code>. The vendored Grats docs in <code>packages/gratos/llm-docs/</code> stay byte-identical to upstream (the ledger rule), so they cannot be the site's source. D3 adapts them:
+    <ul>
+      <li>it renames <code>grats</code> to <code>gratos</code>;</li>
+      <li>it drops the CLI features Gratos removed;</li>
+      <li>it folds in <code>differences.md</code>, <code>effect.md</code> and <code>server.md</code>.</li>
+    </ul>
+    Grats is MIT, and the site credits it on every adapted page and in its footer.</li>
+  <li><strong>Code samples are real files.</strong> Every sample is tagged <code>file=</code> and checked the way <code>examples/orders/test/docs.test.ts</code> checks them today. Model samples compile with the <code>gratos</code> CLI in the test, and the SDL they produce is shown beside them, as on the Grats site.</li>
+  <li><strong>The sections</strong> follow grats.capt.dev, which Grats readers already know: Getting started, Resolvers, Docblock tags, Guides, Examples, FAQ and Changelog. Gratos adds two sections of its own: Effect, and Server. The Relay patterns the site itself uses (the converter, SSR preloading, persisted queries) get a guide.</li>
+</ul>
+
+<h3>Design</h3>
+<ul>
+  <li><strong>The shell.</strong> Three columns: sidebar, content, and "On this page". A slim header holds the logo, the version, search with a visible <kbd>⌘K</kbd> hint, a Light / Dark / System theme control, and GitHub.</li>
+  <li><strong>What we take from reactrouter.com:</strong> the grouped sidebar, "Copy page as Markdown" and "Edit on GitHub".</li>
+  <li><strong>What we take from grats.capt.dev:</strong>
+    <ul>
+      <li>tabbed samples (the TypeScript, then the generated SDL) with a playground link beside each;</li>
+      <li>tip and warning callouts;</li>
+      <li>a "Next" card at the bottom of each page.</li>
+    </ul></li>
+  <li><strong>Our own identity.</strong> The two sites set the layout and the quality bar; they are not to be copied. Gratos gets its own logo, palette and type scale. No asset, logo or brand colour is taken from either site.</li>
+  <li><strong>Code is highlighted on the server</strong>, at build time (Shiki, or an equivalent D4 chooses), so pages ship no highlighter.</li>
+  <li><strong>The design council.</strong> D4 (the site's design) and D5 (search) each end with a council of three members, one from each of three providers.
+    <ul>
+      <li><strong>What they get:</strong> screenshots of our pages and of the same kinds of page on both reference sites, at 1440 and 390 px wide, in light and dark.</li>
+      <li><strong>What they score:</strong> our site out of 10, on layout, typography, navigation, code samples, responsiveness and polish, with a list of what to change.</li>
+      <li><strong>When it stops:</strong> the milestone loops until all three give 9/10 or better.</li>
+    </ul>
+    The reference screenshots are used only for the review and are never committed.</li>
+</ul>
+
+<h3>Docs site milestones</h3>
+<div class="flow">
+  <span class="n h">D0<br>walking skeleton on Railway</span><span class="a">→</span>
+  <span class="n">D1<br>server: trusted documents, SSE heartbeat</span><span class="a">→</span>
+  <span class="n h">D2<br>server: graphql 17 incremental format</span><span class="a">→</span>
+  <span class="n">D3<br>content and schema</span><span class="a">→</span>
+  <span class="n h">D4<br>design (design council)</span><span class="a">→</span>
+  <span class="n">D5<br>search (design council)</span><span class="a">→</span>
+  <span class="n">D6<br>playground</span><span class="a">→</span>
+  <span class="n">D7<br>production</span>
+</div>
+<div class="cap">The order:
+<ul>
+  <li>D0 proves every risky integration end to end, deployed, before anything is built on it.</li>
+  <li>D1 and D2 fix what Relay and Railway need in the server package, where those fixes belong, with that package's tests and a changeset each.</li>
+  <li>D3 adds the content and the schema, and D4 makes them look right.</li>
+  <li>D5 and D6 add the live features, and D7 hardens the site and launches it.</li>
+</ul>
+Each starts only after the previous one is merged.</div>
+
+<details class="ms" open><summary><span class="id">D0</span><span class="nm">A walking skeleton proves every integration, deployed</span><span class="br">PR · feat/docs-skeleton · size M · high risk</span></summary><div class="body">
+<p><strong>Why.</strong> Six integrations have never been tried together:</p>
+<ul>
+  <li>React Router SSR with Relay hydration;</li>
+  <li>Relay reading a Gratos schema;</li>
+  <li>Relay's incremental delivery against <code>gratos-server</code>'s wire format;</li>
+  <li>Relay subscriptions over the server's SSE;</li>
+  <li>a Vite-built React Router app beside Node 26 type stripping;</li>
+  <li>streamed responses through Railway's edge proxy.</li>
+</ul>
+<p>Each one could change the plan, so D0 tries all of them on one page, before any design or content work.</p>
+<p><strong>Scope.</strong> <code>apps/docs</code>, under a new workspace glob <code>apps/*</code>, with:</p>
+<ul>
+  <li><strong>A small Gratos schema:</strong> <code>Query.page(slug:)</code>, a <code>Page</code> that implements <code>Node</code>, and <code>Query.node(id:)</code>, with Effect resolvers over two hard-coded pages, one slow field for <code>@defer</code>, one list for <code>@stream</code>, and one subscription.</li>
+  <li><strong><code>relay-compiler</code></strong>, run by a Turborepo task after <code>codegen</code>, with its generated files checked the way Gratos' are (<code>codegen:check</code>).</li>
+  <li><strong>One route</strong> whose loader preloads a query, using the serialized-response pattern above.</li>
+  <li><strong>A fetch function</strong> that converts the 2022 <code>multipart/mixed</code> payloads into Relay payloads: it unwraps <code>incremental[]</code>, splits <code>@stream</code> <code>items</code> into one payload per item, and turns <code>hasNext: false</code> into completion.</li>
+  <li><strong>A subscribe function</strong> over the server's SSE ("distinct connections"): <code>graphql-sse</code>'s client, or plain <code>fetch</code> with an event-stream parser, whichever D0 shows works with persisted ids later.</li>
+  <li><strong>A <code>Dockerfile</code></strong> that pins Node 26.13 and pnpm 12.23.0 (<code>npm i -g pnpm@12.23.0</code>, since Railpack's pnpm 12 support is unverified), and a Railway preview service built from it. Production is D7.</li>
+</ul>
+<p><strong>Out of scope.</strong> Design, content, search, the playground, persisted queries (D1) and the new incremental format (D2). Caching and the domain are D7's.</p>
+<p><strong>What D0 records.</strong> A findings note in this plan: what worked as is, what needed a workaround, and what moves to D1 or D2. If an integration fails in a way that changes the architecture, D0 stops and suggests a council. For example: Railway's edge buffers <code>multipart/mixed</code> and no header fixes it, or React Router cannot hand a streamed loader result to Relay.</p>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>a test renders the route through the production server build: the HTML holds the page's content, and the serialized response equals the query's result;</li>
+    <li>a browser test (Playwright, Chromium) shows:
+      <ul>
+        <li>hydration makes no <code>/graphql</code> request;</li>
+        <li>one client navigation makes exactly one;</li>
+        <li>the console has no hydration warning;</li>
+      </ul></li>
+    <li>the browser test, against the server's real wire format with no mock, also shows:
+      <ul>
+        <li>the <code>@defer</code> fragment renders after the initial payload;</li>
+        <li>the <code>@stream</code> list renders item by item;</li>
+        <li>the subscription's events render;</li>
+      </ul></li>
+    <li>the converter has unit tests built from payloads recorded from the server: a deferred fragment, streamed items, nested <code>@defer</code> inside <code>@stream</code>, an error in a deferred fragment, and completion;</li>
+    <li>leaving the subscription's route closes its SSE connection, and the resolver sees its abort with the kind <code>client</code> (F5);</li>
+    <li>the Docker image builds in CI and runs the same tests;</li>
+    <li>on the Railway preview, <code>curl -N</code> shows the deferred part and each SSE event arriving separately, at least 2 s apart, with nothing held back by the edge;</li>
+    <li><code>npx turbo run check --force</code> passes, now including <code>apps/docs</code>.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> Your Railway project (see "Needs your approval"). <strong>Risks.</strong> <span class="pill risk">high</span> This is where the unknowns are. The stop-and-council rule bounds them.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D1</span><span class="nm">gratos-server takes trusted documents, and keeps SSE alive</span><span class="br">PR · feat/server-trusted-documents · size M</span></summary><div class="body">
+<p><strong>Why.</strong> Two gaps.</p>
+<ul>
+  <li><strong>Persisted queries.</strong> Relay persists queries by id. <code>gratos-server</code> only speaks Apollo's APQ, which stores any query it is sent once. A production Relay app wants the opposite: the server accepts only the documents the app's compiler produced.</li>
+  <li><strong>Idle SSE streams.</strong> Railway closes a response that sends nothing for 5 minutes, and the server's SSE sends nothing between events.</li>
+</ul>
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>A <code>trustedDocuments()</code> plugin.</strong>
+    <ul>
+      <li>It loads a map of id to document text, the shape <code>relay-compiler</code>'s persist step writes, and validates every entry once, at startup.</li>
+      <li>It serves a request that names a known id.</li>
+      <li>It refuses anything else with a GraphQL error: an unknown id, or a query sent as text, unless the route allows text queries (D6's playground route does).</li>
+      <li>The request parameter that carries the id follows the GraphQL-over-HTTP persisted documents draft as it stands when D1 starts; the PR records which version.</li>
+      <li>It covers queries, mutations and subscriptions over SSE alike.</li>
+    </ul></li>
+  <li><strong>An SSE heartbeat.</strong> A comment line (<code>:</code>) at an interval, which defaults to 30 s and can be set or turned off on <code>createServer</code>. It is sent only while no event has gone out within the interval.</li>
+  <li><strong>The Relay guide and a changeset.</strong> <code>effect.md</code> gets a section on writing a <code>Node</code> interface, global ids and connections as Effect resolvers. The changeset is <code>minor</code>: both features are new public API.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>the plugin's tests show:
+      <ul>
+        <li>a known id is served, over JSON, <code>multipart/mixed</code> and SSE;</li>
+        <li>an unknown id gets a GraphQL error, and no executor runs;</li>
+        <li>a text query is refused unless the route allows it;</li>
+        <li>a map entry that fails validation makes <code>createServer</code> throw;</li>
+        <li>listing it together with <code>apq()</code> makes <code>createServer</code> throw;</li>
+      </ul></li>
+    <li>with the heartbeat at 50 ms, an idle subscription receives comment lines, and a busy one receives none; with it off, it receives none;</li>
+    <li>in <code>apps/docs</code>, every document <code>relay-compiler</code> persisted is served by id, and the app sends no query text;</li>
+    <li>the core still never imports <code>effect</code>; the <code>gratos-server</code> README and <code>server.md</code> document both features.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D0. <strong>Risks.</strong> <span class="pill dev">medium</span> D0 can add server findings. Small ones join D1; anything larger gets its own milestone, decided with you.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D2</span><span class="nm">gratos-server sends graphql 17's incremental format</span><span class="br">PR · feat/server-incremental-v2 · size M · high risk</span></summary><div class="body">
+<p><strong>Why.</strong> The 2022 format can run a field twice when it is selected both deferred and not. graphql 17's own format does not, and it is the one being standardized. Plan default 8 deferred it ("The newer pending/completed format can be added later"), and Relay is the client that now needs it.</p>
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>Negotiation.</strong> <code>incremental()</code> runs <code>experimentalExecuteIncrementally</code> when the Accept header asks for the new format, and <code>legacyExecuteIncrementally</code> otherwise. The 2022 format stays the default, so Apollo Client is unaffected. The media-type parameter that names the new format follows the incremental delivery RFC as it stands when D2 starts, and the PR records which version.</li>
+  <li><strong>The app moves to the new format.</strong> <code>apps/docs</code>'s converter reads the new format (<code>pending</code>, <code>incremental</code> with <code>id</code>, <code>completed</code>), modelled on <code>robrichard/defer-relay-example</code>, and its Relay environment sets <code>deferDeduplicatedFields: true</code>.</li>
+  <li><strong>A changeset</strong> (<code>minor</code>).</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>the server's tests show:
+      <ul>
+        <li>both formats on the same queries, chosen by Accept, with no Accept still giving the 2022 format;</li>
+        <li>a field selected both deferred and not runs once in the new format;</li>
+        <li><code>completed</code> carries the errors of a deferred fragment that failed;</li>
+        <li>cancelling the request mid-stream ends both executors' work, with the abort kinds F5 defined;</li>
+      </ul></li>
+    <li><code>examples/orders</code>' Apollo end-to-end tests still pass unchanged;</li>
+    <li>D0's browser tests pass on the new format, and the converter's unit tests are rerun on payloads recorded in the new format;</li>
+    <li><code>server.md</code> documents the negotiation, and the HTTP matrix in this plan gets its row.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D1. <strong>Risks.</strong> <span class="pill risk">high</span> <code>experimentalExecuteIncrementally</code> is marked experimental in graphql 17.1, and the F5 abort paths must hold for a second executor. If either fails, D2 stops and suggests a council; the app keeps the 2022 format meanwhile.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D3</span><span class="nm">The docs content, served through the schema</span><span class="br">PR · feat/docs-content · size L</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>The content pipeline.</strong> At build time, the markdown in <code>apps/docs/content/</code> becomes a typed index: pages, their headings and sections, code blocks with highlighted HTML, and prev and next links. Resolvers read the index through an Effect service (<code>Content</code>).</li>
+  <li><strong>The schema</strong>, in Gratos, every type with a global id:
+    <ul>
+      <li><code>Page</code>, <code>Heading</code> and <code>NavSection</code>;</li>
+      <li><code>CodeSample</code>, which holds the TypeScript source, the generated SDL and a playground link;</li>
+      <li><code>ChangelogEntry</code>, read from both packages' <code>CHANGELOG.md</code>.</li>
+    </ul>
+    Long lists are connections.</li>
+  <li><strong>The adapted pages</strong>, as described under "Content", with every sample tagged <code>file=</code>.</li>
+  <li><strong>The routes</strong>, with plain styling. Each page is rendered on the server from its preloaded query. The related-pages panel and the resolver panel use <code>@defer</code>, and the changelog uses <code>@stream_connection</code>.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>every page in the sidebar renders on the server, and a test walks every page and fails on a broken internal link or anchor;</li>
+    <li>every <code>file=</code> block matches its file, and every model sample compiles with the <code>gratos</code> CLI to the SDL shown beside it;</li>
+    <li>refetching any node through <code>node(id:)</code> returns the same record (a test over every id in the index);</li>
+    <li>paging the changelog with <code>usePaginationFragment</code> returns every entry once;</li>
+    <li>no adapted page says <code>grats</code> where it means Gratos, or documents a removed CLI feature (a test checks both).</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D2.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D4</span><span class="nm">The site looks finished</span><span class="br">PR · feat/docs-design · size L · design council</span></summary><div class="body">
+<p><strong>Scope.</strong> The shell, the components and the theme described under "Design":</p>
+<ul>
+  <li>the header, the sidebar and "On this page";</li>
+  <li>code tabs with copy buttons, callouts, and prev and next cards;</li>
+  <li>"Copy page as Markdown" and "Edit on GitHub";</li>
+  <li>Light / Dark / System, with no flash on load;</li>
+  <li>a navigation drawer on mobile;</li>
+  <li>Gratos' logo and palette.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>the design council gives 9/10 or better from all three members, comparing screenshots at 1440 and 390 px, light and dark, with both reference sites;</li>
+    <li>axe reports no serious or critical violation on any page, and every control works from the keyboard;</li>
+    <li>Lighthouse on the Railway preview, on mobile, scores 90 or more for performance and for accessibility, on the home page and on the longest page;</li>
+    <li>the theme applies before first paint: with dark mode set, a browser test sees no light frame;</li>
+    <li>no asset, logo or colour value is taken from either reference site.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D3. <strong>Risks.</strong> <span class="pill dev">medium</span> Taste is subjective. The council and its fixed set of screenshots make "finished" checkable.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D5</span><span class="nm">Search as you type, over a subscription</span><span class="br">PR · feat/docs-search · size M · design council</span></summary><div class="body">
+<p><strong>Why a subscription.</strong> Search shows results in stages: title matches at once, then full-text matches, then ranked snippets. A subscription delivers each stage as an event, and each keystroke replaces the previous subscription. So every key press exercises the server's cancellation path (F5), which is the point.</p>
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><code>Subscription.search(query:)</code>, an Effect <code>Stream</code> over an in-memory index built at startup;</li>
+  <li>a <kbd>⌘K</kbd> palette with keyboard navigation;</li>
+  <li>recent searches, kept in the browser;</li>
+  <li>a plain <code>Query.search</code> behind a search page that works without JavaScript.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>typing ten characters quickly leaves exactly one open SSE connection, and every replaced subscription's resolver sees its abort;</li>
+    <li>results for a known query arrive in stage order, and the final stage equals the plain query's result;</li>
+    <li>the palette passes the design council at 9/10 or better, against both sites' search UIs, and passes the axe check;</li>
+    <li>a load test with 50 concurrent typists keeps the server's p95 event latency under a bound set from D0's measurements.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D4.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D6</span><span class="nm">A playground for the docs schema</span><span class="br">PR · feat/docs-playground · size M</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>A playground page</strong> that runs any read-only query against the docs schema, <code>@defer</code> and <code>@stream</code> included.</li>
+  <li><strong>Its own route,</strong> <code>/graphql/playground</code>. It allows text queries, and adds <code>readOnly()</code>, <code>maxDepth()</code> and <code>maskErrors()</code> to the default body limit.</li>
+  <li><strong>"Open in playground" links:</strong> each sample's link opens a query about that sample.</li>
+</ul>
+<p><strong>Out of scope.</strong> Compiling a reader's TypeScript into a schema, as the Grats playground does. Gratos' compiler runs on Node with TypeScript 7's native binary, so it would run on our server, on untrusted input. That needs its own design and a council, and it is listed under "Needs your approval".</p>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>a mutation, a query over the depth limit and an oversized body are each refused with the documented error;</li>
+    <li>the production route still refuses text queries (D1's plugin);</li>
+    <li>a deferred query run in the playground shows each payload as it arrives.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D5.</p>
+</div></details>
+
+<details class="ms"><summary><span class="id">D7</span><span class="nm">The site runs in production</span><span class="br">PR · feat/docs-production · size M</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>The production Railway environment,</strong> deployed from <code>main</code> once CI passes, with your domain.</li>
+  <li><strong>Deploys that don't drop requests:</strong> a healthcheck route for the deploy, and Railway's <code>overlapSeconds</code> and <code>drainingSeconds</code>, so the old instance finishes its requests through the Effect layer's drain on <code>SIGTERM</code>.</li>
+  <li><strong>Traces:</strong> OTLP (F6's tracer), sent to an endpoint you choose.</li>
+  <li><strong>Caching:</strong> cache headers that let a CDN cache assets and pages. <code>/graphql</code> and SSE are never cached.</li>
+  <li><strong>Long streams:</strong> SSE streams reconnect cleanly at Railway's 15-minute cap.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>during a deploy of a new commit, a test against the preview sees every in-flight request complete, and every open subscription resubscribe without the page showing an error;</li>
+    <li>a subscription held past the 15-minute cap resubscribes on its own (a test with a short cap, plus one manual run against Railway);</li>
+    <li>one request's trace shows the SSR loader, the in-process query and the resolvers under one trace id;</li>
+    <li>the production URL passes D4's Lighthouse and axe checks.</li>
+  </ul>
+</div>
+<p><strong>Dependencies.</strong> D6, your domain, and your trace endpoint.</p>
+</div></details>
+
+<h3>Risks (docs site)</h3>
+<div class="tw"><table>
+<tr><th>Risk</th><th></th><th>Mitigation</th></tr>
+<tr><td>Relay changes how it reads incremental payloads, and the converter breaks</td><td><span class="pill dev">medium</span></td><td>Relay is pinned exactly. The converter's unit tests run on recorded payloads, and D0's browser tests use the real wire format. Upgrades are deliberate</td></tr>
+<tr><td>Railway's edge buffers streamed responses</td><td><span class="pill risk">high</span></td><td>D0 tests it first, with <code>curl -N</code> on the preview. If it buffers and no header fixes it, D0 stops and suggests a council (another host, or a proxy in front)</td></tr>
+<tr><td>graphql 17's new incremental executor is experimental</td><td><span class="pill dev">medium</span></td><td>D2 keeps the 2022 format as the default. The app can switch back with one setting</td></tr>
+<tr><td>The adapted pages drift from upstream Grats</td><td><span class="pill dev">low</span></td><td>Upstream is frozen at v0.0.36 for the TypeScript engine. The <code>file=</code> checks and the <code>grats</code> check keep the samples honest</td></tr>
+</table></div>
+
+<h3>Needs your approval (docs site)</h3>
+<ol class="q">
+  <li><strong>A Railway project</strong>, before D0: who owns it, which plan, and how CI deploys (Railway's GitHub integration, or a project token stored as a GitHub secret).</li>
+  <li><strong>The domain</strong>, before D7.</li>
+  <li><strong>Where traces go</strong>, before D7: for example Honeycomb or Grafana Cloud, or nowhere.</li>
+  <li><strong>A compile playground</strong> (TypeScript to schema, as on grats.capt.dev): whether to plan it at all. It would come after D7, with its own council.</li>
+</ol>
+</section>
+
 <h2>Risks</h2>
 <div class="tw"><table>
 <tr><th>Risk</th><th></th><th>Mitigation</th></tr>
@@ -1005,7 +1333,7 @@ ol.q li{margin:0 0 10px}
   <li><strong>Packaging:</strong> workspace packages <code>@dblechoc/gratos</code> (compiler, CLI binary <code>gratos</code>) and <code>@dblechoc/gratos-server</code> (server core, plus <code>/effect</code>), both <code>private: true</code>. Publishing is decided after M7: it needs a build step, because Node does not type-strip <code>.ts</code> inside <code>node_modules</code>.</li>
   <li><strong>Turborepo cache:</strong> local, plus <code>actions/cache</code> in CI. No remote-cache token.</li>
   <li><strong>Merging:</strong> each milestone is merged by full send once its merge gate passes, and the next milestone starts from the updated <code>main</code>. No stacked PRs. An uncertain change stops for a suggested council.</li>
-  <li><strong>Incremental wire format:</strong> <code>deferSpec=20220824</code> through <code>legacyExecuteIncrementally</code>, for client compatibility. The newer pending/completed format can be added later.</li>
+  <li><strong>Incremental wire format:</strong> <code>deferSpec=20220824</code> through <code>legacyExecuteIncrementally</code>, for client compatibility. The newer pending/completed format can be added later. <em>(Amended for the docs site: <a href="#docs-site">D2</a> adds the new format, chosen by the Accept header; the 2022 format stays the default.)</em></li>
 </ol>
 
 <h2 id="council-notes">Council implementation notes (non-blocking, recorded after approval)</h2>
