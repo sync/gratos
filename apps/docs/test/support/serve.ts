@@ -1,0 +1,111 @@
+// Serves the production build in this process, on NodeHttpServer with a port the OS picks: the
+// host's own routes (src/host/app.ts) over build/server/index.js and build/client, with services
+// the test builds (short delays, its own Probe) and, optionally, a recording tracer. Run
+// `pnpm build` first (turbo's test task depends on build).
+import { existsSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+
+import { NodeHttpServer } from "@effect/platform-node";
+import { Context, Effect, Exit, Layer, Scope } from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
+import type { GraphQLError } from "graphql";
+import type { ServerBuild } from "react-router";
+
+import { getSchema } from "../../src/generated/schema.ts";
+import { routesLayer } from "../../src/host/app.ts";
+import { asServerBuild } from "../../src/host/documents.ts";
+import { Pages } from "../../src/services/Pages.ts";
+import type { Delays } from "../../src/services/Pages.ts";
+import { Probe } from "../../src/services/Probe.ts";
+
+export const appDir = new URL("../../", import.meta.url);
+const buildFile = new URL("build/server/index.js", appDir);
+
+/** Delays short enough for a test, far enough apart that each part arrives on its own. */
+export const TEST_DELAYS: Delays = { slowMs: 150, stepMs: 120, detailMs: 50 };
+
+export interface Served {
+  readonly origin: string;
+  readonly probe: Probe["Service"];
+  /** Every error reportErrors() saw, unmasked. */
+  readonly reported: Array<GraphQLError>;
+  readonly close: () => Promise<void>;
+}
+
+export interface ServeOptions {
+  readonly delays?: Delays | undefined;
+  readonly tracing?: Layer.Layer<never> | undefined;
+}
+
+let build: Promise<ServerBuild> | undefined;
+const loadBuild = () => {
+  if (!existsSync(buildFile)) {
+    throw new Error("No production build: run `pnpm build` in apps/docs first.");
+  }
+  return (build ??= import(buildFile.href).then(asServerBuild));
+};
+
+export const serve = async (options: ServeOptions = {}): Promise<Served> => {
+  const reported: Array<GraphQLError> = [];
+  const scope = Effect.runSync(Scope.make());
+  const services = await Effect.runPromise(
+    Layer.buildWithScope(
+      Layer.mergeAll(Pages.layerWith(options.delays ?? TEST_DELAYS), Probe.layer),
+      scope,
+    ),
+  );
+  const layer = HttpRouter.serve(
+    routesLayer(getSchema(), {
+      mode: "production",
+      load: loadBuild,
+      staticRoot: new URL("build/client", appDir).pathname,
+      report: (error) => {
+        reported.push(error);
+      },
+    }),
+    { disableLogger: true, disableListenLog: true },
+  ).pipe(
+    Layer.provide(Layer.succeedContext(services)),
+    Layer.provide(options.tracing ?? Layer.empty),
+    Layer.provideMerge(
+      NodeHttpServer.layer(() => createHttpServer(), {
+        port: 0,
+        host: "127.0.0.1",
+        gracefulShutdownTimeout: "50 millis",
+      }),
+    ),
+  );
+  const context = await Effect.runPromise(Layer.buildWithScope(layer, scope));
+  const { address } = Context.get(context, HttpServer.HttpServer);
+  if (address._tag === "UnixPathAddress") {
+    await Effect.runPromise(Scope.close(scope, Exit.void));
+    throw new Error("expected a TCP address");
+  }
+  let closed: Promise<void> | undefined;
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    probe: Context.get(services, Probe),
+    reported,
+    close: () => (closed ??= Effect.runPromise(Scope.close(scope, Exit.void))),
+  };
+};
+
+/** Polls `check` every 20 ms until it returns a value, or fails after `timeoutMs`. */
+export const until = async <A>(
+  check: () => A | undefined | Promise<A | undefined>,
+  { timeoutMs = 5000, message = "timed out" }: { timeoutMs?: number; message?: string } = {},
+): Promise<A> => {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value !== undefined) {
+      return value;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(message);
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+  }
+};

@@ -32,7 +32,7 @@ export const parseJson = (text: string): JsonValue => {
   return value;
 };
 
-const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
+export const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isPath = (value: JsonValue | undefined): value is ReadonlyArray<string | number> =>
