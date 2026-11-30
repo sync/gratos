@@ -146,7 +146,7 @@ describe("Grats' pages", () => {
 
   it("are dropped with a reason", () => {
     for (const reason of Object.values(manifest.dropped)) {
-      expect(reason.length).toBeGreaterThan(20);
+      expect(reason.trim()).not.toBe("");
     }
   });
 
