@@ -611,7 +611,7 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
 });
 
 describe("aborts on graphql 17's format", () => {
-  it("a client that cancels after the initial payload stops the deferred work and the @stream source quietly", async () => {
+  it("a client that cancels after the initial payload closes the @stream source, and no later payload reaches the result hooks", async () => {
     const { schema, hold, watched } = fixture();
     const reported: Array<GraphQLError> = [];
     const seen: Array<unknown> = [];
