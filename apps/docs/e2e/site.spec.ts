@@ -66,12 +66,14 @@ const FIRST_PAGE = readIndex()
   .changelog.slice(0, PAGE_SIZE)
   .map((release) => `${release.package}-${release.version}`);
 
-/** The ids of the changelog's releases on the page, in order. */
+/**
+ * The ids of the changelog's releases on the page, in order: each entry's own heading (its direct
+ * h2), never a heading inside its notes.
+ */
 const releaseIds = (page: Page) =>
   page
     .getByTestId("changelog-entry")
-    .getByRole("heading", { level: 2 })
-    .evaluateAll((headings) => headings.map((heading) => heading.id));
+    .evaluateAll((entries) => entries.map((entry) => entry.querySelector(":scope > h2")?.id ?? ""));
 
 /** The home page's title (app/routes/home.tsx). */
 const HOME_TITLE = "Your docblocks are the schema.";
