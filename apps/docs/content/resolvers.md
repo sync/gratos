@@ -9,7 +9,7 @@ The parent object, which for a field on the root `Query` type is often not used.
 > **NOTE:**
 > When you define your resolvers as methods on a class, the initial `obj` argument is omitted in favor of `this`.
 
-In the functional or static method style, it must be the first argument. Gratos reads the type annotation of the first argument to know which type the field is defined on, so that type's definition must be annotated with `/** @gqlType */`. Gratos reports a helpful error if you forget.
+In the functional or static method style, a field on a type other than `Query`, `Mutation` or `Subscription` takes it as its first argument. Gratos reads the type annotation of that argument to know which type the field is defined on, so that type's definition must be annotated with `/** @gqlType */`. Gratos reports a helpful error if you forget.
 
 ### `args`
 
