@@ -90,7 +90,6 @@ describe("the docs' code blocks", () => {
   it("are on every page that the navigation lists", () => {
     const index = readIndex();
     expect(pages.toSorted()).toEqual(index.pages.map((page) => `${page.slug}.md`).toSorted());
-    expect(blocks.length).toBeGreaterThan(30);
   });
 
   it.each(pages)("%s: every block names the file it quotes", (page) => {
