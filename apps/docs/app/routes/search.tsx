@@ -121,12 +121,12 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
             });
             return (
               <li key={hit.url} className="search-result">
-                {/* One link: the title and its snippet. */}
+                {/* One link: the title, its breadcrumb, and its snippet. */}
                 <Link to={hit.url} className="search-result-link">
-                  {path === hit.title ? null : <span className="search-hit-path">{path}</span>}
                   <span className="search-result-title">
                     <Marked text={hit.title} query={asked} />
                   </span>
+                  {path === hit.title ? null : <span className="search-hit-path">{path}</span>}
                   {hit.snippet === null || hit.snippet === undefined ? null : (
                     <span
                       className="search-hit-snippet"

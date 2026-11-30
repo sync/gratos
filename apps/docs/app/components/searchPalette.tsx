@@ -554,13 +554,13 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
               >
                 <HitGlyph section={option.hit.url.includes("#")} />
                 <span className="search-hit-text">
+                  <span className="search-hit-title">
+                    <Marked text={option.hit.title} query={trimmed} />
+                  </span>
                   {/* No breadcrumb that only repeats the title. */}
                   {path === option.hit.title ? null : (
                     <span className="search-hit-path">{path}</span>
                   )}
-                  <span className="search-hit-title">
-                    <Marked text={option.hit.title} query={trimmed} />
-                  </span>
                   {option.hit.snippet === null ? null : (
                     <span
                       className="search-hit-snippet"

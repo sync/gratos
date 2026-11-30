@@ -950,7 +950,7 @@ kbd {
 }
 
 /* A row: a glyph in a fixed left gutter (a page, "#" for a section, a clock for a recent
-   search), then its text. */
+   search), then its text: the title, the breadcrumb beneath it, then the snippet. */
 .search-option {
   position: relative;
   display: grid;
@@ -2721,11 +2721,7 @@ pre.shiki code {
     align-content: center;
   }
 
-  /* The title first, the breadcrumb right beneath it, then two lines of snippet. */
-  .search-option .search-hit-title {
-    order: -1;
-  }
-
+  /* Two lines of snippet. */
   .search-option .search-hit-snippet {
     -webkit-line-clamp: 2;
     line-clamp: 2;
