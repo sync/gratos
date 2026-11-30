@@ -78,7 +78,9 @@ describe("every page in the sidebar", () => {
   it.each(SITE)("%s renders through SSR, completely", async (path) => {
     const { status, html } = await documentOf(path);
     expect(status).toBe(200);
-    expect(html).toMatch(/<h1[^>]*>[^<]+<\/h1>/);
+    // A title with text, perhaps marked up (the home page's has a <mark>).
+    const title = /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] ?? "";
+    expect(title.replaceAll(/<[^>]*>/g, "").trim()).not.toBe("");
     // Every deferred and streamed part is in: no Suspense fallback was left in the HTML.
     expect(html).not.toContain("-pending");
     if (path.startsWith("/docs/")) {

@@ -2,6 +2,13 @@
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
   "tasks": {
+    "build": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/packages/gratos/package.json",
+        "$TURBO_ROOT$/packages/gratos/LICENSE"
+      ]
+    },
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "build", "gratos-server#test"],
       "inputs": [

@@ -2,19 +2,24 @@
 // loader preloads its query in process, the clientLoader loads it over /graphql. The page's body
 // is HTML from the content index, highlighted at build time. The related-pages panel is deferred,
 // so on client navigation the page renders first and the panel arrives after it.
+//
+// Above the body: the page's section, its title, "Copy page as Markdown" (the page's source, served
+// at /docs/<slug>.md) and "Edit on GitHub". Below it: the previous and next pages, as cards.
 import { Suspense } from "react";
 import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
-import { data, Link, useLoaderData } from "react-router";
+import { data, Link, useLoaderData, useParams } from "react-router";
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import type { page_related$key } from "../../src/generated/relay/page_related.graphql.ts";
 import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
-import { Prose } from "../components/html.tsx";
+import { copyText, Prose } from "../components/html.tsx";
+import { Toc } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
+import { editHref, markdownHref } from "../site.ts";
 
 const query = graphql`
   query pageQuery($slug: String!) {
@@ -73,6 +78,32 @@ export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs
     ),
   );
 
+/** "Copy page as Markdown" and "Edit on GitHub". */
+function PageActions({ slug }: { readonly slug: string }) {
+  return (
+    <div className="page-actions">
+      <button
+        type="button"
+        className="page-action"
+        onClick={(event) => {
+          const button = event.currentTarget;
+          void fetch(markdownHref(slug))
+            .then(async (response) => (response.ok ? response.text() : Promise.reject(new Error())))
+            .then(
+              (markdown) => copyText(markdown, button, "Copy page as Markdown"),
+              () => copyText("", button, "Copy page as Markdown"),
+            );
+        }}
+      >
+        Copy page as Markdown
+      </button>
+      <a className="page-action" href={editHref(slug)}>
+        Edit on GitHub
+      </a>
+    </div>
+  );
+}
+
 function Related({ page }: { readonly page: page_related$key }) {
   const data = useFragment(
     graphql`
@@ -108,6 +139,7 @@ function Related({ page }: { readonly page: page_related$key }) {
 
 function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }) {
   const response = usePreloadedQuery<pageQuery>(query, queryRef);
+  const slug = useParams()["slug"] ?? "";
   const { page } = response;
   if (page === null || page === undefined) {
     return (
@@ -119,41 +151,40 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
       </DocsLayout>
     );
   }
-  const headings = page.headings ?? [];
+  const headings = (page.headings ?? []).map((heading) => ({
+    id: heading.id,
+    depth: heading.depth ?? 2,
+    text: heading.text ?? "",
+    anchor: heading.anchor ?? "",
+  }));
   return (
-    <DocsLayout
-      query={response}
-      toc={
-        headings.length === 0 ? null : (
-          <nav className="toc" aria-label="On this page">
-            <h2 className="toc-title">On this page</h2>
-            <ul>
-              {headings.map((heading) => (
-                <li key={heading.id} className={`toc-depth-${heading.depth ?? 2}`}>
-                  <a href={`#${heading.anchor ?? ""}`}>{heading.text}</a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )
-      }
-    >
+    <DocsLayout query={response} toc={headings.length === 0 ? null : <Toc headings={headings} />}>
+      <title>{`${page.title ?? ""} · Gratos`}</title>
       <article className="page">
-        <p className="page-section">{page.section?.title}</p>
-        <h1 data-testid="title">{page.title}</h1>
+        <header className="page-header">
+          <p className="eyebrow page-section">{page.section?.title}</p>
+          <h1 data-testid="title">{page.title}</h1>
+          <PageActions slug={slug} />
+        </header>
         <Prose html={page.html ?? ""} />
       </article>
       <nav className="pager" aria-label="Previous and next">
         {page.previous === null || page.previous === undefined ? (
           <span />
         ) : (
-          <Link className="pager-previous" rel="prev" to={`/docs/${page.previous.slug ?? ""}`}>
-            <small>Previous</small> {page.previous.title}
+          <Link
+            className="pager-card pager-previous"
+            rel="prev"
+            to={`/docs/${page.previous.slug ?? ""}`}
+          >
+            <span className="pager-label">Previous</span>
+            <span className="pager-title">{page.previous.title}</span>
           </Link>
         )}
         {page.next === null || page.next === undefined ? null : (
-          <Link className="pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
-            <small>Next</small> {page.next.title}
+          <Link className="pager-card pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
+            <span className="pager-label">Next</span>
+            <span className="pager-title">{page.next.title}</span>
           </Link>
         )}
       </nav>
@@ -161,10 +192,16 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           keeps the previous page on screen rather than hide a boundary already showing content,
           so a new page mounts a new boundary, which shows its fallback. */}
       <section className="panel" aria-labelledby="related-title">
-        <h2 id="related-title">Related pages</h2>
+        <h2 id="related-title" className="panel-title">
+          Related pages
+        </h2>
         <Suspense
           key={page.id}
-          fallback={<p data-testid="related-pending">Loading related pages…</p>}
+          fallback={
+            <p className="panel-pending" data-testid="related-pending">
+              Loading related pages…
+            </p>
+          }
         >
           <Related page={page} />
         </Suspense>

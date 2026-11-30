@@ -32,8 +32,12 @@ function ChangelogView({ queryRef }: { readonly queryRef: PreloadedQuery<changel
   const response = usePreloadedQuery<changelogQuery>(query, queryRef);
   return (
     <DocsLayout query={response}>
+      <title>Changelog · Gratos</title>
       <article className="page">
-        <h1 data-testid="title">Changelog</h1>
+        <header className="page-header">
+          <p className="eyebrow page-section">Releases</p>
+          <h1 data-testid="title">Changelog</h1>
+        </header>
         <p>
           Every release of <code>gratos</code> and <code>gratos-server</code>, newest first. The two
           packages share one version, and each release lists what changed in each.

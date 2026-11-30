@@ -56,6 +56,9 @@ const consoleMessages = (page: Page) => {
   return messages;
 };
 
+/** The home page's title (app/routes/home.tsx). */
+const HOME_TITLE = "Your docblocks are the schema.";
+
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 
 /**
@@ -336,7 +339,7 @@ test("a client navigation renders each deferred and streamed part after the one 
     // Nothing of the page renders before its initial payload is released: the home page stays,
     // with the progress bar.
     await expect(page.getByRole("progressbar")).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Gratos", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: HOME_TITLE })).toBeVisible();
     await expect(page.getByTestId("title")).toHaveCount(0);
 
     const shown = { readingTime: false, sections: 0, details: 0 };
@@ -385,7 +388,7 @@ test("the subscription's events render; leaving the route closes the SSE connect
 
   // Leave the route: the subscription is disposed, its request aborted.
   await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Gratos", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: HOME_TITLE })).toBeVisible();
   await expect.poll(() => failed.length).toBe(1);
   // The server saw the client leave: the subscription's Stream was interrupted, long before its
   // 20 ticks were over.
@@ -658,11 +661,12 @@ test("a highlighted block renders in light and dark from the same HTML", async (
     expect(inDark?.actual, variable).toBe(inDark?.expected);
     expect(inDark?.actual, variable).not.toBe(inLight?.actual);
   }
-  // The page sets the theme with data-theme too (D5's control): dark wins over a light system.
+  // The theme control's choice wins over the system's (D5): dark, with a light system.
   await page.emulateMedia({ colorScheme: "light" });
-  await page.evaluate(() => {
-    document.documentElement.dataset["theme"] = "dark";
-  });
+  await hydrated(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("radio", { name: "Dark" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const forced = await tokenColours(page, "--shiki-token-keyword");
   expect(forced.actual).toBe(dark[0]?.actual);
 });
