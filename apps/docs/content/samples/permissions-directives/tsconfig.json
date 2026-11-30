@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "erasableSyntaxOnly": false },
+  "include": ["*.ts"],
+  "grats": {
+    "graphqlSchema": "./generated/schema.graphql",
+    "tsSchema": "./generated/schema.ts",
+    "importModuleSpecifierEnding": ".ts",
+    "schemaHeader": null
+  }
+}

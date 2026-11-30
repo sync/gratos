@@ -1,0 +1,9 @@
+query ViewerFeedQuery {
+  viewer {
+    feed @stream {
+      id
+      title
+      content
+    }
+  }
+}

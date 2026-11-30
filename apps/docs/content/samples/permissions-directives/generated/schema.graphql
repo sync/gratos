@@ -1,0 +1,16 @@
+"""Indicates that a field require the specified roles to access."""
+directive @assert(is: Role!) on FIELD_DEFINITION
+
+enum Role {
+  ADMIN
+  GUEST
+  USER
+}
+
+type Query {
+  getAllUsers: [User!] @assert(is: ADMIN)
+}
+
+type User {
+  name: String
+}

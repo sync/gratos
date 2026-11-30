@@ -1,0 +1,7 @@
+type Post {
+  title: String
+}
+
+type User {
+  post: Post
+}

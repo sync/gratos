@@ -1,0 +1,24 @@
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean
+  hasPreviousPage: Boolean
+  startCursor: String
+}
+
+type Query {
+  users(after: String, before: String, first: Int, last: Int): UserConnection
+}
+
+type User {
+  name: String
+}
+
+type UserConnection {
+  edges: [UserEdge!]
+  pageInfo: PageInfo
+}
+
+type UserEdge {
+  cursor: String
+  node: User
+}
