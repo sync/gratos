@@ -3,6 +3,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { books } from "../content/samples/connection/books.ts";
 import { connectionOf } from "../src/schema/Connection.ts";
 
 const page = (after: string | undefined) =>
@@ -19,5 +20,10 @@ describe("connectionOf", () => {
     expect(third.edges.map((edge) => edge.node)).toEqual(["c"]);
     expect(third.pageInfo.hasPreviousPage).toBe(true);
     expect(third.pageInfo.hasNextPage).toBe(false);
+  });
+
+  it("the guide's books sample refuses a negative first, and takes first: 0", () => {
+    expect(Effect.runSyncExit(books(-1))._tag).toBe("Failure");
+    expect(Effect.runSync(books(0)).edges).toEqual([]);
   });
 });

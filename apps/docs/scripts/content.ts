@@ -35,6 +35,8 @@ import type {
   SectionRow,
 } from "../src/services/Content.ts";
 
+import { anchorOf, slugify } from "./anchors.ts";
+
 const appRoot = new URL("../", import.meta.url);
 const repoRoot = new URL("../../", appRoot);
 const contentDir = new URL("content/", appRoot);
@@ -130,13 +132,6 @@ const plain = (tokens: ReadonlyArray<Token>): string =>
     .join("")
     .replaceAll(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES.get(entity) ?? entity);
 
-/** A heading's anchor: its text, lowercased, with runs of other characters as one dash. */
-export const slugify = (text: string): string =>
-  text
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-|-$/g, "");
-
 interface Fence {
   readonly lang: string;
   readonly file: string;
@@ -205,7 +200,7 @@ const renderPage = (slug: string, markdown: string): Parsed => {
   const where = `content/${slug}.md`;
   const headings: Array<HeadingRow> = [];
   const samples: Array<SampleRow> = [];
-  const anchors = new Map<string, number>();
+  const used = new Set<string>();
   let title: string | undefined;
   let description: string | undefined;
   const marked = new Marked({
@@ -223,10 +218,7 @@ const renderPage = (slug: string, markdown: string): Parsed => {
         if (token.depth > 3) {
           return fail(`${where}: "${text}" is an h${token.depth}; pages use h2 and h3 only.`);
         }
-        const base = slugify(text);
-        const seen = anchors.get(base) ?? 0;
-        anchors.set(base, seen + 1);
-        const anchor = seen === 0 ? base : `${base}-${seen}`;
+        const anchor = anchorOf(text, used);
         headings.push({ depth: token.depth, text, anchor });
         const inline = this.parser.parseInline(token.tokens);
         return `<h${token.depth} id="${anchor}"><a class="anchor" href="#${anchor}">${inline}</a></h${token.depth}>\n`;

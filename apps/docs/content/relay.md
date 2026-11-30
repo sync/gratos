@@ -167,6 +167,10 @@ const BOOKS: ReadonlyArray<Book> = [{ title: "Dune" }, { title: "Emma" }, { titl
 
 /** Every book, `first` at a time. @gqlQueryField */
 export function books(first: Int, after?: string | null): Effect.Effect<Connection<Book>> {
+  if (first < 0) {
+    // The connection spec makes a negative `first` an error.
+    return Effect.die(new RangeError("`first` must not be negative."));
+  }
   return Effect.sync(() => {
     const start = after === null || after === undefined ? 0 : Number(after) + 1;
     const edges = BOOKS.slice(start, start + first).map((node, index) => ({
