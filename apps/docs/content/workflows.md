@@ -39,7 +39,7 @@ Disable autoformatting for the generated files, for example by listing their pat
 "apps/docs/content/samples/*/generated/**",
 ```
 
-If you do want them formatted, run the formatter in the same script as `gratos`, after it: `"codegen": "gratos && prettier --write schema.graphql schema.ts"`.
+Don't format them afterwards either: `gratos --check` (below) compares each generated file, byte for byte, with what Gratos writes, so a formatted file fails it.
 
 ## Continuous integration
 
