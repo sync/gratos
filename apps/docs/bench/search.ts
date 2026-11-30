@@ -2,7 +2,8 @@
 // when"). 50 typists type at once against the real index, each keystroke a new
 // Subscription.search that replaces (aborts) the typist's previous one, as the ⌘K palette does,
 // and the bench measures, for every subscription, the time from subscribe (the request is sent)
-// to its first stage (the first `event: next` is read). The bound is p95 ≤ 50 ms, locally.
+// to its first stage (the first `event: next` is read, and holds the TITLES stage; any other first
+// payload, such as an error, fails the run). The bound is p95 ≤ 50 ms, locally.
 //
 // The server is the host's own: the /graphql route of src/host/app.ts (effectRoute, trusted
 // documents, the Effect layer, SSE) over NodeHttpServer, on the services the host builds, with
@@ -143,7 +144,8 @@ const subscribe = (origin: string, query: string, signal: AbortSignal): Promise<
         let text = "";
         for await (const chunk of response.body) {
           text += decoder.decode(chunk, { stream: true });
-          if (!settled && text.includes("event: next")) {
+          // A sample only for a first stage; an error payload throws, and fails the run.
+          if (!settled && firstStage(text) !== undefined) {
             settle({ ms: performance.now() - start });
           }
         }
@@ -162,6 +164,54 @@ const subscribe = (origin: string, query: string, signal: AbortSignal): Promise<
       process.exitCode = 1;
     });
   });
+};
+
+/** Whether a payload, with no errors, holds the TITLES stage (`data.search.stage`). */
+const isTitles = (payload: unknown): boolean => {
+  if (typeof payload !== "object" || payload === null) {
+    return false;
+  }
+  if ("errors" in payload && Array.isArray(payload.errors) && payload.errors.length > 0) {
+    return false;
+  }
+  const data = "data" in payload ? payload.data : undefined;
+  const search =
+    typeof data === "object" && data !== null && "search" in data ? data.search : undefined;
+  return (
+    typeof search === "object" && search !== null && "stage" in search && search.stage === "TITLES"
+  );
+};
+
+/**
+ * The first stage of a subscription's event stream read so far: undefined until its first `next`
+ * event is whole, "TITLES" once it is and holds that stage. Any other first payload (an error, as
+ * the server sends for an unknown persisted id with a 200, or another stage) throws: it is not a
+ * search to count.
+ */
+export const firstStage = (text: string): "TITLES" | undefined => {
+  const frames = text.split(/\r?\n\r?\n/);
+  // The last piece is not a whole frame until a blank line ends it.
+  for (const frame of frames.slice(0, -1)) {
+    const lines = frame.split(/\r?\n/);
+    if (!lines.some((line) => /^event:\s*next$/.test(line))) {
+      continue;
+    }
+    const data = lines
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trim())
+      .join("\n");
+    let payload: unknown;
+    try {
+      payload = JSON.parse(data);
+    } catch {
+      payload = undefined;
+    }
+    if (!isTitles(payload)) {
+      throw new Error(`the first payload is not the TITLES stage: ${data.slice(0, 300)}`);
+    }
+    return "TITLES";
+  }
+  return undefined;
 };
 
 /** One typist: its words, a keystroke at a time; returns a sample per subscription. */
