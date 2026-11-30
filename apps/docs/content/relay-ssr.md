@@ -1,39 +1,62 @@
 # Server rendering
 
-This site renders every page on the server with React Router and Relay, and the browser hydrates it without a single GraphQL request. The deferred panels and the streamed changelog are in the HTML too: the server waits for every payload of a route's query before it renders. On a later client navigation, the same query runs over `/graphql`, and its deferred and streamed parts render as they arrive.
+This site renders every page on the server with React Router and Relay, and the browser hydrates it without a single GraphQL request. The deferred panels and the streamed changelog are in the HTML too: the server waits for every payload of a route's query before it renders. On a later client navigation, the same query runs over `/graphql`: the current page stays on screen until the next page's initial payload is in, and its deferred and streamed parts render as they arrive. Going back to a page you have just seen renders it from Relay's store, with no request.
 
 ## The contract
 
 - **On a document request**, the route's server loader runs its query in process, waits for every payload (`@defer` and `@stream` included), converts them into Relay payloads, and returns them as one array. The HTML is complete, a CDN can cache it, and hydration makes no request.
 - **In the browser**, the route puts those payloads into its Relay environment's response cache and loads the query from there, so the server render and the hydration read the same data. Once the page has hydrated, the entry is removed, so a later navigation back never reads stale payloads.
-- **On a client navigation**, the route's `clientLoader` calls `loadQuery` over `/graphql`, and never calls the server loader.
+- **On a client navigation**, the route's `clientLoader` calls `loadQuery` over `/graphql`, and never calls the server loader. It waits for the query's initial payload, so the current page stays on screen, under a slim progress bar, until the next one can render; the deferred and streamed parts arrive after it, each with its own small fallback.
+- **On a back navigation**, the `clientLoader` finds the page's data in Relay's store (`store-or-network`) and makes no request: the page renders at once, whether it was hydrated or loaded on the client. Relay's store keeps the ten queries released last.
 
-A docs page's two loaders, the server's and the client's:
+A docs page's two loaders, the server's and the client's, answer a missing page the same way, with a 404:
 
 ```tsx file=apps/docs/app/routes/page.tsx
-export const loader = async ({ request, params, context }: LoaderFunctionArgs) => {
-  const preloaded = await preload<pageQuery>(context, request, query, {
-    slug: params["slug"] ?? "",
-  });
-  if (!found(preloaded, "page")) {
+const pageFound = <D extends QueryData<pageQuery>>(loaded: D): D => {
+  if (!found(loaded, "page")) {
+    if ("ref" in loaded) {
+      loaded.ref.dispose();
+    }
     // A null page with errors is a failed lookup (the server's fault); without, an absent page.
     // oxlint-disable-next-line typescript/only-throw-error -- a loader answers a status this way.
-    throw failed(preloaded)
+    throw failed(loaded)
       ? data("The page could not be loaded.", { status: 500 })
       : data("No such page.", { status: 404 });
   }
-  return preloaded;
+  return loaded;
 };
 
-export const clientLoader = ({ params }: ClientLoaderFunctionArgs): QueryData<pageQuery> => ({
-  ref: loadQuery<pageQuery>(
-    clientEnvironment(),
-    query,
-    { slug: params["slug"] ?? "" },
-    { fetchPolicy: "network-only" },
-  ),
-});
+export const loader = async ({ request, params, context }: LoaderFunctionArgs) =>
+  pageFound(await preload<pageQuery>(context, request, query, { slug: params["slug"] ?? "" }));
+
+export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs) =>
+  pageFound(
+    await loadInitial<pageQuery>(
+      clientEnvironment(),
+      query,
+      { slug: params["slug"] ?? "" },
+      request.signal,
+    ),
+  );
 ```
+
+## Waiting for the initial payload
+
+`loadInitial` calls `loadQuery` with `store-or-network`. When the store holds the query's data, `loadQuery` makes no request and its reference has no `source`, so the loader returns at once:
+
+```ts file=apps/docs/app/relay/preloaded.ts
+  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy: "store-or-network" });
+  const { source } = ref;
+  if (source === null || source === undefined) {
+    // Served by the store: read the query's data from it.
+    const { fragment } = createOperationDescriptor(getRequest(query), variables);
+    return { ref, initial: { data: environment.lookup(fragment).data } };
+  }
+```
+
+Otherwise it subscribes to `ref.source` and resolves at its first `next`, once Relay has written the initial payload to the store. `source` replays the one request `loadQuery` started, so reading it starts no second one, and neither does `usePreloadedQuery`, which reads the same `source` and renders without suspending. The rest of the response keeps streaming into the store. A request that fails before its initial payload rejects, so React Router's error handling applies, and so does a navigation that is cancelled. An initial payload with errors invalidates the store's root record, so a failed response is never served from the store: the next load fetches it again.
+
+A navigation is a transition, and in one React keeps the previous page on screen rather than hide a Suspense boundary that already shows content. So each deferred panel's boundary is keyed by its page: a new page mounts new boundaries, which show their fallbacks while the panels stream in.
 
 ## Preloading in process
 
