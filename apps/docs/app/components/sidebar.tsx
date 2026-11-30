@@ -1,10 +1,30 @@
 // The sidebar: the navigation's sections and their pages (Query.navigation), then the changelog.
 // Every docs route spreads `sidebar_navigation` into its own query, so the sidebar is part of the
 // route's one preloaded response (the SSR contract) and needs no request of its own.
+//
+// Each section is a collapsible group (<details>), open when it holds the current page (the reader
+// may open or close any). The sidebar scrolls on its own, in the desktop column and in the drawer,
+// and the current page's link is scrolled into view within it: on a navigation, and when the
+// drawer opens.
+import { useEffect, useRef } from "react";
 import { graphql, useFragment } from "react-relay";
-import { NavLink } from "react-router";
+import { NavLink, useLocation } from "react-router";
 
 import type { sidebar_navigation$key } from "../../src/generated/relay/sidebar_navigation.graphql.ts";
+
+/** Scrolls the active link into view within its scrolling ancestor, and never the window. */
+const revealActive = (nav: HTMLElement) => {
+  const link = nav.querySelector<HTMLElement>(".sidebar-link.active");
+  const scroller = nav.closest<HTMLElement>(".docs-sidebar, .drawer");
+  if (link === null || scroller === null || link.getClientRects().length === 0) {
+    return;
+  }
+  const box = scroller.getBoundingClientRect();
+  const target = link.getBoundingClientRect();
+  if (target.top < box.top || target.bottom > box.bottom) {
+    scroller.scrollTop += target.top - box.top - (box.height - target.height) / 2;
+  }
+};
 
 export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
   const data = useFragment(
@@ -27,24 +47,35 @@ export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
     `,
     query,
   );
+  const { pathname } = useLocation();
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (nav.current !== null) {
+      revealActive(nav.current);
+    }
+  }, [pathname]);
   return (
-    <nav className="sidebar" aria-label="Documentation">
-      {(data.navigation ?? []).map((section) => (
-        <section key={section.id} className="sidebar-section">
-          <h2 className="sidebar-title">{section.title}</h2>
-          <ul className="sidebar-pages">
-            {(section.pages?.edges ?? []).map((edge) =>
-              edge.node === null || edge.node === undefined ? null : (
-                <li key={edge.node.id}>
-                  <NavLink to={`/docs/${edge.node.slug ?? ""}`} className="sidebar-link">
-                    {edge.node.title}
+    <nav className="sidebar" aria-label="Documentation" ref={nav}>
+      {(data.navigation ?? []).map((section) => {
+        const pages = (section.pages?.edges ?? []).flatMap((edge) =>
+          edge.node === null || edge.node === undefined ? [] : [edge.node],
+        );
+        const current = pages.some((page) => pathname === `/docs/${page.slug ?? ""}`);
+        return (
+          <details key={section.id} className="sidebar-section sidebar-group" open={current}>
+            <summary className="sidebar-title">{section.title}</summary>
+            <ul className="sidebar-pages">
+              {pages.map((page) => (
+                <li key={page.id}>
+                  <NavLink to={`/docs/${page.slug ?? ""}`} className="sidebar-link">
+                    {page.title}
                   </NavLink>
                 </li>
-              ),
-            )}
-          </ul>
-        </section>
-      ))}
+              ))}
+            </ul>
+          </details>
+        );
+      })}
       <section className="sidebar-section">
         <ul className="sidebar-pages">
           <li>

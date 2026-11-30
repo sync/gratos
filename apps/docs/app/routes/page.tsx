@@ -3,8 +3,9 @@
 // is HTML from the content index, highlighted at build time. The related-pages panel is deferred,
 // so on client navigation the page renders first and the panel arrives after it.
 //
-// Above the body: the page's section, its title, "Copy page as Markdown" (the page's source, served
-// at /docs/<slug>.md) and "Edit on GitHub". Below it: the previous and next pages, as cards.
+// Above the body: the page's section (unless it is the title), its title, "Copy page as Markdown"
+// (the page's source, served at /docs/<slug>.md), "Edit on GitHub", and, below the wide breakpoint,
+// "On this page". Below it: the previous and next pages, as cards with their descriptions.
 import { Suspense } from "react";
 import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
@@ -14,8 +15,8 @@ import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router"
 import type { page_related$key } from "../../src/generated/relay/page_related.graphql.ts";
 import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
-import { copyText, Prose } from "../components/html.tsx";
-import { Toc } from "../components/toc.tsx";
+import { copyText, Prose, showCopied } from "../components/html.tsx";
+import { Toc, TocDetails } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
@@ -39,10 +40,12 @@ const query = graphql`
       previous {
         slug
         title
+        description
       }
       next {
         slug
         title
+        description
       }
       ...page_related @defer
     }
@@ -78,7 +81,30 @@ export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs
     ),
   );
 
-/** "Copy page as Markdown" and "Edit on GitHub". */
+/** A page action's icon: 16 by 16, drawn with the current colour. */
+function ActionIcon({ d }: { readonly d: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width="16"
+      height="16"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d={d} />
+    </svg>
+  );
+}
+
+const COPY_ICON = "M7.75 7.75h8.5v8.5h-8.5ZM12.25 7.75v-4h-8.5v8.5h4";
+const EDIT_ICON = "M13.5 3.75 16.25 6.5 7.5 15.25 4 16l.75-3.5ZM11.75 5.5l2.75 2.75";
+const COPY_PAGE = "Copy page as Markdown";
+
+/** "Copy page as Markdown" and "Edit on GitHub". A failed fetch copies nothing, and says so. */
 function PageActions({ slug }: { readonly slug: string }) {
   return (
     <div className="page-actions">
@@ -90,14 +116,18 @@ function PageActions({ slug }: { readonly slug: string }) {
           void fetch(markdownHref(slug))
             .then(async (response) => (response.ok ? response.text() : Promise.reject(new Error())))
             .then(
-              (markdown) => copyText(markdown, button, "Copy page as Markdown"),
-              () => copyText("", button, "Copy page as Markdown"),
+              (markdown) => copyText(markdown, button, COPY_PAGE),
+              () => {
+                showCopied(button, false, COPY_PAGE);
+              },
             );
         }}
       >
-        Copy page as Markdown
+        <ActionIcon d={COPY_ICON} />
+        <span data-label="">{COPY_PAGE}</span>
       </button>
       <a className="page-action" href={editHref(slug)}>
+        <ActionIcon d={EDIT_ICON} />
         Edit on GitHub
       </a>
     </div>
@@ -162,16 +192,17 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
       <title>{`${page.title ?? ""} · Gratos`}</title>
       <article className="page">
         <header className="page-header">
-          <p className="eyebrow page-section">{page.section?.title}</p>
+          {page.section?.title === page.title ? null : (
+            <p className="eyebrow page-section">{page.section?.title}</p>
+          )}
           <h1 data-testid="title">{page.title}</h1>
           <PageActions slug={slug} />
+          {headings.length === 0 ? null : <TocDetails headings={headings} />}
         </header>
         <Prose html={page.html ?? ""} />
       </article>
       <nav className="pager" aria-label="Previous and next">
-        {page.previous === null || page.previous === undefined ? (
-          <span />
-        ) : (
+        {page.previous === null || page.previous === undefined ? null : (
           <Link
             className="pager-card pager-previous"
             rel="prev"
@@ -179,12 +210,14 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           >
             <span className="pager-label">Previous</span>
             <span className="pager-title">{page.previous.title}</span>
+            <span className="pager-description">{page.previous.description}</span>
           </Link>
         )}
         {page.next === null || page.next === undefined ? null : (
           <Link className="pager-card pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
             <span className="pager-label">Next</span>
             <span className="pager-title">{page.next.title}</span>
+            <span className="pager-description">{page.next.description}</span>
           </Link>
         )}
       </nav>

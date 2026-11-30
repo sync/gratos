@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<5d2f219436e70b5137eb7a258addd2a7>>
- * @relayHash a11fcbc1b39970324cdbfb78869a3ca2
+ * @generated SignedSource<<d2fd12e8045e91e9c5c1118f888ec9c0>>
+ * @relayHash 9d607e9df0012152d52bda3eb4450924
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 40a3be369ed2fa480ef5344efc0a0f211a4e36c0f6fa5e3904cda389b5a3c071
+// @relayRequestID 9d0530a8ff5fbe6f6319328b9062e9a59eabd8e0ca9286dacf57cf29f5876318
 
 import type { ConcreteRequest } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
@@ -26,10 +26,12 @@ export type pageQuery$data = {
     readonly html: string | null | undefined;
     readonly id: string;
     readonly next: {
+      readonly description: string | null | undefined;
       readonly slug: string | null | undefined;
       readonly title: string | null | undefined;
     } | null | undefined;
     readonly previous: {
+      readonly description: string | null | undefined;
       readonly slug: string | null | undefined;
       readonly title: string | null | undefined;
     } | null | undefined;
@@ -122,13 +124,22 @@ v6 = {
   "name": "slug",
   "storageKey": null
 },
-v7 = [
-  (v6/*:: as any*/),
-  (v3/*:: as any*/)
-],
+v7 = {
+  "alias": null,
+  "args": null,
+  "kind": "ScalarField",
+  "name": "description",
+  "storageKey": null
+},
 v8 = [
   (v6/*:: as any*/),
   (v3/*:: as any*/),
+  (v7/*:: as any*/)
+],
+v9 = [
+  (v6/*:: as any*/),
+  (v3/*:: as any*/),
+  (v7/*:: as any*/),
   (v2/*:: as any*/)
 ];
 return {
@@ -169,7 +180,7 @@ return {
             "kind": "LinkedField",
             "name": "previous",
             "plural": false,
-            "selections": (v7/*:: as any*/),
+            "selections": (v8/*:: as any*/),
             "storageKey": null
           },
           {
@@ -179,7 +190,7 @@ return {
             "kind": "LinkedField",
             "name": "next",
             "plural": false,
-            "selections": (v7/*:: as any*/),
+            "selections": (v8/*:: as any*/),
             "storageKey": null
           },
           {
@@ -242,7 +253,7 @@ return {
             "kind": "LinkedField",
             "name": "previous",
             "plural": false,
-            "selections": (v8/*:: as any*/),
+            "selections": (v9/*:: as any*/),
             "storageKey": null
           },
           {
@@ -252,7 +263,7 @@ return {
             "kind": "LinkedField",
             "name": "next",
             "plural": false,
-            "selections": (v8/*:: as any*/),
+            "selections": (v9/*:: as any*/),
             "storageKey": null
           },
           {
@@ -293,13 +304,7 @@ return {
                           (v2/*:: as any*/),
                           (v6/*:: as any*/),
                           (v3/*:: as any*/),
-                          {
-                            "alias": null,
-                            "args": null,
-                            "kind": "ScalarField",
-                            "name": "description",
-                            "storageKey": null
-                          }
+                          (v7/*:: as any*/)
                         ],
                         "storageKey": null
                       }
@@ -372,7 +377,7 @@ return {
     ]
   },
   "params": {
-    "id": "40a3be369ed2fa480ef5344efc0a0f211a4e36c0f6fa5e3904cda389b5a3c071",
+    "id": "9d0530a8ff5fbe6f6319328b9062e9a59eabd8e0ca9286dacf57cf29f5876318",
     "metadata": {},
     "name": "pageQuery",
     "operationKind": "query",
@@ -381,6 +386,6 @@ return {
 };
 })();
 
-(node as any).hash = "c140b812271db41b30da3fcc47853ccc";
+(node as any).hash = "5907675e532db1bfb1a126b9b9a77418";
 
 export default node;

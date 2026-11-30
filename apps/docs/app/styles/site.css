@@ -18,6 +18,7 @@
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
 @import "@fontsource/victor-mono/400.css";
 @import "@fontsource/victor-mono/400-italic.css";
+@import "@fontsource/victor-mono/500.css";
 
 /* Metric-matched fallbacks, so the swap to the web fonts moves nothing. */
 @font-face {
@@ -73,6 +74,9 @@
   --fern: #156f47;
   --amber: #8f5200;
   --crimson: #b0233a;
+  --slate: #4a5672;
+  --checked: var(--panel-strong);
+  --hero-marker: var(--marker);
   --header-background: rgb(250 251 253 / 88%);
   --shadow: 0 1px 2px rgb(20 26 46 / 6%), 0 8px 24px rgb(20 26 46 / 8%);
 
@@ -108,6 +112,9 @@
     --fern: #63d69c;
     --amber: #f1b65c;
     --crimson: #ff8c9c;
+    --slate: #b0b8d0;
+    --checked: #343d61;
+    --hero-marker: rgb(246 218 75 / 38%);
     --header-background: rgb(13 17 32 / 85%);
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
 
@@ -140,6 +147,9 @@
   --fern: #63d69c;
   --amber: #f1b65c;
   --crimson: #ff8c9c;
+  --slate: #b0b8d0;
+  --checked: #343d61;
+  --hero-marker: rgb(246 218 75 / 38%);
   --header-background: rgb(13 17 32 / 85%);
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
 
@@ -445,7 +455,8 @@ kbd {
 }
 
 .theme-option:has(input:checked) {
-  background: var(--panel-strong);
+  background: var(--checked);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent);
   color: var(--ink);
 }
 
@@ -485,6 +496,8 @@ kbd {
   padding: 0;
   border: 0;
   border-right: 1px solid var(--rule);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--shadow);
@@ -608,33 +621,83 @@ kbd {
   padding: 2.25rem 0 4rem;
 }
 
-/* The sidebar: grouped, every section open. */
+/* The sidebar: a collapsible group per section, its heading's text on the logo's left edge, and
+   its pages indented under it, along a faint guide. The current page's group is open. */
 .sidebar-section + .sidebar-section {
-  margin-top: 1.25rem;
+  margin-top: 0.25rem;
 }
 
 .sidebar-title {
-  margin: 0 0 0.25rem;
-  padding: 0 0.625rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  border-radius: var(--radius-small);
   color: var(--ink);
-  font-size: var(--step--1);
+  font-family: var(--font-display);
+  font-size: var(--step-0);
   font-weight: 650;
+  letter-spacing: -0.005em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sidebar-title::-webkit-details-marker {
+  display: none;
+}
+
+/* A chevron at the right: down when open. */
+.sidebar-title::after {
+  content: "";
+  flex: none;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  margin-right: 0.5rem;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: rotate(-45deg);
+  transition: transform 120ms;
+}
+
+.sidebar-group[open] > .sidebar-title::after {
+  transform: rotate(45deg);
+}
+
+.sidebar-title:hover {
+  color: var(--cobalt);
 }
 
 .sidebar-pages {
-  margin: 0;
+  margin: 0.125rem 0 0.625rem;
   padding: 0;
   list-style: none;
 }
 
+.sidebar-group .sidebar-pages {
+  margin-left: 0.125rem;
+  border-left: 1px solid var(--rule);
+}
+
 .sidebar-link {
   display: block;
-  padding: 0.25rem 0.625rem;
-  border-radius: var(--radius-small);
+  margin-left: -1px;
+  padding: 0.25rem 0.625rem 0.25rem 0.875rem;
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
   color: var(--muted);
   font-size: var(--step-0);
   line-height: 1.45;
   text-decoration: none;
+}
+
+.sidebar-section:not(.sidebar-group) .sidebar-link {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 650;
 }
 
 .sidebar-link:hover {
@@ -643,9 +706,14 @@ kbd {
 }
 
 .sidebar-link.active {
+  border-left-color: var(--cobalt);
   background: var(--cobalt-soft);
   color: var(--cobalt);
   font-weight: 600;
+}
+
+.sidebar-section:not(.sidebar-group) .sidebar-link.active {
+  padding-left: 0.5rem;
 }
 
 /* "On this page". */
@@ -688,11 +756,60 @@ kbd {
   font-weight: 600;
 }
 
+/* Below the wide breakpoint, "On this page" is a collapsible row under the title. */
+.toc-inline {
+  display: none;
+  margin-top: 1rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+}
+
+.toc-inline > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  color: var(--ink);
+  font-size: var(--step-0);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.toc-inline > summary::-webkit-details-marker {
+  display: none;
+}
+
+.toc-inline > summary::after {
+  content: "";
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-right: 1.5px solid var(--faint);
+  border-bottom: 1.5px solid var(--faint);
+  transform: rotate(45deg);
+  transition: transform 120ms;
+}
+
+.toc-inline[open] > summary::after {
+  transform: rotate(-135deg);
+}
+
+.toc-inline .toc {
+  padding: 0 0.875rem 0.875rem;
+}
+
+.toc-inline .toc a {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+  font-size: var(--step-0);
+}
+
 /* ---------------------------------------------------------------- A page */
 
 .page-header {
-  margin-bottom: 2rem;
-  padding-bottom: 1.5rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 1rem;
   border-bottom: 1px solid var(--rule);
 }
 
@@ -712,7 +829,7 @@ kbd {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin-top: 1.25rem;
+  margin-top: 1rem;
 }
 
 .page-action {
@@ -783,8 +900,10 @@ kbd {
 
 .prose h3 {
   margin: 2.25rem 0 0.75rem;
-  font-size: var(--step-3);
+  font-family: var(--font-display);
+  font-size: 1.375rem;
   font-weight: 650;
+  letter-spacing: -0.01em;
   line-height: 1.3;
 }
 
@@ -799,10 +918,12 @@ kbd {
 }
 
 .prose :not(pre) > code {
-  padding: 0.125em 0.35em;
+  padding: 0.1em 0.3em;
+  border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
   border-radius: 4px;
-  background: var(--panel);
-  font-size: 0.84em;
+  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  font-size: 0.85em;
+  font-weight: 500;
   overflow-wrap: break-word;
 }
 
@@ -851,10 +972,22 @@ kbd {
 
 /* ---------------------------------------------------------------- Code */
 
+/* A block wider than its box scrolls sideways, and a shadow at the edge says so: each edge's cover
+   scrolls with the content (local) and hides the shadow under it (scroll) once that edge is
+   reached. */
 pre.shiki {
+  --scroll-shadow: color-mix(in srgb, var(--ink) 22%, transparent);
   margin: 0;
   padding: 1rem 1.125rem;
   overflow-x: auto;
+  background:
+    linear-gradient(to right, var(--panel) 40%, transparent) left / 2.5rem 100% no-repeat local,
+    linear-gradient(to left, var(--panel) 40%, transparent) right / 2.5rem 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, var(--scroll-shadow), transparent) left / 0.875rem 100%
+      no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, var(--scroll-shadow), transparent) right / 0.875rem
+      100% no-repeat scroll,
+    var(--panel) !important;
   font-size: var(--step-0);
   line-height: 1.65;
   tab-size: 2;
@@ -864,9 +997,9 @@ pre.shiki code {
   font-size: inherit;
 }
 
-/* The comment is Gratos' API: comments in Victor Mono's cursive italic. */
-.shiki span[style*="--shiki-token-comment"],
-.shiki .doc-tag {
+/* The comment is Gratos' API: comments in Victor Mono's cursive italic; the tags it carries stay
+   upright, under the highlighter. */
+.shiki span[style*="--shiki-token-comment"] {
   font-style: italic;
 }
 
@@ -912,11 +1045,12 @@ pre.shiki code {
 
 .code-tab {
   position: relative;
-  margin: 0;
-  padding: 0 0.75rem;
-  border: 0;
+  margin: 0 0 -1px;
+  padding: 0 0.875rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
   background: none;
-  color: var(--faint);
+  color: var(--muted);
   font: inherit;
   font-size: var(--step--1);
   font-weight: 600;
@@ -927,30 +1061,23 @@ pre.shiki code {
   color: var(--ink);
 }
 
+/* The selected tab joins the code under it: the code's surface, through the caption's rule. */
 .code-tab[aria-selected="true"] {
+  border-color: var(--rule);
+  background: var(--panel);
   color: var(--ink);
 }
 
 .code-tab[aria-selected="true"]::after {
   content: "";
   position: absolute;
-  inset: auto 0.75rem -1px;
+  inset: -1px -1px auto;
   height: 2px;
-  border-radius: 2px 2px 0 0;
   background: var(--cobalt);
 }
 
 .code-tab:focus-visible {
   outline-offset: -2px;
-}
-
-.code-tab-note {
-  margin-left: 0.25rem;
-  color: var(--faint);
-  font-family: var(--font-mono);
-  font-size: var(--step--2);
-  font-style: italic;
-  font-weight: 400;
 }
 
 .code-file {
@@ -962,8 +1089,6 @@ pre.shiki code {
   font-size: var(--step--2);
   text-overflow: ellipsis;
   white-space: nowrap;
-  direction: rtl;
-  text-align: left;
 }
 
 .code-tabs .code-file {
@@ -1009,6 +1134,10 @@ pre.shiki code {
   border-radius: var(--radius-small);
   background: color-mix(in srgb, var(--kind) 6%, var(--paper));
   font-size: var(--step-1);
+}
+
+.callout-note {
+  --kind: var(--slate);
 }
 
 .callout-tip {
@@ -1072,6 +1201,11 @@ pre.shiki code {
   text-align: right;
 }
 
+/* With no previous page, the next one takes the row. */
+.pager-next:only-child {
+  grid-column: 1 / -1;
+}
+
 .pager-label {
   color: var(--faint);
   font-size: var(--step--1);
@@ -1088,10 +1222,21 @@ pre.shiki code {
 
 .pager-title {
   font-family: var(--font-display);
-  font-size: var(--step-3);
+  font-size: 1.375rem;
   font-weight: 650;
   letter-spacing: -0.01em;
-  line-height: 1.3;
+  line-height: 1.25;
+}
+
+.pager-description {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .pager-card:hover .pager-title {
@@ -1167,11 +1312,40 @@ pre.shiki code {
 }
 
 .changelog-entry h2 {
-  margin: 0 0 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0 0 0.875rem;
+  font-family: var(--font-display);
+  font-size: var(--step-4);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+/* The version, as a pill like the header's. */
+.changelog-version {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  color: var(--muted);
   font-family: var(--font-mono);
-  font-size: var(--step-3);
+  font-size: var(--step-0);
   font-weight: 400;
   letter-spacing: 0;
+  line-height: 1.5;
+}
+
+/* A release with nothing in it: one muted line under its heading. */
+.changelog-empty {
+  margin: -0.375rem 0 0;
+  color: var(--muted);
+  font-size: var(--step-0);
+}
+
+.changelog-intro {
+  margin-bottom: 1.5rem;
 }
 
 .changelog-entry .prose {
@@ -1259,12 +1433,12 @@ pre.shiki code {
   padding: 4.5rem 0 3rem;
 }
 
-/* On a wide screen, the title on the left and what it means on the right, on its last line. */
+/* On a wide screen, the title on the left and what it means on the right, both from the top. */
 .hero-text {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   column-gap: 4rem;
-  align-items: end;
+  align-items: start;
 }
 
 .hero h1 {
@@ -1273,11 +1447,12 @@ pre.shiki code {
   font-size: clamp(2.75rem, 7vw, var(--step-7));
   font-weight: 750;
   letter-spacing: -0.035em;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .hero-mark {
   padding: 0 0.08em;
+  background: var(--hero-marker);
 }
 
 .hero-lede {
@@ -1331,7 +1506,7 @@ pre.shiki code {
 .derivation {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr);
-  align-items: center;
+  align-items: start;
   gap: 1rem;
   margin: 3.5rem 0 0;
 }
@@ -1364,11 +1539,13 @@ pre.shiki code {
   text-align: right;
 }
 
+/* "gratos →", level with the cards' captions. */
 .derivation-arrow {
-  display: grid;
-  justify-items: center;
-  gap: 0.25rem;
-  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 2.5rem;
   color: var(--faint);
   font-family: var(--font-mono);
   font-size: var(--step--1);
@@ -1393,9 +1570,13 @@ pre.shiki code {
   gap: 1rem;
 }
 
+/* Each card's title, text and pages are rows of the grid's (subgrid), so every card of a row starts
+   its rule and its pages on one line. */
 .part {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
   padding: 1.375rem 1.375rem 1.25rem;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -1426,7 +1607,7 @@ pre.shiki code {
 }
 
 .part-pages {
-  margin: auto 0 0;
+  margin: 0;
   padding: 0.875rem 0 0;
   border-top: 1px solid var(--rule);
   list-style: none;
@@ -1527,6 +1708,10 @@ pre.shiki code {
     display: none;
   }
 
+  .toc-inline {
+    display: block;
+  }
+
   .parts-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1558,8 +1743,62 @@ pre.shiki code {
     padding: 0 1rem;
   }
 
+  /* Touch targets of 40 px or more: the header's controls, the drawer's links, Copy. */
   .github-link {
-    padding: 0.5rem;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+  }
+
+  .menu-button,
+  .drawer-close {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .theme-option {
+    width: 2.25rem;
+    height: 2.5rem;
+  }
+
+  .drawer-site a,
+  .drawer .sidebar-link,
+  .drawer .sidebar-title {
+    display: flex;
+    align-items: center;
+    min-height: 2.5rem;
+  }
+
+  .drawer .sidebar-title {
+    justify-content: space-between;
+  }
+
+  .code-block figcaption,
+  .code-tabs {
+    min-height: 2.75rem;
+  }
+
+  /* 44 px to touch, the same pill to see: the transparent border is the hit area's margin. */
+  .code-copy {
+    min-height: 2.75rem;
+    padding: 0 0.625rem;
+    border: solid transparent;
+    border-width: 0.5rem 0;
+    /* The visible pill's corners: the vertical radius takes the border's depth too. */
+    border-radius: var(--radius-small) / calc(var(--radius-small) + 0.5rem);
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+
+  .code-copy:hover {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--cobalt);
+  }
+
+  .code-copy[data-copied="true"] {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--fern);
   }
 
   .docs-layout {
@@ -1626,12 +1865,42 @@ pre.shiki code {
     font-size: var(--step-4);
   }
 
+  /* The hero gets to the generated schema sooner: tighter gaps, and the sample whole, unscrolled. */
   .hero {
-    padding-top: 2.5rem;
+    padding-top: 1.25rem;
   }
 
   .hero-lede {
-    font-size: var(--step-2);
+    margin-top: 0.875rem;
+    font-size: var(--step-1);
+    line-height: 1.5;
+  }
+
+  .hero-actions {
+    margin-top: 1rem;
+  }
+
+  .hero-actions .button {
+    padding: 0.5625rem 1.125rem;
+  }
+
+  .derivation {
+    gap: 0;
+    margin-top: 1.25rem;
+  }
+
+  .derivation-caption {
+    min-height: 2.25rem;
+  }
+
+  .derivation-arrow {
+    height: 2rem;
+  }
+
+  .derivation-code pre.shiki {
+    padding: 0.5rem 0.75rem;
+    font-size: var(--step--2);
+    line-height: 1.5;
   }
 
   .parts-grid,

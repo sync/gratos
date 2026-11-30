@@ -7,6 +7,9 @@ import { graphql, usePaginationFragment } from "react-relay";
 import { Html } from "./html.tsx";
 import type { changelogEntries_query$key } from "../../src/generated/relay/changelogEntries_query.graphql.ts";
 
+/** A release's whole body when nothing changed in it (the changesets' line). */
+const NO_CHANGES = "<p>No changes in this release.</p>";
+
 /** How many entries the changelog asks for at first, and on each "Show more". */
 export const PAGE_SIZE = 10;
 
@@ -46,9 +49,13 @@ export function ChangelogEntries({
           edge?.node === null || edge?.node === undefined ? null : (
             <li key={edge.node.id} className="changelog-entry" data-testid="changelog-entry">
               <h2 id={`${edge.node.package ?? ""}-${edge.node.version ?? ""}`}>
-                {edge.node.package} {edge.node.version}
+                {edge.node.package} <span className="changelog-version">{edge.node.version}</span>
               </h2>
-              <Html className="prose" html={edge.node.html ?? ""} />
+              {edge.node.html?.trim() === NO_CHANGES ? (
+                <p className="changelog-empty">No changes in this release.</p>
+              ) : (
+                <Html className="prose" html={edge.node.html ?? ""} />
+              )}
             </li>
           ),
         )}

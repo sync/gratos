@@ -83,7 +83,7 @@ export function MenuButton() {
 }
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 /** The focusable controls inside `root` that are shown, in order. */
 const focusables = (root: HTMLElement): Array<HTMLElement> =>

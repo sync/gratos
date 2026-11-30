@@ -30,19 +30,28 @@ export const announce = (message: string) => {
   }
 };
 
-/** Copies `text`, then says so on `button` for a moment, and to assistive technology. */
+/**
+ * Says on `button` for a moment whether a copy worked, and to assistive technology. The text shown
+ * is the button's `[data-label]` child's when it has one (a button with an icon), else its own.
+ */
+export const showCopied = (button: HTMLElement, copied: boolean, label: string) => {
+  const text = button.querySelector<HTMLElement>("[data-label]") ?? button;
+  button.dataset["copied"] = String(copied);
+  text.textContent = copied ? "Copied" : "Copy failed";
+  announce(copied ? "Copied to the clipboard." : "Nothing was copied.");
+  window.setTimeout(() => {
+    delete button.dataset["copied"];
+    text.textContent = label;
+  }, 2000);
+};
+
+/** Copies `text`, then says so on `button` (showCopied). */
 export const copyText = async (text: string, button: HTMLElement, label: string) => {
   const copied = await navigator.clipboard.writeText(text).then(
     () => true,
     () => false,
   );
-  button.dataset["copied"] = String(copied);
-  button.textContent = copied ? "Copied" : "Copy failed";
-  announce(copied ? "Copied to the clipboard." : "The clipboard is not available here.");
-  window.setTimeout(() => {
-    delete button.dataset["copied"];
-    button.textContent = label;
-  }, 2000);
+  showCopied(button, copied, label);
 };
 
 /** Selects `tab` in its sample: its panel shows, and the caption names its file. */

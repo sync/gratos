@@ -38,10 +38,12 @@ function ChangelogView({ queryRef }: { readonly queryRef: PreloadedQuery<changel
           <p className="eyebrow page-section">Releases</p>
           <h1 data-testid="title">Changelog</h1>
         </header>
-        <p>
-          Every release of <code>gratos</code> and <code>gratos-server</code>, newest first. The two
-          packages share one version, and each release lists what changed in each.
-        </p>
+        <div className="prose changelog-intro">
+          <p>
+            Every release of <code>gratos</code> and <code>gratos-server</code>, newest first. The
+            two packages share one version, and each release lists what changed in each.
+          </p>
+        </div>
         <ChangelogEntries query={response} />
       </article>
     </DocsLayout>

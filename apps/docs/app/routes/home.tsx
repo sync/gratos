@@ -117,6 +117,12 @@ const pagesOf = (section: Section | undefined) =>
     edge.node === null || edge.node === undefined ? [] : [edge.node],
   );
 
+/** `file`'s path from the folder of `beside` (a sample's schema from its TypeScript's). */
+const fromFolder = (beside: string, file: string): string => {
+  const folder = beside.slice(0, beside.lastIndexOf("/") + 1);
+  return file.startsWith(folder) ? file.slice(folder.length) : file;
+};
+
 function Derivation({
   sample,
 }: {
@@ -148,8 +154,8 @@ function Derivation({
       </div>
       <div className="derivation-pane">
         <div className="derivation-caption">
-          <span className="derivation-kind">GraphQL, generated</span>
-          <span className="code-file">{sample.sdlFile?.split("/").at(-1)}</span>
+          <span className="derivation-kind">Generated SDL</span>
+          <span className="code-file">{fromFolder(sample.file ?? "", sample.sdlFile ?? "")}</span>
         </div>
         <Html className="derivation-code" html={sample.sdlHtml ?? ""} />
       </div>
