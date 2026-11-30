@@ -76,7 +76,7 @@ type User = {
 
 // A minimal version of `connectionFromArray` from the module `graphql-relay`, whose
 // cursors are opaque strings: here, each item's index.
-function connectionFromArray<T>(
+export function connectionFromArray<T>(
   data: ReadonlyArray<T>,
   args: {
     first?: Int | null;
@@ -98,7 +98,8 @@ function connectionFromArray<T>(
   const after = indexOf(args.after);
   const before = indexOf(args.before);
   const lower = after === undefined ? 0 : after + 1;
-  const upper = before === undefined ? data.length : before;
+  // `before` is looked for among the edges `after` left.
+  const upper = before === undefined || before < lower ? data.length : before;
   let start = lower;
   let end = upper;
   if (args.first != null) {

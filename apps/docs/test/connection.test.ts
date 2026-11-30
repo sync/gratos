@@ -37,4 +37,10 @@ describe("the connection spec guide's users sample", () => {
     expect(page.edges.map((edge) => edge.cursor)).toEqual(["0"]);
     expect(page.pageInfo.hasPreviousPage).toBe(false);
   });
+
+  it("looks for before among the edges after left, as the spec's algorithm does", async () => {
+    const { connectionFromArray } = await import("../content/samples/connection-spec/users.ts");
+    const page = connectionFromArray(["a", "b", "c"], { after: "1", before: "0" });
+    expect(page.edges.map((edge) => edge.cursor)).toEqual(["2"]);
+  });
 });
