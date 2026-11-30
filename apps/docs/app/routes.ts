@@ -4,5 +4,7 @@ import type { RouteConfig } from "@react-router/dev/routes";
 export default [
   index("routes/home.tsx"),
   route("docs/:slug", "routes/page.tsx"),
+  route("changelog", "routes/changelog.tsx"),
+  route("demo/:slug", "routes/demo.tsx"),
   route("live", "routes/live.tsx"),
 ] satisfies RouteConfig;

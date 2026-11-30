@@ -1,20 +1,21 @@
-// One documentation page, following the SSR contract (app/relay/preloaded.ts): the server
-// loader preloads its query in process, the clientLoader loads it over /graphql. The reading
-// time is deferred, the sections are streamed, and each section's detail is deferred inside the
-// stream. The deferred fields are read with @catch: when a deferred fragment fails, the converter
-// (app/relay/convertV02.ts) gives Relay its errors as field errors, and the component shows the
-// failure instead of an empty value.
+// A page of the documentation, following the SSR contract (app/relay/preloaded.ts): the server
+// loader preloads its query in process, the clientLoader loads it over /graphql. The page's body
+// is HTML from the content index, highlighted at build time. Two panels are deferred: the related
+// pages, and the resolver behind the page (its TypeScript and its schema), so on client navigation
+// the page renders first and they arrive after it.
 import { Suspense } from "react";
 import { graphql, loadQuery, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
-import { useLoaderData } from "react-router";
+import { data, Link, useLoaderData } from "react-router";
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 
-import type { page_readingTime$key } from "../../src/generated/relay/page_readingTime.graphql.ts";
-import type { page_sectionDetail$key } from "../../src/generated/relay/page_sectionDetail.graphql.ts";
+import type { page_related$key } from "../../src/generated/relay/page_related.graphql.ts";
+import type { page_resolver$key } from "../../src/generated/relay/page_resolver.graphql.ts";
 import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
+import { DocsLayout } from "../components/docsLayout.tsx";
+import { Html, Prose } from "../components/html.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
-import { preload, usePreloaded } from "../relay/preloaded.ts";
+import { failed, found, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -22,19 +23,44 @@ const query = graphql`
     page(slug: $slug) {
       id
       title
-      body
-      ...page_readingTime @defer
-      sections @stream(initialCount: 0) {
-        heading
-        text
-        ...page_sectionDetail @defer
+      html
+      section {
+        title
       }
+      headings {
+        id
+        depth
+        text
+        anchor
+      }
+      previous {
+        slug
+        title
+      }
+      next {
+        slug
+        title
+      }
+      ...page_related @defer
+      ...page_resolver @defer
     }
+    ...sidebar_navigation
   }
 `;
 
-export const loader = ({ request, params, context }: LoaderFunctionArgs) =>
-  preload<pageQuery>(context, request, query, { slug: params["slug"] ?? "" });
+export const loader = async ({ request, params, context }: LoaderFunctionArgs) => {
+  const preloaded = await preload<pageQuery>(context, request, query, {
+    slug: params["slug"] ?? "",
+  });
+  if (!found(preloaded, "page")) {
+    // A null page with errors is a failed lookup (the server's fault); without, an absent page.
+    // oxlint-disable-next-line typescript/only-throw-error -- a loader answers a status this way.
+    throw failed(preloaded)
+      ? data("The page could not be loaded.", { status: 500 })
+      : data("No such page.", { status: 404 });
+  }
+  return preloaded;
+};
 
 export const clientLoader = ({ params }: ClientLoaderFunctionArgs): QueryData<pageQuery> => ({
   ref: loadQuery<pageQuery>(
@@ -45,72 +71,149 @@ export const clientLoader = ({ params }: ClientLoaderFunctionArgs): QueryData<pa
   ),
 });
 
-function ReadingTime({ page }: { readonly page: page_readingTime$key }) {
+function Related({ page }: { readonly page: page_related$key }) {
   const data = useFragment(
     graphql`
-      fragment page_readingTime on Page {
-        readingTime @catch(to: RESULT)
+      fragment page_related on Page {
+        related(first: 3) {
+          edges {
+            node {
+              id
+              slug
+              title
+              description
+            }
+          }
+        }
       }
     `,
     page,
   );
-  if (!data.readingTime.ok) {
-    return <span data-testid="reading-time-failed">Reading time unavailable</span>;
-  }
-  return <span data-testid="reading-time">{data.readingTime.value}</span>;
+  const edges = data.related?.edges ?? [];
+  return (
+    <ul className="related-pages" data-testid="related">
+      {edges.map((edge) =>
+        edge.node === null || edge.node === undefined ? null : (
+          <li key={edge.node.id}>
+            <Link to={`/docs/${edge.node.slug ?? ""}`}>{edge.node.title}</Link>
+            <p>{edge.node.description}</p>
+          </li>
+        ),
+      )}
+    </ul>
+  );
 }
 
-function SectionDetail({ section }: { readonly section: page_sectionDetail$key }) {
+function Resolver({ page }: { readonly page: page_resolver$key }) {
   const data = useFragment(
     graphql`
-      fragment page_sectionDetail on Section {
-        detail @catch(to: RESULT)
+      fragment page_resolver on Page {
+        resolver {
+          id
+          file
+          typescriptHtml
+          sdlFile
+          sdlHtml
+        }
       }
     `,
-    section,
+    page,
   );
-  if (!data.detail.ok) {
-    return <small data-testid="section-detail-failed">Detail unavailable</small>;
+  const resolver = data.resolver;
+  if (resolver === null || resolver === undefined) {
+    return null;
   }
-  return <small data-testid="section-detail">{data.detail.value}</small>;
+  return (
+    <figure className="code-sample" data-testid="resolver">
+      <div className="code-sample-pane" data-lang="ts">
+        <figcaption>{resolver.file}</figcaption>
+        <Html html={resolver.typescriptHtml ?? ""} />
+      </div>
+      <div className="code-sample-pane" data-lang="graphql">
+        <figcaption>{resolver.sdlFile}</figcaption>
+        <Html html={resolver.sdlHtml ?? ""} />
+      </div>
+    </figure>
+  );
 }
 
 function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }) {
-  const { page } = usePreloadedQuery<pageQuery>(query, queryRef);
+  const response = usePreloadedQuery<pageQuery>(query, queryRef);
+  const { page } = response;
   if (page === null || page === undefined) {
-    return <p>No such page.</p>;
+    return (
+      <DocsLayout query={response}>
+        <h1>No such page</h1>
+        <p>
+          <Link to="/docs/getting-started">Start from Getting started</Link>.
+        </p>
+      </DocsLayout>
+    );
   }
+  const headings = page.headings ?? [];
   return (
-    <article>
-      <h1 data-testid="title">{page.title}</h1>
-      <p>
-        <Suspense fallback={<span data-testid="reading-time-pending">…</span>}>
-          <ReadingTime page={page} />
+    <DocsLayout
+      query={response}
+      toc={
+        headings.length === 0 ? null : (
+          <nav className="toc" aria-label="On this page">
+            <h2 className="toc-title">On this page</h2>
+            <ul>
+              {headings.map((heading) => (
+                <li key={heading.id} className={`toc-depth-${heading.depth ?? 2}`}>
+                  <a href={`#${heading.anchor ?? ""}`}>{heading.text}</a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )
+      }
+    >
+      <article className="page">
+        <p className="page-section">{page.section?.title}</p>
+        <h1 data-testid="title">{page.title}</h1>
+        <Prose html={page.html ?? ""} />
+      </article>
+      <nav className="pager" aria-label="Previous and next">
+        {page.previous === null || page.previous === undefined ? (
+          <span />
+        ) : (
+          <Link className="pager-previous" rel="prev" to={`/docs/${page.previous.slug ?? ""}`}>
+            <small>Previous</small> {page.previous.title}
+          </Link>
+        )}
+        {page.next === null || page.next === undefined ? null : (
+          <Link className="pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
+            <small>Next</small> {page.next.title}
+          </Link>
+        )}
+      </nav>
+      <section className="panel" aria-labelledby="related-title">
+        <h2 id="related-title">Related pages</h2>
+        <Suspense fallback={<p data-testid="related-pending">Loading related pages…</p>}>
+          <Related page={page} />
         </Suspense>
-      </p>
-      <p>{page.body}</p>
-      <ol>
-        {(page.sections ?? []).map((section) => (
-          <li key={section.heading} data-testid="section">
-            <strong>{section.heading}</strong>: {section.text}{" "}
-            <Suspense fallback={<small data-testid="section-detail-pending">…</small>}>
-              <SectionDetail section={section} />
-            </Suspense>
-          </li>
-        ))}
-      </ol>
-    </article>
+      </section>
+      <section className="panel" aria-labelledby="resolver-title">
+        <h2 id="resolver-title">The resolver behind this page</h2>
+        <p>
+          This page came from <code>Query.page</code>, an Effect resolver over the content index.
+          Here is its source, and the schema Gratos generates from it.
+        </p>
+        <Suspense fallback={<p data-testid="resolver-pending">Loading the resolver…</p>}>
+          <Resolver page={page} />
+        </Suspense>
+      </section>
+    </DocsLayout>
   );
 }
 
 export default function PageRoute() {
-  const data = useLoaderData<QueryData<pageQuery>>();
-  const queryRef = usePreloaded(query, data);
+  const loaderData = useLoaderData<QueryData<pageQuery>>();
+  const queryRef = usePreloaded(query, loaderData);
   return (
-    <main>
-      <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
-        <PageView queryRef={queryRef} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
+      <PageView queryRef={queryRef} />
+    </Suspense>
   );
 }

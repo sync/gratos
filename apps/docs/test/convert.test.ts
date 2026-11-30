@@ -74,8 +74,8 @@ describe("toRelayPayloads", () => {
   it("unwraps a deferred fragment into a payload with its label and path", () => {
     const { payloads, doneAt } = convertAll(readFixtures2022().deferred);
     expect(payloads).toEqual([
-      { data: { page: { title: "Relay" } } },
-      { data: { readingTime: "1 min read" }, label: "time", path: ["page"] },
+      { data: { demoPage: { title: "Relay" } } },
+      { data: { readingTime: "1 min read" }, label: "time", path: ["demoPage"] },
     ]);
     expect(doneAt).toBe(readFixtures2022().deferred.length - 1);
   });
@@ -83,19 +83,19 @@ describe("toRelayPayloads", () => {
   it("splits streamed items into one payload per item, each with its own path", () => {
     const { payloads } = convertAll(readFixtures2022().streamed);
     expect(payloads).toEqual([
-      { data: { page: { sections: [] } } },
+      { data: { demoPage: { sections: [] } } },
       {
         data: {
           heading: "Node",
           text: "Every record has a global id, refetched through node(id:).",
         },
         label: "sections",
-        path: ["page", "sections", 0],
+        path: ["demoPage", "sections", 0],
       },
       {
         data: { heading: "Defer", text: "Slow fields arrive after the first payload." },
         label: "sections",
-        path: ["page", "sections", 1],
+        path: ["demoPage", "sections", 1],
       },
     ]);
   });
@@ -113,35 +113,35 @@ describe("toRelayPayloads", () => {
 
   it("converts @defer nested inside @stream: the detail's path goes through the item", () => {
     const { payloads } = convertAll(readFixtures2022().nested);
-    expect(payloads[0]).toEqual({ data: { page: { sections: [{ heading: "Install" }] } } });
+    expect(payloads[0]).toEqual({ data: { demoPage: { sections: [{ heading: "Install" }] } } });
     const details = payloads.filter((payload) => labelOf(payload) === "detail");
     expect(details).toEqual([
       {
-        data: { detail: "/docs/getting-started#section-1" },
+        data: { detail: "/demo/getting-started#section-1" },
         label: "detail",
-        path: ["page", "sections", 0],
+        path: ["demoPage", "sections", 0],
       },
       {
-        data: { detail: "/docs/getting-started#section-2" },
+        data: { detail: "/demo/getting-started#section-2" },
         label: "detail",
-        path: ["page", "sections", 1],
+        path: ["demoPage", "sections", 1],
       },
       {
-        data: { detail: "/docs/getting-started#section-3" },
+        data: { detail: "/demo/getting-started#section-3" },
         label: "detail",
-        path: ["page", "sections", 2],
+        path: ["demoPage", "sections", 2],
       },
     ]);
     const items = payloads.filter((payload) => labelOf(payload) === "sections");
     expect(items).toMatchObject([
-      { path: ["page", "sections", 1] },
-      { path: ["page", "sections", 2] },
+      { path: ["demoPage", "sections", 1] },
+      { path: ["demoPage", "sections", 2] },
     ]);
   });
 
   it("keeps an error in a deferred fragment on that fragment's payload", () => {
     const { payloads } = convertAll(readFixtures2022().failing);
-    expect(payloads[0]).toEqual({ data: { page: { title: "Relay" } } });
+    expect(payloads[0]).toEqual({ data: { demoPage: { title: "Relay" } } });
     const missing = payloads.find((payload) => labelOf(payload) === "missing");
     expect(missing).toMatchObject({ data: { node: null }, label: "missing", path: [] });
     expect(errorsOf(missing)?.map((error) => error.message)).toEqual([
@@ -152,7 +152,7 @@ describe("toRelayPayloads", () => {
 
   it("rebases an error in a deferred fragment onto the fragment's path", () => {
     const { payloads } = convertAll(readFixtures2022().deferredError);
-    // On the wire: path ["page"], and the error at ["page", "readingTime"]. Relay reads a
+    // On the wire: path ["demoPage"], and the error at ["demoPage", "readingTime"]. Relay reads a
     // payload's errors relative to its data, so the error is at ["readingTime"].
     expect(payloads[1]).toEqual({
       data: { readingTime: null },
@@ -164,14 +164,14 @@ describe("toRelayPayloads", () => {
         },
       ],
       label: "time",
-      path: ["page"],
+      path: ["demoPage"],
     });
   });
 
   it("rebases an error in a streamed item onto that item's path", () => {
     const { payloads } = convertAll(readFixtures2022().streamedError);
     expect(errorsOf(payloads[1])).toBeUndefined();
-    // On the wire: the item at ["page", "sections", 1], the error at [..., 1, "text"].
+    // On the wire: the item at ["demoPage", "sections", 1], the error at [..., 1, "text"].
     expect(payloads[2]).toEqual({
       data: { heading: "Defer", text: null },
       errors: [
@@ -182,7 +182,7 @@ describe("toRelayPayloads", () => {
         },
       ],
       label: "sections",
-      path: ["page", "sections", 1],
+      path: ["demoPage", "sections", 1],
     });
   });
 
@@ -232,30 +232,30 @@ describe("toRelayPayloads", () => {
     expect(part).toMatchObject({
       incremental: [
         { items: [{ heading: "Node" }] },
-        { data: null, errors: [{ path: ["page", "sections", 0, "detail"] }] },
+        { data: null, errors: [{ path: ["demoPage", "sections", 0, "detail"] }] },
       ],
     });
     const failed = toRelayPayloads(part ?? null).payloads;
     expect(failed.map(labelOf)).toEqual([
-      "pageQuery$stream$sections",
-      "pageQuery$defer$page_sectionDetail",
+      "demoQuery$stream$sections",
+      "demoQuery$defer$demo_sectionDetail",
     ]);
     expect(failed[1]).toEqual({
       data: { detail: null },
       errors: [
         { message: "Unexpected error.", locations: [{ line: 22, column: 3 }], path: ["detail"] },
       ],
-      label: "pageQuery$defer$page_sectionDetail",
-      path: ["page", "sections", 0],
+      label: "demoQuery$defer$demo_sectionDetail",
+      path: ["demoPage", "sections", 0],
     });
     expect(
-      payloads.filter((payload) => labelOf(payload) === "pageQuery$defer$page_sectionDetail"),
+      payloads.filter((payload) => labelOf(payload) === "demoQuery$defer$demo_sectionDetail"),
     ).toHaveLength(2);
     expect(failures).toEqual([
       {
-        label: "pageQuery$defer$page_sectionDetail",
-        path: ["page", "sections", 0],
-        errors: [expect.objectContaining({ path: ["page", "sections", 0, "detail"] })],
+        label: "demoQuery$defer$demo_sectionDetail",
+        path: ["demoPage", "sections", 0],
+        errors: [expect.objectContaining({ path: ["demoPage", "sections", 0, "detail"] })],
       },
     ]);
   });
@@ -266,9 +266,9 @@ describe("toRelayPayloads", () => {
       incremental: [
         {
           data: null,
-          path: ["page"],
+          path: ["demoPage"],
           label: "time",
-          errors: [{ message: "Unexpected error.", path: ["page", "readingTime"] }],
+          errors: [{ message: "Unexpected error.", path: ["demoPage", "readingTime"] }],
           extensions: { cost: 3 },
         },
       ],
@@ -279,7 +279,7 @@ describe("toRelayPayloads", () => {
         errors: [{ message: "Unexpected error.", path: ["readingTime"] }],
         extensions: { cost: 3 },
         label: "time",
-        path: ["page"],
+        path: ["demoPage"],
       },
     ]);
   });
@@ -293,8 +293,8 @@ describe("toRelayPayloads", () => {
     }
     expect(toRelayPayloads({ hasNext: false })).toEqual({ payloads: [], failures: [], done: true });
     // A single result (no incremental delivery) is complete at once.
-    expect(toRelayPayloads({ data: { page: null } })).toEqual({
-      payloads: [{ data: { page: null } }],
+    expect(toRelayPayloads({ data: { demoPage: null } })).toEqual({
+      payloads: [{ data: { demoPage: null } }],
       failures: [],
       done: true,
     });
@@ -304,7 +304,7 @@ describe("toRelayPayloads", () => {
 describe("a real Relay environment, on the 2022 format", () => {
   it("keeps the field errors of a deferred fragment and of a streamed item", async () => {
     const source = await runPageQuery(recorders.originOf("deferredError"), ACCEPT_2022);
-    const page = toGlobalId("Page", "relay");
+    const page = toGlobalId("DemoPage", "relay");
     // Relay stores each error under its field, without the path it was found by.
     expect(fieldErrorsOf(source, page)).toEqual({
       readingTime: [expect.objectContaining({ message: "Unexpected error." })],
@@ -318,19 +318,19 @@ describe("a real Relay environment, on the 2022 format", () => {
 
   it("stores no field error when nothing fails", async () => {
     const source = await runPageQuery(recorders.originOf("deferred"), ACCEPT_2022);
-    const page = toGlobalId("Page", "relay");
+    const page = toGlobalId("DemoPage", "relay");
     expect(fieldErrorsOf(source, page)).toBeUndefined();
     expect(source.get(page)?.["readingTime"]).toBe("1 min read");
   });
 
   it("keeps running past a deferred fragment that failed, and stores its error on its field", async () => {
     const source = await runPageQuery(recorders.originOf("failedDetail"), ACCEPT_2022);
-    const page = toGlobalId("Page", "relay");
+    const page = toGlobalId("DemoPage", "relay");
     expect(fieldErrorsOf(source, `client:${page}:sections:0`)).toEqual({
       detail: [expect.objectContaining({ message: "Unexpected error." })],
     });
     // The rest of the response was applied: the second section and its detail.
-    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/docs/relay#section-2");
+    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/demo/relay#section-2");
   });
 
   it("fed a recorded fragment that fails above an abstract object: the failure nulls that object, and a later sibling is stored", () => {
@@ -346,13 +346,13 @@ describe("a real Relay environment, on the 2022 format", () => {
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
     const source = fed.environment.getStore().getSource();
     // The node is null, not an object made without its __typename.
-    expect(source.get("client:root")?.['node(id:"UGFnZTpyZWxheQ")']).toBeNull();
+    expect(source.get("client:root")?.['node(id:"RGVtb1BhZ2U6cmVsYXk")']).toBeNull();
     // The component sees the failure on the node, with the path below it the error came by.
     expect(fed.read(abstract_readingTime, "client:root")).toEqual({
       node: { ok: false, errors: [{ path: ["readingTime"] }] },
     });
     expect(fed.read(abstract_body, "client:root")).toEqual({
-      page: { body: expect.stringContaining("Relay") },
+      demoPage: { body: expect.stringContaining("Relay") },
     });
   });
   it("fed a recorded stream with a null item between two objects: the later item is stored at its own index, the null's index holds no record, and the operation runs to its end", () => {
@@ -369,7 +369,7 @@ describe("a real Relay environment, on the 2022 format", () => {
     }
     fed.complete();
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
-    const page = toGlobalId("Page", "getting-started");
+    const page = toGlobalId("DemoPage", "getting-started");
     const source = fed.environment.getStore().getSource();
     expect(source.get(`client:${page}:sections:0`)?.["heading"]).toBe("Install");
     expect(source.get(`client:${page}:sections:1`)).toBeUndefined();
@@ -384,8 +384,8 @@ describe("a real Relay environment, on the 2022 format", () => {
     expect(failures).toEqual([
       {
         label: "nullItemQuery$stream$sections",
-        path: ["page", "sections", 1],
-        errors: [expect.objectContaining({ path: ["page", "sections", 1, "heading"] })],
+        path: ["demoPage", "sections", 1],
+        errors: [expect.objectContaining({ path: ["demoPage", "sections", 1, "heading"] })],
       },
     ]);
   });

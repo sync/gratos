@@ -21,14 +21,14 @@ describe("the loader's in-process query", () => {
     const tracer = recordingTracer();
     const served = await serve({ tracing: tracer.layer });
     opened.push(served);
-    const response = await fetch(`${served.origin}/docs/relay`);
+    const response = await fetch(`${served.origin}/demo/relay`);
     expect(response.status).toBe(200);
     await response.text();
 
     const documents = tracer.named("GET");
     expect(documents).toHaveLength(1);
     const document = documents[0];
-    const operation = await until(() => tracer.named("graphql pageQuery")[0]);
+    const operation = await until(() => tracer.named("graphql demoQuery")[0]);
     expect(operation.traceId).toBe(document?.traceId);
     // The operation span hangs below the document's HTTP span, and so do the resolvers.
     expect(document === undefined ? [] : tracer.descendantsOf(document)).toContain(operation);
@@ -47,21 +47,21 @@ describe("the loader's in-process query", () => {
     });
     opened.push(served);
     const client = new AbortController();
-    const pending = fetch(`${served.origin}/docs/relay`, { signal: client.signal });
+    const pending = fetch(`${served.origin}/demo/relay`, { signal: client.signal });
     // The loader's query is running: the slow resolver has started.
-    await until(() => tracer.named("resolve Page.readingTime")[0], {
+    await until(() => tracer.named("resolve DemoPage.readingTime")[0], {
       message: "the slow resolver never started",
     });
     client.abort();
     await expect(pending).rejects.toThrow();
     const ended = await until(
-      () => served.probe.ends().find((end) => end.field === "Page.readingTime"),
+      () => served.probe.ends().find((end) => end.field === "DemoPage.readingTime"),
       { message: "the slow resolver never ended" },
     );
     expect(ended.end).toBe("client");
     // So did the streamed item being resolved (graphql-js completes streamed items one by one),
     // and every resolver the query started ended the same way.
-    await until(() => served.probe.ends().find((end) => end.field === "Section.text"), {
+    await until(() => served.probe.ends().find((end) => end.field === "DemoSection.text"), {
       message: "the streamed item's resolver never ended",
     });
     expect(new Set(served.probe.ends().map((end) => end.end))).toEqual(new Set(["client"]));

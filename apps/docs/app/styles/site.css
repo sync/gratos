@@ -1,0 +1,224 @@
+/*
+ * The site's plain stylesheet, until D5's design (docs/plan.html, "Design"). What it must get
+ * right already: the code colours. Shiki highlights every block at build time with its
+ * CSS-variable theme (scripts/content.ts), so each token's colour is a var(--shiki-…), and one
+ * block serves both themes: light by default, dark under prefers-color-scheme (unless the page
+ * says data-theme="light") or data-theme="dark", the hook D5's theme control sets.
+ */
+:root {
+  color-scheme: light;
+  --page-background: #ffffff;
+  --page-text: #1d1f24;
+  --muted-text: #5b606b;
+  --rule: #e3e5ea;
+  --link: #1f5fbf;
+
+  --shiki-foreground: #24292f;
+  --shiki-background: #f6f8fa;
+  --shiki-token-constant: #0550ae;
+  --shiki-token-string: #0a3069;
+  --shiki-token-string-expression: #116329;
+  --shiki-token-comment: #6e7781;
+  --shiki-token-keyword: #cf222e;
+  --shiki-token-parameter: #953800;
+  --shiki-token-function: #8250df;
+  --shiki-token-punctuation: #24292f;
+  --shiki-token-link: #0969da;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page-background: #111318;
+    --page-text: #e6e7ea;
+    --muted-text: #a1a6b0;
+    --rule: #2a2d35;
+    --link: #79b0ff;
+
+    --shiki-foreground: #e6edf3;
+    --shiki-background: #1a1d23;
+    --shiki-token-constant: #79c0ff;
+    --shiki-token-string: #a5d6ff;
+    --shiki-token-string-expression: #7ee787;
+    --shiki-token-comment: #8b949e;
+    --shiki-token-keyword: #ff7b72;
+    --shiki-token-parameter: #ffa657;
+    --shiki-token-function: #d2a8ff;
+    --shiki-token-punctuation: #e6edf3;
+    --shiki-token-link: #58a6ff;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page-background: #111318;
+  --page-text: #e6e7ea;
+  --muted-text: #a1a6b0;
+  --rule: #2a2d35;
+  --link: #79b0ff;
+
+  --shiki-foreground: #e6edf3;
+  --shiki-background: #1a1d23;
+  --shiki-token-constant: #79c0ff;
+  --shiki-token-string: #a5d6ff;
+  --shiki-token-string-expression: #7ee787;
+  --shiki-token-comment: #8b949e;
+  --shiki-token-keyword: #ff7b72;
+  --shiki-token-parameter: #ffa657;
+  --shiki-token-function: #d2a8ff;
+  --shiki-token-punctuation: #e6edf3;
+  --shiki-token-link: #58a6ff;
+}
+
+body {
+  margin: 0;
+  background: var(--page-background);
+  color: var(--page-text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+a {
+  color: var(--link);
+}
+
+code,
+pre {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.site-header {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.site-logo {
+  font-weight: 700;
+  text-decoration: none;
+  color: inherit;
+}
+
+.site-nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.site-footer {
+  padding: 2rem 1.5rem;
+  border-top: 1px solid var(--rule);
+  color: var(--muted-text);
+  font-size: 0.85rem;
+}
+
+.license {
+  white-space: pre-wrap;
+  max-width: 80ch;
+}
+
+.docs-layout {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr) 14rem;
+  gap: 2rem;
+  padding: 1.5rem;
+}
+
+.sidebar-title,
+.toc-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  color: var(--muted-text);
+}
+
+.sidebar-pages,
+.toc ul {
+  list-style: none;
+  padding: 0;
+}
+
+.sidebar-link.active {
+  font-weight: 600;
+}
+
+.toc-depth-3 {
+  padding-left: 1rem;
+}
+
+.docs-main {
+  max-width: 50rem;
+}
+
+.prose pre.shiki {
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: 6px;
+}
+
+.code-block,
+.code-sample {
+  margin: 1.5rem 0;
+}
+
+.code-sample {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+}
+
+.code-sample pre.shiki {
+  padding: 1rem;
+  overflow-x: auto;
+  border-radius: 6px;
+}
+
+figcaption {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.75rem;
+  color: var(--muted-text);
+}
+
+.anchor {
+  color: inherit;
+  text-decoration: none;
+}
+
+.pager {
+  display: flex;
+  justify-content: space-between;
+  margin: 3rem 0 2rem;
+}
+
+.panel {
+  border-top: 1px solid var(--rule);
+  margin-top: 2rem;
+}
+
+.home {
+  padding: 2rem 1.5rem;
+  max-width: 64rem;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 1rem;
+}
+
+.home-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1.5rem;
+}
+
+.changelog {
+  list-style: none;
+  padding: 0;
+}
+
+@media (max-width: 60rem) {
+  .docs-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

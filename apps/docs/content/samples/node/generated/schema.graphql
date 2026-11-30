@@ -1,0 +1,14 @@
+"""An object with a global id."""
+interface Node {
+  id: ID!
+}
+
+type Author implements Node {
+  id: ID!
+  name: String
+}
+
+type Query {
+  """Any record, by its global id."""
+  node(id: ID!): Node
+}

@@ -3,7 +3,25 @@
   "extends": ["//"],
   "tasks": {
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "build", "gratos-server#test"]
+      "dependsOn": ["$TURBO_EXTENDS$", "build", "gratos-server#test"],
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/examples/orders/src/server.ts"]
+    },
+    "codegen": {
+      "outputs": ["$TURBO_EXTENDS$", "content/samples/*/generated/**"]
+    },
+    "content": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/packages/gratos/CHANGELOG.md",
+        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md"
+      ]
+    },
+    "content:check": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/packages/gratos/CHANGELOG.md",
+        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md"
+      ]
     }
   }
 }

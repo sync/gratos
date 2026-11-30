@@ -7,7 +7,7 @@ import { graphql } from "relay-runtime";
 
 export const nullItemQuery = graphql`
   query nullItemQuery {
-    page(slug: "getting-started") {
+    demoPage(slug: "getting-started") {
       sections @stream(initialCount: 0, label: "sections") {
         heading
         text

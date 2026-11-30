@@ -5,7 +5,7 @@
 // /graphql (test/support/serve.ts) by its id, and its multipart body read part by part.
 // - The RECORDED queries are the test's own: the server runs trusted documents only, so the test
 //   serves them as documents of its own (`recorded:<name>`, beside the app's persisted ones).
-// - The PAGE ones are the app's own pageQuery, by its persisted id, on a schema made to fail
+// - The PAGE ones are the app's own demoQuery, by its persisted id, on a schema made to fail
 //   (test/support/failing.ts), so a real Relay environment can read them.
 // - failedSibling is siblingsQuery (test/relay/siblings.ts, compiled but never persisted), by its
 //   text as a recorded query, on a schema made to fail, for a real Relay environment too; so is
@@ -23,7 +23,7 @@ import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
 import type { JsonValue } from "../../app/relay/convert.ts";
 import { ACCEPT, ACCEPT_2022, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
-import pageQuery from "../../src/generated/relay/pageQuery.graphql.ts";
+import demoQuery from "../../src/generated/relay/demoQuery.graphql.ts";
 import abstractQuery from "../../src/generated/relay-test/abstractQuery.graphql.ts";
 import nullItemQuery from "../../src/generated/relay-test/nullItemQuery.graphql.ts";
 import siblingsQuery from "../../src/generated/relay-test/siblingsQuery.graphql.ts";
@@ -57,18 +57,18 @@ export type QueryName = (typeof NAMES)[number];
 /** The test's own queries, served as trusted documents (`recorded:<name>`). */
 const QUERIES: Partial<Record<QueryName, string>> = {
   deferred: `query Deferred {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       title
       ... @defer(label: "time") { readingTime }
     }
   }`,
   streamed: `query Streamed {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       sections @stream(initialCount: 0, label: "sections") { heading text }
     }
   }`,
   nested: `query Nested {
-    page(slug: "getting-started") {
+    demoPage(slug: "getting-started") {
       sections @stream(initialCount: 1, label: "sections") {
         heading
         ... @defer(label: "detail") { detail }
@@ -76,17 +76,17 @@ const QUERIES: Partial<Record<QueryName, string>> = {
     }
   }`,
   failing: `query Failing {
-    page(slug: "relay") { title }
+    demoPage(slug: "relay") { title }
     ... @defer(label: "missing") { node(id: "bm8tc3VjaDppZA") { id } }
   }`,
   deferredError: `query DeferredError {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       title
       ... @defer(label: "time") { readingTime }
     }
   }`,
   streamedError: `query StreamedError {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       sections @stream(initialCount: 0, label: "sections") { heading text }
     }
   }`,
@@ -111,12 +111,12 @@ export const RECORDED: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(QUERIES).map(([name, query]) => [`recorded:${name}`, query]),
 );
 
-/** The body that asks for `name`: a recorded query's id, else pageQuery's, for the Relay page. */
+/** The body that asks for `name`: a recorded query's id, else demoQuery's, for the Relay page. */
 const bodyOf = (name: QueryName): string => {
   if (QUERIES[name] !== undefined) {
     return JSON.stringify({ documentId: `recorded:${name}` });
   }
-  return requestBody(getRequest(pageQuery).params, { slug: "relay" });
+  return requestBody(getRequest(demoQuery).params, { slug: "relay" });
 };
 
 /** The two incremental formats, each with the Accept that asks for it and its fixtures file. */

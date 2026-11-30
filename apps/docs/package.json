@@ -10,8 +10,10 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "codegen": "gratos --tsconfig src/schema/tsconfig.json",
-    "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json",
+    "codegen": "gratos --tsconfig src/schema/tsconfig.json && node scripts/samples.ts",
+    "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json && node scripts/samples.ts --check",
+    "content": "node scripts/content.ts",
+    "content:check": "node scripts/content.ts --check",
     "relay": "node scripts/relay-schema.ts && node scripts/persisted-documents.ts && relay-compiler --repersist && relay-compiler relay.test.config.json",
     "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate && relay-compiler --validate relay.test.config.json && node scripts/persisted-documents.ts --check"
   },
@@ -37,7 +39,10 @@
     "@types/react-dom": "catalog:",
     "babel-plugin-relay": "catalog:",
     "gratos": "workspace:*",
+    "happy-dom": "catalog:",
+    "marked": "catalog:",
     "relay-compiler": "catalog:",
+    "shiki": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

@@ -1,0 +1,12 @@
+type Query {
+  """The user who is signed in."""
+  viewer: User
+}
+
+"""A person who uses the app."""
+type User {
+  age: Int
+  """A greeting, from its name."""
+  greeting: String
+  name: String
+}

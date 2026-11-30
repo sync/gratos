@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<61f28cf063898b9c9fdc5b2339660271>>
+ * @generated SignedSource<<64692dbe34a5d8938642b08a7fd7d003>>
  * @lightSyntaxTransform
  */
 
@@ -9,20 +9,20 @@
 
 import type { ReaderFragment } from 'relay-runtime';
 import type { FragmentRefs, Result } from "relay-runtime";
-export type page_readingTime$data = {
-  readonly readingTime: Result<string, unknown>;
-  readonly " $fragmentType": "page_readingTime";
+export type demo_sectionDetail$data = {
+  readonly detail: Result<string, unknown>;
+  readonly " $fragmentType": "demo_sectionDetail";
 };
-export type page_readingTime$key = {
-  readonly " $data"?: page_readingTime$data;
-  readonly " $fragmentSpreads": FragmentRefs<"page_readingTime">;
+export type demo_sectionDetail$key = {
+  readonly " $data"?: demo_sectionDetail$data;
+  readonly " $fragmentSpreads": FragmentRefs<"demo_sectionDetail">;
 };
 
 const node: ReaderFragment = {
   "argumentDefinitions": [],
   "kind": "Fragment",
   "metadata": null,
-  "name": "page_readingTime",
+  "name": "demo_sectionDetail",
   "selections": [
     {
       "kind": "CatchField",
@@ -30,16 +30,16 @@ const node: ReaderFragment = {
         "alias": null,
         "args": null,
         "kind": "ScalarField",
-        "name": "readingTime",
+        "name": "detail",
         "storageKey": null
       },
       "to": "RESULT"
     }
   ],
-  "type": "Page",
+  "type": "DemoSection",
   "abstractKey": null
 };
 
-(node as any).hash = "ebf9d907a4928d201c29fcc515924003";
+(node as any).hash = "8703daad7ca5102d874bec7c4f42a09c";
 
 export default node;
