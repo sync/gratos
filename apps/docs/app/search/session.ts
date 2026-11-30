@@ -5,7 +5,8 @@
 // A result of a replaced search never reaches the screen, even if it arrives after the next
 // search's (a transport that delivers after its unsubscribe, a callback already queued): each
 // search has a generation, and a result counts only while its generation is the current one and
-// its query is the current query. Everything else is dropped.
+// its query is the current query, and only while it is not an earlier stage than the one shown
+// (a transport that reconnects replays the search from TITLES). Everything else is dropped.
 
 /** A search stage, in the order the server sends them. */
 export type Stage = "TITLES" | "FULL_TEXT" | "RANKED";
@@ -106,7 +107,11 @@ export const createSearchSession = (
       onChange({ query, results, status: "searching" });
       const unsubscribe = start(trimmed, {
         next: (result) => {
-          if (current() && result.query === trimmed) {
+          // A reconnecting transport replays the search from its first stage: a stage before the
+          // one on screen would step it back, so only the same stage or a later one counts.
+          const behind =
+            results !== null && STAGES.indexOf(result.stage) < STAGES.indexOf(results.stage);
+          if (current() && result.query === trimmed && !behind) {
             results = result;
             onChange({ query, results, status: "searching" });
           }

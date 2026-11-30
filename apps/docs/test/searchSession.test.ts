@@ -147,6 +147,28 @@ describe("the search session", () => {
     expect(state).toEqual({ query: "  ", results: null, status: "idle" });
   });
 
+  it("never steps back to an earlier stage: a reconnect's replayed TITLES keeps RANKED", () => {
+    const transport = fakeTransport();
+    let state: SearchState | undefined;
+    const session = createSearchSession(transport.start, (next) => {
+      state = next;
+    });
+    session.search("relay");
+    transport.deliver("relay", "TITLES");
+    transport.deliver("relay", "FULL_TEXT");
+    transport.deliver("relay", "RANKED");
+    // The connection drops and the transport subscribes again: the same search, from the start.
+    transport.deliver("relay", "TITLES");
+    expect(state?.results?.stage).toBe("RANKED");
+    transport.deliver("relay", "FULL_TEXT");
+    expect(state?.results?.stage).toBe("RANKED");
+    // The same stage again replaces it.
+    transport.deliver("relay", "RANKED");
+    expect(state?.results?.stage).toBe("RANKED");
+    transport.complete("relay");
+    expect(state).toMatchObject({ status: "done", results: { stage: "RANKED" } });
+  });
+
   it("stops its search on dispose, and ignores what comes after", () => {
     const transport = fakeTransport();
     const states: Array<SearchState> = [];
