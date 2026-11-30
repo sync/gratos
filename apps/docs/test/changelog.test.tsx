@@ -2,8 +2,8 @@
 // (app/components/changelogEntries.tsx, usePaginationFragment over @stream_connection) renders in
 // a DOM, over a real Relay environment and the app's fetch function, against the served /graphql
 // with its persisted documents. With `first: 1` and "Show more" clicked until there is no more,
-// every entry is rendered once, in order. Each changelog has one entry today, so the served index
-// adds fixture entries (three older releases of each package). The DOM is happy-dom's, set as
+// every entry is rendered once, in order. The served index's changelog is a fixed fixture (four
+// releases of each package) in place of the real one, so a release changes nothing here. The DOM is happy-dom's, set as
 // the globals React DOM reads (window and document; Node has its own navigator) and nothing else, so the server
 // side of the test keeps Node's own URL, fetch and streams.
 import { Window } from "happy-dom";
@@ -26,16 +26,30 @@ import type { Served } from "./support/serve.ts";
 
 const committed = readIndex();
 
-/** Three older releases of each package, below the real ones. */
-const FIXTURES: ReadonlyArray<ChangelogRow> = ["0.0.3", "0.0.2", "0.0.1"].flatMap((version) =>
-  ["gratos", "gratos-server"].map((name) => ({
-    package: name,
-    version,
-    html: `<p>Fixture release ${version} of ${name}.</p>`,
-  })),
+/** Four releases of each package, newest first, as scripts/content.ts orders them. */
+const FIXTURES: ReadonlyArray<ChangelogRow> = ["0.0.4", "0.0.3", "0.0.2", "0.0.1"].flatMap(
+  (version) =>
+    ["gratos", "gratos-server"].map((name) => ({
+      package: name,
+      version,
+      html: `<p>Fixture release ${version} of ${name}.</p>`,
+    })),
 );
 
-const index: ContentIndex = { ...committed, changelog: [...committed.changelog, ...FIXTURES] };
+/** The entries the page renders, in order, as `<package> <version>`. */
+const EXPECTED = [
+  "gratos 0.0.4",
+  "gratos-server 0.0.4",
+  "gratos 0.0.3",
+  "gratos-server 0.0.3",
+  "gratos 0.0.2",
+  "gratos-server 0.0.2",
+  "gratos 0.0.1",
+  "gratos-server 0.0.1",
+];
+
+// The real changelog is left out: the test pages through the fixture only.
+const index: ContentIndex = { ...committed, changelog: FIXTURES };
 
 let served: Served;
 let root: Root | undefined;
@@ -105,8 +119,7 @@ describe("the changelog, paged with usePaginationFragment and first: 1", () => {
       </RelayEnvironmentProvider>,
     );
 
-    const expected = index.changelog.map((entry) => `${entry.package} ${entry.version}`);
-    expect(expected).toHaveLength(2 + FIXTURES.length);
+    const expected = EXPECTED;
     await until(() => (rendered(container).length === 1 ? true : undefined), {
       message: "the first page never rendered",
     });
@@ -131,6 +144,6 @@ describe("the changelog, paged with usePaginationFragment and first: 1", () => {
     expect(
       requests.every((body) => body.includes('"documentId"') && !body.includes('"query"')),
     ).toBe(true);
-    expect(index.changelog.map(entryKey)).toContain("gratos@0.0.1");
+    expect(index.changelog.map(entryKey)).toEqual(EXPECTED.map((entry) => entry.replace(" ", "@")));
   });
 });
