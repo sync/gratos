@@ -392,6 +392,31 @@ describe("an executor written for one format", () => {
     expect(abortKindOf(signalOf(request)?.reason)).toBe("unsent");
   });
 
+  it("returning the other shape to a server whose logger throws still closes the result and answers the JSON 500", async () => {
+    const { schema, watched } = fixture();
+    const closes = { count: 0 };
+    const server = createServer({
+      schema,
+      // First: the first claim wins.
+      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
+      logger: {
+        warn: () => undefined,
+        error: () => {
+          throw new Error("logger failed");
+        },
+      },
+    });
+    const sent = await server.handle(
+      post({ query: "{ hello watched @stream(initialCount: 1) }" }, { accept: V02_ACCEPT }),
+    );
+    expect(sent.status).toBe(500);
+    expect(await sent.json()).toEqual({
+      errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
+    });
+    expect(closes.count).toBe(1);
+    expect(watched.returns).toBe(1);
+  });
+
   it("returning graphql 17's shape under deferSpec=20220824 is a 500 too", async () => {
     const { schema } = fixture();
     const closes = { count: 0 };

@@ -1178,9 +1178,13 @@ const serve = <Ctx>(
         // The result is closed as any unsent one, and the request fails with a 500 that is JSON
         // for every client, as a transport error is: an SSE-only one would otherwise get a 200
         // SSE error event (respond()).
-        logger.error(
-          `gratos-server: an executor returned incremental results in another format than the negotiated ${format}.`,
-        );
+        try {
+          logger.error(
+            `gratos-server: an executor returned incremental results in another format than the negotiated ${format}.`,
+          );
+        } catch {
+          // A throwing logger never skips the close, nor changes the answer.
+        }
         await closeUnsent(run, result);
         recordAnswer(run.request, 500);
         return jsonResponse(errorResult([unexpected(undefined)]), 500, run.mediaType, () => {
