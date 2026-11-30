@@ -5,12 +5,17 @@
 // - every model sample (content/samples/<name>/) compiles with the gratos CLI to the schema its
 //   page shows beside it: `gratos --check` on the sample passes (the committed schema is what the
 //   CLI writes), and the code sample the page shows (src/generated/content.json's CodeSample) is
-//   the whole sample file beside the whole schema.
+//   the whole sample file beside the whole schema;
+// - every model sample typechecks under its own strict config (`tsc --noEmit`, the repo's
+//   TypeScript 7): the CLI reports only the diagnostics it needs, so a sample can compile to its
+//   schema and still fail tsc. The counterexamples (content/counterexamples/) are wrong on purpose,
+//   and have no config.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
+import { Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { sampleNames } from "../scripts/samples.ts";
@@ -145,6 +150,41 @@ describe("the model samples", () => {
       expect(indexed?.sdl).toBe(read(sdlFile).trimEnd());
       expect(indexed?.file.startsWith(`${SAMPLES}${name}/`)).toBe(true);
       expect(indexed?.typescript).toBe(read(indexed?.file ?? "").trimEnd());
+    },
+  );
+});
+
+/** The model samples tsc skips, and why. */
+const UNTYPECHECKED = new Map([
+  [
+    "schema-merging",
+    "it imports @graphql-tools/schema, which its page installs and this app does not",
+  ],
+]);
+
+describe("the model samples' types", () => {
+  const names = sampleNames();
+
+  it("skip only samples that exist", () => {
+    expect([...UNTYPECHECKED.keys()].filter((name) => !names.includes(name))).toEqual([]);
+  });
+
+  // One tsc process per sample, a few at a time.
+  it.concurrent.each(names.filter((name) => !UNTYPECHECKED.has(name)))(
+    "%s typechecks under its own config",
+    async (name) => {
+      const output = await run(
+        join(appDir, "node_modules/.bin/tsc"),
+        ["--noEmit", "-p", join(contentDir, "samples", name, "tsconfig.json")],
+        { cwd: appDir },
+      ).then(
+        ({ stdout }) => stdout,
+        (error: unknown) =>
+          Predicate.hasProperty(error, "stdout") && typeof error.stdout === "string"
+            ? error.stdout || String(error)
+            : String(error),
+      );
+      expect(output).toBe("");
     },
   );
 });
