@@ -361,6 +361,10 @@ describe("the playground's response cap", () => {
         expect(sent.endsWith(ending)).toBe(true);
       }
     }
+    // A last chunk that completes the answer exactly at the cap is sent as it is, with no error.
+    const whole = await capped("text/event-stream; charset=utf-8", [cap - 100, 100]);
+    expect(Buffer.byteLength(whole)).toBe(cap);
+    expect(whole).not.toContain('"RESPONSE_TOO_LARGE"');
     // JSON is one chunk: the cap itself passes, one byte more is the error alone.
     expect(Buffer.byteLength(await capped("application/json", [cap]))).toBe(cap);
     const json = await capped("application/json", [cap + 1]);

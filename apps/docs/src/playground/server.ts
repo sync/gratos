@@ -188,6 +188,31 @@ export const maxResponseBytes = (limit: number): Plugin => ({
             controller.enqueue(read.value);
             return;
           }
+          // Within the reserve: hold the chunks. If the answer ends within the limit, they are
+          // sent as they are and it needs no error; if it would pass the limit, they are dropped
+          // for the last error, for which everything sent so far left room.
+          const held: Array<Uint8Array> = [];
+          let heldBytes = 0;
+          let chunk: Uint8Array | undefined = read.value;
+          while (chunk !== undefined && sent + heldBytes + chunk.byteLength <= limit) {
+            held.push(chunk);
+            heldBytes += chunk.byteLength;
+            let next;
+            try {
+              next = await reader.read();
+            } catch (error) {
+              controller.error(error);
+              return;
+            }
+            chunk = next.done ? undefined : next.value;
+          }
+          if (chunk === undefined) {
+            for (const part of held) {
+              controller.enqueue(part);
+            }
+            controller.close();
+            return;
+          }
           reader.cancel().catch(() => {});
           const last = lastChunk(contentType, limit, sent > 0);
           if (last === undefined) {
@@ -303,11 +328,16 @@ export const boundErrors = (limit: number): Plugin => {
               return;
             }
             text += decoder.decode();
+            // SSE lines end at CR or LF only: JSON may hold U+2028 and U+2029 as they are.
             const bounded = events
-              ? text.replaceAll(
-                  /^data: (.+)$/gm,
-                  (_line, json: string) => `data: ${boundAnswer(json, limit)}`,
-                )
+              ? text
+                  .split(/(\r\n|\r|\n)/)
+                  .map((line) =>
+                    line.startsWith("data: ")
+                      ? `data: ${boundAnswer(line.slice("data: ".length), limit)}`
+                      : line,
+                  )
+                  .join("")
               : boundAnswer(text, limit);
             controller.enqueue(encoder.encode(bounded));
             controller.close();

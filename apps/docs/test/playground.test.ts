@@ -286,6 +286,27 @@ describe("the playground's limits", () => {
     expect(served.reported).toEqual([]);
   });
 
+  it("bounds an SSE answer's error whose JSON holds U+2028 or U+2029", async () => {
+    const plugin = boundErrors(PLAYGROUND_LIMITS.maxMessageLength);
+    for (const separator of ["\u2028", "\u2029"]) {
+      const answer = JSON.stringify({ errors: [{ message: `${separator}${"x".repeat(1000)}` }] });
+      const body = `event: next\ndata: ${answer}\n\nevent: complete\ndata:\n\n`;
+      const response = new Response(body, {
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+      const replaced = await plugin.onResponse?.(response, new Request("http://docs.test/"), {});
+      const text = await (replaced ?? response).text();
+      const data = text.split("\n").find((line) => line.startsWith("data: {")) ?? "";
+      const parsed: unknown = JSON.parse(data.slice("data: ".length));
+      if (!isErrorBody(parsed)) {
+        throw new Error(`not a GraphQL body: ${data}`);
+      }
+      const [error] = parsed.errors ?? [];
+      expect(Array.from(error?.message ?? "")).toHaveLength(PLAYGROUND_LIMITS.maxMessageLength + 1);
+      expect(text.endsWith("event: complete\ndata:\n\n")).toBe(true);
+    }
+  });
+
   it("keeps a bounded error's path, locations and code", () => {
     const plugin = boundErrors(PLAYGROUND_LIMITS.maxMessageLength);
     const error = new GraphQLError("x".repeat(1000), {
