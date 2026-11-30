@@ -12,7 +12,7 @@
 
 FROM debian:bookworm-slim AS node
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+  && apt-get install -y --no-install-recommends ca-certificates curl libatomic1 xz-utils \
   && rm -rf /var/lib/apt/lists/*
 COPY .node-version /tmp/.node-version
 RUN set -eux; \
