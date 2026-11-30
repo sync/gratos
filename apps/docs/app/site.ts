@@ -16,3 +16,10 @@ export const markdownHref = (slug: string): string => `/docs/${slug}.md`;
 /** A page's file on main, opened in GitHub's editor. */
 export const editHref = (slug: string): string =>
   `${GITHUB}/edit/main/apps/docs/content/${slug}.md`;
+
+/**
+ * A text's first sentence: up to its first `.`, `!` or `?` followed by a space (or the end), so a
+ * card's description never ends mid-sentence. A text with no such end is returned whole.
+ */
+export const firstSentence = (text: string): string =>
+  /^.*?[.!?](?=\s|$)/s.exec(text.trim())?.[0] ?? text.trim();

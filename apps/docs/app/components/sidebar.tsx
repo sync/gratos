@@ -3,7 +3,7 @@
 // route's one preloaded response (the SSR contract) and needs no request of its own.
 //
 // Each section is a collapsible group (<details>), open when it holds the current page (the reader
-// may open or close any). The sidebar scrolls on its own, in the desktop column and in the drawer,
+// may open or close any). A group's first page with the group's own title is its "Overview". The sidebar scrolls on its own, in the desktop column and in the drawer,
 // and the current page's link is scrolled into view within it: on a navigation, and when the
 // drawer opens.
 import { useEffect, useRef } from "react";
@@ -65,10 +65,10 @@ export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
           <details key={section.id} className="sidebar-section sidebar-group" open={current}>
             <summary className="sidebar-title">{section.title}</summary>
             <ul className="sidebar-pages">
-              {pages.map((page) => (
+              {pages.map((page, index) => (
                 <li key={page.id}>
                   <NavLink to={`/docs/${page.slug ?? ""}`} className="sidebar-link">
-                    {page.title}
+                    {index === 0 && page.title === section.title ? "Overview" : page.title}
                   </NavLink>
                 </li>
               ))}

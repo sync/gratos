@@ -75,6 +75,39 @@ describe("every page in the sidebar", () => {
     ]);
   });
 
+  it("describes the next page by its first sentence, never cut mid-sentence", async () => {
+    // CLI's first paragraph has two sentences: the card shows the first, whole.
+    const { html } = await documentOf("/docs/getting-started");
+    const next = /<a[^>]*class="pager-card pager-next"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1];
+    const description = /<span class="pager-description">([\s\S]*?)<\/span>/.exec(next ?? "")?.[1];
+    expect(decode(description ?? "")).toBe(
+      "Gratos' interface is a command-line tool, gratos, that extracts your project's GraphQL schema.",
+    );
+  });
+
+  it("labels a group's first page \"Overview\" when it has the group's title", async () => {
+    const { html } = await documentOf("/docs/docblock-tags");
+    const sidebar = /<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+    const labels = new Map(
+      [...sidebar.matchAll(/<a\b[^>]*?\bhref="\/docs\/([^"]*)"[^>]*>([^<]*)<\/a>/g)].map(
+        (match) => [match[1] ?? "", decode(match[2] ?? "")],
+      ),
+    );
+    const echoing = index.sections.filter((section) => {
+      const first = index.pages.find((page) => page.slug === section.pages[0]);
+      return first?.title === section.title;
+    });
+    // Getting started and Docblock tags, at least.
+    expect(echoing.length).toBeGreaterThanOrEqual(2);
+    for (const section of echoing) {
+      expect(labels.get(section.pages[0] ?? "")).toBe("Overview");
+    }
+    // The page keeps its own title.
+    expect(/<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1]).toBe("Docblock tags");
+    // Any other page keeps its title in the sidebar.
+    expect(labels.get("types")).toBe("Types");
+  });
+
   it.each(SITE)("%s renders through SSR, completely", async (path) => {
     const { status, html } = await documentOf(path);
     expect(status).toBe(200);

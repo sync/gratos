@@ -5,7 +5,8 @@
 //
 // Above the body: the page's section (unless it is the title), its title, "Copy page as Markdown"
 // (the page's source, served at /docs/<slug>.md), "Edit on GitHub", and, below the wide breakpoint,
-// "On this page". Below it: the previous and next pages, as cards with their descriptions.
+// "On this page". Below it: the previous and next pages, as cards with their descriptions' first
+// sentences.
 import { Suspense } from "react";
 import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
@@ -20,7 +21,7 @@ import { Toc, TocDetails } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
-import { editHref, markdownHref } from "../site.ts";
+import { editHref, firstSentence, markdownHref } from "../site.ts";
 
 const query = graphql`
   query pageQuery($slug: String!) {
@@ -210,14 +211,16 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           >
             <span className="pager-label">Previous</span>
             <span className="pager-title">{page.previous.title}</span>
-            <span className="pager-description">{page.previous.description}</span>
+            <span className="pager-description">
+              {firstSentence(page.previous.description ?? "")}
+            </span>
           </Link>
         )}
         {page.next === null || page.next === undefined ? null : (
           <Link className="pager-card pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
             <span className="pager-label">Next</span>
             <span className="pager-title">{page.next.title}</span>
-            <span className="pager-description">{page.next.description}</span>
+            <span className="pager-description">{firstSentence(page.next.description ?? "")}</span>
           </Link>
         )}
       </nav>
