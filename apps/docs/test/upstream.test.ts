@@ -100,7 +100,7 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
   },
   {
     pattern:
-      /Gratos is \[Grats\]\(https:\/\/grats\.capt\.dev\) \(its last TypeScript release, v0\.0\.36\)|If you know Grats|\[Coming from Grats\]\(\/docs\/differences\)|as in Grats/g,
+      /Gratos is \[Grats\]\(https:\/\/grats\.capt\.dev\) \(its last TypeScript release, v0\.0\.36\)|If you know Grats|as in Grats/g,
     why: "quoted history: what Gratos is a port of",
   },
 ];

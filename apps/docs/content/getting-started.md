@@ -2,7 +2,7 @@
 
 Gratos builds a GraphQL schema from the TypeScript you already write: you mark classes, types and functions with docblock tags, and the `gratos` CLI writes the schema. Resolvers may return an `Effect.Effect` or, for a subscription, a `Stream.Stream`, and `gratos-server` serves the schema over HTTP, with `@defer`, `@stream` and subscriptions.
 
-Gratos is [Grats](https://grats.capt.dev) (its last TypeScript release, v0.0.36) on TypeScript 7's compiler API, taught to read Effect. If you know Grats, you know most of Gratos: [Coming from Grats](/docs/differences) lists what changed.
+Gratos is [Grats](https://grats.capt.dev) (its last TypeScript release, v0.0.36) on TypeScript 7's compiler API, taught to read Effect. If you know Grats, you know most of Gratos: the docblock tags, the type rules and the schema it generates are the same, and the [CLI](/docs/cli) page says what the command left out.
 
 ## Install
 
