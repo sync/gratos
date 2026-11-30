@@ -1,0 +1,126 @@
+// Every page in the sidebar renders through SSR (docs/plan.html D3, "Done when"), through the
+// production server build: the home page, every docs page the sidebar lists, and the changelog.
+// Each one's HTML is complete (no Suspense fallback is left in it), and the test follows every
+// internal link of every page: each target renders, and each #anchor is an element id there.
+// The footer carries Grats' MIT notice, word for word (packages/gratos/LICENSE).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { readIndex } from "../src/services/Content.ts";
+import { serve } from "./support/serve.ts";
+import type { Served } from "./support/serve.ts";
+
+const repoRoot = join(import.meta.dirname, "..", "..", "..");
+
+let served: Served;
+
+beforeAll(async () => {
+  served = await serve();
+});
+
+afterAll(async () => {
+  await served.close();
+});
+
+const ENTITIES = new Map([
+  ["&amp;", "&"],
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&#x27;", "'"],
+  ["&#39;", "'"],
+]);
+
+const decode = (text: string): string =>
+  text.replaceAll(/&(?:amp|lt|gt|quot|#x27|#39);/g, (entity) => ENTITIES.get(entity) ?? entity);
+
+/** Each path's response, fetched once. */
+const documents = new Map<string, Promise<{ status: number; html: string }>>();
+const documentOf = (path: string) => {
+  let pending = documents.get(path);
+  if (pending === undefined) {
+    pending = fetch(`${served.origin}${path}`).then(async (response) => ({
+      status: response.status,
+      html: await response.text(),
+    }));
+    documents.set(path, pending);
+  }
+  return pending;
+};
+
+/** The href of every link (`<a>`) of a document. */
+const linksOf = (html: string): Array<string> =>
+  [...html.matchAll(/<a\b[^>]*?\bhref="([^"]*)"/g)].map((match) => decode(match[1] ?? ""));
+
+/** The ids of a document's elements. */
+const idsOf = (html: string): Set<string> =>
+  new Set([...html.matchAll(/\bid="([^"]*)"/g)].map((match) => decode(match[1] ?? "")));
+
+const index = readIndex();
+const docsPaths = index.pages.map((page) => `/docs/${page.slug}`);
+const SITE = ["/", ...docsPaths, "/changelog"];
+
+describe("every page in the sidebar", () => {
+  it("is every page of the index, then the changelog", async () => {
+    const { html } = await documentOf(docsPaths[0] ?? "/");
+    const sidebar = /<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+    expect(linksOf(sidebar)).toEqual([
+      ...index.sections.flatMap((section) => section.pages.map((slug) => `/docs/${slug}`)),
+      "/changelog",
+    ]);
+  });
+
+  it.each(SITE)("%s renders through SSR, completely", async (path) => {
+    const { status, html } = await documentOf(path);
+    expect(status).toBe(200);
+    expect(html).toMatch(/<h1[^>]*>[^<]+<\/h1>/);
+    // Every deferred and streamed part is in: no Suspense fallback was left in the HTML.
+    expect(html).not.toContain("-pending");
+    if (path.startsWith("/docs/")) {
+      expect(html).toContain('data-testid="related"');
+      expect(html).toContain('data-testid="resolver"');
+    }
+  });
+
+  it("links only to pages that render, and to anchors they have", async () => {
+    const broken: Array<string> = [];
+    for (const path of SITE) {
+      const { html } = await documentOf(path);
+      for (const href of linksOf(html)) {
+        if (!href.startsWith("/") && !href.startsWith("#")) {
+          continue;
+        }
+        if (href.startsWith("//")) {
+          continue;
+        }
+        const [target = "", anchor] = href.startsWith("#")
+          ? [path, href.slice(1)]
+          : href.split("#");
+        const linked = await documentOf(target);
+        if (linked.status !== 200) {
+          broken.push(`${path} → ${href} (${linked.status})`);
+        } else if (anchor !== undefined && anchor !== "" && !idsOf(linked.html).has(anchor)) {
+          broken.push(`${path} → ${href} (no #${anchor})`);
+        }
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  it("answers a 404 for a docs page that does not exist", async () => {
+    const response = await fetch(`${served.origin}/docs/no-such-page`);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toContain("Not found");
+  });
+
+  it("carries Grats' MIT notice in the footer, word for word", async () => {
+    const license = readFileSync(join(repoRoot, "packages/gratos/LICENSE"), "utf8");
+    for (const path of SITE) {
+      const { html } = await documentOf(path);
+      const footer = /<pre class="license"[^>]*>([\s\S]*?)<\/pre>/.exec(html)?.[1];
+      expect(decode(footer ?? "")).toBe(license);
+    }
+  });
+});

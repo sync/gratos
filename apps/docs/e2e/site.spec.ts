@@ -1,4 +1,5 @@
-// The browser half of D0's "Done when" (docs/plan.html), against the production container:
+// The browser half of D0's "Done when" (docs/plan.html), against the production container, on
+// the incremental-delivery demo (/demo/:slug, D0's page until D3):
 // hydration fetches nothing and warns about nothing; a client navigation makes one /graphql
 // request, which renders completely, and whose deferred and streamed parts each render after the
 // one before (the response is held back and let through one part at a time); the subscription's
@@ -261,7 +262,7 @@ const gateGraphql = async (page: Page): Promise<Gate> => {
 test("hydration makes no /graphql request and logs no hydration warning", async ({ page }) => {
   const requests = graphqlRequests(page);
   const messages = consoleMessages(page);
-  await page.goto("/docs/relay");
+  await page.goto("/demo/relay");
   await hydrated(page);
   // Hydrated with the deferred and streamed parts in place, from the server's payloads.
   await expect(page.getByTestId("title")).toHaveText("Relay");
@@ -280,7 +281,7 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   await page.goto("/");
   await hydrated(page);
   const requests = graphqlRequests(page);
-  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await page.getByRole("link", { name: "Demo" }).first().click();
   await expect(page.getByTestId("title")).toHaveText("Getting started");
   await expect(page.getByTestId("reading-time")).toHaveText("1 min read");
   await expect(page.getByTestId("section")).toHaveCount(3);
@@ -302,7 +303,7 @@ test("a client navigation renders each deferred and streamed part after the one 
   await hydrated(page);
   const gate = await gateGraphql(page);
   try {
-    await page.getByRole("link", { name: "Getting started" }).first().click();
+    await page.getByRole("link", { name: "Demo" }).first().click();
     // Nothing of the page renders before its initial payload is released.
     await expect(page.getByTestId("page-pending")).toBeVisible();
     await expect(page.getByTestId("title")).toHaveCount(0);
@@ -352,8 +353,8 @@ test("the subscription's events render; leaving the route closes the SSE connect
   expect(await requests[0]?.headerValue("accept")).toBe("text/event-stream");
 
   // Leave the route: the subscription is disposed, its request aborted.
-  await page.getByRole("link", { name: "Home" }).first().click();
-  await expect(page.getByRole("heading", { name: "Gratos" })).toBeVisible();
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Gratos", exact: true })).toBeVisible();
   await expect.poll(() => failed.length).toBe(1);
   // The server saw the client leave: the subscription's Stream was interrupted, long before its
   // 20 ticks were over.
@@ -379,5 +380,114 @@ test("new subscription inputs start from no ticks, not the previous subscription
   await expect(page).toHaveURL(/\/live$/);
   await expect(page.getByTestId("ticks-done")).toHaveCount(0, { timeout: 2000 });
   await expect(page.getByTestId("tick").first()).toHaveText("Tick 1");
-  await page.getByRole("link", { name: "Home" }).first().click();
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+});
+
+// The docs' own pages (docs/plan.html D3).
+
+test("a docs page hydrates with its deferred panels in place, and fetches nothing", async ({
+  page,
+}) => {
+  const requests = graphqlRequests(page);
+  const messages = consoleMessages(page);
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await expect(page.getByTestId("title")).toHaveText("Relay");
+  await expect(page.getByTestId("related").getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByTestId("resolver")).toContainText("export function page(slug: string)");
+  await page.waitForTimeout(500);
+  expect(requests.map((request) => request.url())).toEqual([]);
+  expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
+});
+
+test("a client navigation to a docs page renders the page first, then its deferred panels", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await hydrated(page);
+  const gate = await gateGraphql(page);
+  try {
+    await page.getByRole("link", { name: "Get started" }).click();
+    // The initial payload: the page, its headings and the sidebar; both panels still pending.
+    expect(await gate.next()).toMatchObject({ pending: [{}, {}] });
+    await expect(page.getByTestId("title")).toHaveText("Getting started");
+    await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
+    await expect(page.getByTestId("related-pending")).toBeVisible();
+    await expect(page.getByTestId("resolver-pending")).toBeVisible();
+    // The rest: each panel replaces its fallback as its part arrives.
+    while ((await gate.next()) !== undefined) {
+      // Let each part through; the page is checked once the response is over.
+    }
+    await expect(page.getByTestId("related")).toBeVisible();
+    await expect(page.getByTestId("resolver")).toBeVisible();
+    await expect(page.getByTestId("related-pending")).toHaveCount(0);
+    await expect(page.getByTestId("resolver-pending")).toHaveCount(0);
+    expect(gate.requests()).toBe(1);
+  } finally {
+    await gate.close();
+  }
+});
+
+test("the changelog streams its entries on a client navigation", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const requests = graphqlRequests(page);
+  await page
+    .getByRole("navigation", { name: "Documentation" })
+    .getByRole("link", {
+      name: "Changelog",
+    })
+    .click();
+  await expect(page.getByTestId("title")).toHaveText("Changelog");
+  await expect(page.getByTestId("changelog-entry").first()).toContainText("gratos");
+  expect(requests).toHaveLength(1);
+  expect(requests.every(sendsDocumentId)).toBe(true);
+  const response = await requests[0]?.response();
+  expect(response?.headers()["content-type"]).toBe(
+    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+  );
+});
+
+/** The colour a token of `variable` has, and that variable's colour, both as computed. */
+const tokenColours = (page: Page, variable: string) =>
+  page
+    .locator(`pre.shiki span[style*="var(${variable})"]`)
+    .first()
+    .evaluate((token, name) => {
+      const probe = document.createElement("span");
+      probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name);
+      document.body.append(probe);
+      const expected = getComputedStyle(probe).color;
+      probe.remove();
+      return { actual: getComputedStyle(token).color, expected, html: token.outerHTML };
+    }, variable);
+
+test("a highlighted block renders in light and dark from the same HTML", async ({ page }) => {
+  const variables = [
+    "--shiki-token-keyword",
+    "--shiki-token-string-expression",
+    "--shiki-token-comment",
+    "--shiki-token-function",
+  ];
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/docs/getting-started");
+  const light = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
+  await page.emulateMedia({ colorScheme: "dark" });
+  const dark = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
+  for (const [index, variable] of variables.entries()) {
+    const [inLight, inDark] = [light[index], dark[index]];
+    // One block: the same token, the same HTML, in both themes.
+    expect(inDark?.html, variable).toBe(inLight?.html);
+    // Its colour is its theme's variable, and the two themes' colours differ.
+    expect(inLight?.actual, variable).toBe(inLight?.expected);
+    expect(inDark?.actual, variable).toBe(inDark?.expected);
+    expect(inDark?.actual, variable).not.toBe(inLight?.actual);
+  }
+  // The page sets the theme with data-theme too (D5's control): dark wins over a light system.
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => {
+    document.documentElement.dataset["theme"] = "dark";
+  });
+  const forced = await tokenColours(page, "--shiki-token-keyword");
+  expect(forced.actual).toBe(dark[0]?.actual);
 });
