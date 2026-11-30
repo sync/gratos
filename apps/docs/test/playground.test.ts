@@ -6,6 +6,7 @@
 //   QUERIES_ONLY), for a JSON client and an SSE-only one; a query over the depth, token or body
 //   limit gets its documented error;
 // - a query that asks for more than 50 items gets 50;
+// - an invalid cursor or id is echoed at most 64 characters long, and not reported;
 // - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
 // - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
@@ -30,6 +31,7 @@ import { playgroundProblems } from "../src/playground/rules.ts";
 import { makeLimiter } from "../src/playground/server.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { readIndex } from "../src/services/Content.ts";
+import { echoed } from "../src/services/errors.ts";
 import { selectionDepth } from "gratos-server";
 import { heldSchema } from "./support/held.ts";
 import { serve, until } from "./support/serve.ts";
@@ -207,6 +209,32 @@ describe("the playground's limits", () => {
     }
   });
 
+  it("answers a 30 KiB cursor or id with a short message, and reports nothing", async () => {
+    const served = await open();
+    const long = "x".repeat(30 * 1024);
+    const echoed = `${"x".repeat(64)}…`;
+    for (const [query, code, message] of [
+      [
+        `query Long($value: String!) { a: pages(after: $value) { edges { cursor } } b: pages(after: $value) { edges { cursor } } }`,
+        "BAD_USER_INPUT",
+        `${echoed} is not a cursor of this list.`,
+      ],
+      [
+        `query Long($value: ID!) { a: node(id: $value) { id } b: node(id: $value) { id } }`,
+        "NOT_FOUND",
+        `No record has the id ${echoed}`,
+      ],
+    ] as const) {
+      const response = await post(served, { query, variables: { value: long } });
+      expect(response.status).toBe(200);
+      const body = await jsonOf(response);
+      expect(codesOf(body)).toEqual([code, code]);
+      expect(body.errors?.map((error) => error.message)).toEqual([message, message]);
+    }
+    // Expected input errors: the error logger hears nothing of them.
+    expect(served.reported).toEqual([]);
+  });
+
   it("leaves /graphql as it was: a text query is refused (PERSISTED_DOCUMENT_REQUIRED)", async () => {
     const served = await open();
     const response = await post(
@@ -250,6 +278,16 @@ describe("the depth limit", () => {
       'Cannot query field "viewer" on type "Query".',
     ]);
     expect(playgroundProblems(schema, `{ ${"__typename ".repeat(1000)}}`)).toHaveLength(1);
+  });
+});
+
+describe("echoed", () => {
+  it("keeps a value of 64 characters, and cuts a longer one at 64 code points", () => {
+    expect(echoed("x".repeat(64))).toBe("x".repeat(64));
+    expect(echoed("x".repeat(65))).toBe(`${"x".repeat(64)}…`);
+    // 64 emoji are 128 code units, and stay whole; one more is cut, never inside a pair.
+    expect(echoed("😀".repeat(64))).toBe("😀".repeat(64));
+    expect(echoed("😀".repeat(65))).toBe(`${"😀".repeat(64)}…`);
   });
 });
 

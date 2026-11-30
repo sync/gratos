@@ -17,7 +17,7 @@ import { Effect, Match } from "effect";
 import type { Context } from "effect";
 import type { GraphQLError, GraphQLSchema } from "graphql";
 
-import { isAppError } from "./services/errors.ts";
+import { echoed, isAppError } from "./services/errors.ts";
 import type { AppError } from "./services/errors.ts";
 import type { Content } from "./services/Content.ts";
 import type { Probe } from "./services/Probe.ts";
@@ -29,15 +29,37 @@ import type { SearchGate, SearchIndex } from "./services/SearchIndex.ts";
  */
 export type Services = Content | Probe | SearchIndex | SearchGate;
 
-/** One error union, mapped with Match: a new tag fails this type check until it is mapped. */
-export const failure = Match.type<AppError>().pipe(
+/**
+ * One error union, mapped with Match: a new tag fails this type check until it is mapped. A
+ * caller's value is repeated at most ECHO_LIMIT characters long (`echoed`).
+ */
+const mapFailure = Match.type<AppError>().pipe(
   Match.tagsExhaustive({
-    InvalidId: (error) => gqlError(`No record has the id ${error.id}`, 404, { code: "NOT_FOUND" }),
+    InvalidId: (error) =>
+      gqlError(`No record has the id ${echoed(error.id)}`, 404, { code: "NOT_FOUND" }),
     InvalidPage: (error) => gqlError(error.reason, 400, { code: "BAD_USER_INPUT" }),
     MissingRecord: (error) =>
-      gqlError(`The content index has no ${error.what}`, 500, { code: "INTERNAL" }),
+      gqlError(`The content index has no ${echoed(error.what)}`, 500, { code: "INTERNAL" }),
   }),
 );
+
+/** The errors `failure` made: the app's typed failures, as the client gets them. */
+const mapped = new WeakSet<object>();
+
+/** The GraphQL error a typed failure becomes (effectSchema's `failure`). */
+export const failure = (error: AppError): GraphQLError => {
+  const mappedError = mapFailure(error);
+  mapped.add(mappedError);
+  return mappedError;
+};
+
+/**
+ * Whether `error`, as reportErrors() sees it (graphql-js wraps a resolver's error with its path,
+ * as its originalError), is one of the app's typed failures, which `failure` mapped: an expected
+ * answer to a caller's input, not a defect.
+ */
+export const isTypedFailure = (error: GraphQLError): boolean =>
+  mapped.has(error) || (error.originalError !== undefined && mapped.has(error.originalError));
 
 export interface ServerOptions {
   /**

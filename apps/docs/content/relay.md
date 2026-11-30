@@ -235,7 +235,7 @@ export const connectionOf = <A, T>(
     if (after !== null && after !== undefined) {
       const offset = offsetOf(after);
       if (offset === undefined || offset >= items.length) {
-        return yield* new InvalidPage({ reason: `${after} is not a cursor of this list.` });
+        return yield* new InvalidPage({ reason: `${echoed(after)} is not a cursor of this list.` });
       }
       start = offset + 1;
     }

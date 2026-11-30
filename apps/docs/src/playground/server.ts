@@ -37,7 +37,9 @@
 //   them, and ends it before the chunk that passes PLAYGROUND_LIMITS.maxResponseBytes, with a last
 //   error (RESPONSE_TOO_LARGE): a multipart part or an SSE event, or, for JSON (one chunk, so
 //   nothing has been sent yet), the error as the whole answer.
-// - maskErrors(), with reportErrors() before it, as /graphql has.
+// - maskErrors(), with reportErrors() before it, as /graphql has; reportErrors() skips the app's
+//   typed failures (an invalid id or cursor: answers to the caller's input, not defects), and
+//   every message repeats a caller's value at most 64 characters long (src/services/errors.ts).
 //
 // Every connection holds at most 50 items, on every route, in the resolvers
 // (src/schema/Connection.ts, MAX_PAGE_SIZE). The limits are src/playground/limits.ts, and the
@@ -58,7 +60,7 @@ import type { Context, Scope } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { GraphQLError, GraphQLSchema } from "graphql";
 
-import { failure } from "../graphql.ts";
+import { failure, isTypedFailure } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
 import { isAppError } from "../services/errors.ts";
 import { operationCost } from "./cost.ts";
@@ -214,8 +216,12 @@ export const makePlaygroundServer = (
       maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),
       effect({ context: services }),
+      // A typed failure (an invalid id or cursor, InvalidPage, MissingRecord) answers a caller's
+      // input: the client gets it, and the error logger does not.
       reportErrors((error) => {
-        report(error);
+        if (!isTypedFailure(error)) {
+          report(error);
+        }
       }),
       maskErrors(),
       maxResponseBytes(options.maxResponseBytes ?? PLAYGROUND_LIMITS.maxResponseBytes),

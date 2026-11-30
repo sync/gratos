@@ -19,15 +19,16 @@ Its options:
 - **`onTimeout`**: the error a guard's timeout becomes (default `gqlError("Request timeout", 504, { code: "REQUEST_TIMEOUT" })`).
 - **`onDefect`**: receives the defect of a cause that also holds a typed failure.
 
-The mapper of this site, with `gqlError(message, status, extensions)` from `gratos-server`:
+The mapper of this site, with `gqlError(message, status, extensions)` from `gratos-server`. It repeats a caller's id at most 64 characters long, and its `failure` wrapper remembers each error it makes, so the playground's error logger can skip them:
 
 ```ts file=apps/docs/src/graphql.ts
-export const failure = Match.type<AppError>().pipe(
+const mapFailure = Match.type<AppError>().pipe(
   Match.tagsExhaustive({
-    InvalidId: (error) => gqlError(`No record has the id ${error.id}`, 404, { code: "NOT_FOUND" }),
+    InvalidId: (error) =>
+      gqlError(`No record has the id ${echoed(error.id)}`, 404, { code: "NOT_FOUND" }),
     InvalidPage: (error) => gqlError(error.reason, 400, { code: "BAD_USER_INPUT" }),
     MissingRecord: (error) =>
-      gqlError(`The content index has no ${error.what}`, 500, { code: "INTERNAL" }),
+      gqlError(`The content index has no ${echoed(error.what)}`, 500, { code: "INTERNAL" }),
   }),
 );
 ```

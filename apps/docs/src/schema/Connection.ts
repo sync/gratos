@@ -8,7 +8,7 @@ import type { Int } from "gratos";
 import { Effect } from "effect";
 
 import { MAX_PAGE_SIZE } from "../playground/limits.ts";
-import { InvalidPage } from "../services/errors.ts";
+import { echoed, InvalidPage } from "../services/errors.ts";
 
 export { MAX_PAGE_SIZE };
 
@@ -89,7 +89,7 @@ export const connectionOf = <A, T>(
     if (after !== null && after !== undefined) {
       const offset = offsetOf(after);
       if (offset === undefined || offset >= items.length) {
-        return yield* new InvalidPage({ reason: `${after} is not a cursor of this list.` });
+        return yield* new InvalidPage({ reason: `${echoed(after)} is not a cursor of this list.` });
       }
       start = offset + 1;
     }
