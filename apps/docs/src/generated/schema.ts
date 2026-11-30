@@ -111,7 +111,7 @@ export function getSchema(): GraphQLSchema {
     });
     const ChangelogEntryConnectionType: GraphQLObjectType = new GraphQLObjectType({
         name: "ChangelogEntryConnection",
-        description: "A page of a list, in the shape of Relay's connection spec.",
+        description: "A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`\nabove 50, or no `first`, gets 50.",
         fields() {
             return {
                 edges: {
@@ -385,7 +385,7 @@ export function getSchema(): GraphQLSchema {
     });
     const PageConnectionType: GraphQLObjectType = new GraphQLObjectType({
         name: "PageConnection",
-        description: "A page of a list, in the shape of Relay's connection spec.",
+        description: "A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`\nabove 50, or no `first`, gets 50.",
         fields() {
             return {
                 edges: {

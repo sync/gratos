@@ -1,13 +1,19 @@
 // Relay's connection spec, written by hand in Gratos: a generic Connection<T> and Edge<T>, which
 // Gratos materializes once per node type (Connection<Page> is PageConnection), and the one
 // function every list field pages through. A cursor is the item's offset in the list, so it is
-// stable as long as the list is: the content index only changes with a deploy.
+// stable as long as the list is: the content index only changes with a deploy. A page holds at
+// most MAX_PAGE_SIZE items, on every route (docs/plan.html D7): `first` above it, or no `first`,
+// gets that many.
 import type { Int } from "gratos";
 import { Effect } from "effect";
 
 import { InvalidPage } from "../services/errors.ts";
 
-/** A page of a list, in the shape of Relay's connection spec. @gqlType */
+/**
+ * A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`
+ * above 50, or no `first`, gets 50.
+ * @gqlType
+ */
 export type Connection<T> = {
   /** @gqlField */
   readonly edges: ReadonlyArray<Edge<T>>;
@@ -44,6 +50,9 @@ export type PageInfo = {
   readonly hasPreviousPage: boolean;
 };
 
+/** The most items a page holds: a larger `first` is clamped to it. */
+export const MAX_PAGE_SIZE = 50;
+
 const PREFIX = "offset:";
 
 const cursorOf = (offset: number): string =>
@@ -63,7 +72,8 @@ const offsetOf = (cursor: string): number | undefined => {
 
 /**
  * The page of `items` that `first` and `after` ask for, each item made into a node by `toNode`:
- * the `first` items after the one `after` points at (every one when `first` is absent).
+ * the `first` items after the one `after` points at, at most MAX_PAGE_SIZE (that many when
+ * `first` is absent).
  */
 export const connectionOf = <A, T>(
   items: ReadonlyArray<A>,
@@ -83,7 +93,9 @@ export const connectionOf = <A, T>(
       }
       start = offset + 1;
     }
-    const end = first === null || first === undefined ? items.length : start + first;
+    const count =
+      first === null || first === undefined ? MAX_PAGE_SIZE : Math.min(first, MAX_PAGE_SIZE);
+    const end = start + count;
     const edges = items
       .slice(start, end)
       .map((item, index) => ({ node: toNode(item), cursor: cursorOf(start + index) }));

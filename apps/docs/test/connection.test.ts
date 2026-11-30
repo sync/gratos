@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { books } from "../content/samples/connection/books.ts";
-import { connectionOf } from "../src/schema/Connection.ts";
+import { connectionOf, MAX_PAGE_SIZE } from "../src/schema/Connection.ts";
 
 const page = (after: string | undefined) =>
   Effect.runSync(connectionOf(["a", "b", "c"], (item) => item, { first: 1, after }));
@@ -20,6 +20,30 @@ describe("connectionOf", () => {
     expect(third.edges.map((edge) => edge.node)).toEqual(["c"]);
     expect(third.pageInfo.hasPreviousPage).toBe(true);
     expect(third.pageInfo.hasNextPage).toBe(false);
+  });
+
+  it("holds at most 50 items: a larger first, or none, gets 50 (docs/plan.html D7)", () => {
+    expect(MAX_PAGE_SIZE).toBe(50);
+    const items = Array.from({ length: 120 }, (_, index) => index);
+    for (const first of [undefined, null, 51, 500]) {
+      const page = Effect.runSync(connectionOf(items, (item) => item, { first }));
+      expect(
+        page.edges.map((edge) => edge.node),
+        String(first),
+      ).toEqual(items.slice(0, 50));
+      expect(page.pageInfo.hasNextPage).toBe(true);
+    }
+    const first = Effect.runSync(connectionOf(items, (item) => item, { first: 500 }));
+    const next = Effect.runSync(
+      connectionOf(items, (item) => item, {
+        first: 500,
+        after: first.pageInfo.endCursor ?? undefined,
+      }),
+    );
+    expect(next.edges.map((edge) => edge.node)).toEqual(items.slice(50, 100));
+    expect(Effect.runSync(connectionOf(items, (item) => item, { first: 10 })).edges).toHaveLength(
+      10,
+    );
   });
 
   it("the guide's books sample refuses a negative first, and takes first: 0", () => {
