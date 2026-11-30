@@ -500,6 +500,12 @@ test("Enter, the arrows, Home and End do nothing while an IME composes", async (
   // Enter confirms the composition: it opens nothing.
   await composing("Enter");
   await composing("Escape");
+  // Safari sends the Enter that confirms a composition with isComposing false and keyCode 229.
+  await field(page).evaluate((input) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    Object.defineProperty(event, "keyCode", { value: 229 });
+    input.dispatchEvent(event);
+  });
   await expect(palette(page)).toBeVisible();
   await expect(page).toHaveURL(/\/docs\/getting-started$/);
   // Once the composition is over, Enter opens the active hit.

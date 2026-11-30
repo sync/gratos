@@ -286,8 +286,9 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     // While an IME composes, these keys are the IME's (Enter confirms the composition): none of
-    // them moves, opens or closes anything.
-    if (event.nativeEvent.isComposing) {
+    // them moves, opens or closes anything. Safari sends the confirming Enter with isComposing
+    // false and keyCode 229.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
       return;
     }
     const move = (index: number) => {
