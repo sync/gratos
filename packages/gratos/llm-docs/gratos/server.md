@@ -231,8 +231,10 @@ one, once, in the core:
 - **Both listed.** Quality values decide: `multipart/mixed;deferSpec=20220824;q=0.5,
   multipart/mixed;incrementalSpec=v0.2` gets graphql 17's format. At equal quality the 2022
   format wins, and `q=0` refuses one format only (`multipart/mixed;incrementalSpec=v0.2;q=0,
-  multipart/mixed` gets the 2022 one). A range with an unknown `incrementalSpec` or
-  `deferSpec`, or with both parameters, accepts neither format.
+  multipart/mixed` gets the 2022 one). Only a range that names `incrementalSpec=v0.2` selects
+  graphql 17's format: a bare `multipart/mixed`, `multipart/*` or `*/*` never does, so
+  `multipart/mixed;deferSpec=20220824;q=0, */*` negotiates no multipart format. A range with an
+  unknown `incrementalSpec` or `deferSpec`, or with both parameters, accepts neither format.
 - **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`
   or `multipart/mixed; boundary="-"; incrementalSpec=v0.2`, also for a single result sent as one
   part to a client that accepts no JSON type. The framing is the same in both.

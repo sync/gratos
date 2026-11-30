@@ -6,8 +6,8 @@ Incremental delivery speaks graphql 17's own format beside the 2022 one. A clien
 `Accept: multipart/mixed; incrementalSpec=v0.2` gets `pending`, `incremental` (with `id`) and
 `completed`, from `experimentalExecuteIncrementally`, which runs a field selected both deferred and
 not once. `deferSpec=20220824`, a bare `multipart/mixed`, a wildcard or no Accept header still get
-the 2022 format; quality values decide when both are listed, and the Content-Type names the format
-sent.
+the 2022 format, and only a range that names `incrementalSpec=v0.2` selects the new one; quality
+values decide when both are listed, and the Content-Type names the format sent.
 
 - `ExecuteInput.incrementalFormat` is the negotiated format (`undefined` when the client accepts
   no multipart type). `incremental()` and the default executor run the matching graphql function.

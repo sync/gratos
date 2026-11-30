@@ -177,11 +177,18 @@ describe("negotiating the incremental format", () => {
       `${V02};q=0, multipart/mixed`,
       "deferSpec=20220824",
     ],
+    // A range that names neither format never selects graphql 17's: with the 2022 one refused
+    // and no range naming incrementalSpec=v0.2, no multipart format is negotiated.
+    ["q=0 on the 2022 one, beside a bare range", `${LEGACY};q=0, multipart/mixed`, undefined],
+    ["q=0 on the 2022 one, beside multipart/*", `${LEGACY};q=0, multipart/*`, undefined],
+    ["q=0 on the 2022 one, beside a wildcard", `${LEGACY};q=0, */*`, undefined],
     [
-      "q=0 on the 2022 one, beside a bare range",
-      `${LEGACY};q=0, multipart/mixed`,
-      "incrementalSpec=v0.2",
+      "q=0 on the 2022 one as multipart/*, beside a wildcard",
+      "multipart/*;deferSpec=20220824;q=0, */*",
+      undefined,
     ],
+    ["q=0 on the 2022 one, beside the new one", `${LEGACY};q=0, ${V02}`, "incrementalSpec=v0.2"],
+
     ["q=0 on the new one alone, with JSON", `${V02};q=0, application/json`, undefined],
     ["q=0 on both, beside a wildcard", `${LEGACY};q=0, ${V02};q=0, */*`, undefined],
     [

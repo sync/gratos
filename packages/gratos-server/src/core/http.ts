@@ -239,12 +239,20 @@ const ACCEPT_ANY: Accepted = {
 
 /**
  * The incremental format multipart/mixed results go out in: the one with the higher quality,
- * the 2022 format on ties (a bare multipart/mixed, multipart/* or star/star names neither, so it
- * gives both the same quality), and `undefined` when neither is acceptable.
+ * the 2022 format on ties, and `undefined` when neither is acceptable. graphql 17's format is a
+ * candidate only when a range that names `incrementalSpec=v0.2` accepts it: a bare
+ * multipart/mixed, multipart/* or star/star names neither format and selects the 2022 one only,
+ * so with that one refused (`deferSpec=20220824;q=0`) nothing is negotiated.
  */
 const multipartFormat = (ranges: ReadonlyArray<MediaRange>): IncrementalFormat | undefined => {
   const legacy = qualityOf(ranges, { multipart: DEFER_SPEC_2022 });
-  const v02 = qualityOf(ranges, { multipart: INCREMENTAL_SPEC_V02 });
+  const v02Offered = ranges.some(
+    (range) =>
+      range.incrementalSpec !== undefined &&
+      range.quality > 0 &&
+      specificity(range, { multipart: INCREMENTAL_SPEC_V02 }) > 0,
+  );
+  const v02 = v02Offered ? qualityOf(ranges, { multipart: INCREMENTAL_SPEC_V02 }) : 0;
   if (legacy <= 0 && v02 <= 0) {
     return undefined;
   }
@@ -254,11 +262,11 @@ const multipartFormat = (ranges: ReadonlyArray<MediaRange>): IncrementalFormat |
 /**
  * Reads an Accept header. The JSON type is the supported one with the highest quality (taken from
  * its most specific matching range), preferring application/graphql-response+json on ties; the
- * incremental format is chosen the same way, preferring deferSpec=20220824 on ties (see
- * multipartFormat). A range asking for a charset other than utf-8 does not match, nor does one
- * asking for an unknown deferSpec or incrementalSpec. No Accept header accepts everything (the
- * JSON default for single results, the 2022 format for incremental ones). `undefined` means
- * nothing acceptable (406).
+ * incremental format is chosen the same way, preferring deferSpec=20220824 on ties, and
+ * incrementalSpec=v0.2 only when a range names it (see multipartFormat). A range asking for a
+ * charset other than utf-8 does not match, nor does one asking for an unknown deferSpec or
+ * incrementalSpec. No Accept header accepts everything (the JSON default for single results, the
+ * 2022 format for incremental ones). `undefined` means nothing acceptable (406).
  */
 export const negotiate = (accept: string | null): Accepted | undefined => {
   if (accept === null || accept.trim() === "") {
