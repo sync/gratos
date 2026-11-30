@@ -6,7 +6,7 @@
 // Above the body: the page's section (unless it is the title), its title, "Copy page as Markdown"
 // (the page's source, served at /docs/<slug>.md), "Edit on GitHub", and, below the wide breakpoint,
 // "On this page". Below it: the previous and next pages, as cards with their descriptions' first
-// sentences.
+// sentences, as Related pages shows its pages (cardDescription).
 import { Suspense } from "react";
 import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
@@ -154,14 +154,18 @@ function Related({ page }: { readonly page: page_related$key }) {
   const edges = data.related?.edges ?? [];
   return (
     <ul className="related-pages" data-testid="related">
-      {edges.map((edge) =>
-        edge.node === null || edge.node === undefined ? null : (
+      {edges.map((edge) => {
+        if (edge.node === null || edge.node === undefined) {
+          return null;
+        }
+        const description = cardDescription(edge.node.description);
+        return (
           <li key={edge.node.id}>
             <Link to={`/docs/${edge.node.slug ?? ""}`}>{edge.node.title}</Link>
-            <p>{edge.node.description}</p>
+            {description === undefined ? null : <p>{description}</p>}
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
 }

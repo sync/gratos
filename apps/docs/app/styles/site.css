@@ -1251,17 +1251,10 @@ pre.shiki code {
   color: var(--muted);
   font-size: var(--step-0);
   line-height: 1.5;
+  /* A guard: a description is a first sentence short enough for three lines (cardDescription). */
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-/* On a phone a first sentence needs a third line more often than not. */
-@media (max-width: 36rem) {
-  .pager-description {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-  }
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 
 .pager-card:hover .pager-title {

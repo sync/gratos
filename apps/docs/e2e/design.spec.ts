@@ -386,6 +386,59 @@ test("without the clipboard API (a plain-HTTP origin), both copy buttons say Cop
   expect(errors).toEqual([]);
 });
 
+/**
+ * The card descriptions a page shows (the pager's and Related pages'), each with whether its line
+ * clamp cuts it.
+ */
+const cardDescriptions = (page: Page) =>
+  page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>('.pager-description, [data-testid="related"] li p'),
+    ].map((element) => ({
+      text: element.textContent,
+      cut: element.scrollHeight > element.clientHeight + 1,
+    })),
+  );
+
+test.describe("card descriptions read whole", () => {
+  for (const width of WIDTHS) {
+    test(`on /docs/types, and the Docblock tags card shows none, at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/docs/types");
+      await hydrated(page);
+      await expect(page.getByTestId("related")).toBeVisible();
+      const shown = await cardDescriptions(page);
+      expect(shown.filter(({ text }) => text.endsWith(":"))).toEqual([]);
+      expect(shown.filter(({ cut }) => cut)).toEqual([]);
+      // Docblock tags' first sentence (170 characters) is too long for a card.
+      const previous = page.locator(".pager-previous");
+      await expect(previous.locator(".pager-title")).toHaveText("Docblock tags");
+      await expect(previous.locator(".pager-description")).toHaveCount(0);
+      await expect(
+        page.getByTestId("related").locator("li").filter({ hasText: "Docblock tags" }).locator("p"),
+      ).toHaveCount(0);
+    });
+
+    test(`on every docs page at ${width} px`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width, height: 900 });
+      const failures: Array<{ path: string; text: string }> = [];
+      for (const slug of navPages(nav)) {
+        await page.goto(`/docs/${slug}`);
+        await expect(page.getByTestId("related")).toBeVisible();
+        for (const { text, cut } of await cardDescriptions(page)) {
+          if (cut || text.endsWith(":")) {
+            failures.push({ path: `/docs/${slug}`, text });
+          }
+        }
+      }
+      expect(failures).toEqual([]);
+    });
+  }
+});
+
 test("the header marks Docs on every docs page", async ({ page }) => {
   await page.goto("/docs/types");
   await hydrated(page);

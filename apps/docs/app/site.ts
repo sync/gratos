@@ -25,10 +25,20 @@ export const firstSentence = (text: string): string =>
   /^.*?[.!?](?=\s|$)/s.exec(text.trim())?.[0] ?? text.trim();
 
 /**
- * A pager card's description: the target page's first sentence, or nothing when that sentence
- * only introduces a list ("… directly before a:"), which reads as cut off on a card.
+ * The longest description a card shows: the narrowest card's (Related pages at 1440 px, 235 px
+ * wide, three lines at --step--1) holds 106 characters of the site's first sentences, measured, so
+ * 100 leaves a margin. The pager's cards hold about 140 in their three lines, at 1440 and 390 px.
+ */
+export const CARD_DESCRIPTION_LENGTH = 100;
+
+/**
+ * A card's description (the pager's, Related pages'): the target page's first sentence, or nothing
+ * when that sentence only introduces a list ("… directly before a:"), or is too long to read whole
+ * on a card. The cards' line clamps stay, as a guard.
  */
 export const cardDescription = (text: string | null | undefined): string | undefined => {
   const sentence = firstSentence(text ?? "");
-  return sentence === "" || sentence.endsWith(":") ? undefined : sentence;
+  return sentence === "" || sentence.endsWith(":") || sentence.length > CARD_DESCRIPTION_LENGTH
+    ? undefined
+    : sentence;
 };
