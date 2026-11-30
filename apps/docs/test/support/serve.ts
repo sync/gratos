@@ -20,6 +20,8 @@ import type { ContentIndex } from "../../src/services/Content.ts";
 import { Pages } from "../../src/services/Pages.ts";
 import type { Delays } from "../../src/services/Pages.ts";
 import { Probe } from "../../src/services/Probe.ts";
+import { SearchGate } from "../../src/services/SearchIndex.ts";
+import { servicesWith } from "../../src/host/app.ts";
 
 export const appDir = new URL("../../", import.meta.url);
 const buildFile = new URL("build/server/index.js", appDir);
@@ -30,6 +32,8 @@ export const TEST_DELAYS: Delays = { slowMs: 150, stepMs: 120, detailMs: 50 };
 export interface Served {
   readonly origin: string;
   readonly probe: Probe["Service"];
+  /** The search's gate: SearchIndex.gated holds its second stage while it is closed. */
+  readonly gate: SearchGate["Service"];
   /** Every error reportErrors() saw, unmasked. */
   readonly reported: Array<GraphQLError>;
   readonly close: () => Promise<void>;
@@ -62,11 +66,12 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   const services = await Effect.runPromise(
     Layer.buildWithScope(
       options.services ??
-        Layer.mergeAll(
-          options.content === undefined ? Content.layer : Content.layerFrom(options.content),
-          Pages.layerWith(options.delays ?? TEST_DELAYS),
-          Probe.layer,
-        ),
+        servicesWith({
+          probe: true,
+          content:
+            options.content === undefined ? Content.layer : Content.layerFrom(options.content),
+          pages: Pages.layerWith(options.delays ?? TEST_DELAYS),
+        }),
       scope,
     ),
   );
@@ -102,6 +107,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   return {
     origin: `http://127.0.0.1:${address.port}`,
     probe: Context.get(services, Probe),
+    gate: Context.get(services, SearchGate),
     reported,
     close: () => (closed ??= Effect.runPromise(Scope.close(scope, Exit.void))),
   };

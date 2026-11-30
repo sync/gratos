@@ -27,13 +27,15 @@ import changelogQuery from "../src/generated/relay/changelogQuery.graphql.ts";
 import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
 import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
+import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
+import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { getSchema } from "../src/generated/schema.ts";
 import { makeServer } from "../src/graphql.ts";
 import type { Services } from "../src/graphql.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { Content } from "../src/services/Content.ts";
 import { Pages } from "../src/services/Pages.ts";
-import { Probe } from "../src/services/Probe.ts";
+import { servicesWith } from "../src/host/app.ts";
 import { serve, TEST_DELAYS } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -58,6 +60,8 @@ const OPERATIONS: ReadonlyArray<Operation> = [
   { params: getRequest(pageQuery).params, variables: { slug: "relay" } },
   { params: getRequest(changelogQuery).params, variables: { first: 10 } },
   { params: getRequest(changelogEntriesPaginationQuery).params, variables: { first: 1 } },
+  { params: getRequest(searchQuery).params, variables: { query: "relay" } },
+  { params: getRequest(searchPaletteSubscription).params, variables: { query: "relay" } },
 ];
 
 /** An operation's persisted id (every artifact has one: the first test checks it). */
@@ -276,7 +280,13 @@ describe("the map is rebuilt from scratch on every compile", () => {
       // A server on the rebuilt map: the old id is refused, the unchanged one resolves.
       const services: Context.Context<Services> = Effect.runSync(
         Effect.scoped(
-          Layer.build(Layer.mergeAll(Content.layer, Pages.layerWith(TEST_DELAYS), Probe.noop)),
+          Layer.build(
+            servicesWith({
+              probe: false,
+              content: Content.layer,
+              pages: Pages.layerWith(TEST_DELAYS),
+            }),
+          ),
         ),
       );
       const server = makeServer(getSchema(), services, { documents: after });

@@ -2,7 +2,8 @@
 // route (effectRouteLayer, with its drain finalizer), which runs only the documents relay-compiler
 // persisted (trustedDocuments(): a request sends a documentId); every other path is React Router's handler,
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
-// ends when the probe is on (the browser tests). The caller provides the services outside the
+// ends, and /__search-gate holds and releases the search's second stage, when the probe is on
+// (the browser tests). The caller provides the services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
 // the in-process queries that run in a document's context, carry them.
 import { Effect, Layer } from "effect";
@@ -16,6 +17,7 @@ import type { Services } from "../graphql.ts";
 import { Content } from "../services/Content.ts";
 import { Pages } from "../services/Pages.ts";
 import { Probe } from "../services/Probe.ts";
+import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
@@ -26,7 +28,10 @@ export interface HostOptions {
   readonly load: LoadBuild;
   /** The directory of static files served before React Router (production: build/client). */
   readonly staticRoot?: string | undefined;
-  /** Serves GET /__probe (the resolvers' recorded ends). Default false. */
+  /**
+   * Serves GET /__probe (the resolvers' recorded ends) and /__search-gate (SearchGate). Default
+   * false.
+   */
   readonly probe?: boolean | undefined;
   /** Receives every GraphQL error, unmasked. Default: the Effect logger. */
   readonly report?: ((error: GraphQLError) => void) | undefined;
@@ -38,11 +43,24 @@ export interface HostOptions {
 }
 
 /**
- * The services the resolvers run on: a recording Probe only when `probe` is on (DOCS_PROBE=1),
- * else one that keeps nothing. A test builds its own (shorter delays, its own Probe).
+ * The services the resolvers run on: a recording Probe, and a search index whose second stage a
+ * test can hold (SearchIndex.gated, its gate served at /__search-gate), only when `probe` is on
+ * (DOCS_PROBE=1); else a Probe that keeps nothing, and the plain index. The index is built once,
+ * here, from the content index. A test builds its own (shorter delays, its own Probe).
  */
 export const defaultServices = (options: { readonly probe: boolean }): Layer.Layer<Services> =>
-  Layer.mergeAll(Content.layer, Pages.layer, options.probe ? Probe.layer : Probe.noop);
+  servicesWith({ probe: options.probe, content: Content.layer, pages: Pages.layer });
+
+/** The services over `content` and `pages`, as defaultServices builds them. */
+export const servicesWith = (options: {
+  readonly probe: boolean;
+  readonly content: Layer.Layer<Content>;
+  readonly pages: Layer.Layer<Pages>;
+}): Layer.Layer<Services> =>
+  Layer.mergeAll(
+    options.probe ? SearchIndex.gated : SearchIndex.layer,
+    options.probe ? Probe.layer : Probe.noop,
+  ).pipe(Layer.provideMerge(Layer.mergeAll(options.content, options.pages, SearchGate.layer)));
 
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
 export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
@@ -59,6 +77,7 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           ? undefined
           : yield* HttpStaticServer.make({ root: options.staticRoot, index: undefined });
       const probe = yield* Probe;
+      const gate = yield* SearchGate;
       /** A static file when there is one, else React Router. */
       const pages = (
         request: HttpServerRequest.HttpServerRequest,
@@ -89,6 +108,33 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
               "GET",
               "/__probe",
               Effect.sync(() => HttpServerResponse.jsonUnsafe(probe.ends())),
+            )
+          : Layer.empty,
+        // The tests' search gate (SearchIndex.gated): POST hold, POST release, GET how many
+        // searches it holds.
+        options.probe === true
+          ? Layer.mergeAll(
+              HttpRouter.add(
+                "POST",
+                "/__search-gate/hold",
+                Effect.sync(() => {
+                  gate.hold();
+                  return HttpServerResponse.empty({ status: 204 });
+                }),
+              ),
+              HttpRouter.add(
+                "POST",
+                "/__search-gate/release",
+                Effect.sync(() => {
+                  gate.release();
+                  return HttpServerResponse.empty({ status: 204 });
+                }),
+              ),
+              HttpRouter.add(
+                "GET",
+                "/__search-gate",
+                Effect.sync(() => HttpServerResponse.jsonUnsafe({ held: gate.held() })),
+              ),
             )
           : Layer.empty,
       );

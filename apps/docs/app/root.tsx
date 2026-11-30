@@ -1,5 +1,5 @@
-// The document: a skip link, the slim header (the logo, the version, the site's links, the theme
-// control and GitHub; search is D6's), the route, and the footer, which credits Grats in one line
+// The document: a skip link, the slim header (the logo, the version, the site's links, search
+// with its ⌘K palette, the theme control and GitHub), the route, and the footer, which credits Grats in one line
 // and links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content":
 // Credit). Below the desktop breakpoint, the header's menu button opens the navigation drawer.
 //
@@ -32,6 +32,7 @@ import displayFont from "@fontsource-variable/bricolage-grotesque/files/bricolag
 
 import { DrawerDialog, DrawerProvider, MenuButton } from "./components/drawer.tsx";
 import { Logo } from "./components/logo.tsx";
+import { platformScript, SearchPalette } from "./components/searchPalette.tsx";
 import { ThemeControl, themeScript } from "./components/theme.tsx";
 import stylesheet from "./styles/site.css?url";
 import { GITHUB, VERSION } from "./site.ts";
@@ -104,8 +105,8 @@ function Header() {
         <nav className="site-nav" aria-label="Site">
           <SiteLinks />
         </nav>
-        {/* Search goes here (D6). */}
         <div className="site-tools">
+          <SearchPalette />
           <ThemeControl />
           <GitHubLink />
         </div>
@@ -133,6 +134,8 @@ export function Layout({ children }: { readonly children: ReactNode }) {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         {/* The theme's boot script: it must run before the body paints. */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* Which shortcut the search button shows (⌘K or Ctrl K), before the body paints. */}
+        <script dangerouslySetInnerHTML={{ __html: platformScript }} />
         <meta name="color-scheme" content="light dark" />
         <meta
           name="description"

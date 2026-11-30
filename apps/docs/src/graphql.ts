@@ -22,9 +22,13 @@ import type { AppError } from "./services/errors.ts";
 import type { Content } from "./services/Content.ts";
 import type { Pages } from "./services/Pages.ts";
 import type { Probe } from "./services/Probe.ts";
+import type { SearchGate, SearchIndex } from "./services/SearchIndex.ts";
 
-/** The services resolvers may use: the fork context of every resolver provides them. */
-export type Services = Content | Pages | Probe;
+/**
+ * The services resolvers may use: the fork context of every resolver provides them. SearchGate
+ * is the tests' (SearchIndex.gated reads it; the host serves it at /__search-gate with the probe).
+ */
+export type Services = Content | Pages | Probe | SearchIndex | SearchGate;
 
 /** One error union, mapped with Match: a new tag fails this type check until it is mapped. */
 export const failure = Match.type<AppError>().pipe(

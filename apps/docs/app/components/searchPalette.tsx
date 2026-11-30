@@ -1,0 +1,547 @@
+// The ⌘K palette (docs/plan.html D6), in the header's search slot: a button with its shortcut
+// (⌘K on macOS, Ctrl K elsewhere; the inline platform script in root.tsx picks which one shows),
+// opened by ⌘K, Ctrl K or `/`, and a modal dialog that searches as you type over
+// Subscription.search.
+//
+// - The dialog is the combobox pattern: the input is a combobox that controls a listbox, and the
+//   active option is its aria-activedescendant. Arrow keys move through the options (wrapping),
+//   Home and End go to the first and the last, Enter opens the active one, Escape closes.
+// - Each keystroke replaces the subscription (app/search/session.ts): the previous one is
+//   unsubscribed, which aborts its request, before the next one starts, and a result of a replaced
+//   search is dropped. Results render by stage: title matches, then full text, then ranked with
+//   snippets; the stage bar shows which have arrived.
+// - With an empty query it shows the recent searches (app/search/recent.ts), with Clear.
+// - "See all results" opens /search?q=…, the page that works without JavaScript.
+// - Below 36rem the dialog is full-screen.
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
+import { graphql, requestSubscription, useRelayEnvironment } from "react-relay";
+import { useNavigate } from "react-router";
+import type { Environment } from "relay-runtime";
+
+import type { searchPaletteSubscription } from "../../src/generated/relay/searchPaletteSubscription.graphql.ts";
+import { addRecent, clearRecent, readRecent } from "../search/recent.ts";
+import { createSearchSession, IDLE, resultCount, STAGES } from "../search/session.ts";
+import type { Hit, SearchSession, SearchState, Stage, StartSearch } from "../search/session.ts";
+
+const subscription = graphql`
+  subscription searchPaletteSubscription($query: String!) {
+    search(query: $query) {
+      query
+      stage
+      hits {
+        title
+        pageTitle
+        section
+        url
+        snippet
+      }
+    }
+  }
+`;
+
+/** How many hits the palette lists; "See all results" has them all. */
+export const PALETTE_HITS = 8;
+
+const STAGE_NAMES: Readonly<Record<Stage, string>> = {
+  TITLES: "Titles",
+  FULL_TEXT: "Full text",
+  RANKED: "Ranked",
+};
+
+const isStage = (value: unknown): value is Stage =>
+  typeof value === "string" && (STAGES as ReadonlyArray<string>).includes(value);
+
+/** The URL of the search page for `query`. */
+export const searchHref = (query: string): string =>
+  `/search?q=${encodeURIComponent(query.trim())}`;
+
+/** Subscription.search over `environment`'s network: the palette's StartSearch. */
+const startOver =
+  (environment: Environment): StartSearch =>
+  (query, observer) => {
+    const disposable = requestSubscription<searchPaletteSubscription>(environment, {
+      subscription,
+      variables: { query },
+      onNext: (response) => {
+        const search = response?.search;
+        if (search === null || search === undefined || !isStage(search.stage)) {
+          return;
+        }
+        const hits: Array<Hit> = [];
+        for (const hit of search.hits ?? []) {
+          if (hit !== null && typeof hit.title === "string" && typeof hit.url === "string") {
+            hits.push({
+              title: hit.title,
+              pageTitle: hit.pageTitle ?? hit.title,
+              section: hit.section ?? "",
+              url: hit.url,
+              snippet: hit.snippet ?? null,
+            });
+          }
+        }
+        observer.next({ query: search.query ?? query, stage: search.stage, hits });
+      },
+      onCompleted: observer.complete,
+      onError: observer.error,
+    });
+    return () => {
+      disposable.dispose();
+    };
+  };
+
+/**
+ * The inline script for <head>: marks the root `data-platform="mac"` on Apple platforms, so the
+ * search button shows ⌘K there and Ctrl K elsewhere, from the first paint and with nothing for
+ * hydration to disagree with.
+ */
+export const platformScript = `try{if(/Mac|iPhone|iPad|iPod/.test(navigator.platform||navigator.userAgent)){document.documentElement.dataset.platform="mac"}}catch(e){}`;
+
+/** Whether `target` takes typing: `/` there is a character, not the shortcut. */
+const isEditable = (target: EventTarget | null): boolean => {
+  if (target === null || !("tagName" in target) || typeof target.tagName !== "string") {
+    return false;
+  }
+  return (
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+    ("isContentEditable" in target && target.isContentEditable === true)
+  );
+};
+
+/** `text`, with each term of `query` marked (React escapes it all). */
+function Marked({ text, query }: { readonly text: string; readonly query: string }) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) {
+    return <>{text}</>;
+  }
+  const lower = text.toLowerCase();
+  const parts: Array<ReactNode> = [];
+  let at = 0;
+  while (at < text.length) {
+    let next = -1;
+    let length = 0;
+    for (const term of terms) {
+      const found = lower.indexOf(term, at);
+      if (
+        found !== -1 &&
+        (next === -1 || found < next || (found === next && term.length > length))
+      ) {
+        next = found;
+        length = term.length;
+      }
+    }
+    if (next === -1) {
+      break;
+    }
+    parts.push(text.slice(at, next), <mark key={next}>{text.slice(next, next + length)}</mark>);
+    at = next + length;
+  }
+  parts.push(text.slice(at));
+  return <>{parts}</>;
+}
+
+function SearchIcon({ size = 16 }: { readonly size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    >
+      <circle cx="8.75" cy="8.75" r="5.25" />
+      <path d="m12.75 12.75 4 4" />
+    </svg>
+  );
+}
+
+/** The shortcut's hint: both kinds are rendered, and the platform script shows one. */
+function ShortcutHint() {
+  return (
+    <span className="search-shortcut" aria-hidden="true">
+      <kbd className="kbd-mac">⌘K</kbd>
+      <kbd className="kbd-other">Ctrl K</kbd>
+    </span>
+  );
+}
+
+/** An entry of the listbox: a hit, a recent search, or "See all results". */
+type Option =
+  | { readonly kind: "hit"; readonly key: string; readonly hit: Hit }
+  | { readonly kind: "recent"; readonly key: string; readonly query: string }
+  | { readonly kind: "all"; readonly key: string; readonly query: string };
+
+function StageBar({ state }: { readonly state: SearchState }) {
+  const reached = state.results === null ? -1 : STAGES.indexOf(state.results.stage);
+  const count = state.results?.hits.length ?? 0;
+  return (
+    <div className="search-progress" aria-hidden="true">
+      <ol className="search-stages">
+        {STAGES.map((stage, index) => (
+          <li
+            key={stage}
+            data-state={
+              index <= reached
+                ? "done"
+                : index === reached + 1 && state.status === "searching"
+                  ? "current"
+                  : "pending"
+            }
+          >
+            {STAGE_NAMES[stage]}
+          </li>
+        ))}
+      </ol>
+      {state.results === null ? null : (
+        <span className="search-progress-count">{resultCount(count)}</span>
+      )}
+    </div>
+  );
+}
+
+function SearchDialog({ onClose }: { readonly onClose: () => void }) {
+  const environment = useRelayEnvironment();
+  const navigate = useNavigate();
+  const ids = useId();
+  const listboxId = `${ids}-listbox`;
+  const optionId = (index: number) => `${ids}-option-${index}`;
+  const [state, setState] = useState<SearchState>(IDLE);
+  const [recent, setRecent] = useState<ReadonlyArray<string>>(() => readRecent());
+  const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
+  const session = useRef<SearchSession | undefined>(undefined);
+
+  const sessionFor = useCallback((): SearchSession => {
+    session.current ??= createSearchSession(startOver(environment), setState);
+    return session.current;
+  }, [environment]);
+  // Closing (or leaving) the dialog stops the search.
+  useEffect(
+    () => () => {
+      session.current?.dispose();
+    },
+    [],
+  );
+
+  const trimmed = state.query.trim();
+  const options = useMemo((): ReadonlyArray<Option> => {
+    if (trimmed === "") {
+      return recent.map((query) => ({ kind: "recent", key: `recent:${query}`, query }));
+    }
+    const hits = (state.results?.hits ?? [])
+      .slice(0, PALETTE_HITS)
+      .map((hit): Option => ({ kind: "hit", key: `hit:${hit.url}`, hit }));
+    return [...hits, { kind: "all", key: "all", query: trimmed }];
+  }, [trimmed, recent, state.results]);
+  // The active option stays the same one as the stages reorder the hits, else the first.
+  const activeIndex = Math.max(
+    0,
+    options.findIndex((option) => option.key === activeKey),
+  );
+  const active = options.length === 0 ? -1 : activeIndex;
+
+  useEffect(() => {
+    if (active >= 0) {
+      document.getElementById(optionId(active))?.scrollIntoView({ block: "nearest" });
+    }
+    // optionId is derived from ids, which is stable.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, ids]);
+
+  const search = (query: string) => {
+    setActiveKey(undefined);
+    sessionFor().search(query);
+  };
+
+  const choose = (option: Option) => {
+    if (option.kind === "recent") {
+      search(option.query);
+      return;
+    }
+    setRecent(addRecent(trimmed));
+    onClose();
+    void navigate(option.kind === "hit" ? option.hit.url : searchHref(option.query));
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    const move = (index: number) => {
+      event.preventDefault();
+      setActiveKey(options[index]?.key);
+    };
+    if (event.key === "ArrowDown" && options.length > 0) {
+      move((active + 1) % options.length);
+    } else if (event.key === "ArrowUp" && options.length > 0) {
+      move((active - 1 + options.length) % options.length);
+    } else if (event.key === "Home" && options.length > 0) {
+      move(0);
+    } else if (event.key === "End" && options.length > 0) {
+      move(options.length - 1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      const option = options[active];
+      if (option !== undefined) {
+        choose(option);
+      } else if (trimmed !== "") {
+        choose({ kind: "all", key: "all", query: trimmed });
+      }
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+    }
+  };
+
+  const status =
+    trimmed === ""
+      ? ""
+      : state.status === "done"
+        ? `${resultCount(state.results?.hits.length ?? 0)} for ${trimmed}`
+        : state.status === "failed"
+          ? "The search failed."
+          : "";
+  const hitCount = state.results?.hits.length ?? 0;
+
+  return (
+    <div className="search-panel" data-testid="search-panel">
+      <div className="search-field">
+        <SearchIcon size={18} />
+        <input
+          // The dialog opens on this field.
+          autoFocus
+          type="text"
+          role="combobox"
+          aria-label="Search the documentation"
+          aria-expanded={options.length > 0}
+          aria-controls={listboxId}
+          aria-autocomplete="list"
+          aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="search"
+          placeholder="Search the docs"
+          value={state.query}
+          onChange={(event) => {
+            search(event.currentTarget.value);
+          }}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" className="search-close" onClick={onClose}>
+          <span className="search-close-esc" aria-hidden="true">
+            Esc
+          </span>
+          <span className="search-close-cancel" aria-hidden="true">
+            Cancel
+          </span>
+          <span className="visually-hidden">Close the search</span>
+        </button>
+      </div>
+      {trimmed === "" ? null : <StageBar state={state} />}
+      <div className="search-body">
+        {trimmed === "" ? (
+          recent.length > 0 ? (
+            <div className="search-group-header">
+              <h2 className="search-group-title" id={`${ids}-recent`}>
+                Recent searches
+              </h2>
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => {
+                  clearRecent();
+                  setRecent([]);
+                }}
+              >
+                Clear
+                <span className="visually-hidden"> the recent searches</span>
+              </button>
+            </div>
+          ) : (
+            <p className="search-hint">
+              Titles first, then full text, then ranked snippets, as you type.
+            </p>
+          )
+        ) : null}
+        {trimmed !== "" && state.results !== null && hitCount === 0 && state.status === "done" ? (
+          <p className="search-empty">
+            No page matches <strong>{trimmed}</strong>.
+          </p>
+        ) : null}
+        {trimmed !== "" && state.results === null && state.status === "searching" ? (
+          <p className="search-pending">Searching…</p>
+        ) : null}
+        <ul
+          className="search-options"
+          id={listboxId}
+          role="listbox"
+          aria-label={trimmed === "" ? "Recent searches" : `Results for ${trimmed}`}
+          data-query={state.results?.query ?? ""}
+          data-stage={state.results?.stage ?? ""}
+          hidden={options.length === 0}
+        >
+          {options.map((option, index) => (
+            // The options are chosen from the combobox's keys; a pointer clicks them.
+            <li
+              key={option.key}
+              id={optionId(index)}
+              role="option"
+              aria-selected={index === active}
+              className={`search-option search-option-${option.kind}`}
+              data-query={option.kind === "hit" ? state.results?.query : option.query}
+              onMouseMove={() => {
+                if (index !== active) {
+                  setActiveKey(option.key);
+                }
+              }}
+              // Keep the focus in the field.
+              onMouseDown={(event) => {
+                event.preventDefault();
+              }}
+              onClick={() => {
+                choose(option);
+              }}
+            >
+              {option.kind === "hit" ? (
+                <>
+                  <span className="search-hit-path">
+                    {option.hit.section}
+                    {option.hit.title === option.hit.pageTitle ? null : (
+                      <> › {option.hit.pageTitle}</>
+                    )}
+                  </span>
+                  <span className="search-hit-title">
+                    <Marked text={option.hit.title} query={trimmed} />
+                  </span>
+                  {option.hit.snippet === null ? null : (
+                    <span
+                      className="search-hit-snippet"
+                      // Escaped by the server (SearchIndex's snippetOf): text and <mark> only.
+                      dangerouslySetInnerHTML={{ __html: option.hit.snippet }}
+                    />
+                  )}
+                </>
+              ) : option.kind === "recent" ? (
+                <span className="search-recent">
+                  <svg
+                    viewBox="0 0 20 20"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  >
+                    <circle cx="10" cy="10" r="6.75" />
+                    <path d="M10 6.5V10l2.5 1.75" />
+                  </svg>
+                  {option.query}
+                </span>
+              ) : (
+                <span className="search-all">
+                  See all results
+                  <span className="search-all-query"> for “{option.query}”</span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="visually-hidden" role="status" aria-live="polite">
+        {status}
+      </p>
+      <footer className="search-footer" aria-hidden="true">
+        <span>
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> to move
+        </span>
+        <span>
+          <kbd>↵</kbd> to open
+        </span>
+        <span>
+          <kbd>esc</kbd> to close
+        </span>
+      </footer>
+    </div>
+  );
+}
+
+/** The header's search: the button, the shortcuts, and the dialog. */
+export function SearchPalette() {
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) {
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (key === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        setOpen((previous) => !previous);
+      } else if (
+        event.key === "/" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !isEditable(event.target)
+      ) {
+        event.preventDefault();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element === null) {
+      return;
+    }
+    if (open && !element.open) {
+      element.showModal();
+    } else if (!open && element.open) {
+      element.close();
+    }
+  }, [open]);
+
+  return (
+    <>
+      <button
+        type="button"
+        className="search-button"
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Meta+K Control+K /"
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        <SearchIcon />
+        <span className="search-button-label">Search</span>
+        <ShortcutHint />
+      </button>
+      <dialog
+        ref={dialog}
+        className="search-dialog"
+        aria-label="Search the documentation"
+        onClose={close}
+        onClick={(event) => {
+          // A click on the backdrop (the dialog's own box) closes it.
+          if (event.target === event.currentTarget) {
+            close();
+          }
+        }}
+      >
+        {open ? <SearchDialog onClose={close} /> : null}
+      </dialog>
+    </>
+  );
+}

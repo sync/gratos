@@ -1,0 +1,122 @@
+// The search page, /search?q=… (docs/plan.html D6): Query.search's ranked matches, with their
+// snippets, following the SSR contract (app/relay/preloaded.ts). Its form is a plain GET form, so
+// the page works without JavaScript: the server loader runs the query in process and the HTML is
+// complete. With JavaScript, submitting the form navigates on the client, and the clientLoader
+// loads the query over /graphql. The palette's "See all results" opens it.
+import { graphql, usePreloadedQuery } from "react-relay";
+import type { PreloadedQuery } from "react-relay";
+import { Form, Link, useLoaderData } from "react-router";
+import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
+
+import type { searchQuery } from "../../src/generated/relay/searchQuery.graphql.ts";
+import { DocsLayout } from "../components/docsLayout.tsx";
+import { clientEnvironment } from "../relay/environment.ts";
+import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
+import type { QueryData } from "../relay/preloaded.ts";
+
+const query = graphql`
+  query searchQuery($query: String!) {
+    search(query: $query) {
+      query
+      hits {
+        title
+        pageTitle
+        section
+        url
+        snippet
+      }
+    }
+    ...sidebar_navigation
+  }
+`;
+
+/** The query a URL asks for: its `q`, trimmed. */
+const queryOf = (url: string): string => (new URL(url).searchParams.get("q") ?? "").trim();
+
+export const loader = ({ request, context }: LoaderFunctionArgs) =>
+  preload<searchQuery>(context, request, query, { query: queryOf(request.url) });
+
+export const clientLoader = ({
+  request,
+}: ClientLoaderFunctionArgs): Promise<QueryData<searchQuery>> =>
+  loadInitial<searchQuery>(
+    clientEnvironment(),
+    query,
+    { query: queryOf(request.url) },
+    request.signal,
+  );
+
+function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuery> }) {
+  const response = usePreloadedQuery<searchQuery>(query, queryRef);
+  const asked = queryRef.variables.query;
+  const hits = (response.search?.hits ?? []).flatMap((hit) =>
+    hit !== null && typeof hit.title === "string" && typeof hit.url === "string"
+      ? [{ ...hit, title: hit.title, url: hit.url }]
+      : [],
+  );
+  return (
+    <DocsLayout query={response}>
+      <title>{asked === "" ? "Search · Gratos" : `${asked}: search · Gratos`}</title>
+      <article className="page search-page">
+        <header className="page-header">
+          <p className="eyebrow page-section">Search</p>
+          <h1 data-testid="title">{asked === "" ? "Search the docs" : `Results for “${asked}”`}</h1>
+        </header>
+        <Form method="get" action="/search" className="search-form" role="search">
+          <label htmlFor="search-page-query" className="visually-hidden">
+            Search the documentation
+          </label>
+          {/* Keyed by the query, so a new search shows its own query. */}
+          <input
+            key={asked}
+            id="search-page-query"
+            type="search"
+            name="q"
+            defaultValue={asked}
+            placeholder="Search the docs"
+            autoComplete="off"
+            enterKeyHint="search"
+          />
+          <button type="submit" className="button">
+            Search
+          </button>
+        </Form>
+        {asked === "" ? null : (
+          <p className="search-count" data-testid="search-count">
+            {hits.length === 0
+              ? "No page matches."
+              : hits.length === 1
+                ? "1 result."
+                : `${hits.length} results, best first.`}
+          </p>
+        )}
+        <ol className="search-results" data-testid="search-results">
+          {hits.map((hit) => (
+            <li key={hit.url} className="search-result">
+              <Link to={hit.url} className="search-result-link">
+                <span className="search-hit-path">
+                  {hit.section}
+                  {hit.title === hit.pageTitle ? null : <> › {hit.pageTitle}</>}
+                </span>
+                <span className="search-result-title">{hit.title}</span>
+              </Link>
+              {hit.snippet === null || hit.snippet === undefined ? null : (
+                <p
+                  className="search-hit-snippet"
+                  // Escaped by the server (SearchIndex's snippetOf): text and <mark> only.
+                  dangerouslySetInnerHTML={{ __html: hit.snippet }}
+                />
+              )}
+            </li>
+          ))}
+        </ol>
+      </article>
+    </DocsLayout>
+  );
+}
+
+export default function SearchRoute() {
+  const loaderData = useLoaderData<QueryData<searchQuery>>();
+  const queryRef = usePreloaded(query, loaderData);
+  return <SearchView queryRef={queryRef} />;
+}

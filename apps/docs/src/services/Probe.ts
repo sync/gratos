@@ -12,6 +12,8 @@ export type End = "success" | "failure" | "client" | "internal" | "interrupt";
 export interface Ended {
   readonly field: string;
   readonly end: End;
+  /** What the resolver ran on, when it says (Subscription.search: its query). */
+  readonly detail?: string | undefined;
 }
 
 /** The Effect layer's own interrupt annotation (internal to gratos-server/effect). */
