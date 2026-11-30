@@ -16,9 +16,10 @@
 //
 // The score, for each term: 10 when the title holds it, 3 more when a word of the title starts
 // with it, 2 when the page's title holds it (a section of a page about the term), and its count in
-// the text, at most 5. Then 15 when the title holds the whole query, and 5 when the text does. Ties
-// keep the navigation's order. No dependency, no stemming, no fuzzy matching: a weighted count is
-// enough for 54 pages, and keeps every stage well under a millisecond.
+// the text, at most 5. Then 15 when the title holds the whole query (its words up to the 8th term),
+// and 5 when the text does. Ties keep the navigation's order. No dependency, no stemming, no fuzzy
+// matching: a weighted count is enough for 54 pages, and keeps every stage well under a
+// millisecond.
 //
 // A snippet is at most about 160 characters of the text around the first match, cut at word
 // boundaries, HTML-escaped, with every occurrence of a term wrapped in <mark>. It is the only
@@ -27,7 +28,7 @@ import { Context, Effect, Latch, Layer } from "effect";
 
 import { Content } from "./Content.ts";
 import type { ContentIndex, PageRow, SectionRow } from "./Content.ts";
-import { normalizeQuery, termsOf } from "./searchQuery.ts";
+import { phraseOf, termsOf } from "./searchQuery.ts";
 
 /** The most hits a stage holds. */
 export const HIT_LIMIT = 50;
@@ -338,7 +339,7 @@ export const searchStages = (documents: ReadonlyArray<SearchDocument>) => ({
       .map((document) => hitOf(document, null, null)),
   ranked: (query: string): ReadonlyArray<SearchHitRow> => {
     const terms = termsOf(query);
-    const phrase = normalizeQuery(query);
+    const phrase = phraseOf(query);
     return fullTextMatches(documents, terms)
       .map((document) => ({ document, score: scoreOf(document, terms, phrase) }))
       .toSorted((a, b) => b.score - a.score || a.document.order - b.document.order)

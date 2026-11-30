@@ -4,7 +4,7 @@
 //
 // A query is cut to MAX_QUERY_LENGTH characters before it is sent (the palette, /search's loaders)
 // and before it is echoed (Search.ts), and read as at most MAX_TERMS terms: by the index, and by
-// the palette's highlighting.
+// the palette's highlighting. The index's phrase bonus reads the words up to the last term read.
 
 /** The longest query read, in characters; the rest is ignored. */
 export const MAX_QUERY_LENGTH = 200;
@@ -31,4 +31,21 @@ export const termsOf = (query: string): ReadonlyArray<string> => {
     return [];
   }
   return [...new Set(normalized.split(" "))].slice(0, MAX_TERMS);
+};
+
+/**
+ * A query's phrase: its words, normalized, up to the first word that would be a term past
+ * MAX_TERMS, so an ignored term never changes a phrase bonus.
+ */
+export const phraseOf = (query: string): string => {
+  const words: Array<string> = [];
+  const terms = new Set<string>();
+  for (const word of normalizeQuery(query).split(" ")) {
+    if (!terms.has(word) && terms.size === MAX_TERMS) {
+      break;
+    }
+    terms.add(word);
+    words.push(word);
+  }
+  return words.join(" ");
 };

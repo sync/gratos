@@ -112,6 +112,26 @@ describe("the index", () => {
     expect(snippet.replaceAll(/<\/?mark>/g, "").length).toBeLessThanOrEqual(170);
   });
 
+  it("ranks by the terms it reads alone: a ninth term changes no score and no order", () => {
+    const words = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
+    const documents = [
+      ...documentsOf(
+        page("<p>Body.</p>", { slug: "reversed", title: words.toReversed().join(" ") }),
+        "Guides",
+        0,
+      ),
+      ...documentsOf(page("<p>Body.</p>", { slug: "phrase", title: words.join(" ") }), "Guides", 1),
+    ];
+    const ranked = searchStages(documents).ranked;
+    const scores = (query: string) => ranked(query).map((hit) => [hit.slug, hit.score]);
+    const eight = scores(words.join(" "));
+    // The title that holds the phrase of the 8 terms read ranks first.
+    expect(eight.map(([slug]) => slug)).toEqual(["phrase", "reversed"]);
+    expect(scores(`${words.join(" ")} nine`)).toEqual(eight);
+    // A repeated term is no new term: the phrase keeps it, and still ends before the ninth.
+    expect(scores(`${words.join(" ")} one nine`)).toEqual(scores(`${words.join(" ")} one`));
+  });
+
   const index = readIndex();
   const stages = searchStages(buildDocuments(index.pages, index.sections));
 
