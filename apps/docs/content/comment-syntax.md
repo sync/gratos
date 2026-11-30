@@ -24,7 +24,7 @@ So Gratos does _not_ recognize the comments `// @gqlType` or `/* @gqlType */`, b
 
 ## Tag syntax
 
-A tag in a JSDoc comment is an `@` followed by a name. A value may follow it, which may span several lines. In a docblock of several lines, a tag begins a line:
+A tag in a JSDoc comment is an `@` followed by a name. A value may follow it, which may span several lines. A tag may begin its own line, as is usual in a docblock of several lines:
 
 ```ts file=apps/docs/content/samples/enums-enum/MyEnum.ts
 /**
@@ -33,7 +33,7 @@ A tag in a JSDoc comment is an `@` followed by a name. A value may follow it, wh
  */
 ```
 
-In a docblock of one line, the tag follows the description, as in [Getting started](/docs/getting-started):
+Or it may follow the description on the same line, as in this one-line docblock from [Getting started](/docs/getting-started):
 
 ```ts file=apps/docs/content/samples/first-type-functions/User.ts
 /** A person who uses the app. @gqlType */

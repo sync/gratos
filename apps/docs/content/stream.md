@@ -1,6 +1,6 @@
 # @stream
 
-Any list field is compatible with the [`@stream` directive](https://github.com/graphql/graphql-wg/blob/main/rfcs/DeferStream.md), even one that returns a plain array: the server sends the items after the first `initialCount` in later payloads. To produce the items lazily, one at a time, define the field as returning an `AsyncIterable<YourType>`.
+In a query, any list field is compatible with the [`@stream` directive](https://github.com/graphql/graphql-wg/blob/main/rfcs/DeferStream.md), even one that returns a plain array: the server sends the items after the first `initialCount` in later payloads. (graphql-js refuses an active `@stream` in a subscription operation.) To produce the items lazily, one at a time, define the field as returning an `AsyncIterable<YourType>`.
 
 ## Example
 
