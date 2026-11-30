@@ -170,6 +170,9 @@ The query check comes after `onParams`, and an `onParams` hook can return replac
 `documentId` is a top-level string member, as in the GraphQL over HTTP persisted documents
 proposal. The core only reads it and checks it; `trustedDocuments()` turns a known one into its
 query, and without that plugin a `documentId` alone gets the "no query" 400.
+As with every member of the body, `null` is the same as absent: `{ "documentId": "…", "query": null }`
+(what a Relay fetch function that sends `operation.text` sends for a persisted operation) is a
+`documentId` alone.
 
 Beyond the matrix:
 

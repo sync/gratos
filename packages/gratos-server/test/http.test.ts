@@ -82,7 +82,12 @@ describe("400: not JSON, not a request, no query", () => {
       data: { count: 1 },
     });
     expect((await send(reading, post({ documentId: null, query: "{ count }" }))).status).toBe(200);
-    expect(seen).toEqual(["count", undefined]);
+    // Relay's persisted-query fetch sends `query: operation.text`, which is null for a persisted
+    // operation: a null query beside a documentId is no query, not "both".
+    expect((await send(reading, post({ documentId: "count", query: null }))).body).toEqual({
+      data: { count: 1 },
+    });
+    expect(seen).toEqual(["count", undefined, "count"]);
   });
 
   it("is a 400 under application/json too (not a well-formed request)", async () => {
