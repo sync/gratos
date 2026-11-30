@@ -55,6 +55,7 @@ const OPTIONS = [
   "documentCacheSize",
   "maxTokens",
   "maxBodyBytes",
+  "sseHeartbeatMs",
   "logger",
 ] as const satisfies ReadonlyArray<OptionName>;
 

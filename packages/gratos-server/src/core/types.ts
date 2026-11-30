@@ -312,6 +312,14 @@ export interface BaseServerOptions {
    * number, a fraction, NaN, a larger number, null). Only `undefined` is the default.
    */
   readonly maxBodyBytes?: number | undefined;
+  /**
+   * How long a GraphQL-over-SSE stream may send nothing before the core sends a comment line
+   * (`:`), in milliseconds, so a proxy that closes idle responses keeps it open. Default 30000.
+   * The interval runs while the client is reading: a reader that stops reading is sent nothing.
+   * `false` turns it off. A positive integer up to 2147483647 (setTimeout's limit), or `false`;
+   * createServer throws a RangeError for anything else. Only `undefined` is the default.
+   */
+  readonly sseHeartbeatMs?: number | false | undefined;
   readonly logger?: Logger;
 }
 

@@ -97,6 +97,29 @@ const maxBodyBytesOf = (value: number | undefined): number => {
   return limit;
 };
 
+/** 30 seconds. */
+const DEFAULT_SSE_HEARTBEAT_MS = 30_000;
+/** setTimeout's largest delay: a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * `sseHeartbeatMs`, checked: a positive integer up to setTimeout's limit, or `false` (no
+ * heartbeat, `undefined` here). Only `undefined` means the default, so a JavaScript caller's
+ * `null` or `0` is refused, not silently read as "off".
+ */
+const sseHeartbeatMsOf = (value: number | false | undefined): number | undefined => {
+  if (value === false) {
+    return undefined;
+  }
+  const interval = value === undefined ? DEFAULT_SSE_HEARTBEAT_MS : value;
+  if (!(Number.isInteger(interval) && interval > 0 && interval <= MAX_TIMER_MS)) {
+    throw new RangeError(
+      `gratos-server: sseHeartbeatMs must be a positive integer up to ${MAX_TIMER_MS}, or false, got ${String(interval)}.`,
+    );
+  }
+  return interval;
+};
+
 /** What a request that waited for a failed startup throws: its 500 is not logged again. */
 const STARTUP_FAILED = new Error("gratos-server: the startup failed.");
 
@@ -340,6 +363,7 @@ const serve = <Ctx>(
   let schema = options.schema;
   assertValidSchema(schema);
   const maxBodyBytes = maxBodyBytesOf(options.maxBodyBytes);
+  const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
   const cache = new DocumentCache(options.documentCacheSize ?? DEFAULT_DOCUMENT_CACHE_SIZE);
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
@@ -568,6 +592,7 @@ const serve = <Ctx>(
         onEnd: () => {
           endStream(run.request);
         },
+        heartbeatMs: sseHeartbeatMs,
       });
     }
     return jsonResponse(result, answered, run.mediaType, () => {
@@ -963,6 +988,7 @@ const serve = <Ctx>(
     onEnd: () => {
       endStream(run.request);
     },
+    heartbeatMs: sseHeartbeatMs,
   });
 
   /**

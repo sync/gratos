@@ -38,6 +38,7 @@ Options:
 | `documentCacheSize` | 1000      | Size of the validated-document LRU, keyed by (schema generation, query text)                                                                                                                     |
 | `maxTokens`         | 10000     | Maximum lexical tokens per document (graphql's `maxLexicalTokens`)                                                                                                                               |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else (0, a negative number, a fraction, NaN) throws a RangeError |
+| `sseHeartbeatMs`    | 30000     | A `:` comment line on a GraphQL-over-SSE stream that has sent nothing for this many milliseconds, while the client reads (see "Streams" below). A positive integer, or `false` for none          |
 | `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                                                          |
 
 ```ts file=packages/gratos-server/src/core/types.ts
@@ -202,6 +203,13 @@ client must accept depends on the operation:
 - **A subscription**: `text/event-stream`, else 406.
 - **No `Accept` header** (or an empty one) allows every type: a single result uses
   `application/graphql-response+json`, and a subscription gets SSE.
+
+Streams. A GraphQL-over-SSE stream that has sent nothing for `sseHeartbeatMs` (default 30000)
+gets a comment line (`:`), which clients ignore and which keeps a proxy that closes idle
+responses (Railway's, after 5 minutes) from closing it. The heartbeat follows the client's reads:
+the body is pulled on demand, each pull waits for the source's one pending event at most one
+interval, and a client that stops reading is sent nothing until it reads again. `false` turns it
+off. `multipart/mixed` gets none.
 
 ## The shipped plugins, and their order
 
