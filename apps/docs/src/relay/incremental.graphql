@@ -1,0 +1,7 @@
+# The directives gratos-server's incremental() plugin adds to the schema at startup (graphql 17's
+# own definitions). The gratos CLI does not write them into schema.graphql, so
+# scripts/relay-schema.ts appends them to the schema relay-compiler reads.
+
+directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+directive @stream(if: Boolean! = true, label: String, initialCount: Int! = 0) on FIELD

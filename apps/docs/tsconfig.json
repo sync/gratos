@@ -1,0 +1,11 @@
+// Typechecks everything (app/, src/, test/, e2e/, scripts/) under the repo's base. The schema's own
+// tsconfig, which `gratos` reads, is src/schema/tsconfig.json.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vite/client"],
+    "jsx": "react-jsx"
+  },
+  "include": ["app/**/*", "src/**/*", "test/**/*", "e2e/**/*", "scripts/**/*", "*.ts"]
+}

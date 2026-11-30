@@ -1,0 +1,268 @@
+{
+  "deferred": [
+    {
+      "data": {
+        "page": {
+          "title": "Relay"
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "readingTime": "1 min read"
+          },
+          "path": ["page"],
+          "label": "time"
+        }
+      ]
+    }
+  ],
+  "streamed": [
+    {
+      "data": {
+        "page": {
+          "sections": []
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            }
+          ],
+          "path": ["page", "sections", 0],
+          "label": "sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "label": "sections"
+        }
+      ]
+    }
+  ],
+  "nested": [
+    {
+      "data": {
+        "page": {
+          "sections": [
+            {
+              "heading": "Install"
+            }
+          ]
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Annotate"
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "label": "sections"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Serve"
+            }
+          ],
+          "path": ["page", "sections", 2],
+          "label": "sections"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/getting-started#section-1"
+          },
+          "path": ["page", "sections", 0],
+          "label": "detail"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/getting-started#section-2"
+          },
+          "path": ["page", "sections", 1],
+          "label": "detail"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/getting-started#section-3"
+          },
+          "path": ["page", "sections", 2],
+          "label": "detail"
+        }
+      ]
+    }
+  ],
+  "failing": [
+    {
+      "data": {
+        "page": {
+          "title": "Relay"
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "node": null
+          },
+          "path": [],
+          "errors": [
+            {
+              "message": "No record has the id bm8tc3VjaDppZA",
+              "locations": [
+                {
+                  "line": 3,
+                  "column": 36
+                }
+              ],
+              "path": ["node"],
+              "extensions": {
+                "code": "NOT_FOUND",
+                "http": {
+                  "status": 404
+                }
+              }
+            }
+          ],
+          "label": "missing"
+        }
+      ]
+    }
+  ],
+  "deferredError": [
+    {
+      "data": {
+        "page": {
+          "title": "Relay"
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "readingTime": null
+          },
+          "path": ["page"],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 4,
+                  "column": 35
+                }
+              ],
+              "path": ["page", "readingTime"]
+            }
+          ],
+          "label": "time"
+        }
+      ]
+    }
+  ],
+  "streamedError": [
+    {
+      "data": {
+        "page": {
+          "sections": []
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            }
+          ],
+          "path": ["page", "sections", 0],
+          "label": "sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Defer",
+              "text": null
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 3,
+                  "column": 70
+                }
+              ],
+              "path": ["page", "sections", 1, "text"]
+            }
+          ],
+          "label": "sections"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "docs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "DOCS_DEV=1 node src/host.ts",
+    "build": "react-router build",
+    "start": "node src/host.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "codegen": "gratos --tsconfig src/schema/tsconfig.json",
+    "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json",
+    "relay": "node scripts/relay-schema.ts && relay-compiler",
+    "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "effect": "catalog:",
+    "graphql": "catalog:",
+    "gratos-server": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-relay": "catalog:",
+    "react-router": "catalog:",
+    "relay-runtime": "catalog:"
+  },
+  "devDependencies": {
+    "@babel/core": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@playwright/test": "catalog:",
+    "@react-router/dev": "catalog:",
+    "@rolldown/plugin-babel": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "babel-plugin-relay": "catalog:",
+    "gratos": "workspace:*",
+    "relay-compiler": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

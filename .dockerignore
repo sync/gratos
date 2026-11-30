@@ -1,0 +1,12 @@
+# Everything the image builds or installs itself, and everything it never needs.
+**/node_modules
+**/.turbo
+**/dist
+**/build
+**/coverage
+**/test-results
+**/playwright-report
+.git
+.pack
+.agents
+.claude
