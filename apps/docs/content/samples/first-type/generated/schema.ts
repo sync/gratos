@@ -8,7 +8,7 @@ import { viewer as queryViewerResolver } from "./../User.ts";
 export function getSchema(): GraphQLSchema {
     const UserType: GraphQLObjectType = new GraphQLObjectType({
         name: "User",
-        description: "A person who uses the app.",
+        description: "A person using the app.",
         fields() {
             return {
                 age: {
@@ -16,7 +16,7 @@ export function getSchema(): GraphQLSchema {
                     type: GraphQLInt
                 },
                 greeting: {
-                    description: "A greeting, from its name.",
+                    description: "Greets them by name.",
                     name: "greeting",
                     type: GraphQLString,
                     resolve(source) {
@@ -35,7 +35,7 @@ export function getSchema(): GraphQLSchema {
         fields() {
             return {
                 viewer: {
-                    description: "The user who is signed in.",
+                    description: "The signed-in user.",
                     name: "viewer",
                     type: UserType,
                     resolve() {

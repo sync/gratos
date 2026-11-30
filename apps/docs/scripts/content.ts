@@ -15,6 +15,7 @@
 //   gratos CLI generates from it (content/samples/<name>/generated/schema.graphql) is one code
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
 //   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
+// - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
 // - A blockquote that starts with **NOTE:**, **INFO:**, **TIP:**, **CAUTION:**, **WARNING:** or
 //   **DANGER:** is a callout.
 // - Related pages are ranked by the words their titles, descriptions and headings share.
@@ -48,6 +49,20 @@ const target = new URL("src/generated/content.json", appRoot);
 const PACKAGES = ["gratos", "gratos-server"] as const;
 
 const SAMPLES_DIR = "apps/docs/content/samples/";
+
+/**
+ * The name a block's caption shows its file by, for a reader: a sample's file from the sample's
+ * folder (`User.ts`, `generated/schema.graphql`), any other content file from its own folder, and
+ * the app's other files from the app's root (`app/routes/page.tsx`). Every other file (a package's,
+ * the example's) keeps its path from the repository's root.
+ */
+const shownFile = (file: string): string => {
+  const content = /^apps\/docs\/content\/[^/]+\/(.+)$/.exec(file)?.[1];
+  if (content !== undefined) {
+    return file.startsWith(SAMPLES_DIR) ? content.slice(content.indexOf("/") + 1) : content;
+  }
+  return file.startsWith("apps/docs/") ? file.slice("apps/docs/".length) : file;
+};
 
 /** The languages a code block may be in, and the Shiki grammar for each. */
 const LANGUAGES = {
@@ -172,7 +187,7 @@ const COPY_BUTTON = `<button type="button" class="code-copy" data-copy="">Copy</
 
 /** A block of code, with the file it is from as its caption, and a copy button. */
 const codeBlock = (fence: Fence): string =>
-  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(fence.file)}</span>${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
+  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(shownFile(fence.file))}</span>${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
 
 /**
  * A code sample: the TypeScript, then the schema Gratos generates from it, as two tabs (the WAI-ARIA
@@ -182,7 +197,7 @@ const codeBlock = (fence: Fence): string =>
 const sampleBlock = (sample: SampleRow, n: number): string => {
   const id = `sample-${n}`;
   const tab = (lang: string, label: string, file: string, selected: boolean) =>
-    `<button type="button" role="tab" class="code-tab" id="${id}-${lang}" aria-controls="${id}-${lang}-panel" aria-selected="${String(selected)}" tabindex="${selected ? "0" : "-1"}" data-file="${escapeHtml(file)}">${label}</button>`;
+    `<button type="button" role="tab" class="code-tab" id="${id}-${lang}" aria-controls="${id}-${lang}-panel" aria-selected="${String(selected)}" tabindex="${selected ? "0" : "-1"}" data-file="${escapeHtml(shownFile(file))}">${label}</button>`;
   const panel = (lang: string, html: string, selected: boolean) =>
     `<div role="tabpanel" class="code-panel" id="${id}-${lang}-panel" aria-labelledby="${id}-${lang}" data-lang="${lang}"${selected ? "" : " hidden"}>${html}</div>`;
   return [
@@ -190,9 +205,9 @@ const sampleBlock = (sample: SampleRow, n: number): string => {
     `<figcaption class="code-tabs">`,
     `<span role="tablist" aria-label="${escapeHtml(sample.id)}: the TypeScript and the schema">`,
     tab("ts", "TypeScript", sample.file, true),
-    tab("graphql", `GraphQL <span class="code-tab-note">generated</span>`, sample.sdlFile, false),
+    tab("graphql", "Generated SDL", sample.sdlFile, false),
     `</span>`,
-    `<span class="code-file">${escapeHtml(sample.file)}</span>`,
+    `<span class="code-file">${escapeHtml(shownFile(sample.file))}</span>`,
     COPY_BUTTON,
     `</figcaption>`,
     panel("ts", sample.typescriptHtml, true),
@@ -204,7 +219,7 @@ const sampleBlock = (sample: SampleRow, n: number): string => {
 /** The callouts a page's blockquotes start with (`> **TIP:**`), and how each is labelled. */
 const CALLOUTS = {
   NOTE: { kind: "note", label: "Note" },
-  INFO: { kind: "note", label: "Info" },
+  INFO: { kind: "info", label: "Info" },
   TIP: { kind: "tip", label: "Tip" },
   CAUTION: { kind: "caution", label: "Caution" },
   WARNING: { kind: "caution", label: "Warning" },
@@ -215,7 +230,8 @@ const isCallout = (word: string): word is keyof typeof CALLOUTS => Object.hasOwn
 
 /** Each kind's icon: 20 by 20, drawn with the current colour. */
 const CALLOUT_ICONS: Record<(typeof CALLOUTS)[keyof typeof CALLOUTS]["kind"], string> = {
-  note: `<circle cx="10" cy="10" r="7.25"/><path d="M10 9v4.5M10 6.5v.01"/>`,
+  note: `<path d="M5.75 2.75h6.5l3 3v11.5H5.75Z"/><path d="M8.25 9h4.5M8.25 12h4.5M8.25 15h2.5"/>`,
+  info: `<circle cx="10" cy="10" r="7.25"/><path d="M10 9v4.5M10 6.5v.01"/>`,
   tip: `<path d="M7.5 15.5h5M8.25 18h3.5M10 2.5a5.25 5.25 0 0 0-3 9.56V13.5h6v-1.44A5.25 5.25 0 0 0 10 2.5Z"/>`,
   caution: `<path d="M10 3 2.75 16h14.5L10 3Z"/><path d="M10 8.5v3.5M10 14v.01"/>`,
   danger: `<path d="M7 2.75h6L17.25 7v6L13 17.25H7L2.75 13V7L7 2.75Z"/><path d="M10 6.5v4.5M10 13.5v.01"/>`,

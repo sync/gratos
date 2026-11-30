@@ -1,6 +1,6 @@
 import type { Int } from "gratos";
 
-/** A person who uses the app. @gqlType */
+/** A person using the app. @gqlType */
 export class User {
   /** @gqlField */
   readonly name: string;
@@ -12,13 +12,13 @@ export class User {
     this.age = age;
   }
 
-  /** A greeting, from its name. @gqlField */
+  /** Greets them by name. @gqlField */
   greeting(): string {
     return `Hello, ${this.name}!`;
   }
 }
 
-/** The user who is signed in. @gqlQueryField */
+/** The signed-in user. @gqlQueryField */
 export function viewer(): User {
   return new User("Ada", 36);
 }

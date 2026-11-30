@@ -51,7 +51,7 @@ A class marked `@gqlType` is a GraphQL object type, each property or method mark
 ```ts file=apps/docs/content/samples/first-type/User.ts
 import type { Int } from "gratos";
 
-/** A person who uses the app. @gqlType */
+/** A person using the app. @gqlType */
 export class User {
   /** @gqlField */
   readonly name: string;
@@ -63,13 +63,13 @@ export class User {
     this.age = age;
   }
 
-  /** A greeting, from its name. @gqlField */
+  /** Greets them by name. @gqlField */
   greeting(): string {
     return `Hello, ${this.name}!`;
   }
 }
 
-/** The user who is signed in. @gqlQueryField */
+/** The signed-in user. @gqlQueryField */
 export function viewer(): User {
   return new User("Ada", 36);
 }
@@ -77,14 +77,14 @@ export function viewer(): User {
 
 ```graphql file=apps/docs/content/samples/first-type/generated/schema.graphql
 type Query {
-  """The user who is signed in."""
+  """The signed-in user."""
   viewer: User
 }
 
-"""A person who uses the app."""
+"""A person using the app."""
 type User {
   age: Int
-  """A greeting, from its name."""
+  """Greets them by name."""
   greeting: String
   name: String
 }
@@ -97,7 +97,7 @@ The same schema can come from functions instead of a class: a type alias for the
 ```ts file=apps/docs/content/samples/first-type-functions/User.ts
 import type { Int } from "gratos";
 
-/** A person who uses the app. @gqlType */
+/** A person using the app. @gqlType */
 export type User = {
   /** @gqlField */
   readonly name: string;
@@ -105,12 +105,12 @@ export type User = {
   readonly age: Int;
 };
 
-/** A greeting, from its name. @gqlField */
+/** Greets them by name. @gqlField */
 export function greeting(user: User): string {
   return `Hello, ${user.name}!`;
 }
 
-/** The user who is signed in. @gqlQueryField */
+/** The signed-in user. @gqlQueryField */
 export function viewer(): User {
   return { name: "Ada", age: 36 };
 }
@@ -118,14 +118,14 @@ export function viewer(): User {
 
 ```graphql file=apps/docs/content/samples/first-type-functions/generated/schema.graphql
 type Query {
-  """The user who is signed in."""
+  """The signed-in user."""
   viewer: User
 }
 
-"""A person who uses the app."""
+"""A person using the app."""
 type User {
   age: Int
-  """A greeting, from its name."""
+  """Greets them by name."""
   greeting: String
   name: String
 }
