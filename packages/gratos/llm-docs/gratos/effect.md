@@ -91,7 +91,10 @@ are stale).
 the cheapest path for each value a resolver returns: a plain value after one `Effect.isEffect`
 check; an `Exit` (such as a guard's refusal) at once, with no fiber; an Effect forked with the
 request's fork context (when it finishes synchronously, its value is returned with no Promise). A
-`Stream` becomes an async iterable whose items take the same error paths as fields.
+`Stream` becomes an async iterable whose items take the same error paths as fields. When the
+request stops it, the Stream is interrupted with the annotation a field resolver's fiber gets:
+`HttpServerError.ClientAbort` when the client left, so its `Stream.onExit` and the finalizers of
+its scope see why it stopped.
 
 Options:
 
