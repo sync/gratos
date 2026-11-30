@@ -534,6 +534,39 @@ test("an execution error says the search failed, not 0 results", async ({ page }
   await expect(palette(page).locator(".search-progress-count")).toHaveCount(0);
 });
 
+test("a search that fails after a stage with hits shows only the failure", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  // The real first stage (TITLES, with hits), then an execution error, then complete.
+  const failure = {
+    errors: [{ message: "Unexpected error.", path: ["search"] }],
+    data: { search: null },
+  };
+  await page.route("**/graphql", async (route) => {
+    if (route.request().headers()["accept"] === "text/event-stream") {
+      const response = await route.fetch();
+      const first = (await response.text())
+        .split("\n\n")
+        .find((part) => part.startsWith("event: next"));
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: `${first ?? ""}\n\nevent: next\ndata: ${JSON.stringify(failure)}\n\nevent: complete\ndata:\n\n`,
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await openPalette(page);
+  await field(page).fill("relay");
+  await expect(
+    palette(page).getByText("The search failed. Edit the query to try again."),
+  ).toBeVisible();
+  await expect(listbox(page).getByRole("option")).toHaveCount(0);
+  await expect(palette(page).locator(".search-footer")).toHaveCount(0);
+  await expect(palette(page).getByText(/See all/)).toHaveCount(0);
+});
+
 test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);

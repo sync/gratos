@@ -295,12 +295,16 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
     if (trimmed === "") {
       return recent.map((query) => ({ kind: "recent", key: `recent:${query}`, query }));
     }
+    // A failed search offers nothing: its earlier stages' hits, and their count, are partial.
+    if (state.status === "failed") {
+      return [];
+    }
     const hits = (state.results?.hits ?? [])
       .slice(0, PALETTE_HITS)
       .map((hit): Option => ({ kind: "hit", key: `hit:${hit.url}`, hit }));
     // "See all results" only when there is something to see.
     return hits.length === 0 ? hits : [...hits, { kind: "all", key: "all", query: trimmed }];
-  }, [trimmed, recent, state.results]);
+  }, [trimmed, recent, state.results, state.status]);
   // The active option stays the same one as the stages reorder the hits, else the first.
   const activeIndex = Math.max(
     0,
