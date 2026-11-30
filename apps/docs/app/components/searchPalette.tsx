@@ -304,40 +304,42 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
 
   return (
     <div className="search-panel" data-testid="search-panel">
-      <div className="search-field">
-        <SearchIcon size={18} />
-        <input
-          // The dialog opens on this field.
-          autoFocus
-          type="text"
-          role="combobox"
-          aria-label="Search the documentation"
-          aria-expanded={options.length > 0}
-          aria-controls={listboxId}
-          aria-autocomplete="list"
-          aria-activedescendant={active >= 0 ? optionId(active) : undefined}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint="search"
-          placeholder="Search the docs"
-          value={state.query}
-          onChange={(event) => {
-            search(event.currentTarget.value);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        <button type="button" className="search-close" onClick={onClose}>
-          <span className="search-close-esc" aria-hidden="true">
-            Esc
-          </span>
-          <span className="search-close-cancel" aria-hidden="true">
-            Cancel
-          </span>
-          <span className="visually-hidden">Close the search</span>
-        </button>
+      <div className="search-head">
+        <div className="search-field">
+          <SearchIcon size={18} />
+          <input
+            // The dialog opens on this field.
+            autoFocus
+            type="text"
+            role="combobox"
+            aria-label="Search the documentation"
+            aria-expanded={options.length > 0}
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={active >= 0 ? optionId(active) : undefined}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="search"
+            placeholder="Search the docs"
+            value={state.query}
+            onChange={(event) => {
+              search(event.currentTarget.value);
+            }}
+            onKeyDown={onKeyDown}
+          />
+          <button type="button" className="search-close" onClick={onClose}>
+            <span className="search-close-esc" aria-hidden="true">
+              Esc
+            </span>
+            <span className="search-close-cancel" aria-hidden="true">
+              Cancel
+            </span>
+            <span className="visually-hidden">Close the search</span>
+          </button>
+        </div>
+        {trimmed === "" ? null : <StageBar state={state} />}
       </div>
-      {trimmed === "" ? null : <StageBar state={state} />}
       <div className="search-body">
         {trimmed === "" ? (
           recent.length > 0 ? (
@@ -532,7 +534,12 @@ export function SearchPalette() {
         ref={dialog}
         className="search-dialog"
         aria-label="Search the documentation"
-        onClose={close}
+        onClose={(event) => {
+          // The close event is queued: by the time it fires, the palette may be open again.
+          if (!event.currentTarget.open) {
+            close();
+          }
+        }}
         onClick={(event) => {
           // A click on the backdrop (the dialog's own box) closes it.
           if (event.target === event.currentTarget) {

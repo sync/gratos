@@ -668,11 +668,23 @@ kbd {
   }
 }
 
+/* The panel scrolls as a whole, so the scrolling region holds the focused field (which stays in
+   view, sticky, with the stages under it), and the footer stays at the bottom. */
 .search-panel {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 7rem 3rem;
+}
+
+.search-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
 }
 
 .search-field {
@@ -797,9 +809,6 @@ kbd {
 
 .search-body {
   flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 0.5rem;
 }
 
@@ -936,6 +945,8 @@ kbd {
 }
 
 .search-footer {
+  position: sticky;
+  bottom: 0;
   display: flex;
   gap: 1.25rem;
   padding: 0.625rem 1.125rem;
