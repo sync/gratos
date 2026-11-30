@@ -225,7 +225,7 @@ const fromEntry = (entry: JsonValue): Array<GraphQLSingularResponse> => {
   }
   if (entry["data"] === null && errors !== undefined) {
     // A fragment that failed: Relay must still get data (see failurePayload).
-    return [failurePayload({ label, path }, undefined, errors)];
+    return [failurePayload({ label, path }, undefined, errors, extensions)];
   }
   return [
     payloadOf(

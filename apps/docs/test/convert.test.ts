@@ -256,6 +256,30 @@ describe("toRelayPayloads", () => {
     ]);
   });
 
+  it("keeps a failed fragment's extensions on its payload", () => {
+    const { payloads } = toRelayPayloads({
+      hasNext: true,
+      incremental: [
+        {
+          data: null,
+          path: ["page"],
+          label: "time",
+          errors: [{ message: "Unexpected error.", path: ["page", "readingTime"] }],
+          extensions: { cost: 3 },
+        },
+      ],
+    });
+    expect(payloads).toEqual([
+      {
+        data: { readingTime: null },
+        errors: [{ message: "Unexpected error.", path: ["readingTime"] }],
+        extensions: { cost: 3 },
+        label: "time",
+        path: ["page"],
+      },
+    ]);
+  });
+
   it("turns hasNext: false into completion, also on a part with nothing left", () => {
     for (const parts of Object.values(readFixtures2022())) {
       const converted = parts.map((part) => toRelayPayloads(part));
