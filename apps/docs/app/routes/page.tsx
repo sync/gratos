@@ -16,7 +16,7 @@ import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router"
 import type { page_related$key } from "../../src/generated/relay/page_related.graphql.ts";
 import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
-import { copyText, Prose, showCopied } from "../components/html.tsx";
+import { copyLater, Prose } from "../components/html.tsx";
 import { Toc, TocDetails } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
@@ -105,7 +105,10 @@ const COPY_ICON = "M7.75 7.75h8.5v8.5h-8.5ZM12.25 7.75v-4h-8.5v8.5h4";
 const EDIT_ICON = "M13.5 3.75 16.25 6.5 7.5 15.25 4 16l.75-3.5ZM11.75 5.5l2.75 2.75";
 const COPY_PAGE = "Copy page as Markdown";
 
-/** "Copy page as Markdown" and "Edit on GitHub". A failed fetch copies nothing, and says so. */
+/**
+ * "Copy page as Markdown" (its clipboard write starts within the click: copyLater) and "Edit on
+ * GitHub". A failed fetch copies nothing, and says so.
+ */
 function PageActions({ slug }: { readonly slug: string }) {
   return (
     <div className="page-actions">
@@ -113,15 +116,10 @@ function PageActions({ slug }: { readonly slug: string }) {
         type="button"
         className="page-action"
         onClick={(event) => {
-          const button = event.currentTarget;
-          void fetch(markdownHref(slug))
-            .then(async (response) => (response.ok ? response.text() : Promise.reject(new Error())))
-            .then(
-              (markdown) => copyText(markdown, button, COPY_PAGE),
-              () => {
-                showCopied(button, false, COPY_PAGE);
-              },
-            );
+          const markdown = fetch(markdownHref(slug)).then(async (response) =>
+            response.ok ? response.text() : Promise.reject(new Error(String(response.status))),
+          );
+          void copyLater(markdown, event.currentTarget, COPY_PAGE);
         }}
       >
         <ActionIcon d={COPY_ICON} />

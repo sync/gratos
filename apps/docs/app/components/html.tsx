@@ -45,11 +45,43 @@ export const showCopied = (button: HTMLElement, copied: boolean, label: string) 
   }, 2000);
 };
 
-/** Copies `text`, then says so on `button` (showCopied). */
-export const copyText = async (text: string, button: HTMLElement, label: string) => {
-  const copied = await navigator.clipboard.writeText(text).then(
+/**
+ * Whether `write` wrote to the clipboard: false when it failed, or when there is no clipboard API
+ * (only a secure origin has one; a plain-HTTP origin does not). `write` starts at once, within the
+ * caller's user gesture.
+ */
+const written = async (write: (clipboard: Clipboard) => Promise<void>): Promise<boolean> => {
+  if (!("clipboard" in navigator)) {
+    return false;
+  }
+  const { clipboard } = navigator;
+  return new Promise<void>((resolve) => {
+    resolve(write(clipboard));
+  }).then(
     () => true,
     () => false,
+  );
+};
+
+/** Copies `text`, then says so on `button` (showCopied). */
+export const copyText = async (text: string, button: HTMLElement, label: string) => {
+  showCopied(button, await written(async (clipboard) => clipboard.writeText(text)), label);
+};
+
+/**
+ * Copies a text that is still on its way (a fetch's), then says so on `button`. The write starts
+ * within the click, with a ClipboardItem whose text is the promise: Safari rejects a write started
+ * after the click's user gesture. Without ClipboardItem, the text is written once it arrives. A
+ * text that fails to arrive copies nothing.
+ */
+export const copyLater = async (text: Promise<string>, button: HTMLElement, label: string) => {
+  const blob = text.then((value) => new Blob([value], { type: "text/plain" }));
+  // The clipboard reports a failed text; this keeps it from also being an unhandled rejection.
+  blob.catch(() => undefined);
+  const copied = await written(async (clipboard) =>
+    typeof ClipboardItem === "function"
+      ? clipboard.write([new ClipboardItem({ "text/plain": blob })])
+      : clipboard.writeText(await text),
   );
   showCopied(button, copied, label);
 };

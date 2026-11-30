@@ -307,6 +307,85 @@ test("a failed fetch of the page's markdown copies nothing, and says so", async 
   await expect(copyPage).toHaveText("Copy page as Markdown", { timeout: 5000 });
 });
 
+for (const withItem of [true, false]) {
+  const name = withItem
+    ? "the page's markdown is written to the clipboard within the click, before it is fetched"
+    : "without ClipboardItem, the page's markdown is written once it is fetched";
+  test(name, async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    // Records each clipboard write as it starts. Safari rejects one started after the click's user
+    // gesture, so the write must start before the fetch ends, where ClipboardItem allows it.
+    await page.addInitScript((keepItem) => {
+      const calls: Array<string> = [];
+      Object.assign(window, { clipboardCalls: calls });
+      const { write, writeText } = Clipboard.prototype;
+      Clipboard.prototype.write = function (this: Clipboard, data: ClipboardItems) {
+        calls.push("write");
+        return write.call(this, data);
+      };
+      Clipboard.prototype.writeText = function (this: Clipboard, text: string) {
+        calls.push("writeText");
+        return writeText.call(this, text);
+      };
+      if (!keepItem) {
+        Reflect.deleteProperty(window, "ClipboardItem");
+      }
+    }, withItem);
+    await page.goto("/docs/types");
+    await hydrated(page);
+    const markdown = await (await page.request.get("/docs/types.md")).text();
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    let requested = false;
+    await page.route("**/docs/types.md", async (route) => {
+      requested = true;
+      await released;
+      await route.continue();
+    });
+    const calls = () =>
+      page.evaluate(() =>
+        "clipboardCalls" in window && Array.isArray(window.clipboardCalls)
+          ? window.clipboardCalls.map(String)
+          : [],
+      );
+    await page.locator(".page-actions button").click();
+    await expect.poll(() => requested).toBe(true);
+    // The fetch is still held: with ClipboardItem, the write has started all the same.
+    await expect.poll(calls).toEqual(withItem ? ["write"] : []);
+    release();
+    await expect(page.locator(".page-actions button")).toHaveText("Copied");
+    expect(await calls()).toEqual(withItem ? ["write"] : ["writeText"]);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  });
+}
+
+test("without the clipboard API (a plain-HTTP origin), both copy buttons say Copy failed", async ({
+  page,
+}) => {
+  const errors: Array<string> = [];
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
+  await page.addInitScript(() => {
+    // An insecure origin has no clipboard API.
+    Reflect.deleteProperty(Navigator.prototype, "clipboard");
+  });
+  await page.goto("/docs/types");
+  await hydrated(page);
+  expect(await page.evaluate(() => "clipboard" in navigator)).toBe(false);
+
+  const copy = page.locator(".code-sample").first().locator(".code-copy");
+  await copy.click();
+  await expect(copy).toHaveText("Copy failed");
+  await expect(copy).toHaveAttribute("data-copied", "false");
+  await expect(page.locator("#announcer")).toHaveText("Nothing was copied.");
+
+  const copyPage = page.locator(".page-actions button");
+  await copyPage.click();
+  await expect(copyPage).toHaveText("Copy failed");
+  await expect(copyPage).toHaveAttribute("data-copied", "false");
+  expect(errors).toEqual([]);
+});
+
 test("the header marks Docs on every docs page", async ({ page }) => {
   await page.goto("/docs/types");
   await hydrated(page);
