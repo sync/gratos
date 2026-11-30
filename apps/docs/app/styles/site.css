@@ -201,6 +201,11 @@ figcaption {
   max-width: 64rem;
 }
 
+.hero-actions {
+  display: flex;
+  gap: 1rem;
+}
+
 .home-sections {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
