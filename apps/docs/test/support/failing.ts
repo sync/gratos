@@ -7,8 +7,17 @@
 // comes first.
 // abstractFailureSchema(): Query.node non-null too, and Page.body slow, so that a fragment that
 // reads the page through the node fails above it, before a sibling's data comes.
+// nullItemSchema(): Page.sections' items nullable, and the second section's heading non-null and
+// failing, so a streamed list holds a null item between two objects.
 // Every other field resolves as usual, through the same server and plugins.
-import { GraphQLNonNull, isNullableType, isObjectType } from "graphql";
+import {
+  GraphQLList,
+  GraphQLNonNull,
+  isListType,
+  isNonNullType,
+  isNullableType,
+  isObjectType,
+} from "graphql";
 import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
 
 import { getSchema } from "../../src/generated/schema.ts";
@@ -138,5 +147,33 @@ export const failedDetailSchema = (): GraphQLSchema => {
     return resolve(source, args, context, info);
   });
   nonNull(schema, "Section", "detail");
+  return schema;
+};
+
+/**
+ * A new docs schema whose Page.sections holds nullable items ([Section]) and whose Section.heading
+ * is non-null (String!) and fails for the second section of a list: that item is null, with its
+ * field error, between two objects.
+ */
+export const nullItemSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  const page = schema.getType("Page");
+  const sections = isObjectType(page) ? page.getFields()["sections"] : undefined;
+  if (
+    sections === undefined ||
+    !isListType(sections.type) ||
+    !isNonNullType(sections.type.ofType)
+  ) {
+    throw new Error("The docs schema has no Page.sections of non-null items");
+  }
+  sections.type = new GraphQLList(sections.type.ofType.ofType);
+  replace(schema, "Section", "heading", (resolve) => (source, args, context, info) => {
+    // info.path: ... > sections > index > heading.
+    if (info.path.prev?.key === 1) {
+      throw new Error(FAILURE);
+    }
+    return resolve(source, args, context, info);
+  });
+  nonNull(schema, "Section", "heading");
   return schema;
 };

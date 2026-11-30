@@ -14,10 +14,11 @@ import { ACCEPT_2022 } from "../app/relay/fetchGraphQL.ts";
 import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
 import abstract_readingTime from "../src/generated/relay-test/abstract_readingTime.graphql.ts";
 import abstractQuery from "../src/generated/relay-test/abstractQuery.graphql.ts";
+import nullItemQuery from "../src/generated/relay-test/nullItemQuery.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
 import { NAMES, readFixtures, record, recordAll, startRecorders } from "./support/record.ts";
 import type { Recorders } from "./support/record.ts";
-import { feedQuery, fieldErrorsOf, runPageQuery } from "./support/relay.ts";
+import { feedQuery, fieldErrorsOf, runPageQuery, sectionsOf } from "./support/relay.ts";
 
 const FORMAT = "deferSpec=20220824";
 const recording = process.env["RECORD_PAYLOADS"] === "1";
@@ -353,5 +354,39 @@ describe("a real Relay environment, on the 2022 format", () => {
     expect(fed.read(abstract_body, "client:root")).toEqual({
       page: { body: expect.stringContaining("Relay") },
     });
+  });
+  it("fed a recorded stream with a null item between two objects: the later item is stored at its own index, the null's index holds no record, and the operation runs to its end", () => {
+    // nullItemQuery (test/relay/nullItem.ts) streams three sections; the second is null, with
+    // the field error that nulled it.
+    const fed = feedQuery(nullItemQuery, {});
+    const failures = [];
+    for (const part of readFixtures2022().nullItem) {
+      const converted = toRelayPayloads(part);
+      failures.push(...converted.failures);
+      for (const payload of converted.payloads) {
+        fed.next(payload);
+      }
+    }
+    fed.complete();
+    expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
+    const page = toGlobalId("Page", "getting-started");
+    const source = fed.environment.getStore().getSource();
+    expect(source.get(`client:${page}:sections:0`)?.["heading"]).toBe("Install");
+    expect(source.get(`client:${page}:sections:1`)).toBeUndefined();
+    expect(source.get(`client:${page}:sections:2`)?.["heading"]).toBe("Serve");
+    // The list keeps the positions: three slots, the second empty.
+    const snapshot = fed.environment.lookup(fed.operation.fragment);
+    expect(snapshot.isMissingData).toBe(false);
+    const sections = sectionsOf(snapshot.data);
+    expect(sections).toHaveLength(3);
+    expect(Object.keys(sections)).toEqual(["0", "2"]);
+    // The null item's error is reported to the caller.
+    expect(failures).toEqual([
+      {
+        label: "nullItemQuery$stream$sections",
+        path: ["page", "sections", 1],
+        errors: [expect.objectContaining({ path: ["page", "sections", 1, "heading"] })],
+      },
+    ]);
   });
 });

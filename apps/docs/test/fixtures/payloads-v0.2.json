@@ -723,5 +723,69 @@
         }
       ]
     }
+  ],
+  "nullItem": [
+    {
+      "data": {
+        "page": {
+          "sections": [],
+          "id": "UGFnZTpnZXR0aW5nLXN0YXJ0ZWQ"
+        }
+      },
+      "pending": [
+        {
+          "id": "0",
+          "path": ["page", "sections"],
+          "label": "nullItemQuery$stream$sections"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "id": "0",
+          "items": [
+            {
+              "heading": "Install",
+              "text": "Add gratos and gratos-server to your app."
+            },
+            null
+          ],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 4,
+                  "column": 7
+                }
+              ],
+              "path": ["page", "sections", 1, "heading"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "id": "0",
+          "items": [
+            {
+              "heading": "Serve",
+              "text": "Wrap the schema with effectSchema and serve it."
+            }
+          ]
+        }
+      ],
+      "completed": [
+        {
+          "id": "0"
+        }
+      ]
+    }
   ]
 }

@@ -13,7 +13,8 @@
 // Relay wants flat payloads instead, each with its label and path, as in the 2022 converter. So
 // the converter keeps the response's data as it grows (the initial data, each fragment's data
 // merged at its path and subPath, each streamed item appended to its list), and:
-// - each streamed item is a payload at once, at [...listPath, index];
+// - each streamed item is a payload at once, at [...listPath, index], except a null one, whose
+//   errors go to the caller only (see streamedItems);
 // - a deferred fragment is one payload once it is completed (its data may arrive in several
 //   entries, under its own id or a deeper one's), holding the data at its path so far, with the
 //   field errors below that path rebased onto it;
@@ -36,8 +37,9 @@ import {
   objectOf,
   payloadOf,
   rebased,
+  streamedItems,
 } from "./convert.ts";
-import type { Converted, Converter, Failure, JsonObject, JsonValue } from "./convert.ts";
+import type { Converted, Converter, Failure, JsonObject, JsonValue, Payloads } from "./convert.ts";
 
 type Path = ReadonlyArray<string | number>;
 
@@ -151,13 +153,13 @@ export const createConverter = (): Converter => {
       (error) => error.path !== undefined && below(error.path, path) !== undefined,
     );
 
-  /** Streamed items as payloads, one per item, each error on the item it belongs to. */
+  /** Streamed items as payloads, appended to the list at `at.path` (see streamedItems). */
   const itemPayloads = (
     at: Pending,
     items: ReadonlyArray<JsonValue>,
     errors: ReadonlyArray<PayloadError>,
     extensions: JsonObject | undefined,
-  ): Array<GraphQLSingularResponse> => {
+  ): Payloads => {
     const list = valueAt(tree, at.path);
     const start = isJsonList(list) ? list.length : 0;
     const next = updatedAt(tree, at.path, (value) => [
@@ -167,30 +169,7 @@ export const createConverter = (): Converter => {
     if (next !== undefined) {
       tree = next;
     }
-    // As in the 2022 converter: an error that belongs to no item of the chunk stays with the
-    // first one, unchanged, so Relay reports it once; so do the chunk's extensions.
-    const errorsByItem = items.map((): Array<PayloadError> => []);
-    for (const error of errors) {
-      const index = error.path === undefined ? undefined : below(error.path, at.path)?.[0];
-      const own = typeof index === "number" ? errorsByItem[index - start] : undefined;
-      if (typeof index === "number" && own !== undefined) {
-        own.push(rebased(error, [...at.path, index]));
-      } else {
-        errorsByItem[0]?.push(error);
-      }
-    }
-    return items.map((item, offset) => {
-      const own = errorsByItem[offset] ?? [];
-      return payloadOf(
-        item,
-        own.length === 0 ? undefined : own,
-        offset === 0 ? extensions : undefined,
-        {
-          label: at.label,
-          path: [...at.path, start + offset],
-        },
-      );
-    });
+    return streamedItems(at, start, items, errors, extensions);
   };
 
   const initial = (part: JsonObject): Converted => {
@@ -225,9 +204,14 @@ export const createConverter = (): Converter => {
       const errors = errorsOf(entry["errors"]) ?? [];
       const items = entry["items"];
       if (isJsonList(items)) {
-        patches.push(
-          ...itemPayloads(at, items, errors, objectOf(entry["extensions"], "extensions")),
+        const streamed = itemPayloads(
+          at,
+          items,
+          errors,
+          objectOf(entry["extensions"], "extensions"),
         );
+        patches.push(...streamed.payloads);
+        failures.push(...streamed.failures);
         continue;
       }
       const subPath = entry["subPath"];

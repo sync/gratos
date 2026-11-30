@@ -136,3 +136,15 @@ export const feedQuery = (
       environment.lookup(createReaderSelector(fragment, id, {}, operation.request)).data,
   };
 };
+
+/** The `page.sections` list of an operation's data (nullItemQuery's, say), as Relay reads it. */
+export const sectionsOf = (data: unknown): ReadonlyArray<unknown> => {
+  const page: unknown =
+    typeof data === "object" && data !== null && "page" in data ? data.page : undefined;
+  const sections: unknown =
+    typeof page === "object" && page !== null && "sections" in page ? page.sections : undefined;
+  if (!Array.isArray(sections)) {
+    throw new TypeError("The data has no page.sections list");
+  }
+  return sections;
+};

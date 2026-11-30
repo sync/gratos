@@ -16,6 +16,7 @@
 // relative to that payload's data (its own path): an error at ["page", "readingTime"] in a
 // fragment deferred at ["page"] must be at ["readingTime"], or Relay drops it. So each error is
 // rebased onto its payload's path, and a streamed chunk's errors go to the item they belong to.
+// A null item gets no payload, and its errors go to the caller only (streamedItems).
 //
 // A deferred fragment that failed (a non-null field's error reached the fragment) comes as an
 // entry whose data is null. Relay rejects a payload that has errors and no data, which would end
@@ -192,8 +193,61 @@ export const failurePayload = (
   );
 };
 
-/** One incremental entry as Relay payloads: a deferred fragment, or one payload per item. */
-const fromEntry = (entry: JsonValue): Array<GraphQLSingularResponse> => {
+/**
+ * Streamed items (`items`, from index `start` of the list at `at.path`) as Relay payloads, one per
+ * item at [...at.path, index], each error rebased onto the item it belongs to. An error that
+ * belongs to no item of the chunk stays with the first one, unchanged, so Relay reports it once;
+ * so do the chunk's extensions. A null item (graphql-js nulls a nullable item whose non-null field
+ * failed, and streams the next) gets no payload: Relay's stream path links a record at an item's
+ * index and has no way to store a null there, and a payload with errors and no data would end the
+ * operation. The later items keep their own indexes, so the null's index stays empty, and its
+ * errors are a failure, for the caller (Converted.failures).
+ */
+export const streamedItems = (
+  at: { readonly label: string; readonly path: ReadonlyArray<string | number> },
+  start: number,
+  items: ReadonlyArray<JsonValue>,
+  errors: ReadonlyArray<PayloadError>,
+  extensions: JsonObject | undefined,
+): Payloads => {
+  const errorsByItem = items.map((): Array<PayloadError> => []);
+  for (const error of errors) {
+    const index = error.path === undefined ? undefined : below(error.path, at.path)?.[0];
+    const own = typeof index === "number" ? errorsByItem[index - start] : undefined;
+    if (typeof index === "number" && own !== undefined) {
+      own.push(error);
+    } else {
+      errorsByItem[0]?.push(error);
+    }
+  }
+  const payloads: Array<GraphQLSingularResponse> = [];
+  const failures: Array<Failure> = [];
+  for (const [offset, item] of items.entries()) {
+    const path = [...at.path, start + offset];
+    const own = errorsByItem[offset] ?? [];
+    if (item === null) {
+      if (own.length > 0) {
+        failures.push({ label: at.label, path, errors: own });
+      }
+      continue;
+    }
+    payloads.push(
+      payloadOf(
+        item,
+        own.length === 0 ? undefined : own.map((error) => rebased(error, path)),
+        payloads.length === 0 ? extensions : undefined,
+        { label: at.label, path },
+      ),
+    );
+  }
+  return { payloads, failures };
+};
+
+/**
+ * One incremental entry as Relay payloads (a deferred fragment, or one payload per item), and the
+ * null items it holds (see streamedItems).
+ */
+const fromEntry = (entry: JsonValue): Payloads => {
   if (!isJsonObject(entry) || !isPath(entry["path"])) {
     throw new TypeError("An incremental entry has no path.");
   }
@@ -203,45 +257,41 @@ const fromEntry = (entry: JsonValue): Array<GraphQLSingularResponse> => {
   const extensions = objectOf(entry["extensions"], "extensions");
   const items = entry["items"];
   if (Array.isArray(items)) {
-    const listPath = path.slice(0, -1);
+    // The path ends at the first item's index.
     const first = path.at(-1);
-    const start = typeof first === "number" ? first : 0;
-    // Each error goes to the item whose index follows the list's path, rebased onto that item.
-    // An error that belongs to no item of the chunk stays with the first item, unchanged, so
-    // Relay reports it once; so do the chunk's extensions.
-    const errorsByItem = items.map((): Array<PayloadError> => []);
-    for (const error of errors ?? []) {
-      const index = error.path === undefined ? undefined : below(error.path, listPath)?.[0];
-      const own = typeof index === "number" ? errorsByItem[index - start] : undefined;
-      if (typeof index === "number" && own !== undefined) {
-        own.push(rebased(error, [...listPath, index]));
-      } else {
-        errorsByItem[0]?.push(error);
-      }
-    }
-    return items.map((item: JsonValue, offset: number) => {
-      const own = errorsByItem[offset] ?? [];
-      return payloadOf(
-        item,
-        own.length === 0 ? undefined : own,
-        offset === 0 ? extensions : undefined,
-        { label, path: [...listPath, start + offset] },
-      );
-    });
+    return streamedItems(
+      { label, path: path.slice(0, -1) },
+      typeof first === "number" ? first : 0,
+      items,
+      errors ?? [],
+      extensions,
+    );
   }
   if (entry["data"] === null && errors !== undefined) {
     // A fragment that failed: Relay must still get data (see failurePayload).
-    return [failurePayload({ label, path }, undefined, errors, extensions)];
+    return {
+      payloads: [failurePayload({ label, path }, undefined, errors, extensions)],
+      failures: [],
+    };
   }
-  return [
-    payloadOf(
-      entry["data"],
-      errors?.map((error) => rebased(error, path)),
-      extensions,
-      { label, path: [...path] },
-    ),
-  ];
+  return {
+    payloads: [
+      payloadOf(
+        entry["data"],
+        errors?.map((error) => rebased(error, path)),
+        extensions,
+        { label, path: [...path] },
+      ),
+    ],
+    failures: [],
+  };
 };
+
+/** The Relay payloads of an incremental entry, and its null items (see streamedItems). */
+export interface Payloads {
+  readonly payloads: Array<GraphQLSingularResponse>;
+  readonly failures: Array<Failure>;
+}
 
 /** A deferred fragment or a stream that failed, as the server reported it. */
 export interface Failure {
@@ -256,7 +306,8 @@ export interface Converted {
   /**
    * What failed in the part, for the app to log. A failed deferred fragment is also in
    * `payloads` (its errors as field errors); a failed stream has no field Relay can hold its
-   * errors on, so it is only here: its list keeps the items that arrived.
+   * errors on, so it is only here: its list keeps the items that arrived. So is a null streamed
+   * item, at its own path, with the errors that nulled it.
    */
   readonly failures: ReadonlyArray<Failure>;
   /** True once the response has no more parts: the caller completes. */
@@ -279,7 +330,8 @@ export const toRelayPayloads = (part: JsonValue): Converted => {
     const patches: Array<GraphQLSingularResponse> = [];
     const failed: Array<GraphQLSingularResponse> = [];
     for (const entry of incremental) {
-      const payloads = fromEntry(entry);
+      const { payloads, failures: nullItems } = fromEntry(entry);
+      failures.push(...nullItems);
       const errors =
         isJsonObject(entry) && entry["data"] === null ? errorsOf(entry["errors"]) : undefined;
       if (isJsonObject(entry) && errors !== undefined && isPath(entry["path"])) {
