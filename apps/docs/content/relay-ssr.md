@@ -16,8 +16,11 @@ export const loader = async ({ request, params, context }: LoaderFunctionArgs) =
     slug: params["slug"] ?? "",
   });
   if (!found(preloaded, "page")) {
+    // A null page with errors is a failed lookup (the server's fault); without, an absent page.
     // oxlint-disable-next-line typescript/only-throw-error -- a loader answers a status this way.
-    throw data("No such page.", { status: 404 });
+    throw failed(preloaded)
+      ? data("The page could not be loaded.", { status: 500 })
+      : data("No such page.", { status: 404 });
   }
   return preloaded;
 };
