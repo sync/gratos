@@ -14,6 +14,7 @@ import {
   RECENT_KEY,
 } from "../app/search/recent.ts";
 import { createSearchSession, hitPath } from "../app/search/session.ts";
+import { MAX_QUERY_LENGTH } from "../src/services/searchQuery.ts";
 import type { SearchObserver, SearchState, StageResult } from "../app/search/session.ts";
 
 /** A stage of `query`, with one hit. */
@@ -167,6 +168,21 @@ describe("the search session", () => {
     expect(state?.results?.stage).toBe("RANKED");
     transport.complete("relay");
     expect(state).toMatchObject({ status: "done", results: { stage: "RANKED" } });
+  });
+
+  it("sends a long query cut to 200 characters, and shows the stage echoing it", () => {
+    const transport = fakeTransport();
+    let state: SearchState | undefined;
+    const session = createSearchSession(transport.start, (next) => {
+      state = next;
+    });
+    const long = `  relay ${"x".repeat(20_200)}`;
+    const sent = long.trim().slice(0, MAX_QUERY_LENGTH);
+    session.search(long);
+    expect(transport.log).toEqual([`start ${sent}`]);
+    transport.deliver(sent, "TITLES");
+    expect(state?.query).toBe(long);
+    expect(state?.results).toMatchObject({ query: sent, stage: "TITLES" });
   });
 
   it("stops its search on dispose, and ignores what comes after", () => {

@@ -27,13 +27,12 @@ import { Context, Effect, Latch, Layer } from "effect";
 
 import { Content } from "./Content.ts";
 import type { ContentIndex, PageRow, SectionRow } from "./Content.ts";
+import { normalizeQuery, termsOf } from "./searchQuery.ts";
 
 /** The most hits a stage holds. */
 export const HIT_LIMIT = 50;
-/** The longest query read, in characters; the rest is ignored. */
-export const MAX_QUERY_LENGTH = 200;
-/** The most terms read from a query; the rest are ignored. */
-export const MAX_TERMS = 8;
+// The query's limits and terms are shared with the browser (./searchQuery.ts).
+export { MAX_QUERY_LENGTH, MAX_TERMS, normalizeQuery, termsOf } from "./searchQuery.ts";
 const SNIPPET_BEFORE = 50;
 const SNIPPET_AFTER = 110;
 
@@ -171,19 +170,6 @@ export const buildDocuments = (
     );
   }
   return documents;
-};
-
-/** A query, normalized: lower case, whitespace collapsed, cut to MAX_QUERY_LENGTH. */
-export const normalizeQuery = (query: string): string =>
-  query.slice(0, MAX_QUERY_LENGTH).toLowerCase().replaceAll(/\s+/g, " ").trim();
-
-/** A query's terms: at most MAX_TERMS, each once, the longest first (for highlighting). */
-export const termsOf = (query: string): ReadonlyArray<string> => {
-  const normalized = normalizeQuery(query);
-  if (normalized === "") {
-    return [];
-  }
-  return [...new Set(normalized.split(" "))].slice(0, MAX_TERMS);
 };
 
 const countOf = (text: string, term: string): number => {

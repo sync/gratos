@@ -8,6 +8,7 @@ import { Effect, Stream } from "effect";
 import { endOf, Probe } from "../services/Probe.ts";
 import { SearchIndex } from "../services/SearchIndex.ts";
 import type { SearchHitRow } from "../services/SearchIndex.ts";
+import { capQuery } from "../services/searchQuery.ts";
 
 /**
  * The stages of a search, in the order Subscription.search sends them.
@@ -51,7 +52,7 @@ export class SearchHit {
 
 /** One stage of a search. @gqlType */
 export class SearchResults {
-  /** The query, as it was sent. @gqlField */
+  /** The query, as it was sent, cut to its first 200 characters (the rest is never read). @gqlField */
   readonly query: string;
   /** @gqlField */
   readonly stage: SearchStage;
@@ -87,7 +88,7 @@ const stageOf = (
  * @gqlQueryField
  */
 export function search(query: string): Effect.Effect<SearchResults, never, SearchIndex> {
-  return stageOf(query, "RANKED");
+  return stageOf(capQuery(query), "RANKED");
 }
 
 /**
@@ -99,12 +100,14 @@ export function search(query: string): Effect.Effect<SearchResults, never, Searc
 export function searchStages(
   query: string,
 ): Stream.Stream<SearchResults, never, SearchIndex | Probe> {
+  // Cut before it is echoed: a 20,000-character query is not sent back in each event.
+  const capped = capQuery(query);
   return Stream.fromIterable(STAGES).pipe(
-    Stream.mapEffect((stage) => stageOf(query, stage)),
+    Stream.mapEffect((stage) => stageOf(capped, stage)),
     Stream.onExit((exit) =>
       Effect.gen(function* () {
         const probe = yield* Probe;
-        yield* probe.record({ field: "Subscription.search", end: endOf(exit), detail: query });
+        yield* probe.record({ field: "Subscription.search", end: endOf(exit), detail: capped });
       }),
     ),
   );

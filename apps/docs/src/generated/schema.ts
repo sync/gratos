@@ -633,7 +633,7 @@ export function getSchema(): GraphQLSchema {
                     }
                 },
                 query: {
-                    description: "The query, as it was sent.",
+                    description: "The query, as it was sent, cut to its first 200 characters (the rest is never read).",
                     name: "query",
                     type: GraphQLString,
                     resolve(source, args, context, info) {

@@ -8,6 +8,8 @@
 // its query is the current query, and only while it is not an earlier stage than the one shown
 // (a transport that reconnects replays the search from TITLES). Everything else is dropped.
 
+import { capQuery } from "../../src/services/searchQuery.ts";
+
 /** A search stage, in the order the server sends them. */
 export type Stage = "TITLES" | "FULL_TEXT" | "RANKED";
 
@@ -96,7 +98,8 @@ export const createSearchSession = (
       const mine = generation;
       // The previous search is unsubscribed before the next one starts: at most one is active.
       stopCurrent();
-      const trimmed = query.trim();
+      // What is sent: trimmed, and cut to the length the server reads (and echoes).
+      const trimmed = capQuery(query.trim()).trim();
       if (trimmed === "") {
         onChange({ ...IDLE, query });
         return;

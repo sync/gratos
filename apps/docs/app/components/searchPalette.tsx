@@ -14,13 +14,15 @@
 // - "See all results" opens /search?q=…, the page that works without JavaScript.
 // - Below 36rem the dialog is full-screen.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 import { graphql, requestSubscription, useRelayEnvironment } from "react-relay";
 import { useNavigate } from "react-router";
 import type { Environment } from "relay-runtime";
 
 import type { searchPaletteSubscription } from "../../src/generated/relay/searchPaletteSubscription.graphql.ts";
+import { capQuery } from "../../src/services/searchQuery.ts";
 import { addRecent, clearRecent, readRecent } from "../search/recent.ts";
+import { Marked } from "./marked.tsx";
 import { createSearchSession, hitPath, IDLE, resultCount, STAGES } from "../search/session.ts";
 import type { Hit, SearchSession, SearchState, Stage, StartSearch } from "../search/session.ts";
 
@@ -54,7 +56,7 @@ const isStage = (value: unknown): value is Stage =>
 
 /** The URL of the search page for `query`. */
 export const searchHref = (query: string): string =>
-  `/search?q=${encodeURIComponent(query.trim())}`;
+  `/search?q=${encodeURIComponent(capQuery(query.trim()).trim())}`;
 
 /** Subscription.search over `environment`'s network: the palette's StartSearch. */
 const startOver =
@@ -107,38 +109,6 @@ const isEditable = (target: EventTarget | null): boolean => {
     ("isContentEditable" in target && target.isContentEditable === true)
   );
 };
-
-/** `text`, with each term of `query` marked (React escapes it all). */
-function Marked({ text, query }: { readonly text: string; readonly query: string }) {
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) {
-    return <>{text}</>;
-  }
-  const lower = text.toLowerCase();
-  const parts: Array<ReactNode> = [];
-  let at = 0;
-  while (at < text.length) {
-    let next = -1;
-    let length = 0;
-    for (const term of terms) {
-      const found = lower.indexOf(term, at);
-      if (
-        found !== -1 &&
-        (next === -1 || found < next || (found === next && term.length > length))
-      ) {
-        next = found;
-        length = term.length;
-      }
-    }
-    if (next === -1) {
-      break;
-    }
-    parts.push(text.slice(at, next), <mark key={next}>{text.slice(next, next + length)}</mark>);
-    at = next + length;
-  }
-  parts.push(text.slice(at));
-  return <>{parts}</>;
-}
 
 function SearchIcon({ size = 16 }: { readonly size?: number }) {
   return (
@@ -225,7 +195,8 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
     [],
   );
 
-  const trimmed = state.query.trim();
+  // The query as the session sends it: what the results, the status and "See all results" name.
+  const trimmed = capQuery(state.query.trim()).trim();
   const options = useMemo((): ReadonlyArray<Option> => {
     if (trimmed === "") {
       return recent.map((query) => ({ kind: "recent", key: `recent:${query}`, query }));

@@ -232,7 +232,9 @@ type SearchHit {
 type SearchResults {
   """Its hits, at most 50, best first."""
   hits: [SearchHit!] @semanticNonNull
-  """The query, as it was sent."""
+  """
+  The query, as it was sent, cut to its first 200 characters (the rest is never read).
+  """
   query: String @semanticNonNull
   stage: SearchStage @semanticNonNull
 }

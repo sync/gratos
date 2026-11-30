@@ -13,6 +13,7 @@ import { DocsLayout } from "../components/docsLayout.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import { hitPath } from "../search/session.ts";
+import { capQuery } from "../../src/services/searchQuery.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -31,8 +32,9 @@ const query = graphql`
   }
 `;
 
-/** The query a URL asks for: its `q`, trimmed. */
-const queryOf = (url: string): string => (new URL(url).searchParams.get("q") ?? "").trim();
+/** The query a URL asks for: its `q`, trimmed, cut to the length the server reads. */
+const queryOf = (url: string): string =>
+  capQuery((new URL(url).searchParams.get("q") ?? "").trim()).trim();
 
 export const loader = ({ request, context }: LoaderFunctionArgs) =>
   preload<searchQuery>(context, request, query, { query: queryOf(request.url) });

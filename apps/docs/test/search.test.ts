@@ -16,6 +16,7 @@ import {
   buildDocuments,
   documentsOf,
   HIT_LIMIT,
+  MAX_QUERY_LENGTH,
   MAX_TERMS,
   proseOf,
   searchStages,
@@ -286,6 +287,24 @@ describe("Subscription.search", () => {
       expect(last?.query).toBe(plain.query);
     },
   );
+
+  it("echoes a 20,200-character query cut to 200, in every stage and in Query.search", async () => {
+    const long = `relay ${"x".repeat(20_194)}`;
+    const capped = long.slice(0, MAX_QUERY_LENGTH);
+    const { stages, completed } = await allStages(long);
+    expect(completed).toBe(true);
+    expect(stages.map((stage) => stage.query)).toEqual([capped, capped, capped]);
+    const response = await fetch(`${served.origin}/graphql`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        documentId: QUERY.id,
+        operationName: QUERY.name,
+        variables: { query: long },
+      }),
+    });
+    expect(resultsOf(await response.text()).query).toBe(capped);
+  });
 
   it("records how each search ended", async () => {
     await allStages("probe me");
