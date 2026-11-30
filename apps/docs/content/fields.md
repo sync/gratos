@@ -60,6 +60,9 @@ type User {
 }
 ```
 
+> **NOTE:**
+> A parameter property needs a transpiler: Node's type stripping, which runs `.ts` files directly, rejects it (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`). To run your code that way, declare the property in the class and assign it in the constructor.
+
 For more about field resolvers, see [Resolver signature](/docs/resolvers).
 
 ## Functional style fields

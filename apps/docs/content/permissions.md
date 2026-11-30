@@ -30,7 +30,7 @@ export function getUserById(vc: VC, userId: string): User {
 
 // Separate function somewhere in your data layer
 function queryForUser(vc: VC, userId: string): User {
-  if (vc.role !== Role.ADMIN && vc.userId !== userId) {
+  if (vc.role !== "ADMIN" && vc.userId !== userId) {
     throw new Error("You do not have permission to access this user.");
   }
   return db.queryUserById(userId);
@@ -42,10 +42,7 @@ type User = {
   name: string;
 };
 
-enum Role {
-  ADMIN = "ADMIN",
-  USER = "USER",
-}
+type Role = "ADMIN" | "USER";
 
 declare const db: { queryUserById(userId: string): User };
 ```
@@ -65,7 +62,11 @@ The `VC` object can also be passed through model constructors, so that you don't
 ```ts file=apps/docs/content/samples/permissions-viewer-context-models/User.ts
 /** @gqlType */
 class User {
-  constructor(private vc: VC /* ... other fields */) {}
+  private vc: VC;
+
+  constructor(vc: VC /* ... other fields */) {
+    this.vc = vc;
+  }
 
   /** @gqlField */
   post(): Post {
@@ -75,7 +76,11 @@ class User {
 
 /** @gqlType */
 class Post {
-  constructor(private vc: VC /* ... other fields */) {}
+  private vc: VC;
+
+  constructor(vc: VC /* ... other fields */) {
+    this.vc = vc;
+  }
 
   /** @gqlField */
   title(): string {
@@ -157,11 +162,7 @@ export type Ctx = {
 };
 
 /** @gqlEnum */
-export enum Role {
-  ADMIN = "ADMIN",
-  USER = "USER",
-  GUEST = "GUEST",
-}
+export type Role = "ADMIN" | "USER" | "GUEST";
 
 /**
  * Indicates that a field require the specified roles to access.

@@ -1,6 +1,10 @@
 /** @gqlType */
 class User {
-  constructor(private vc: VC /* ... other fields */) {}
+  private vc: VC;
+
+  constructor(vc: VC /* ... other fields */) {
+    this.vc = vc;
+  }
 
   /** @gqlField */
   post(): Post {
@@ -10,7 +14,11 @@ class User {
 
 /** @gqlType */
 class Post {
-  constructor(private vc: VC /* ... other fields */) {}
+  private vc: VC;
+
+  constructor(vc: VC /* ... other fields */) {
+    this.vc = vc;
+  }
 
   /** @gqlField */
   title(): string {

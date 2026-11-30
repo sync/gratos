@@ -1,6 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
-  "compilerOptions": { "erasableSyntaxOnly": false },
   "include": ["*.ts"],
   "grats": {
     "graphqlSchema": "./generated/schema.graphql",

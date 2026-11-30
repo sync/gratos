@@ -13,7 +13,7 @@ export function getUserById(vc: VC, userId: string): User {
 
 // Separate function somewhere in your data layer
 function queryForUser(vc: VC, userId: string): User {
-  if (vc.role !== Role.ADMIN && vc.userId !== userId) {
+  if (vc.role !== "ADMIN" && vc.userId !== userId) {
     throw new Error("You do not have permission to access this user.");
   }
   return db.queryUserById(userId);
@@ -25,9 +25,6 @@ type User = {
   name: string;
 };
 
-enum Role {
-  ADMIN = "ADMIN",
-  USER = "USER",
-}
+type Role = "ADMIN" | "USER";
 
 declare const db: { queryUserById(userId: string): User };

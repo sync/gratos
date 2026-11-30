@@ -1,9 +1,11 @@
 /** @gqlType */
 export class User {
-  constructor(
-    /** @gqlField */
-    public name: string,
-  ) {}
+  /** @gqlField */
+  name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 
   /** @gqlQueryField */
   static me(): User {

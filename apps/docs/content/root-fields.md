@@ -22,10 +22,12 @@ To keep the root fields that return or change a type with that type's class, def
 ```ts file=apps/docs/content/samples/root-fields-static/User.ts
 /** @gqlType */
 export class User {
-  constructor(
-    /** @gqlField */
-    public name: string,
-  ) {}
+  /** @gqlField */
+  name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 
   /** @gqlQueryField */
   static me(): User {

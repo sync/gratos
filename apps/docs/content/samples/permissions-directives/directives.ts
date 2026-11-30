@@ -6,11 +6,7 @@ export type Ctx = {
 };
 
 /** @gqlEnum */
-export enum Role {
-  ADMIN = "ADMIN",
-  USER = "USER",
-  GUEST = "GUEST",
-}
+export type Role = "ADMIN" | "USER" | "GUEST";
 
 /**
  * Indicates that a field require the specified roles to access.

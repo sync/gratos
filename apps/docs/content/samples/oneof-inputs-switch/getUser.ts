@@ -20,12 +20,15 @@ export function getUser(by: UserBy): User {
 
 /** @gqlType */
 class User {
-  constructor(
-    /** @gqlField */
-    public email?: string,
-    /** @gqlField */
-    public username?: string,
-  ) {}
+  /** @gqlField */
+  email?: string;
+  /** @gqlField */
+  username?: string;
+
+  constructor(email?: string, username?: string) {
+    this.email = email;
+    this.username = username;
+  }
 
   static fromEmail(email: string): User {
     return new User(email, undefined);

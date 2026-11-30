@@ -32,6 +32,9 @@ enum MyEnum {
 
 The values of the enum are the GraphQL enum's values, and must be string literals.
 
+> **NOTE:**
+> A TypeScript enum needs a transpiler: Node's type stripping, which runs `.ts` files directly, rejects it (`ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`). To run your code that way, use a union of string literals instead (below).
+
 To mark a value as deprecated, put the `@deprecated` JSDoc tag directly before it:
 
 ```ts file=apps/docs/content/samples/enums-deprecated/MyEnum.ts
