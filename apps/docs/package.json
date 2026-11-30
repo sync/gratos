@@ -29,8 +29,12 @@
     "relay-runtime": "catalog:"
   },
   "devDependencies": {
+    "@axe-core/playwright": "catalog:",
     "@babel/core": "catalog:",
     "@effect/vitest": "catalog:",
+    "@fontsource-variable/bricolage-grotesque": "catalog:",
+    "@fontsource-variable/instrument-sans": "catalog:",
+    "@fontsource/victor-mono": "catalog:",
     "@playwright/test": "catalog:",
     "@react-router/dev": "catalog:",
     "@rolldown/plugin-babel": "catalog:",
@@ -40,6 +44,7 @@
     "babel-plugin-relay": "catalog:",
     "gratos": "workspace:*",
     "happy-dom": "catalog:",
+    "lighthouse": "catalog:",
     "marked": "catalog:",
     "relay-compiler": "catalog:",
     "shiki": "catalog:",
