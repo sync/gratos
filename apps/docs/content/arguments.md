@@ -166,5 +166,3 @@ type MyClass {
   myField(greeting: String @deprecated(reason: "Unused!")): String
 }
 ```
-
-Adapted from Grats' [Arguments](https://grats.capt.dev/docs/docblock-tags/arguments) page (MIT).

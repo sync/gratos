@@ -37,5 +37,3 @@ Where other utilities are needed, Gratos prefers maintaining, forking or vendori
 All externally visible behavior is captured by fixture tests, errors included. Every added feature or capability, and every bug fix, comes with a new fixture test that demonstrates the changed behavior.
 
 Fixture tests are narrow: the minimal code needed to demonstrate the behavior tested. It's perfectly fine to have very many of them. For more on how Gratos is tested, see [Testing strategy](/docs/testing-strategy).
-
-Adapted from Grats' [Design Principles](https://grats.capt.dev/docs/faq/design-principles) page (MIT).

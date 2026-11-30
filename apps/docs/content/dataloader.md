@@ -42,5 +42,3 @@ class DataLoader<K, V> {
 ```
 
 For more, see Lee Byron's walkthrough of DataLoader's source: [DataLoader v2](https://leebyron.com/dataloader-v2/).
-
-Adapted from Grats' [Dataloader](https://grats.capt.dev/docs/guides/dataloader) page (MIT).

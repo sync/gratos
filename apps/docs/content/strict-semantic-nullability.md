@@ -171,5 +171,3 @@ For a field that returns an `Effect.Effect`, the generated check cannot see insi
 - [Example project showing this feature with experimental support in Relay](https://github.com/captbaritone/grats-relay-example/pull/1)
 - [Semantic Nullability - A Path Toward Safe NonNull Fields](https://www.youtube.com/watch?v=kVYlplb1gKk), Jordan Eldredge's talk at GraphQL Conf 2024
 - [Awesome Semantic Nullability](https://github.com/captbaritone/awesome-semantic-nullability/), a list of projects and tools that support or implement strict semantic nullability
-
-Adapted from Grats' [Strict Semantic Nullability](https://grats.capt.dev/docs/guides/strict-semantic-nullability) page (MIT).

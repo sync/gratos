@@ -155,5 +155,3 @@ The [Connection spec](/docs/connection-spec) guide shows a spec-compliant `Conne
 To read more about generics in TypeScript, see [Generics](https://www.typescriptlang.org/docs/handbook/2/generics.html) in the TypeScript Handbook.
 
 [Strawberry](https://strawberry.rocks/), an excellent implementation-first GraphQL library for Python, supports [deriving schema from generics](https://strawberry.rocks/docs/types/generics). It was a significant inspiration for this implementation.
-
-Adapted from Grats' [Generics](https://grats.capt.dev/docs/guides/generics) guide (MIT).

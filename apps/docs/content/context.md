@@ -131,5 +131,3 @@ How you construct your context object depends on your GraphQL server. With `grat
 
 > **CAUTION:**
 > Gratos ensures that every resolver expects the same annotated root context type, but it cannot ensure that the root context value you construct matches that type. **It is up to you to construct your root context value correctly and pass it to the GraphQL executor.**
-
-Adapted from Grats' [Context](https://grats.capt.dev/docs/docblock-tags/context) page (MIT).

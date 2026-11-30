@@ -114,5 +114,3 @@ type User {
   username: String
 }
 ```
-
-Adapted from Grats' [OneOf Input](https://grats.capt.dev/docs/docblock-tags/oneof-inputs) page (MIT).

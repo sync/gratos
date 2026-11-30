@@ -136,5 +136,3 @@ interface Node {
   id: ID
 }
 ```
-
-Adapted from Grats' [Interfaces](https://grats.capt.dev/docs/docblock-tags/interfaces) page (MIT).

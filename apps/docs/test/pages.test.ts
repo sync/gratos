@@ -139,8 +139,18 @@ describe("every page in the sidebar", () => {
     for (const path of SITE) {
       const { html } = await documentOf(path);
       const footer = /<footer class="site-footer"[^>]*>([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? "";
-      expect(footer).toContain("https://github.com/captbaritone/grats");
-      expect(footer).toContain('href="/license"');
+      // The credit: Grats, linked, and its author; then the license, linked.
+      expect(
+        footer
+          .replaceAll(/<[^>]*>/g, "")
+          .replaceAll(/\s+/g, " ")
+          .trim(),
+        path,
+      ).toBe("Based on Grats by Jordan Eldredge · MIT License");
+      expect(footer, path).toMatch(
+        /<a href="https:\/\/github\.com\/captbaritone\/grats"[^>]*>Grats<\/a>/,
+      );
+      expect(footer, path).toMatch(/<a href="\/license"[^>]*>MIT License<\/a>/);
     }
     const license = readFileSync(join(repoRoot, "packages/gratos/LICENSE"), "utf8");
     const { html } = await documentOf("/license");

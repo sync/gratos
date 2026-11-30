@@ -74,5 +74,3 @@ Before each release, the published packages are packed, installed into a project
 ## All together
 
 Together, these kinds of tests let Gratos evolve quickly and confidently, test first, while the documentation and examples stay up to date and working.
-
-Adapted from Grats' [Testing Strategy](https://grats.capt.dev/docs/faq/testing-strategy) page (MIT).

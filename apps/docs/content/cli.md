@@ -42,5 +42,3 @@ check: Flag.Boolean("check").pipe(
   Flag.withDefault(false),
 ),
 ```
-
-Adapted from Grats' [CLI](https://grats.capt.dev/docs/getting-started/cli) page (MIT).

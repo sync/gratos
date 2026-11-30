@@ -60,5 +60,3 @@ type User {
 
 > **NOTE:**
 > Gratos must be able to determine the typename of every member of a union. So it checks that every member type either defines a `__typename` property, typed as a string literal (`__typename: "MyType"`) or set to one (`__typename = "MyType" as const`), or is an exported class. It uses either one to determine the typename at runtime.
-
-Adapted from Grats' [Unions](https://grats.capt.dev/docs/docblock-tags/unions) page (MIT).

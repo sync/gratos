@@ -201,5 +201,3 @@ For a deep dive into Gratos' _implementation_, see [How Gratos works](/docs/how-
 - Learn every docblock tag in [Docblock tags](/docs/docblock-tags).
 - Read [Configuration](/docs/configuration) for every configuration option.
 - Read [Workflows](/docs/workflows) to integrate Gratos into your development workflow.
-
-Adapted in part from Grats' [Welcome](https://grats.capt.dev/docs/getting-started) and [Quick Start](https://grats.capt.dev/docs/getting-started/quick-start) pages (MIT).

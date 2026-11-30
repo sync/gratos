@@ -119,5 +119,3 @@ Default: `false`
 Instead of a TypeScript file that creates a `GraphQLSchema`, writes a TypeScript file that creates a GraphQL Tools-style [resolver map](https://the-guild.dev/graphql/tools/docs/resolvers#resolver-map). An Effect field or a Stream subscription is then an error.
 
 Default: `false`
-
-Adapted from Grats' [Configuration](https://grats.capt.dev/docs/getting-started/configuration) page (MIT).
