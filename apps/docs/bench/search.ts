@@ -12,9 +12,10 @@
 // subscription sent by its persisted id, as the browser sends it.
 //
 // Each typist types its words one character at a time, a keystroke every 60 to 140 ms (a fixed
-// pseudo-random sequence, the same on every run), and reads its last search to its end. A first
-// round warms the server up and is not counted. A subscription replaced before its first stage
-// arrived has no latency; the bench counts those apart.
+// pseudo-random sequence, the same on every run), and reads its last search to its end: a round
+// ends once every subscription in it has. A first round warms the server up and is not counted.
+// A subscription replaced before its first stage arrived has no latency; the bench counts those
+// apart.
 //
 // It prints the result as JSON. `--warn-only` (CI's informational bench job, like F3's) prints a
 // `::warning::` when p95 is over the bound and exits 0; without it, it exits 1. `--out <file>`
@@ -111,59 +112,62 @@ interface Sample {
   readonly ms: number | undefined;
 }
 
+interface Subscription {
+  /** Resolves once its first stage is read, or once it ends without one (aborted first). */
+  readonly sample: Promise<Sample>;
+  /** Resolves once the subscription has ended: read to its end, aborted, or failed. */
+  readonly ended: Promise<void>;
+}
+
 /**
- * One subscription: resolves once its first stage is read (or it is aborted first), and reads
- * the rest in the background until its end or its abort.
+ * One subscription: its sample resolves once its first stage is read (or it is aborted first),
+ * and it reads the rest until its end or its abort, which `ended` waits for.
  */
-const subscribe = (origin: string, query: string, signal: AbortSignal): Promise<Sample> => {
+const subscribe = (origin: string, query: string, signal: AbortSignal): Subscription => {
   const start = performance.now();
-  return new Promise<Sample>((resolve) => {
-    let settled = false;
-    const settle = (sample: Sample) => {
-      if (!settled) {
-        settled = true;
-        resolve(sample);
+  // Resolving it again does nothing: the first sample counts.
+  const { promise: sample, resolve: settle } = Promise.withResolvers<Sample>();
+  const ended = (async () => {
+    try {
+      const response = await fetch(`${origin}/graphql`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "text/event-stream" },
+        body: JSON.stringify({
+          documentId: params.id,
+          operationName: params.name,
+          variables: { query },
+        }),
+        signal,
+      });
+      if (response.status !== 200 || response.body === null) {
+        throw new Error(`HTTP ${response.status}`);
       }
-    };
-    void (async () => {
-      try {
-        const response = await fetch(`${origin}/graphql`, {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "text/event-stream" },
-          body: JSON.stringify({
-            documentId: params.id,
-            operationName: params.name,
-            variables: { query },
-          }),
-          signal,
-        });
-        if (response.status !== 200 || response.body === null) {
-          throw new Error(`HTTP ${response.status}`);
+      const decoder = new TextDecoder();
+      let text = "";
+      let first = false;
+      for await (const chunk of response.body) {
+        text += decoder.decode(chunk, { stream: true });
+        // A sample only for a first stage; an error payload throws, and fails the run.
+        if (!first && firstStage(text) !== undefined) {
+          first = true;
+          settle({ ms: performance.now() - start });
         }
-        const decoder = new TextDecoder();
-        let text = "";
-        for await (const chunk of response.body) {
-          text += decoder.decode(chunk, { stream: true });
-          // A sample only for a first stage; an error payload throws, and fails the run.
-          if (!settled && firstStage(text) !== undefined) {
-            settle({ ms: performance.now() - start });
-          }
-        }
-        if (!text.includes("event: complete")) {
-          throw new Error(`${query}: the stream ended without completing`);
-        }
-      } catch (error) {
-        if (!signal.aborted) {
-          throw error;
-        }
-      } finally {
-        settle({ ms: undefined });
       }
-    })().catch((error: unknown) => {
-      process.stderr.write(`bench: ${String(error)}\n`);
-      process.exitCode = 1;
-    });
+      if (!text.includes("event: complete")) {
+        throw new Error(`${query}: the stream ended without completing`);
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        throw error;
+      }
+    } finally {
+      settle({ ms: undefined });
+    }
+  })().catch((error: unknown) => {
+    process.stderr.write(`bench: ${String(error)}\n`);
+    process.exitCode = 1;
   });
+  return { sample, ended };
 };
 
 /** Whether a payload, with no errors, holds the TITLES stage (`data.search.stage`). */
@@ -215,25 +219,31 @@ export const firstStage = (text: string): "TITLES" | undefined => {
 };
 
 /** One typist: its words, a keystroke at a time; returns a sample per subscription. */
-const type = async (origin: string, index: number): Promise<Array<Sample>> => {
-  const next = random(index + 1);
-  const samples: Array<Promise<Sample>> = [];
-  let controller: AbortController | undefined;
-  const words = Array.from(
+export const type = async (
+  origin: string,
+  index: number,
+  words: ReadonlyArray<string> = Array.from(
     { length: WORDS_PER_TYPIST },
     (_, word) => WORDS[(index * WORDS_PER_TYPIST + word) % WORDS.length] ?? "relay",
-  );
+  ),
+): Promise<Array<Sample>> => {
+  const next = random(index + 1);
+  const subscriptions: Array<Subscription> = [];
+  let controller: AbortController | undefined;
   // The typists start spread over the first keystroke's interval.
   await sleep(next() * 100);
   for (const word of words) {
     for (let length = 1; length <= word.length; length++) {
       controller?.abort();
       controller = new AbortController();
-      samples.push(subscribe(origin, word.slice(0, length), controller.signal));
+      subscriptions.push(subscribe(origin, word.slice(0, length), controller.signal));
       await sleep(60 + next() * 80);
     }
   }
-  return Promise.all(samples);
+  // The round ends once every subscription has: its last one reads to its end, and none outlives
+  // the round (to overlap the next, or be cut off when the server stops).
+  await Promise.all(subscriptions.map(({ ended }) => ended));
+  return Promise.all(subscriptions.map(({ sample }) => sample));
 };
 
 const percentile = (sorted: ReadonlyArray<number>, p: number): number =>
