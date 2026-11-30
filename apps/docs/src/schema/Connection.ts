@@ -7,7 +7,10 @@
 import type { Int } from "gratos";
 import { Effect } from "effect";
 
+import { MAX_PAGE_SIZE } from "../playground/limits.ts";
 import { InvalidPage } from "../services/errors.ts";
+
+export { MAX_PAGE_SIZE };
 
 /**
  * A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`
@@ -49,9 +52,6 @@ export type PageInfo = {
    */
   readonly hasPreviousPage: boolean;
 };
-
-/** The most items a page holds: a larger `first` is clamped to it. */
-export const MAX_PAGE_SIZE = 50;
 
 const PREFIX = "offset:";
 

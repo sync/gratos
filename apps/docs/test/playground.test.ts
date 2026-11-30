@@ -20,13 +20,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
-import {
-  DEPTH_MARGIN,
-  makeLimiter,
-  PLAYGROUND_LIMITS,
-  PLAYGROUND_PATH,
-  playgroundProblems,
-} from "../src/playground.ts";
+import { DEPTH_MARGIN, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
+import { playgroundProblems } from "../src/playground/rules.ts";
+import { makeLimiter } from "../src/playground/server.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { selectionDepth } from "gratos-server";

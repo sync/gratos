@@ -27,7 +27,8 @@
 // - maskErrors(), with reportErrors() before it, as /graphql has.
 //
 // Every connection holds at most 50 items, on every route, in the resolvers
-// (src/schema/Connection.ts, MAX_PAGE_SIZE).
+// (src/schema/Connection.ts, MAX_PAGE_SIZE). The limits are src/playground/limits.ts, and the
+// validation rule src/playground/rules.ts.
 import {
   createServer,
   gqlError,
@@ -36,8 +37,6 @@ import {
   maxDepth,
   readOnly,
   reportErrors,
-  selectionDepth,
-  withIncrementalDirectives,
 } from "gratos-server";
 import type { Plugin, Server } from "gratos-server";
 import { effect, effectRoute, effectSchema } from "gratos-server/effect";
@@ -45,54 +44,21 @@ import { Effect } from "effect";
 import type { Context, Scope } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpServerError } from "effect/http";
-import { GraphQLError, Kind, parse, specifiedRules, validate } from "graphql";
-import type { GraphQLSchema, ValidationRule } from "graphql";
+import type { GraphQLError, GraphQLSchema } from "graphql";
 
-import { failure } from "./graphql.ts";
-import type { Services } from "./graphql.ts";
-import { isAppError } from "./services/errors.ts";
-
-/** The playground's route, beside /graphql. */
-export const PLAYGROUND_PATH = "/graphql/playground";
-
-/** The playground's limits (docs/plan.html D7), which its page lists. */
-export const PLAYGROUND_LIMITS = {
-  /** The largest request body, in bytes: a larger one gets a 413. */
-  maxBodyBytes: 32 * 1024,
-  /** The most lexical tokens a document may have: more is a 400 syntax error. */
-  maxTokens: 1000,
-  /** The deepest field nesting: deeper is a 400, MAX_DEPTH_EXCEEDED. */
-  maxDepth: 8,
-  /** How long one operation may run, in milliseconds, before it is aborted. */
-  deadlineMs: 5000,
-  /** How many operations may run at once: one more gets a 429. */
-  maxConcurrent: 8,
-  /** The 429's Retry-After, in seconds. */
-  retryAfterSeconds: 1,
-} as const;
-
-/** The deepest the docs' own operations go; maxDepth leaves this margin above it. */
-export const DEPTH_MARGIN = 3;
-
-/** Refuses every operation but a query (a subscription; a mutation, which the schema lacks). */
-export const QueriesOnlyRule: ValidationRule = (context) => ({
-  OperationDefinition(node) {
-    if (node.operation !== "query") {
-      context.reportError(
-        new GraphQLError(`The playground runs queries only, not a ${node.operation}.`, {
-          nodes: [node],
-          extensions: { code: "QUERIES_ONLY" },
-        }),
-      );
-    }
-  },
-});
+import { failure } from "../graphql.ts";
+import type { Services } from "../graphql.ts";
+import { isAppError } from "../services/errors.ts";
+import { PLAYGROUND_LIMITS } from "./limits.ts";
+import { QueriesOnlyRule } from "./rules.ts";
 
 /**
  * Queries only: QueriesOnlyRule in validation (a 400 for every client, before the core's
  * subscription Accept check), and the same refusal in onExecute, in case a document reaches
  * execution some other way.
  */
+export { PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "./limits.ts";
+
 export const queriesOnly = (): Plugin => ({
   name: "queriesOnly",
   validationRules: [QueriesOnlyRule],
@@ -236,39 +202,4 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
       }
       return response;
     });
-};
-
-/**
- * Why the playground would refuse `text` before running it, or nothing: a syntax error or more
- * than maxTokens tokens, a validation error (QueriesOnlyRule included, with @defer and @stream
- * declared as incremental() declares them), or a depth over maxDepth. The content pipeline links
- * a block to the playground only when this is empty.
- */
-export const playgroundProblems = (schema: GraphQLSchema, text: string): ReadonlyArray<string> => {
-  let document;
-  try {
-    document = parse(text, { maxLexicalTokens: PLAYGROUND_LIMITS.maxTokens });
-  } catch (error) {
-    return [error instanceof Error ? error.message : String(error)];
-  }
-  const errors = validate(withIncrementalDirectives(schema), document, [
-    ...specifiedRules,
-    QueriesOnlyRule,
-  ]);
-  if (errors.length > 0) {
-    return errors.map((error) => error.message);
-  }
-  const problems: Array<string> = [];
-  for (const definition of document.definitions) {
-    if (definition.kind !== Kind.OPERATION_DEFINITION) {
-      continue;
-    }
-    const depth = selectionDepth(document, definition.selectionSet);
-    if (depth > PLAYGROUND_LIMITS.maxDepth) {
-      problems.push(
-        `nested ${String(depth)} levels deep; the limit is ${String(PLAYGROUND_LIMITS.maxDepth)}`,
-      );
-    }
-  }
-  return problems;
 };

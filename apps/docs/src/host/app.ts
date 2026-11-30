@@ -2,7 +2,7 @@
 // route (effectRouteLayer, with its drain finalizer), which runs only the documents relay-compiler
 // persisted (trustedDocuments(): a request sends a documentId); /graphql/playground is the
 // playground's server, a second one over the same schema that takes any query as text, within
-// its limits (src/playground.ts); every other path is React Router's handler,
+// its limits (src/playground/server.ts); every other path is React Router's handler,
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
 // ends, and /__search-gate holds and releases the search's second stage, when the probe is on
 // (the browser tests). The caller provides the services outside the
@@ -16,7 +16,8 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { makeServer } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
-import { makePlaygroundServer, PLAYGROUND_PATH, playgroundRoute } from "../playground.ts";
+import { PLAYGROUND_PATH } from "../playground/limits.ts";
+import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
