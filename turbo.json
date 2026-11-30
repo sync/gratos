@@ -89,6 +89,11 @@
       "cache": false,
       "dependsOn": ["^transit"],
       "passThroughEnv": ["DOCS_URL", "CI"]
+    },
+    "test:lighthouse": {
+      "cache": false,
+      "dependsOn": ["^transit"],
+      "passThroughEnv": ["DOCS_URL", "CI"]
     }
   }
 }

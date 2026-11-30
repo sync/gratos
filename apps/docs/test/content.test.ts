@@ -10,6 +10,8 @@
 //   TypeScript 7): the CLI reports only the diagnostics it needs, so a sample can compile to its
 //   schema and still fail tsc. The counterexamples (content/counterexamples/) are wrong on purpose,
 //   and have no config.
+// - every changelog entry starts with what changed, not with Changesets' credit (`#26 f8df936
+//   Thanks @sync! - …`): its pull request and commit links end the entry, on their own line.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -187,4 +189,22 @@ describe("the model samples' types", () => {
       expect(output).toBe("");
     },
   );
+});
+
+describe("the changelog", () => {
+  const entries = readIndex().changelog.flatMap((release) =>
+    [...release.html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((match) => match[1] ?? ""),
+  );
+
+  it("has entries with a credit, so the rest checks something", () => {
+    expect(entries.some((entry) => entry.includes('class="changelog-meta"'))).toBe(true);
+  });
+
+  it("starts every entry with what changed", () => {
+    const credited = entries.filter((entry) => {
+      const text = entry.replace(/^<p>/, "").trimStart();
+      return /^(?:<a\b|#\d)/.test(text) || entry.includes("Thanks");
+    });
+    expect(credited).toEqual([]);
+  });
 });

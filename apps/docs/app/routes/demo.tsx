@@ -115,8 +115,15 @@ export default function DemoRoute() {
   const data = useLoaderData<QueryData<demoQuery>>();
   const queryRef = usePreloaded(query, data);
   return (
-    <main>
+    <main className="plain-page" id="content" tabIndex={-1}>
+      <title>Demo · Gratos</title>
+      <p className="eyebrow">Demo: @defer and @stream</p>
       <PageView queryRef={queryRef} />
+      <p className="plain-note">
+        Slow on purpose: the reading time is deferred, each section is streamed, and each
+        section&apos;s detail is deferred inside the stream, so a client navigation shows every part
+        arrive on its own.
+      </p>
     </main>
   );
 }

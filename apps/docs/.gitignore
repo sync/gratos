@@ -2,3 +2,5 @@ build/
 .react-router/
 test-results/
 playwright-report/
+# The design council's screenshots (scripts/screenshots.ts): never committed.
+screenshots/

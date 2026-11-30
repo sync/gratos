@@ -45,8 +45,14 @@ function Ticks({ count, everyMs }: { readonly count: number; readonly everyMs: n
   );
   useSubscription(config);
   return (
-    <main>
+    <main className="plain-page" id="content" tabIndex={-1}>
+      <title>Live · Gratos</title>
+      <p className="eyebrow">Demo: a subscription</p>
       <h1>Live</h1>
+      <p className="plain-note">
+        Ticks from a GraphQL subscription, over server-sent events. Leaving the page closes the
+        connection.
+      </p>
       <ol>
         {ticks.map((n) => (
           <li key={n} data-testid="tick">

@@ -36,7 +36,7 @@ A tag in a JSDoc comment is an `@` followed by a name. A value may follow it, wh
 Or it may follow the description on the same line, as in this one-line docblock from [Getting started](/docs/getting-started):
 
 ```ts file=apps/docs/content/samples/first-type-functions/User.ts
-/** A person who uses the app. @gqlType */
+/** A person using the app. @gqlType */
 ```
 
 Any free text in a Gratos docblock is the declaration's description.

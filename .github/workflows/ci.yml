@@ -126,7 +126,8 @@ jobs:
 
   # The docs site in a browser (docs/plan.html D0, "Tests and CI"): the production image, built
   # from the root Dockerfile and started as a container, with Playwright (Chromium) run from the
-  # runner against it (apps/docs's test:e2e). `pnpm check` stays browserless. Not required by
+  # runner against it (apps/docs's test:e2e, then Lighthouse, test:lighthouse). `pnpm check`
+  # stays browserless. Not required by
   # `ci` yet: making it a required check is a repository setting (the plan's "Needs your
   # approval").
   docs-e2e:
@@ -158,6 +159,12 @@ jobs:
           exit 1
       - name: Browser tests
         run: pnpm test:e2e
+        env:
+          DOCS_URL: http://127.0.0.1:3000
+      # Mobile, simulated throttling, the median of 3 runs: 90 or more for performance and
+      # accessibility on the home page and the longest page (apps/docs/scripts/lighthouse.ts).
+      - name: Lighthouse
+        run: pnpm test:lighthouse
         env:
           DOCS_URL: http://127.0.0.1:3000
       - name: Container logs

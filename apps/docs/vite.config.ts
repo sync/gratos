@@ -6,9 +6,73 @@
 // The server build leaves gratos-server, effect and graphql external, so the host process and
 // the build share one copy of each: their module state (gratos-server's per-request maps, the
 // Effect layer's route state) is never split between two instances.
+//
+// Each page's markdown is served as it is at /docs/<slug>.md ("Copy page as Markdown"): written
+// into the client build as a static file, which the host serves before React Router, and served
+// by Vite's middleware in dev.
+import { readFileSync } from "node:fs";
+
 import { reactRouter } from "@react-router/dev/vite";
 import babel from "@rolldown/plugin-babel";
 import { defineConfig } from "vite";
+import type { Plugin } from "vite";
+
+const contentDir = new URL("content/", import.meta.url);
+
+/** Gratos' version, which the header shows (app/site.ts). */
+const gratosVersion = (): string => {
+  const manifest: unknown = JSON.parse(
+    readFileSync(new URL("../../packages/gratos/package.json", import.meta.url), "utf8"),
+  );
+  return typeof manifest === "object" &&
+    manifest !== null &&
+    "version" in manifest &&
+    typeof manifest.version === "string"
+    ? manifest.version
+    : "";
+};
+
+/** Every page's slug, from content/nav.json. */
+const slugs = (): ReadonlyArray<string> => {
+  const nav: unknown = JSON.parse(readFileSync(new URL("nav.json", contentDir), "utf8"));
+  const sections =
+    typeof nav === "object" && nav !== null && "sections" in nav && Array.isArray(nav.sections)
+      ? nav.sections
+      : [];
+  return sections.flatMap((section: unknown) =>
+    typeof section === "object" &&
+    section !== null &&
+    "pages" in section &&
+    Array.isArray(section.pages)
+      ? section.pages.filter((slug): slug is string => typeof slug === "string")
+      : [],
+  );
+};
+
+const markdownOf = (slug: string): string =>
+  readFileSync(new URL(`${slug}.md`, contentDir), "utf8");
+
+/** /docs/<slug>.md: a page's markdown source. */
+const pageMarkdown = (): Plugin => ({
+  name: "docs:page-markdown",
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const slug = /^\/docs\/([a-z0-9-]+)\.md$/.exec(request.url?.split("?")[0] ?? "")?.[1];
+      if (slug === undefined || !slugs().includes(slug)) {
+        next();
+        return;
+      }
+      response.setHeader("content-type", "text/markdown; charset=utf-8");
+      response.end(markdownOf(slug));
+    });
+  },
+  applyToEnvironment: (environment) => environment.name === "client",
+  generateBundle() {
+    for (const slug of slugs()) {
+      this.emitFile({ type: "asset", fileName: `docs/${slug}.md`, source: markdownOf(slug) });
+    }
+  },
+});
 
 export default defineConfig({
   plugins: [
@@ -25,7 +89,9 @@ export default defineConfig({
       ],
     }),
     reactRouter(),
+    pageMarkdown(),
   ],
+  define: { "import.meta.env.GRATOS_VERSION": JSON.stringify(gratosVersion()) },
   ssr: { external: ["gratos-server", "effect", "graphql"] },
   // Relay is CommonJS: pre-bundled up front, so the first page in dev does not wait for Vite to
   // discover it and reload.
