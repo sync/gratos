@@ -355,6 +355,32 @@ describe("an executor written for one format", () => {
     hold.resolve();
   });
 
+  it("returning the 2022 shape to a client that accepts the new format and SSE, no JSON, is a 500 too, as JSON", async () => {
+    const { schema } = fixture();
+    const closes = { count: 0 };
+    const server = createServer({
+      schema,
+      // First: the first claim wins.
+      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
+      logger: recordingLogger(),
+    });
+    const request = post(
+      { query: "{ hello ... @defer { list } }" },
+      { accept: `${V02}, text/event-stream` },
+    );
+    const sent = await server.handle(request);
+    // Not a 200 SSE error event: like a transport error, the 500 is JSON for every client.
+    expect(sent.status).toBe(500);
+    expect(sent.headers.get("content-type")).toBe(
+      "application/graphql-response+json; charset=utf-8",
+    );
+    expect(await sent.json()).toEqual({
+      errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
+    });
+    expect(closes.count).toBe(1);
+    expect(abortKindOf(signalOf(request)?.reason)).toBe("unsent");
+  });
+
   it("returning graphql 17's shape under deferSpec=20220824 is a 500 too", async () => {
     const { schema } = fixture();
     const closes = { count: 0 };

@@ -1138,12 +1138,17 @@ const serve = <Ctx>(
       if (!hasShapeOf(initialResult, format)) {
         // An executor written for the other format (one that runs legacyExecuteIncrementally
         // whatever was negotiated, say): nothing is sent in a format the client did not ask for.
-        // The result is closed as any unsent one, and the request fails.
+        // The result is closed as any unsent one, and the request fails with a 500 that is JSON
+        // for every client, as a transport error is: an SSE-only one would otherwise get a 200
+        // SSE error event (respond()).
         logger.error(
           `gratos-server: an executor returned incremental results in another format than the negotiated ${format}.`,
         );
         await closeUnsent(run, result);
-        return respond(run, errorResult([unexpected(undefined)]), 500);
+        recordAnswer(run.request, 500);
+        return jsonResponse(errorResult([unexpected(undefined)]), 500, run.mediaType, () => {
+          abortInside(run, "client");
+        });
       }
       let first: StreamPayload;
       try {
