@@ -85,8 +85,20 @@ function connectionFromArray<T>(
     before?: string | null;
   },
 ): Connection<T> {
-  const lower = args.after == null ? 0 : Number(args.after) + 1;
-  const upper = args.before == null ? data.length : Math.min(Number(args.before), data.length);
+  if ((args.first ?? 0) < 0 || (args.last ?? 0) < 0) {
+    throw new Error("`first` and `last` must not be negative.");
+  }
+  // A cursor bounds the page only when it names an edge, as the spec's algorithm says.
+  const indexOf = (cursor: string | null | undefined): number | undefined => {
+    const index = Number(cursor);
+    return Number.isInteger(index) && index >= 0 && index < data.length && String(index) === cursor
+      ? index
+      : undefined;
+  };
+  const after = indexOf(args.after);
+  const before = indexOf(args.before);
+  const lower = after === undefined ? 0 : after + 1;
+  const upper = before === undefined ? data.length : before;
   let start = lower;
   let end = upper;
   if (args.first != null) {

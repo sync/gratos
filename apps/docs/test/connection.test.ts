@@ -27,3 +27,14 @@ describe("connectionOf", () => {
     expect(Effect.runSync(books(0)).edges).toEqual([]);
   });
 });
+
+describe("the connection spec guide's users sample", () => {
+  it("refuses a negative count, and ignores a cursor that names no edge", async () => {
+    const { users } = await import("../content/samples/connection-spec/users.ts");
+    expect(() => users({ first: -1 })).toThrow("must not be negative");
+    expect(() => users({ last: -1 })).toThrow("must not be negative");
+    const page = users({ first: 1, after: "bogus" });
+    expect(page.edges.map((edge) => edge.cursor)).toEqual(["0"]);
+    expect(page.pageInfo.hasPreviousPage).toBe(false);
+  });
+});
