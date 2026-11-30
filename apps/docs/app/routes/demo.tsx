@@ -5,7 +5,7 @@
 // a deferred fragment fails, the converter (app/relay/convertV02.ts) gives Relay its errors as
 // field errors, and the component shows the failure instead of an empty value.
 import { Suspense } from "react";
-import { graphql, loadQuery, useFragment, usePreloadedQuery } from "react-relay";
+import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
 import { useLoaderData } from "react-router";
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -14,7 +14,7 @@ import type { demo_readingTime$key } from "../../src/generated/relay/demo_readin
 import type { demo_sectionDetail$key } from "../../src/generated/relay/demo_sectionDetail.graphql.ts";
 import type { demoQuery } from "../../src/generated/relay/demoQuery.graphql.ts";
 import { clientEnvironment } from "../relay/environment.ts";
-import { preload, usePreloaded } from "../relay/preloaded.ts";
+import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -36,14 +36,16 @@ const query = graphql`
 export const loader = ({ request, params, context }: LoaderFunctionArgs) =>
   preload<demoQuery>(context, request, query, { slug: params["slug"] ?? "" });
 
-export const clientLoader = ({ params }: ClientLoaderFunctionArgs): QueryData<demoQuery> => ({
-  ref: loadQuery<demoQuery>(
+export const clientLoader = ({
+  request,
+  params,
+}: ClientLoaderFunctionArgs): Promise<QueryData<demoQuery>> =>
+  loadInitial<demoQuery>(
     clientEnvironment(),
     query,
     { slug: params["slug"] ?? "" },
-    { fetchPolicy: "network-only" },
-  ),
-});
+    request.signal,
+  );
 
 function ReadingTime({ page }: { readonly page: demo_readingTime$key }) {
   const data = useFragment(
@@ -108,9 +110,7 @@ export default function DemoRoute() {
   const queryRef = usePreloaded(query, data);
   return (
     <main>
-      <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
-        <PageView queryRef={queryRef} />
-      </Suspense>
+      <PageView queryRef={queryRef} />
     </main>
   );
 }
