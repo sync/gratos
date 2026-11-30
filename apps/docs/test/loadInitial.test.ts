@@ -8,7 +8,12 @@
 // not taken it in time.
 import { Predicate } from "effect";
 import type { PreloadedQuery } from "react-relay";
-import { commitLocalUpdate, createOperationDescriptor, getRequest } from "relay-runtime";
+import {
+  commitLocalUpdate,
+  createOperationDescriptor,
+  getRequest,
+  getSelector,
+} from "relay-runtime";
 import type {
   Environment,
   GraphQLSingularResponse,
@@ -29,21 +34,27 @@ import {
   queryFor,
   UNCLAIMED_RELEASE_MS,
 } from "../app/relay/preloaded.ts";
-import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
-import type { demoQuery as DemoQuery } from "../src/generated/relay/demoQuery.graphql.ts";
+import { PAGE_SIZE } from "../app/components/changelogEntries.tsx";
+import changelogEntriesFragment from "../src/generated/relay/changelogEntries_query.graphql.ts";
+import changelogQuery from "../src/generated/relay/changelogQuery.graphql.ts";
+import type { changelogQuery as ChangelogQuery } from "../src/generated/relay/changelogQuery.graphql.ts";
 import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import type { homeQuery as HomeQuery } from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import type { pageQuery as PageQuery } from "../src/generated/relay/pageQuery.graphql.ts";
+import { readIndex } from "../src/services/Content.ts";
 import { failedStreamSchema } from "./support/failing.ts";
 import { preloadedOf } from "./support/html.ts";
-import { serve, TEST_DELAYS } from "./support/serve.ts";
+import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
+
+/** The changelog's first page: its entries are streamed, and its page info deferred. */
+const changelogVariables = { first: PAGE_SIZE };
 
 let served: Served;
 
 beforeAll(async () => {
-  served = await serve({ delays: TEST_DELAYS });
+  served = await serve();
 });
 
 afterAll(async () => {
@@ -101,6 +112,102 @@ const openAfterInitial = (data: unknown) => {
   return { aborted, doFetch };
 };
 
+/**
+ * A fetch that answers from the served /graphql, but holds back the last part of each multipart
+ * response (the one that ends it) until its request is aborted, or until `release()` lets it, and
+ * every later response, through whole. It records each abort, and how many parts the last
+ * response had.
+ */
+const holdingLastPart = () => {
+  const aborted: Array<boolean> = [];
+  const held: Array<() => void> = [];
+  let released = false;
+  let parts = 0;
+  const doFetch: typeof fetch = async (input, init) => {
+    init?.signal?.addEventListener("abort", () => {
+      aborted.push(true);
+    });
+    const response = await fetch(input, init);
+    const text = await response.text();
+    // A part reaches the reader with the delimiter after it: the parts before the last one, each
+    // with its delimiter, and the last one's rest, up to the closing delimiter.
+    const closing = text.lastIndexOf("\r\n---");
+    const cut = text.lastIndexOf("\r\n---", closing - 1) + "\r\n---".length;
+    // Each part follows a delimiter, and the closing one follows the last.
+    parts = text.split("\r\n---").length - 2;
+    if (parts < 2) {
+      throw new Error(`Not a multipart response of two parts or more: ${text.slice(0, 200)}`);
+    }
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let open = true;
+        controller.enqueue(encoder.encode(text.slice(0, cut)));
+        const flush = () => {
+          if (open) {
+            open = false;
+            controller.enqueue(encoder.encode(text.slice(cut)));
+            controller.close();
+          }
+        };
+        init?.signal?.addEventListener("abort", () => {
+          if (open) {
+            open = false;
+            controller.error(new Error("aborted"));
+          }
+        });
+        if (released) {
+          flush();
+        } else {
+          held.push(flush);
+        }
+      },
+    });
+    return new Response(body, { status: response.status, headers: response.headers });
+  };
+  return {
+    aborted,
+    doFetch,
+    parts: () => parts,
+    release: () => {
+      released = true;
+      for (const flush of held.splice(0)) {
+        flush();
+      }
+    },
+  };
+};
+
+/** Resolves once the query's source has handed on `count` payloads. */
+const payloadsIn = <T extends OperationType>(ref: PreloadedQuery<T>, count: number) =>
+  new Promise<void>((resolve, reject) => {
+    let seen = 0;
+    ref.source?.subscribe({
+      next: () => {
+        seen += 1;
+        if (seen === count) {
+          resolve();
+        }
+      },
+      error: reject,
+      complete: () => {
+        reject(new Error(`The response completed after ${seen} payloads.`));
+      },
+    });
+  });
+
+/** The changelog's entries as the page reads them (changelogEntries_query), from the store. */
+const storedChangelog = (environment: Environment) => {
+  const selector = getSelector(
+    changelogEntriesFragment,
+    storedData(environment, changelogQuery, changelogVariables),
+  );
+  if (selector?.kind !== "SingularReaderSelector") {
+    throw new Error("No changelogEntries_query in the store.");
+  }
+  return environment.lookup(selector).data?.["changelog"];
+};
+
 /** Waits for the query's whole response. */
 const completion = <T extends OperationType>(ref: PreloadedQuery<T>) =>
   new Promise<void>((resolve, reject) => {
@@ -134,19 +241,21 @@ const failingHomeOnly: typeof fetch = async (input, init) =>
 
 describe("loadInitial", () => {
   it("resolves at the initial payload, while the deferred and streamed parts keep arriving, over one request", async () => {
-    const { environment, requests } = environmentOver();
-    const variables = { slug: "relay" };
-    const loaded = await loadInitial<DemoQuery>(
+    const held = holdingLastPart();
+    const { environment, requests } = environmentOver(held.doFetch);
+    const loaded = await loadInitial<ChangelogQuery>(
       environment,
-      demoQuery,
-      variables,
+      changelogQuery,
+      changelogVariables,
       new AbortController().signal,
     );
-    // The initial payload is in the store: the page's title, its sections not yet streamed.
-    expect(loaded.initial.data).toMatchObject({ demoPage: { title: "Relay", sections: [] } });
-    expect(inFlight(environment, demoQuery, variables)).toBe(true);
+    // The initial payload is in the store: the first entry (initial_count: 1), the others not yet
+    // streamed; and the response's last part is still held back.
+    expect(loaded.initial.data).toMatchObject({ changelog: { edges: [{ node: {} }] } });
+    expect(inFlight(environment, changelogQuery, changelogVariables)).toBe(true);
     const { source } = loaded.ref;
     expect(source).toBeDefined();
+    held.release();
     // Reading the source again (usePreloadedQuery does) replays it, and the rest arrives.
     const payloads = await new Promise<number>((resolve, reject) => {
       let count = 0;
@@ -161,7 +270,7 @@ describe("loadInitial", () => {
       });
     });
     expect(payloads).toBeGreaterThan(1);
-    expect(inFlight(environment, demoQuery, variables)).toBe(false);
+    expect(inFlight(environment, changelogQuery, changelogVariables)).toBe(false);
     expect(requests.count).toBe(1);
     loaded.ref.dispose();
   });
@@ -207,10 +316,10 @@ describe("loadInitial", () => {
     const { aborted, doFetch } = recordingAborts();
     const { environment } = environmentOver(doFetch);
     const controller = new AbortController();
-    const loading = loadInitial<DemoQuery>(
+    const loading = loadInitial<ChangelogQuery>(
       environment,
-      demoQuery,
-      { slug: "relay" },
+      changelogQuery,
+      changelogVariables,
       controller.signal,
     );
     controller.abort(new Error("navigated away"));
@@ -231,39 +340,50 @@ describe("loadInitial", () => {
   });
 
   it("fetches a query again, whole, after a load of it was left before its stream completed", async () => {
-    const { environment, requests } = environmentOver();
-    const variables = { slug: "relay" };
+    const held = holdingLastPart();
+    const { environment, requests } = environmentOver(held.doFetch);
     const signal = new AbortController().signal;
-    const first = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
-    // The page is left mid-stream, once Relay calls its partial data available (the deferred
-    // reading time is in, some sections are not).
-    const operation = createOperationDescriptor(getRequest(demoQuery), variables);
-    await new Promise<void>((resolve, reject) => {
-      first.ref.source?.subscribe({
-        next: () => {
-          if (environment.check(operation).status === "available") {
-            resolve();
-          }
-        },
-        error: reject,
-        complete: () => {
-          reject(new Error("The stream completed before the page was left."));
-        },
-      });
-    });
+    const first = await loadInitial<ChangelogQuery>(
+      environment,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
+    // Every part but the last is in: the deferred page info and all but the last entry.
+    await payloadsIn(first.ref, held.parts() - 1);
+    // The page is left mid-stream, its last part still held back, while Relay calls its partial
+    // data available.
+    const operation = createOperationDescriptor(getRequest(changelogQuery), changelogVariables);
+    expect(environment.check(operation).status).toBe("available");
     first.ref.dispose();
-    expect(inFlight(environment, demoQuery, variables)).toBe(false);
-    const again = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    expect(held.aborted).toEqual([true]);
+    expect(inFlight(environment, changelogQuery, changelogVariables)).toBe(false);
+    held.release();
+    const again = await loadInitial<ChangelogQuery>(
+      environment,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
     expect(again.ref.source).toBeDefined();
     expect(requests.count).toBe(2);
     await completion(again.ref);
-    // Every section, as a load that was never left gets them.
+    // Every entry of the first page, in order, as a load that was never left gets them.
     const whole = environmentOver().environment;
-    const reference = await loadInitial<DemoQuery>(whole, demoQuery, variables, signal);
+    const reference = await loadInitial<ChangelogQuery>(
+      whole,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
     await completion(reference.ref);
-    const sections = storedData(whole, demoQuery, variables)?.["demoPage"];
-    expect(sections).toMatchObject({ sections: expect.any(Array) });
-    expect(storedData(environment, demoQuery, variables)?.["demoPage"]).toEqual(sections);
+    const entries = storedChangelog(whole);
+    expect(entries).toMatchObject({
+      edges: readIndex()
+        .changelog.slice(0, PAGE_SIZE)
+        .map((entry) => ({ node: { package: entry.package, version: entry.version } })),
+    });
+    expect(storedChangelog(environment)).toEqual(entries);
     again.ref.dispose();
     reference.ref.dispose();
   });
@@ -307,13 +427,13 @@ describe("loadInitial", () => {
   });
 
   it("cancels the request two loads of one query share once both are released", async () => {
-    const { aborted, doFetch } = recordingAborts();
+    // The response's last part is held back: the request is still open when both leave.
+    const { aborted, doFetch } = holdingLastPart();
     const { environment, requests } = environmentOver(doFetch);
-    const variables = { slug: "relay" };
     const signal = new AbortController().signal;
     const [first, second] = await Promise.all([
-      loadInitial<DemoQuery>(environment, demoQuery, variables, signal),
-      loadInitial<DemoQuery>(environment, demoQuery, variables, signal),
+      loadInitial<ChangelogQuery>(environment, changelogQuery, changelogVariables, signal),
+      loadInitial<ChangelogQuery>(environment, changelogQuery, changelogVariables, signal),
     ]);
     expect(requests.count).toBe(1);
     first.ref.dispose();
@@ -321,17 +441,17 @@ describe("loadInitial", () => {
     expect(aborted).toEqual([]);
     second.ref.dispose();
     expect(aborted).toEqual([true]);
-    expect(inFlight(environment, demoQuery, variables)).toBe(false);
+    expect(inFlight(environment, changelogQuery, changelogVariables)).toBe(false);
   });
 
   it("releases a loaded query whose navigation is aborted before the route takes it", async () => {
-    const { aborted, doFetch } = recordingAborts();
+    const { aborted, doFetch } = holdingLastPart();
     const { environment } = environmentOver(doFetch);
     const controller = new AbortController();
-    const loaded = await loadInitial<DemoQuery>(
+    const loaded = await loadInitial<ChangelogQuery>(
       environment,
-      demoQuery,
-      { slug: "relay" },
+      changelogQuery,
+      changelogVariables,
       controller.signal,
     );
     controller.abort(new Error("navigated away"));
@@ -340,13 +460,13 @@ describe("loadInitial", () => {
   });
 
   it("keeps a query the route took when its navigation's signal aborts after", async () => {
-    const { aborted, doFetch } = recordingAborts();
+    const { aborted, doFetch } = holdingLastPart();
     const { environment } = environmentOver(doFetch);
     const controller = new AbortController();
-    const loaded = await loadInitial<DemoQuery>(
+    const loaded = await loadInitial<ChangelogQuery>(
       environment,
-      demoQuery,
-      { slug: "relay" },
+      changelogQuery,
+      changelogVariables,
       controller.signal,
     );
     loaded.claim();
@@ -525,40 +645,51 @@ describe("a query released before its route rendered", () => {
 });
 
 describe("a query whose stream failed mid-way", () => {
-  // Served with the second section's heading failing: the sections stream fails there, and the
-  // response still ends (hasNext: false), its list holding the items before it.
+  // Served with the changelog's third edge failing: its stream fails there, and the response
+  // still ends (hasNext: false), its list holding the items before it.
   let failing: Served;
 
   beforeAll(async () => {
-    failing = await serve({ delays: TEST_DELAYS, schema: failedStreamSchema() });
+    failing = await serve({ schema: failedStreamSchema() });
   });
 
   afterAll(async () => {
     await failing.close();
   });
 
-  const variables = { slug: "relay" };
   const signal = new AbortController().signal;
 
   it("is fetched again after a client load", async () => {
     const { environment, requests } = environmentOver(globalThis.fetch, failing.origin);
-    const first = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    const first = await loadInitial<ChangelogQuery>(
+      environment,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
     await completion(first.ref);
     first.ref.dispose();
-    const again = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    const again = await loadInitial<ChangelogQuery>(
+      environment,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
     expect(again.ref.source).toBeDefined();
     expect(requests.count).toBe(2);
     again.ref.dispose();
   });
 
   it("is fetched again after its server-rendered page hydrated", async () => {
-    const response = await fetch(`${failing.origin}/demo/relay`);
+    // The changelog: its entries are streamed (@stream_connection), and the stream fails.
+    const response = await fetch(`${failing.origin}/changelog`);
     expect(response.status).toBe(200);
-    const preloaded = await preloadedOf(await response.text());
+    const preloaded = await preloadedOf(await response.text(), "routes/changelog");
+    expect(preloaded.hadFailures).toBe(true);
     const { environment, requests } = environmentOver(globalThis.fetch, failing.origin);
-    const hydrated = hydrate<DemoQuery>(environment, demoQuery, {
+    const hydrated = hydrate<ChangelogQuery>(environment, changelogQuery, {
       key: preloaded.key,
-      variables,
+      variables: changelogVariables,
       payloads: preloaded.payloads.map(payloadOf),
       hadFailures: preloaded.hadFailures,
     });
@@ -566,7 +697,12 @@ describe("a query whose stream failed mid-way", () => {
     // Hydrated: usePreloaded clears the response cache, and the page is left.
     cacheOf(environment).clear();
     hydrated.dispose();
-    const again = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    const again = await loadInitial<ChangelogQuery>(
+      environment,
+      changelogQuery,
+      changelogVariables,
+      signal,
+    );
     expect(again.ref.source).toBeDefined();
     expect(requests.count).toBe(1);
     again.ref.dispose();

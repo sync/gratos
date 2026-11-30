@@ -23,7 +23,8 @@
 //   **DANGER:** is a callout.
 // - Related pages are ranked by the words their titles, descriptions and headings share.
 //
-// `--check` writes nothing, and fails when the committed index is not what this would write.
+// `--check` writes nothing, and fails when the committed index is not what this would write,
+// saying where it first differs (scripts/firstDifference.ts).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
@@ -42,6 +43,7 @@ import type {
 } from "../src/services/Content.ts";
 
 import { anchorOf, slugify } from "./anchors.ts";
+import { describeDifference } from "./firstDifference.ts";
 
 const appRoot = new URL("../", import.meta.url);
 const repoRoot = new URL("../../", appRoot);
@@ -543,7 +545,9 @@ const expected = `${JSON.stringify(index, null, 2)}\n`;
 const current = existsSync(target) ? read(target) : undefined;
 if (process.argv.includes("--check")) {
   if (current !== expected) {
-    fail(`${target.pathname} is out of date: run \`pnpm codegen\`.`);
+    fail(
+      `${target.pathname} is out of date: run \`pnpm codegen\`.\n${describeDifference(expected, current)}`,
+    );
   }
 } else if (current !== expected) {
   writeFileSync(target, expected);

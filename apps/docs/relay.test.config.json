@@ -1,6 +1,6 @@
 {
   "src": "./test/relay",
-  "schema": "./src/generated/relay-schema.graphql",
+  "schema": "./src/generated/relay-test-schema.graphql",
   "artifactDirectory": "./src/generated/relay-test",
   "language": "typescript",
   "eagerEsModules": true,

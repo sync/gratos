@@ -1,6 +1,7 @@
 // Serves the production build in this process, on NodeHttpServer with a port the OS picks: the
 // host's own routes (src/host/app.ts) over build/server/index.js and build/client, with services
-// the test builds (short delays, its own Probe) and, optionally, a recording tracer. Run
+// the test builds (its own Probe), the schema it picks (the converter's tests serve the fixture
+// schema: test/support/fixtures.ts) and, optionally, a recording tracer. Run
 // `pnpm build` first (turbo's test task depends on build).
 import { existsSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -17,17 +18,12 @@ import { routesLayer } from "../../src/host/app.ts";
 import { asServerBuild } from "../../src/host/documents.ts";
 import { Content } from "../../src/services/Content.ts";
 import type { ContentIndex } from "../../src/services/Content.ts";
-import { Pages } from "../../src/services/Pages.ts";
-import type { Delays } from "../../src/services/Pages.ts";
 import { Probe } from "../../src/services/Probe.ts";
 import { SearchGate } from "../../src/services/SearchIndex.ts";
 import { servicesWith } from "../../src/host/app.ts";
 
 export const appDir = new URL("../../", import.meta.url);
 const buildFile = new URL("build/server/index.js", appDir);
-
-/** Delays short enough for a test, far enough apart that each part arrives on its own. */
-export const TEST_DELAYS: Delays = { slowMs: 150, stepMs: 120, detailMs: 50 };
 
 export interface Served {
   readonly origin: string;
@@ -40,11 +36,10 @@ export interface Served {
 }
 
 export interface ServeOptions {
-  readonly delays?: Delays | undefined;
   /** The content index to serve. Default: the committed one (src/generated/content.json). */
   readonly content?: ContentIndex | undefined;
   readonly tracing?: Layer.Layer<never> | undefined;
-  /** The services to run on, instead of the test's (TEST_DELAYS and a recording Probe). */
+  /** The services to run on, instead of the test's (a recording Probe). */
   readonly services?: Layer.Layer<Services> | undefined;
   /** The schema to serve. Default: the generated one. */
   readonly schema?: GraphQLSchema | undefined;
@@ -70,7 +65,6 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
           probe: true,
           content:
             options.content === undefined ? Content.layer : Content.layerFrom(options.content),
-          pages: Pages.layerWith(options.delays ?? TEST_DELAYS),
         }),
       scope,
     ),

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<5829c18be1f8d9e91c3524ef14d4b40f>>
+ * @generated SignedSource<<b9d5e6f1b5c622b9620619d95fa4d8f9>>
  * @lightSyntaxTransform
  */
 
@@ -10,7 +10,7 @@
 import type { ConcreteRequest } from 'relay-runtime';
 export type nullItemQuery$variables = Record<PropertyKey, never>;
 export type nullItemQuery$data = {
-  readonly demoPage: {
+  readonly fixturePage: {
     readonly sections: ReadonlyArray<{
       readonly heading: string | null | undefined;
       readonly text: string | null | undefined;
@@ -34,7 +34,7 @@ v1 = [
   {
     "alias": null,
     "args": null,
-    "concreteType": "DemoSection",
+    "concreteType": "FixtureSection",
     "kind": "LinkedField",
     "name": "sections",
     "plural": true,
@@ -67,9 +67,9 @@ return {
       {
         "alias": null,
         "args": (v0/*:: as any*/),
-        "concreteType": "DemoPage",
+        "concreteType": "FixturePage",
         "kind": "LinkedField",
-        "name": "demoPage",
+        "name": "fixturePage",
         "plural": false,
         "selections": [
           {
@@ -77,7 +77,7 @@ return {
             "selections": (v1/*:: as any*/)
           }
         ],
-        "storageKey": "demoPage(slug:\"getting-started\")"
+        "storageKey": "fixturePage(slug:\"getting-started\")"
       }
     ],
     "type": "Query",
@@ -92,9 +92,9 @@ return {
       {
         "alias": null,
         "args": (v0/*:: as any*/),
-        "concreteType": "DemoPage",
+        "concreteType": "FixturePage",
         "kind": "LinkedField",
-        "name": "demoPage",
+        "name": "fixturePage",
         "plural": false,
         "selections": [
           {
@@ -111,21 +111,21 @@ return {
             "storageKey": null
           }
         ],
-        "storageKey": "demoPage(slug:\"getting-started\")"
+        "storageKey": "fixturePage(slug:\"getting-started\")"
       }
     ]
   },
   "params": {
-    "cacheID": "30fbc959f20c5e9a66dce53de861ba9f",
+    "cacheID": "b83968f2f12b26cb3371822f5daacfe5",
     "id": null,
     "metadata": {},
     "name": "nullItemQuery",
     "operationKind": "query",
-    "text": "query nullItemQuery {\n  demoPage(slug: \"getting-started\") {\n    sections @stream(label: \"nullItemQuery$stream$sections\", initialCount: 0) {\n      heading\n      text\n    }\n    id\n  }\n}\n"
+    "text": "query nullItemQuery {\n  fixturePage(slug: \"getting-started\") {\n    sections @stream(label: \"nullItemQuery$stream$sections\", initialCount: 0) {\n      heading\n      text\n    }\n    id\n  }\n}\n"
   }
 };
 })();
 
-(node as any).hash = "18060e08be8fe04879df22cc2b5de9ab";
+(node as any).hash = "8ca47bf4afb6a98bf613effdc9761463";
 
 export default node;

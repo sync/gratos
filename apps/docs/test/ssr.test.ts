@@ -1,14 +1,18 @@
 // The SSR contract, through the production server build (docs/plan.html D0, "Done when"): a
-// document request renders the page with its deferred fragment and every streamed item, and the
-// payloads serialized into the HTML (the loader data, decoded) equal what the server sends for
-// the same query over /graphql, converted. Two concurrent renders of different pages each get
-// only their own records (one Relay environment per request).
+// document request renders the page with its deferred fragment (a docs page's related pages) and
+// every streamed item (the changelog's entries, @stream_connection), and the payloads serialized
+// into the HTML (the loader data, decoded) equal what the server sends for the same query over
+// /graphql, converted. Two concurrent renders of different pages each get only their own records
+// (one Relay environment per request).
 import { getRequest } from "relay-runtime";
-import type { GraphQLSingularResponse } from "relay-runtime";
+import type { ConcreteRequest, GraphQLSingularResponse, Variables } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { PAGE_SIZE } from "../app/components/changelogEntries.tsx";
 import { ACCEPT, cacheKeyOf, readResponse, requestBody } from "../app/relay/fetchGraphQL.ts";
-import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
+import changelogQuery from "../src/generated/relay/changelogQuery.graphql.ts";
+import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
+import { readIndex } from "../src/services/Content.ts";
 import { preloadedOf } from "./support/html.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -30,12 +34,12 @@ const documentOf = async (path: string) => {
   return response.text();
 };
 
-/** What the server sends for demoQuery over /graphql, converted. */
-const sentFor = async (slug: string) => {
+/** What the server sends for `query` over /graphql, converted. */
+const sentFor = async (query: ConcreteRequest, variables: Variables) => {
   const response = await fetch(`${served.origin}/graphql`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: ACCEPT },
-    body: requestBody(getRequest(demoQuery).params, { slug }),
+    body: requestBody(getRequest(query).params, variables),
   });
   // graphql 17's format (D2), which the loader's in-process query asks for too: the serialized
   // payloads equal these only when both are converted from the same format.
@@ -53,48 +57,73 @@ const sentFor = async (slug: string) => {
 const sorted = (payloads: ReadonlyArray<GraphQLSingularResponse>) =>
   payloads.map((payload) => JSON.stringify(payload)).toSorted();
 
+/** The changelog's first page (its first PAGE_SIZE entries, newest first), as the content index holds them. */
+const entries = readIndex().changelog.slice(0, PAGE_SIZE);
+
 describe("a document request", () => {
-  it("renders the page, its deferred fragment and every streamed item", async () => {
-    const html = await documentOf("/demo/relay");
+  it("renders a docs page with its deferred fragment", async () => {
+    const html = await documentOf("/docs/relay");
     expect(html).toContain('<h1 data-testid="title">Relay</h1>');
-    expect(html).toContain('<span data-testid="reading-time">1 min read</span>');
-    expect(html).toContain("<strong>Node</strong>: <!-- -->Every record has a global id");
-    expect(html).toContain("<strong>Defer</strong>: <!-- -->Slow fields arrive after");
-    expect(html).toContain('<small data-testid="section-detail">/demo/relay#section-1</small>');
-    expect(html).toContain('<small data-testid="section-detail">/demo/relay#section-2</small>');
-    // Nothing was left pending: no Suspense fallback is in the HTML.
+    // The related pages (page_related @defer) are in the HTML, not their fallback.
+    expect(html).toContain('data-testid="related"');
+    expect(html).not.toContain("-pending");
+  });
+
+  it("renders the changelog with every streamed entry", async () => {
+    const html = await documentOf("/changelog");
+    expect(html).toContain('<h1 data-testid="title">Changelog</h1>');
+    // Every entry of the first page, the first from the initial payload and the rest streamed, all
+    // in the HTML.
+    expect(entries.length).toBeGreaterThan(1);
+    expect([...html.matchAll(/data-testid="changelog-entry"/g)]).toHaveLength(entries.length);
     expect(html).not.toContain("-pending");
   });
 
   it("serializes the payloads the server sent, converted, as one array", async () => {
-    const preloaded = await preloadedOf(await documentOf("/demo/relay"));
-    expect(preloaded.key).toBe(cacheKeyOf(getRequest(demoQuery).params));
-    expect(preloaded.variables).toBe(JSON.stringify({ slug: "relay" }));
-    const sent = await sentFor("relay");
-    // The initial payload, the deferred reading time, two streamed sections, two details.
-    expect(sent).toHaveLength(6);
-    expect(preloaded.payloads.toSorted()).toEqual(sorted(sent));
+    const page = await preloadedOf(await documentOf("/docs/relay"), "routes/page");
+    expect(page.key).toBe(cacheKeyOf(getRequest(pageQuery).params));
+    expect(page.variables).toBe(JSON.stringify({ slug: "relay" }));
+    const sentPage = await sentFor(pageQuery, { slug: "relay" });
+    // The initial payload, then the deferred related pages.
+    expect(sentPage).toHaveLength(2);
+    expect(page.payloads.toSorted()).toEqual(sorted(sentPage));
+
+    const changelog = await preloadedOf(await documentOf("/changelog"), "routes/changelog");
+    expect(changelog.key).toBe(cacheKeyOf(getRequest(changelogQuery).params));
+    expect(changelog.variables).toBe(JSON.stringify({ first: PAGE_SIZE }));
+    const sentChangelog = await sentFor(changelogQuery, { first: PAGE_SIZE });
+    // The initial payload with the first entry, each other entry streamed on its own, and the
+    // deferred page info.
+    expect(sentChangelog).toHaveLength(1 + (entries.length - 1) + 1);
+    expect(changelog.payloads.toSorted()).toEqual(sorted(sentChangelog));
   });
 
   it("keeps two concurrent renders apart: each gets only its own records", async () => {
     const [relay, start] = await Promise.all([
-      documentOf("/demo/relay"),
-      documentOf("/demo/getting-started"),
+      documentOf("/docs/relay"),
+      documentOf("/docs/getting-started"),
     ]);
     expect(relay).toContain('data-testid="title">Relay<');
-    expect(relay).not.toContain("Getting started</h1>");
-    expect(relay).not.toContain("<strong>Install</strong>");
+    expect(relay).not.toContain('data-testid="title">Getting started<');
     expect(start).toContain('data-testid="title">Getting started<');
-    expect(start).toContain("<strong>Install</strong>");
-    expect(start).not.toContain("<strong>Node</strong>");
-    const [relayData, startData] = await Promise.all([preloadedOf(relay), preloadedOf(start)]);
-    expect(JSON.stringify(relayData)).not.toContain("getting-started");
-    expect(JSON.stringify(startData)).not.toContain("/demo/relay");
-    expect(startData.payloads.toSorted()).toEqual(sorted(await sentFor("getting-started")));
+    expect(start).not.toContain('data-testid="title">Relay<');
+    const [relayData, startData] = await Promise.all([
+      preloadedOf(relay, "routes/page"),
+      preloadedOf(start, "routes/page"),
+    ]);
+    expect(relayData.variables).toBe(JSON.stringify({ slug: "relay" }));
+    expect(startData.variables).toBe(JSON.stringify({ slug: "getting-started" }));
+    // Each render serialized exactly what a lone request for its page gets.
+    expect(relayData.payloads.toSorted()).toEqual(
+      sorted(await sentFor(pageQuery, { slug: "relay" })),
+    );
+    expect(startData.payloads.toSorted()).toEqual(
+      sorted(await sentFor(pageQuery, { slug: "getting-started" })),
+    );
   });
 
   it("serves the client's assets from build/client, before React Router", async () => {
-    const html = await documentOf("/demo/relay");
+    const html = await documentOf("/docs/relay");
     const asset = /\/assets\/entry\.client-[\w-]+\.js/.exec(html)?.[0];
     expect(asset).toBeDefined();
     const response = await fetch(`${served.origin}${asset ?? ""}`);

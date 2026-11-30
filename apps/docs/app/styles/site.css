@@ -1481,7 +1481,6 @@ kbd {
 
 .page-header h1,
 .license-page h1,
-.plain-page h1,
 .error-page h1 {
   margin: 0;
   font-family: var(--font-display);
@@ -2067,7 +2066,6 @@ pre.shiki code {
 /* ---------------------------------------------------------------- Plain pages */
 
 .license-page,
-.plain-page,
 .error-page {
   width: 100%;
   max-width: 48rem;
@@ -2076,7 +2074,6 @@ pre.shiki code {
 }
 
 .license-page > p,
-.plain-page > p,
 .error-page > p {
   font-size: var(--step-2);
 }
@@ -2091,11 +2088,6 @@ pre.shiki code {
   font-size: var(--step-0);
   line-height: 1.65;
   white-space: pre-wrap;
-}
-
-.plain-page .plain-note {
-  color: var(--muted);
-  font-size: var(--step-0);
 }
 
 /* ---------------------------------------------------------------- Home */
@@ -2547,7 +2539,6 @@ pre.shiki code {
 
   .home,
   .license-page,
-  .plain-page,
   .error-page {
     padding-left: 1rem;
     padding-right: 1rem;
@@ -2557,7 +2548,6 @@ pre.shiki code {
 @media (max-width: 36rem) {
   .page-header h1,
   .license-page h1,
-  .plain-page h1,
   .error-page h1 {
     font-size: var(--step-5);
   }

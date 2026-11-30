@@ -1,0 +1,51 @@
+# The converter's fixture types (test/support/fixtures.ts): the docs schema extended, for the tests
+# only, with a page that has one slow field to defer and one list whose items arrive one by one to
+# stream, each item with a slow field to defer inside the stream. They were D0's demo page, and
+# the recorded payloads (test/fixtures/) are recorded from them. scripts/relay-schema.ts adds them
+# to the schema the test-only Relay project reads (src/generated/relay-test-schema.graphql).
+
+"""
+A page of the converter's recordings: one slow field, and one list streamed item by item.
+"""
+type FixturePage implements Node {
+  """
+  Its text.
+  """
+  body: String @semanticNonNull
+  id: ID!
+  """
+  How long the page takes to read. Slow on purpose, so that a query can defer it: it takes
+  `delayMs` (default: the fixture's), at most 5 s.
+  """
+  readingTime(delayMs: Int): String @semanticNonNull
+  """
+  The page's sections, in order. Each one's text takes a step longer than the one before, so
+  a query that streams the list sees each item arrive on its own.
+  """
+  sections: [FixtureSection!] @semanticNonNull
+  slug: String @semanticNonNull
+  title: String @semanticNonNull
+}
+
+"""
+One section of a fixture page.
+"""
+type FixtureSection {
+  """
+  Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)
+  detail steps.
+  """
+  detail: String @semanticNonNull
+  heading: String @semanticNonNull
+  """
+  The section's text, (index + 1) steps after the list.
+  """
+  text: String @semanticNonNull
+}
+
+extend type Query {
+  """
+  One fixture page, by its slug; null when there is none.
+  """
+  fixturePage(slug: String!): FixturePage
+}

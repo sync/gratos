@@ -38,7 +38,6 @@ import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubsc
 import { getSchema } from "../src/generated/schema.ts";
 import { routesLayer, servicesWith } from "../src/host/app.ts";
 import { Content } from "../src/services/Content.ts";
-import { Pages } from "../src/services/Pages.ts";
 
 /** The bound: p95 from subscribe to first stage, locally. */
 export const BOUND_MS = 50;
@@ -67,7 +66,7 @@ const WORDS_PER_TYPIST = 3;
 /** The server: started in a child process (`--serve`), which prints its port. */
 const serve = async () => {
   const scope = Effect.runSync(Scope.make());
-  const services = servicesWith({ probe: false, content: Content.layer, pages: Pages.layer });
+  const services = servicesWith({ probe: false, content: Content.layer });
   const layer = HttpRouter.serve(
     routesLayer(getSchema(), {
       mode: "production",

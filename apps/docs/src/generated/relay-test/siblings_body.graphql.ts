@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e1daf5978d909e1d0f8f263e8cf24fa3>>
+ * @generated SignedSource<<71740d3b62e2a85e44640f2da0ea5633>>
  * @lightSyntaxTransform
  */
 
@@ -10,7 +10,7 @@
 import type { ReaderFragment } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
 export type siblings_body$data = {
-  readonly demoPage: {
+  readonly fixturePage: {
     readonly body: string | null | undefined;
   } | null | undefined;
   readonly " $fragmentType": "siblings_body";
@@ -35,9 +35,9 @@ const node: ReaderFragment = {
           "value": "relay"
         }
       ],
-      "concreteType": "DemoPage",
+      "concreteType": "FixturePage",
       "kind": "LinkedField",
-      "name": "demoPage",
+      "name": "fixturePage",
       "plural": false,
       "selections": [
         {
@@ -48,13 +48,13 @@ const node: ReaderFragment = {
           "storageKey": null
         }
       ],
-      "storageKey": "demoPage(slug:\"relay\")"
+      "storageKey": "fixturePage(slug:\"relay\")"
     }
   ],
   "type": "Query",
   "abstractKey": null
 };
 
-(node as any).hash = "1d4cc87732b0abcc0f8de071f5edef7b";
+(node as any).hash = "9f52b9352e5bf7cd4870bffbbc116a2f";
 
 export default node;

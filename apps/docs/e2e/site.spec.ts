@@ -1,22 +1,24 @@
-// The browser half of D0's "Done when" (docs/plan.html), against the production container, on
-// the incremental-delivery demo (/demo/:slug, D0's page until D3):
-// hydration fetches nothing and warns about nothing; a client navigation makes one /graphql
-// request, which renders completely, and whose deferred and streamed parts each render after the
-// one before (the response is held back and let through one part at a time); the subscription's
-// events render, and leaving the route closes the SSE connection and interrupts the resolver's
-// Stream at once, with the abort kind `client` (read from /__probe, served when the container runs
-// with DOCS_PROBE=1). Every /graphql request sends a persisted documentId, never a query's text
+// The browser half of D0's "Done when" (docs/plan.html), against the production container, on the
+// docs' own pages: a docs page's related pages are deferred, and the changelog's entries are
+// streamed (@stream_connection). Hydration fetches nothing and warns about nothing; a client
+// navigation makes one /graphql request, which renders completely, and whose deferred and
+// streamed parts each render after the one before (the response is held back and let through one
+// part at a time). Every /graphql request sends a persisted documentId, never a query's text
 // (docs/plan.html D1), and asks for graphql 17's incremental format (D2). While a navigation is
 // pending, the current page stays on screen with a progress bar, never a full-page fallback, and
-// going back to a page still in Relay's store fetches nothing.
+// going back to a page still in Relay's store fetches nothing. The subscription's half (its
+// events render, and leaving closes the SSE connection, with the abort kind `client`) is search's:
+// e2e/search.spec.ts.
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 
+import { PAGE_SIZE } from "../app/components/changelogEntries.tsx";
 import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
+import { readIndex } from "../src/services/Content.ts";
 
 /**
  * Whether a /graphql request sends a persisted document by its id and no query text (D1: the
@@ -55,6 +57,23 @@ const consoleMessages = (page: Page) => {
   });
   return messages;
 };
+
+/**
+ * The changelog's first page (its first PAGE_SIZE releases, newest first) from the content index,
+ * each by its heading's id, `<package>-<version>` (app/components/changelogEntries.tsx).
+ */
+const FIRST_PAGE = readIndex()
+  .changelog.slice(0, PAGE_SIZE)
+  .map((release) => `${release.package}-${release.version}`);
+
+/**
+ * The ids of the changelog's releases on the page, in order: each entry's own heading (its direct
+ * h2), never a heading inside its notes.
+ */
+const releaseIds = (page: Page) =>
+  page
+    .getByTestId("changelog-entry")
+    .evaluateAll((entries) => entries.map((entry) => entry.querySelector(":scope > h2")?.id ?? ""));
 
 /** The home page's title (app/routes/home.tsx). */
 const HOME_TITLE = "Your docblocks are the schema.";
@@ -96,71 +115,25 @@ const pagePendingSeen = (page: Page) =>
       : undefined,
   );
 
-interface Ended {
-  readonly field: string;
-  readonly end: string;
-}
-
-const isEnded = (value: unknown): value is Ended =>
-  typeof value === "object" &&
-  value !== null &&
-  "field" in value &&
-  typeof value.field === "string" &&
-  "end" in value &&
-  typeof value.end === "string";
-
-/** The resolvers' recorded ends (src/services/Probe.ts). */
-const ends = async (page: Page): Promise<Array<Ended>> => {
-  const response = await page.request.get("/__probe");
-  expect(response.status(), "the container runs with DOCS_PROBE=1").toBe(200);
-  const body: unknown = await response.json();
-  return Array.isArray(body) ? body.filter(isEnded) : [];
-};
-
-/** What the page shows once a part is rendered: counted from the parts released so far. */
-interface Shown {
-  readingTime: boolean;
-  sections: number;
-  details: number;
-}
-
 /**
- * Counts what each part of pageQuery's response, in graphql 17's format (incrementalSpec=v0.2),
- * adds to the page: a streamed section at once, and a deferred fragment once it is completed (the
- * reading time is announced at ["page"], each section's detail at ["page", "sections", i]).
+ * Counts the changelog's entries each part of changelogQuery's response, in graphql 17's format
+ * (incrementalSpec=v0.2), puts on the page: the initial payload's edges, then each streamed item.
  */
-const partCounter = () => {
-  const paths = new Map<string, ReadonlyArray<JsonValue>>();
-  return (part: JsonValue, shown: Shown) => {
-    if (!isJsonObject(part)) {
-      return;
-    }
-    const listOf = (key: string): ReadonlyArray<JsonValue> => {
-      const value = part[key];
-      return isJsonList(value) ? value : [];
-    };
-    for (const entry of listOf("pending")) {
-      const path = isJsonObject(entry) ? entry["path"] : undefined;
-      if (isJsonObject(entry) && typeof entry["id"] === "string" && Array.isArray(path)) {
-        paths.set(entry["id"], path);
-      }
-    }
-    for (const entry of listOf("incremental")) {
+const countEntries = (part: JsonValue): number => {
+  if (!isJsonObject(part)) {
+    return 0;
+  }
+  const data = part["data"];
+  const changelog = isJsonObject(data) ? data["changelog"] : undefined;
+  const edges = isJsonObject(changelog) ? changelog["edges"] : undefined;
+  const incremental = part["incremental"];
+  return (
+    (isJsonList(edges) ? edges.length : 0) +
+    (isJsonList(incremental) ? incremental : []).reduce<number>((count, entry) => {
       const items = isJsonObject(entry) ? entry["items"] : undefined;
-      if (Array.isArray(items)) {
-        shown.sections += items.length;
-      }
-    }
-    for (const entry of listOf("completed")) {
-      const path =
-        isJsonObject(entry) && typeof entry["id"] === "string" ? paths.get(entry["id"]) : undefined;
-      if (path?.length === 1) {
-        shown.readingTime = true;
-      } else if (path?.length === 3) {
-        shown.details += 1;
-      }
-    }
-  };
+      return count + (isJsonList(items) ? items.length : 0);
+    }, 0)
+  );
 };
 
 /** The response being forwarded: the bytes read so far, and how far they were let through. */
@@ -299,18 +272,21 @@ const gateGraphql = async (page: Page): Promise<Gate> => {
   };
 };
 
-test("hydration makes no /graphql request and logs no hydration warning", async ({ page }) => {
+test("the changelog hydrates with every streamed entry in place, and fetches nothing", async ({
+  page,
+}) => {
   const requests = graphqlRequests(page);
   const messages = consoleMessages(page);
-  await page.goto("/demo/relay");
+  await page.goto("/changelog");
   await hydrated(page);
-  // Hydrated with the deferred and streamed parts in place, from the server's payloads.
-  await expect(page.getByTestId("title")).toHaveText("Relay");
-  await expect(page.getByTestId("reading-time")).toHaveText("1 min read");
-  await expect(page.getByTestId("section")).toHaveCount(2);
-  await expect(page.getByTestId("section-detail")).toHaveCount(2);
+  // Hydrated with the streamed entries in place, from the server's payloads: the whole first
+  // page, in order.
+  await expect(page.getByTestId("title")).toHaveText("Changelog");
+  expect(FIRST_PAGE.length).toBeGreaterThan(1);
+  expect(await releaseIds(page)).toEqual(FIRST_PAGE);
   // Give a late request or warning the time to show up.
   await page.waitForTimeout(500);
+  expect(await releaseIds(page)).toEqual(FIRST_PAGE);
   expect(requests.map((request) => request.url())).toEqual([]);
   expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
 });
@@ -321,11 +297,11 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   await page.goto("/");
   await hydrated(page);
   const requests = graphqlRequests(page);
-  await page.getByRole("link", { name: "Demo" }).first().click();
+  await page.getByRole("link", { name: "Get started" }).click();
   await expect(page.getByTestId("title")).toHaveText("Getting started");
-  await expect(page.getByTestId("reading-time")).toHaveText("1 min read");
-  await expect(page.getByTestId("section")).toHaveCount(3);
-  await expect(page.getByTestId("section-detail")).toHaveCount(3);
+  // The deferred related pages, in place of their fallback.
+  await expect(page.getByTestId("related")).toBeVisible();
+  await expect(page.getByTestId("related-pending")).toHaveCount(0);
   expect(requests).toHaveLength(1);
   expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
@@ -336,93 +312,42 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   expect(await requests[0]?.headerValue("accept")).toContain("incrementalSpec=v0.2");
 });
 
-test("a client navigation renders each deferred and streamed part after the one before", async ({
-  page,
-}) => {
+test("a client navigation renders each streamed entry after the one before", async ({ page }) => {
   await page.goto("/");
   await hydrated(page);
   const gate = await gateGraphql(page);
   try {
-    await page.getByRole("link", { name: "Demo" }).first().click();
+    await page
+      .getByRole("navigation", { name: "Site" })
+      .getByRole("link", { name: "Changelog" })
+      .click();
     // Nothing of the page renders before its initial payload is released: the home page stays,
     // with the progress bar.
     await expect(page.getByRole("progressbar")).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: HOME_TITLE })).toBeVisible();
     await expect(page.getByTestId("title")).toHaveCount(0);
 
-    const shown = { readingTime: false, sections: 0, details: 0 };
-    const released: Array<typeof shown> = [];
-    const countPart = partCounter();
+    const released: Array<number> = [];
+    let shown = 0;
     for (let part = await gate.next(); part !== undefined; part = await gate.next()) {
-      countPart(part, shown);
-      released.push({ ...shown });
-      // The part just released, and every one before it, is on the page; nothing after it is.
-      await expect(page.getByTestId("title")).toHaveText("Getting started");
-      await expect(page.getByTestId("reading-time")).toHaveCount(shown.readingTime ? 1 : 0);
-      await expect(page.getByTestId("reading-time-pending")).toHaveCount(shown.readingTime ? 0 : 1);
-      await expect(page.getByTestId("section")).toHaveCount(shown.sections);
-      await expect(page.getByTestId("section-detail")).toHaveCount(shown.details);
-      await expect(page.getByTestId("section-detail-pending")).toHaveCount(
-        shown.sections - shown.details,
-      );
+      shown += countEntries(part);
+      released.push(shown);
+      // The part just released, and every one before it, is on the page; nothing after it is:
+      // the first page's releases up to it, in order.
+      await expect(page.getByTestId("title")).toHaveText("Changelog");
+      await expect.poll(() => releaseIds(page)).toEqual(FIRST_PAGE.slice(0, shown));
     }
-    // The initial payload held the title only; the rest came in later parts, all of it.
-    expect(released[0]).toEqual({ readingTime: false, sections: 0, details: 0 });
-    expect(released.at(-1)).toEqual({ readingTime: true, sections: 3, details: 3 });
+    // The initial payload held the first entry (initial_count: 1); the rest came in later parts,
+    // and at least one part after the first added an entry.
+    expect(released[0]).toBe(1);
+    expect(new Set(released).size).toBeGreaterThan(1);
+    // The whole first page, in order.
+    expect(FIRST_PAGE.length).toBeGreaterThan(1);
+    expect(await releaseIds(page)).toEqual(FIRST_PAGE);
     expect(gate.requests()).toBe(1);
   } finally {
     await gate.close();
   }
-});
-
-test("the subscription's events render; leaving the route closes the SSE connection", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await hydrated(page);
-  const before = (await ends(page)).filter((end) => end.field === "Subscription.tick").length;
-  const requests = graphqlRequests(page);
-  const failed: Array<string> = [];
-  page.on("requestfailed", (request) => {
-    if (new URL(request.url()).pathname === "/graphql") {
-      failed.push(request.failure()?.errorText ?? "failed");
-    }
-  });
-  await page.getByRole("link", { name: "Live" }).first().click();
-  await expect(page.getByTestId("tick")).toHaveCount(3, { timeout: 10_000 });
-  expect(requests).toHaveLength(1);
-  expect(requests.every(sendsDocumentId)).toBe(true);
-  expect(await requests[0]?.headerValue("accept")).toBe("text/event-stream");
-
-  // Leave the route: the subscription is disposed, its request aborted.
-  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
-  await expect(page.getByRole("heading", { level: 1, name: HOME_TITLE })).toBeVisible();
-  await expect.poll(() => failed.length).toBe(1);
-  // The server saw the client leave: the subscription's Stream was interrupted, long before its
-  // 20 ticks were over.
-  await expect
-    .poll(async () => (await ends(page)).filter((end) => end.field === "Subscription.tick"))
-    .toHaveLength(before + 1);
-  const latest = (await ends(page)).filter((end) => end.field === "Subscription.tick").at(-1);
-  // The Stream sees the client leave as a field resolver does (the D0 finding, fixed in D1: the
-  // Effect layer closes a Stream source with the request's stop annotation, ClientAbort here).
-  expect(latest?.end).toBe("client");
-  await expect(page.getByTestId("tick")).toHaveCount(0);
-});
-
-test("new subscription inputs start from no ticks, not the previous subscription's", async ({
-  page,
-}) => {
-  await page.goto("/live?count=1&everyMs=50");
-  await hydrated(page);
-  await expect(page.getByTestId("ticks-done")).toBeVisible({ timeout: 10_000 });
-  // The navigation's Live link has the default inputs (20 ticks, every 500 ms): the same route,
-  // new inputs. The previous subscription's ticks and its "Done." must not carry over.
-  await page.getByRole("link", { name: "Live" }).first().click();
-  await expect(page).toHaveURL(/\/live$/);
-  await expect(page.getByTestId("ticks-done")).toHaveCount(0, { timeout: 2000 });
-  await expect(page.getByTestId("tick").first()).toHaveText("Tick 1");
-  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
 });
 
 // The docs' own pages (docs/plan.html D3).

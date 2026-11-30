@@ -16,8 +16,8 @@ export const abstractQuery = graphql`
 
 export const abstractReadingTime = graphql`
   fragment abstract_readingTime on Query {
-    node(id: "RGVtb1BhZ2U6cmVsYXk") @catch(to: RESULT) {
-      ... on DemoPage {
+    node(id: "Rml4dHVyZVBhZ2U6cmVsYXk") @catch(to: RESULT) {
+      ... on FixturePage {
         readingTime
       }
     }
@@ -26,7 +26,7 @@ export const abstractReadingTime = graphql`
 
 export const abstractBody = graphql`
   fragment abstract_body on Query {
-    demoPage(slug: "relay") {
+    fixturePage(slug: "relay") {
       body
     }
   }

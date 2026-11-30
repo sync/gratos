@@ -25,6 +25,7 @@
       "inputs": ["$TURBO_DEFAULT$"],
       "outputs": [
         "src/generated/relay-schema.graphql",
+        "src/generated/relay-test-schema.graphql",
         "src/generated/relay/**",
         "src/generated/relay-test/**",
         "src/generated/persisted-documents.json"

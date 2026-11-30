@@ -1,6 +1,6 @@
 // Real Relay environments for the converter tests, configured as the app's are
 // (app/relay/environment.ts: deferDeduplicatedFields): one over the app's fetch function, run to
-// its end, and one whose network the test feeds by hand, one converted payload at a time (demoQuery
+// its end, and one whose network the test feeds by hand, one converted payload at a time (fixtureQuery
 // by default, or any other operation, such as test/relay/siblings.ts's).
 import {
   createOperationDescriptor,
@@ -25,7 +25,8 @@ import type {
 
 import type { RelayConfig } from "../../app/relay/environment.ts";
 import { createFetch } from "../../app/relay/fetchGraphQL.ts";
-import demoQuery from "../../src/generated/relay/demoQuery.graphql.ts";
+import fixtureQuery from "../../src/generated/relay-test/fixtureQuery.graphql.ts";
+import { persisted } from "./fixtures.ts";
 
 const environmentWith = (network: INetwork): Environment => {
   const config: RelayConfig = {
@@ -36,13 +37,16 @@ const environmentWith = (network: INetwork): Environment => {
   return new Environment(config);
 };
 
-/** Runs `demoQuery` on a real Relay environment, over the app's fetch function, to its end. */
+/**
+ * Runs `fixtureQuery` on a real Relay environment, over the app's fetch function, to its end, on a
+ * server that trusts it (fixtureDocuments(fixtureQuery)).
+ */
 export const runPageQuery = async (origin: string, accept: string) => {
   const environment = environmentWith(
     Network.create(createFetch({ url: `${origin}/graphql`, accept })),
   );
   await new Promise<void>((resolve, reject) => {
-    fetchQuery(environment, demoQuery, { slug: "relay" }).subscribe({
+    fetchQuery(environment, persisted(fixtureQuery), { slug: "relay" }).subscribe({
       complete: resolve,
       error: reject,
     });
@@ -62,7 +66,7 @@ export const fieldErrorsOf = (
     : undefined;
 };
 
-/** An operation (demoQuery by default) on a real environment whose network the test feeds by hand. */
+/** An operation (fixtureQuery by default) on a real environment whose network the test feeds by hand. */
 export interface Fed {
   readonly environment: Environment;
   readonly operation: OperationDescriptor;
@@ -81,7 +85,7 @@ export interface Fed {
 }
 
 export const feedQuery = (
-  query: ConcreteRequest = demoQuery,
+  query: ConcreteRequest = fixtureQuery,
   variables: Variables = { slug: "relay" },
 ): Fed => {
   /** The network's sink, once Relay has called the network. */
@@ -140,7 +144,9 @@ export const feedQuery = (
 /** The `page.sections` list of an operation's data (nullItemQuery's, say), as Relay reads it. */
 export const sectionsOf = (data: unknown): ReadonlyArray<unknown> => {
   const page: unknown =
-    typeof data === "object" && data !== null && "demoPage" in data ? data.demoPage : undefined;
+    typeof data === "object" && data !== null && "fixturePage" in data
+      ? data.fixturePage
+      : undefined;
   const sections: unknown =
     typeof page === "object" && page !== null && "sections" in page ? page.sections : undefined;
   if (!Array.isArray(sections)) {

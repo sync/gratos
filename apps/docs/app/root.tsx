@@ -72,8 +72,6 @@ function SiteLinks() {
         Docs
       </NavLink>
       <NavLink to="/changelog">Changelog</NavLink>
-      <NavLink to="/demo/getting-started">Demo</NavLink>
-      <NavLink to="/live">Live</NavLink>
     </>
   );
 }

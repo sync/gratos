@@ -5,13 +5,15 @@
 // /graphql (test/support/serve.ts) by its id, and its multipart body read part by part.
 // - The RECORDED queries are the test's own: the server runs trusted documents only, so the test
 //   serves them as documents of its own (`recorded:<name>`, beside the app's persisted ones).
-// - The PAGE ones are the app's own demoQuery, by its persisted id, on a schema made to fail
-//   (test/support/failing.ts), so a real Relay environment can read them.
+// - The PAGE ones are fixtureQuery (test/relay/fixture.ts, D0's page query), by the id
+//   test/support/fixtures.ts gives it, on a schema made to fail (test/support/failing.ts), so a
+//   real Relay environment can read them.
 // - failedSibling is siblingsQuery (test/relay/siblings.ts, compiled but never persisted), by its
 //   text as a recorded query, on a schema made to fail, for a real Relay environment too; so is
 //   failedAbstract, abstractQuery (test/relay/abstract.ts), and nullItem, nullItemQuery
 //   (test/relay/nullItem.ts).
-// Each name is served by the schema SCHEMAS gives it (the docs schema by default).
+// Each name is served by the schema SCHEMAS gives it (the fixture schema by default:
+// test/support/fixtures.ts).
 // `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts test/convertV02.test.ts` writes
 // both files (then `pnpm fmt`).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -23,11 +25,10 @@ import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
 import type { JsonValue } from "../../app/relay/convert.ts";
 import { ACCEPT, ACCEPT_2022, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
-import demoQuery from "../../src/generated/relay/demoQuery.graphql.ts";
+import fixtureQuery from "../../src/generated/relay-test/fixtureQuery.graphql.ts";
 import abstractQuery from "../../src/generated/relay-test/abstractQuery.graphql.ts";
 import nullItemQuery from "../../src/generated/relay-test/nullItemQuery.graphql.ts";
 import siblingsQuery from "../../src/generated/relay-test/siblingsQuery.graphql.ts";
-import { persistedDocuments } from "../../src/host/persisted.ts";
 import {
   abstractFailureSchema,
   failedDetailSchema,
@@ -36,6 +37,7 @@ import {
   lateFailureSchema,
   nullItemSchema,
 } from "./failing.ts";
+import { fixtureDocuments, fixtureSchema, persisted } from "./fixtures.ts";
 import { serve } from "./serve.ts";
 
 export const NAMES = [
@@ -57,18 +59,18 @@ export type QueryName = (typeof NAMES)[number];
 /** The test's own queries, served as trusted documents (`recorded:<name>`). */
 const QUERIES: Partial<Record<QueryName, string>> = {
   deferred: `query Deferred {
-    demoPage(slug: "relay") {
+    fixturePage(slug: "relay") {
       title
       ... @defer(label: "time") { readingTime }
     }
   }`,
   streamed: `query Streamed {
-    demoPage(slug: "relay") {
+    fixturePage(slug: "relay") {
       sections @stream(initialCount: 0, label: "sections") { heading text }
     }
   }`,
   nested: `query Nested {
-    demoPage(slug: "getting-started") {
+    fixturePage(slug: "getting-started") {
       sections @stream(initialCount: 1, label: "sections") {
         heading
         ... @defer(label: "detail") { detail }
@@ -76,17 +78,17 @@ const QUERIES: Partial<Record<QueryName, string>> = {
     }
   }`,
   failing: `query Failing {
-    demoPage(slug: "relay") { title }
+    fixturePage(slug: "relay") { title }
     ... @defer(label: "missing") { node(id: "bm8tc3VjaDppZA") { id } }
   }`,
   deferredError: `query DeferredError {
-    demoPage(slug: "relay") {
+    fixturePage(slug: "relay") {
       title
       ... @defer(label: "time") { readingTime }
     }
   }`,
   streamedError: `query StreamedError {
-    demoPage(slug: "relay") {
+    fixturePage(slug: "relay") {
       sections @stream(initialCount: 0, label: "sections") { heading text }
     }
   }`,
@@ -95,7 +97,7 @@ const QUERIES: Partial<Record<QueryName, string>> = {
   nullItem: getRequest(nullItemQuery).params.text ?? "",
 };
 
-/** The schema each name is recorded against, when it is not the docs schema. */
+/** The schema each name is recorded against, when it is not the fixture schema. */
 export const SCHEMAS: Partial<Record<QueryName, () => GraphQLSchema>> = {
   deferredError: failingSchema,
   streamedError: failingSchema,
@@ -111,12 +113,12 @@ export const RECORDED: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(QUERIES).map(([name, query]) => [`recorded:${name}`, query]),
 );
 
-/** The body that asks for `name`: a recorded query's id, else demoQuery's, for the Relay page. */
+/** The body that asks for `name`: a recorded query's id, else fixtureQuery's, for the Relay page. */
 const bodyOf = (name: QueryName): string => {
   if (QUERIES[name] !== undefined) {
     return JSON.stringify({ documentId: `recorded:${name}` });
   }
-  return requestBody(getRequest(demoQuery).params, { slug: "relay" });
+  return requestBody(getRequest(persisted(fixtureQuery)).params, { slug: "relay" });
 };
 
 /** The two incremental formats, each with the Accept that asks for it and its fixtures file. */
@@ -193,8 +195,8 @@ export interface Recorders {
 }
 
 export const startRecorders = async (): Promise<Recorders> => {
-  const documents = { ...persistedDocuments(), ...RECORDED };
-  const docs = await serve({ documents });
+  const documents = { ...fixtureDocuments(fixtureQuery), ...RECORDED };
+  const docs = await serve({ schema: fixtureSchema(), documents });
   const served = new Map<() => GraphQLSchema, Awaited<ReturnType<typeof serve>>>();
   for (const schema of new Set(Object.values(SCHEMAS))) {
     served.set(schema, await serve({ schema: schema(), documents }));
