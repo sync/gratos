@@ -6,7 +6,8 @@
 //   QUERIES_ONLY), for a JSON client and an SSE-only one; a query over the depth, token or body
 //   limit gets its documented error;
 // - a query that asks for more than 50 items gets 50;
-// - an invalid cursor or id is echoed at most 64 characters long, and not reported;
+// - an invalid cursor or id is echoed at most 64 characters long, and not reported; a
+//   MissingRecord (broken content) is reported;
 // - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
 // - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
@@ -233,6 +234,25 @@ describe("the playground's limits", () => {
     }
     // Expected input errors: the error logger hears nothing of them.
     expect(served.reported).toEqual([]);
+  });
+
+  it("reports a MissingRecord (broken content, not the caller's input)", async () => {
+    const index = readIndex();
+    const served = await open({
+      content: {
+        ...index,
+        pages: index.pages.map((page) =>
+          page.slug === "relay" ? { ...page, section: "no-such-section" } : page,
+        ),
+      },
+    });
+    const response = await post(served, { query: `{ page(slug: "relay") { section { title } } }` });
+    const body = await jsonOf(response);
+    expect(codesOf(body)).toEqual(["INTERNAL"]);
+    expect(body.errors?.[0]?.message).toBe("The content index has no section no-such-section");
+    expect(served.reported.map((error) => error.message)).toEqual([
+      "The content index has no section no-such-section",
+    ]);
   });
 
   it("leaves /graphql as it was: a text query is refused (PERSISTED_DOCUMENT_REQUIRED)", async () => {

@@ -43,23 +43,32 @@ const mapFailure = Match.type<AppError>().pipe(
   }),
 );
 
-/** The errors `failure` made: the app's typed failures, as the client gets them. */
-const mapped = new WeakSet<object>();
+/**
+ * The typed failures that answer a caller's input (an invalid id or cursor, a negative `first`).
+ * MissingRecord is not one: it is broken content, a defect to report.
+ */
+const INPUT_FAILURES: ReadonlySet<AppError["_tag"]> = new Set(["InvalidId", "InvalidPage"]);
+
+/** The errors `failure` made from an input failure, as the client gets them. */
+const inputFailures = new WeakSet<object>();
 
 /** The GraphQL error a typed failure becomes (effectSchema's `failure`). */
 export const failure = (error: AppError): GraphQLError => {
   const mappedError = mapFailure(error);
-  mapped.add(mappedError);
+  if (INPUT_FAILURES.has(error._tag)) {
+    inputFailures.add(mappedError);
+  }
   return mappedError;
 };
 
 /**
  * Whether `error`, as reportErrors() sees it (graphql-js wraps a resolver's error with its path,
- * as its originalError), is one of the app's typed failures, which `failure` mapped: an expected
- * answer to a caller's input, not a defect.
+ * as its originalError), is a typed failure that answers a caller's input (InvalidId,
+ * InvalidPage), which `failure` mapped: expected, not a defect. A MissingRecord is not.
  */
-export const isTypedFailure = (error: GraphQLError): boolean =>
-  mapped.has(error) || (error.originalError !== undefined && mapped.has(error.originalError));
+export const isInputFailure = (error: GraphQLError): boolean =>
+  inputFailures.has(error) ||
+  (error.originalError !== undefined && inputFailures.has(error.originalError));
 
 export interface ServerOptions {
   /**
