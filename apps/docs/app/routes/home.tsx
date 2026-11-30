@@ -196,9 +196,6 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
               <Link to="/docs/getting-started" className="button button-primary">
                 Get started
               </Link>
-              <Link to="/docs/differences" className="button">
-                Coming from Grats
-              </Link>
             </div>
           </div>
         </div>

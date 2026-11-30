@@ -2,7 +2,7 @@
   "sections": [
     {
       "title": "Getting started",
-      "pages": ["getting-started", "cli", "configuration", "comment-syntax", "differences"]
+      "pages": ["getting-started", "cli", "configuration", "comment-syntax"]
     },
     {
       "title": "Resolvers",

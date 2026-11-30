@@ -11,11 +11,25 @@ Gratos' interface is a command-line tool, `gratos`, that extracts your project's
 
 `gratos` writes a TypeScript module that exports an executable GraphQL schema, _and_ a `.graphql` file that holds the schema's text. By default, it writes them next to your `tsconfig.json`; to put them elsewhere, [configure](/docs/configuration) it in your `tsconfig.json`. It writes only the files that are out of date, and leaves the others untouched.
 
-To rebuild as you work, restart your app on every change with `node --watch-path`, and boot it through the `gratos/dev` entry, which regenerates the schema first (see [The development loop](/docs/effect#the-development-loop)).
+### Watch mode
+
+`gratos` has no `--watch`: TypeScript 7 does not expose the watch API it would need. To rebuild as you work, restart your app on every save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry, which regenerates the schema before it loads the app. A save then gives you a fresh schema and a restarted server. The example app's `dev` script does both (`GRATS_DEV=1` turns on the `gratos/dev` boot):
+
+```json file=examples/orders/package.json
+"dev": "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+```
+
+A restart drops whatever the process held in memory: open subscriptions end, and caches start empty. [The development loop](/docs/effect#the-development-loop) shows the boot, and what the app serves while the models do not build.
 
 ## Check
 
 `gratos --check` writes nothing, and exits with status 1 when a generated file is missing or out of date. Run it in CI (see [Workflows](/docs/workflows#continuous-integration)).
+
+## Not in Gratos
+
+- `gratos` has no `--fix`: fix each diagnostic by hand, as its message says (a docblock tag's casing, a deprecated tag).
+- `gratos` has no `locate` command: search your code for the type or field, whose GraphQL name is its TypeScript name unless a tag renames it.
+- `gratos` has no editor plugin: run `gratos` or `gratos --check` to see its diagnostics.
 
 ## Options
 
