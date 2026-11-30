@@ -8,7 +8,7 @@
 //   (`--watch`, `--fix`, `locate`, the editor plugin: content/differences.md). The allowlist below
 //   names each use of "grats" that stays, and why;
 // - the counterexamples the pages show (content/counterexamples/) are rejected by gratos.
-// The footer's MIT notice is checked on every page by test/pages.test.ts.
+// The footer's credit and the /license page's MIT notice are checked by test/pages.test.ts.
 import { execFile } from "node:child_process";
 import {
   copyFileSync,

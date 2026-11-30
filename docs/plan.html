@@ -1042,7 +1042,7 @@ ol.q li{margin:0 0 10px}
   <li><strong>The site has its own pages</strong>, in <code>apps/docs/content/</code>. The vendored Grats docs in <code>packages/gratos/llm-docs/</code> stay byte-identical to upstream (the ledger rule), so they cannot be the site's source.</li>
   <li><strong>D3 writes Gratos' own pages:</strong> Getting started, Effect, Server, the Relay guide (the converter, SSR preloading, persisted queries, a <code>Node</code> interface and connections as Effect resolvers), and the changelog. <code>differences.md</code>, <code>effect.md</code> and <code>server.md</code> are folded in.</li>
   <li><strong>D4 adapts the upstream reference pages:</strong> Resolvers, Docblock tags, Guides, FAQ. It renames <code>grats</code> to <code>gratos</code> and drops the CLI features Gratos removed. The pages about other servers and frameworks (<code>examples/apollo-server.md</code>, <code>yoga.md</code>, <code>next-js.md</code>, <code>graphql-http.md</code>) and upstream's changelog are dropped, and D4's PR lists every dropped page.</li>
-  <li><strong>Credit.</strong> Grats is MIT. Every adapted page credits it, and the footer carries upstream's MIT notice (<code>packages/gratos/LICENSE</code>).</li>
+  <li><strong>Credit.</strong> Grats is MIT. Every adapted page credits it. The footer credits Grats in one line and links to <code>/license</code>, which quotes upstream's MIT notice (<code>packages/gratos/LICENSE</code>) whole. <em>(Amended in D4, at your request: the full notice in every footer was too heavy.)</em></li>
   <li><strong>Code samples are real files.</strong> Every sample is tagged <code>file=</code> and checked the way <code>examples/orders/test/docs.test.ts</code> checks them today. Model samples compile with the <code>gratos</code> CLI in the test, and the SDL they produce is shown beside them, as on the Grats site.</li>
   <li><strong>The sections</strong> follow grats.capt.dev, which Grats readers already know: Getting started, Resolvers, Docblock tags, Guides, FAQ and Changelog. Gratos adds Effect, Server and Relay.</li>
 </ul>
@@ -1295,7 +1295,7 @@ Each starts only after the previous one is merged.</div>
   <ul>
     <li>D3's link, <code>file=</code> and compile checks pass on every adapted page;</li>
     <li>no adapted page says <code>grats</code> where it means Gratos, or documents a removed CLI feature. A test checks both, with an explicit allowlist for credits, upstream links and quoted history;</li>
-    <li>every adapted page credits Grats, and the footer carries upstream's MIT notice.</li>
+    <li>every adapted page credits Grats, and the footer links to <code>/license</code>, which carries upstream's MIT notice.</li>
   </ul>
 </div>
 <div class="note"><strong>D4 findings.</strong> <em>(Recorded during D4.)</em>
