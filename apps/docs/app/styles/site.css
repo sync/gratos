@@ -1140,7 +1140,10 @@ kbd {
   outline-offset: 0;
 }
 
+/* The field and the button: one height, 44 px, with aligned edges. */
 .search-form .button {
+  height: 2.75rem;
+  padding-block: 0;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -1159,14 +1162,22 @@ kbd {
   list-style: none;
 }
 
+/* No hits, or no query: no list, and no stray rule. */
+.search-results:empty {
+  display: none;
+}
+
 .search-result {
   border-bottom: 1px solid var(--rule);
 }
 
+/* At rest, the text is flush with the heading and the field; the hover and focus fill and the
+   cobalt rule bleed outward. */
 .search-result-link {
   display: grid;
   gap: 0.125rem;
-  padding: 1rem 1rem 1rem 1.125rem;
+  margin-inline: -1rem;
+  padding: 1rem;
   color: inherit;
   text-decoration: none;
   box-shadow: inset 2px 0 0 transparent;
@@ -1193,9 +1204,15 @@ kbd {
   line-height: 1.25;
 }
 
+/* Two lines of snippet, at every width. */
 .search-result .search-hit-snippet {
+  display: -webkit-box;
   margin: 0.25rem 0 0;
+  overflow: hidden;
   font-size: var(--step-0);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* ---------------------------------------------------------------- Footer */
