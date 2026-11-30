@@ -347,6 +347,34 @@ test("the sidebar's groups: the current page's open, the others opened from the 
   await expect(sidebar.getByRole("link", { name: "Directive annotations" })).toBeInViewport();
 });
 
+test("the current page's group opens on every navigation, even after the reader closed it", async ({
+  page,
+}) => {
+  const sidebar = page.getByRole("navigation", { name: "Documentation" });
+  const docblockTags = sidebar
+    .locator("details")
+    .filter({ has: page.locator("summary", { hasText: "Docblock tags" }) });
+
+  // A trailing slash matches as NavLink matches it.
+  await page.goto("/docs/types/");
+  await hydrated(page);
+  await expect(page.getByTestId("title")).toHaveText("Types");
+  await expect(docblockTags).toHaveAttribute("open", "");
+  await expect(sidebar.getByRole("link", { name: "Types", exact: true })).toBeVisible();
+
+  // Closed by the reader, the group opens again when Next leads to another of its pages.
+  await page.goto("/docs/types");
+  await hydrated(page);
+  await docblockTags.locator("summary").click();
+  await expect(docblockTags).not.toHaveAttribute("open");
+  await page.getByRole("link", { name: /^Next/ }).click();
+  await expect(page.getByTestId("title")).toHaveText("Fields");
+  await expect(docblockTags).toHaveAttribute("open", "");
+  const fields = sidebar.getByRole("link", { name: "Fields", exact: true });
+  await expect(fields).toHaveAttribute("aria-current", "page");
+  await expect(fields).toBeInViewport();
+});
+
 test("On this page marks nothing until the first heading is reached", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/docs/types");
