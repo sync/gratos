@@ -39,9 +39,13 @@ import type {
   ValueNode,
 } from "graphql";
 
-import { FIELD_COSTS, MAX_PAGE_SIZE } from "./limits.ts";
+import { FIELD_COSTS, MAX_PAGE_SIZE, WORK_COSTS } from "./limits.ts";
 
-const fieldCosts: Readonly<Record<string, number>> = FIELD_COSTS;
+/** A field's cost: its size (FIELD_COSTS) or its work (WORK_COSTS); every other field costs 1. */
+const fieldCosts = new Map<string, number>([
+  ...Object.entries(FIELD_COSTS),
+  ...Object.entries(WORK_COSTS),
+]);
 
 /** A field's definition on `parent`, the introspection fields included. */
 const fieldOf = (
@@ -165,7 +169,7 @@ export const operationCost = (
     if (definition === undefined) {
       return 1;
     }
-    const weight = fieldCosts[`${parent.name}.${definition.name}`] ?? 1;
+    const weight = fieldCosts.get(`${parent.name}.${definition.name}`) ?? 1;
     const nullable = getNullableType(definition.type);
     const list = isListType(nullable);
     // A connection's edges are as long as its `first`; any other list, MAX_PAGE_SIZE.

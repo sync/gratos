@@ -67,6 +67,16 @@ export const FIELD_COSTS = {
   "SearchHit.snippet": 4,
 } as const;
 
+/**
+ * What a field that does much work per call costs, by `Type.field`, on top of FIELD_COSTS' sizes:
+ * Query.search ranks the whole search index synchronously (about 1.5 ms), which neither the
+ * deadline nor the response cap can interrupt, so a budget of 1000 allows fewer than 10 searches
+ * in one operation.
+ */
+export const WORK_COSTS = {
+  "Query.search": 100,
+} as const;
+
 /** The deepest the docs' own operations go; maxDepth leaves this margin above it. */
 export const DEPTH_MARGIN = 3;
 

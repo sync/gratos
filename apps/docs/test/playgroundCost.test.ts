@@ -117,6 +117,10 @@ const answerOf = (text: string): Answer => {
 
 const limit = PLAYGROUND_LIMITS.maxCost.toLocaleString("en");
 
+/** `count` searches for "relay", each under its own alias. */
+const searches = (count: number) =>
+  `{ ${Array.from({ length: count }, (_, index) => `s${String(index)}: search(query: "relay") { stage }`).join(" ")} }`;
+
 /** Each page's slug, under an alias `length` characters long, for 50 pages. */
 const aliased = (length: number) =>
   `{ pages(first: 50) { edges { node { ${"a".repeat(length)}: slug } } } }`;
@@ -177,6 +181,11 @@ describe("the playground's cost budget", () => {
     ]);
   });
 
+  it("prices a search's ranking, so one operation runs fewer than ten", () => {
+    expect(costOf(searches(9))).toBeLessThanOrEqual(PLAYGROUND_LIMITS.maxCost);
+    expect(costOf(searches(10))).toBeGreaterThan(PLAYGROUND_LIMITS.maxCost);
+  });
+
   it("counts deferred and streamed parts, and fragments, as the rest", () => {
     const plain = costOf(`{ pages { edges { node { html } } } }`);
     expect(costOf(`{ pages { edges { node { ... @defer { html } } } } }`)).toBe(plain);
@@ -203,16 +212,25 @@ describe("the playground's cost budget", () => {
     const costs = queries.map((query) => costOf(query));
     process.stdout.write(`playground costs: ${costs.join(", ")} (limit ${limit})\n`);
     for (const cost of costs) {
-      expect(cost).toBeLessThanOrEqual(PLAYGROUND_LIMITS.maxCost / 3);
+      expect(cost).toBeLessThanOrEqual(PLAYGROUND_LIMITS.maxCost / 2);
     }
     const served = await open();
     for (const query of queries) {
       expect(playgroundProblems(sdl, query), query).toEqual([]);
       const response = await post(served, { query }, ACCEPT);
       expect(response.status, query).toBe(200);
+      // Each runs to completion: at least one payload, the last one final when it is incremental,
+      // and no error at any level (the payload's, an incremental entry's, a completed entry's).
+      const answers = [];
       for await (const part of readParts(response)) {
-        expect(answerOf(part).errors, query).toBeUndefined();
+        answers.push(answerOf(part));
       }
+      expect(answers.length, query).toBeGreaterThan(0);
+      const last = answers.at(-1);
+      if (last !== undefined && "hasNext" in last) {
+        expect(last.hasNext, query).toBe(false);
+      }
+      expect(JSON.stringify(answers), query).not.toContain('"errors"');
     }
   });
 
