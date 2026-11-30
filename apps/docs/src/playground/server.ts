@@ -7,7 +7,9 @@
 //   before the core looks at the Accept header, so every client gets the same answer. The schema
 //   has no mutation type, so validation already refuses a mutation; readOnly() refuses one too,
 //   as defence in depth, and so does queriesOnly()'s onExecute.
-// - Limits: a 32 KiB body (413), 1000 lexical tokens (a 400 syntax error), and maxDepth(8) (400,
+// - Limits: a 32 KiB body (413), 1000 lexical tokens (a 400 syntax error), aliases of 32
+//   characters at most (maxAliasLength(): a 400 validation error, ALIAS_TOO_LONG, since the answer
+//   repeats a key once per list item and the cost estimate counts a field 1), and maxDepth(8) (400,
 //   MAX_DEPTH_EXCEEDED). The docs' own operations are 5 fields deep at most (the sidebar's
 //   navigation.pages.edges.node.id, Page.related's edges); 8 leaves a margin of 3, and a test
 //   checks every persisted operation against it.
@@ -66,7 +68,7 @@ import type { Services } from "../graphql.ts";
 import { isAppError } from "../services/errors.ts";
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
-import { QueriesOnlyRule } from "./rules.ts";
+import { MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
 
 /**
  * Queries only: QueriesOnlyRule in validation (a 400 for every client, before the core's
@@ -86,6 +88,12 @@ export const queriesOnly = (): Plugin => ({
     }
     return undefined;
   },
+});
+
+/** Short keys: MaxAliasLengthRule, a 400 (ALIAS_TOO_LONG) for an alias over maxAliasLength. */
+export const maxAliasLength = (): Plugin => ({
+  name: "maxAliasLength",
+  validationRules: [MaxAliasLengthRule],
 });
 
 /**
@@ -213,6 +221,7 @@ export const makePlaygroundServer = (
     plugins: [
       incremental(),
       queriesOnly(),
+      maxAliasLength(),
       maxDepth(PLAYGROUND_LIMITS.maxDepth),
       maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),

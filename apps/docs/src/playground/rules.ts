@@ -1,7 +1,7 @@
-// The playground's rules, without its server: QueriesOnlyRule, which the server validates every
-// document with, playgroundProblems, what the server would refuse, and playgroundLinkProblems,
-// which the content pipeline (scripts/content.ts) runs on a GraphQL block before it links the
-// block to the playground, so no link opens a query the playground refuses.
+// The playground's rules, without its server: QueriesOnlyRule and MaxAliasLengthRule, which the
+// server validates every document with, playgroundProblems, what the server would refuse, and
+// playgroundLinkProblems, which the content pipeline (scripts/content.ts) runs on a GraphQL block
+// before it links the block to the playground, so no link opens a query the playground refuses.
 import { selectionDepth, withIncrementalDirectives } from "gratos-server";
 import { GraphQLError, Kind, parse, specifiedRules, validate } from "graphql";
 import type { GraphQLSchema, ValidationRule } from "graphql";
@@ -24,8 +24,33 @@ export const QueriesOnlyRule: ValidationRule = (context) => ({
 });
 
 /**
+ * Refuses an alias longer than PLAYGROUND_LIMITS.maxAliasLength characters (ALIAS_TOO_LONG): the
+ * answer repeats each key once per list item, and the cost estimate counts a field 1 whatever its
+ * key, so a key must stay short for that 1 to cover it. The message says the length, not the alias.
+ */
+export const MaxAliasLengthRule: ValidationRule = (context) => ({
+  Field(node) {
+    const length = node.alias?.value.length ?? 0;
+    if (length > PLAYGROUND_LIMITS.maxAliasLength) {
+      context.reportError(
+        new GraphQLError(
+          `An alias is ${String(length)} characters long; the limit is ${String(PLAYGROUND_LIMITS.maxAliasLength)}.`,
+          { nodes: [node], extensions: { code: "ALIAS_TOO_LONG" } },
+        ),
+      );
+    }
+  },
+});
+
+/** The playground's own validation rules, beside graphql's specified ones. */
+export const PLAYGROUND_RULES: ReadonlyArray<ValidationRule> = [
+  QueriesOnlyRule,
+  MaxAliasLengthRule,
+];
+
+/**
  * Why the playground would refuse `text` before running it, or nothing: a syntax error or more
- * than maxTokens tokens, a validation error (QueriesOnlyRule included, with @defer and @stream
+ * than maxTokens tokens, a validation error (PLAYGROUND_RULES included, with @defer and @stream
  * declared as incremental() declares them), a depth over maxDepth, or an estimated cost over
  * maxCost (with no variables: each takes its default). The content pipeline links a block to the
  * playground only when this is empty.
@@ -38,7 +63,7 @@ export const playgroundProblems = (schema: GraphQLSchema, text: string): Readonl
     return [error instanceof Error ? error.message : String(error)];
   }
   const executable = withIncrementalDirectives(schema);
-  const errors = validate(executable, document, [...specifiedRules, QueriesOnlyRule]);
+  const errors = validate(executable, document, [...specifiedRules, ...PLAYGROUND_RULES]);
   if (errors.length > 0) {
     return errors.map((error) => error.message);
   }

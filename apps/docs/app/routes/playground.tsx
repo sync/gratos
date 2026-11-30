@@ -85,6 +85,7 @@ const LIMITS = [
   `${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s per request`,
   `${String(PLAYGROUND_LIMITS.maxConcurrent)} operations at once`,
   `${String(PLAYGROUND_LIMITS.maxDepth)} levels deep`,
+  `aliases of ${String(PLAYGROUND_LIMITS.maxAliasLength)} characters`,
   // The estimate of src/playground/cost.ts: a field 1, a large one its KiB, a list times its length.
   `cost ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")} at most`,
   `${PLAYGROUND_LIMITS.maxTokens.toLocaleString("en")} tokens`,

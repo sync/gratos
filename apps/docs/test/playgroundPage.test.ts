@@ -63,6 +63,7 @@ describe("/playground without JavaScript", () => {
       "5 s per request",
       "8 operations at once",
       "8 levels deep",
+      "aliases of 32 characters",
       "cost 1,000 at most",
       "1,000 tokens",
       "32 KiB per request",

@@ -4,6 +4,8 @@
 //   the estimate and the limit, and no resolver runs: the review's query (the related pages' HTML
 //   under 50 pages, about 44 MiB of JSON), one multiplied by aliases, and one whose `first` comes
 //   from a variable;
+// - an alias longer than 32 characters is refused (400, ALIAS_TOO_LONG): the answer repeats a key
+//   once per list item, beyond the field's cost of 1;
 // - the page's examples and the docs' linked operations are well within the budget, and run;
 // - each large field's cost is at least the size of its largest value in the content index;
 // - an answer that grows past the response cap ends there, with a last error payload in JSON,
@@ -114,6 +116,10 @@ const answerOf = (text: string): Answer => {
 
 const limit = PLAYGROUND_LIMITS.maxCost.toLocaleString("en");
 
+/** Each page's slug, under an alias `length` characters long, for 50 pages. */
+const aliased = (length: number) =>
+  `{ pages(first: 50) { edges { node { ${"a".repeat(length)}: slug } } } }`;
+
 describe("the playground's cost budget", () => {
   it("refuses the review's query, aliased or not, and runs no resolver (400, QUERY_TOO_COSTLY)", async () => {
     const { schema, calls } = counted();
@@ -143,6 +149,31 @@ describe("the playground's cost budget", () => {
     expect(small.status).toBe(200);
     expect(answerOf(await small.text()).errors).toBeUndefined();
     expect(calls()).toBeGreaterThan(0);
+  });
+
+  it(`refuses an alias longer than ${String(PLAYGROUND_LIMITS.maxAliasLength)} characters (400, ALIAS_TOO_LONG)`, async () => {
+    // The answer repeats a key once per list item; a field's cost of 1 covers a key this short.
+    const { schema, calls } = counted();
+    const served = await open({ schema });
+    const within = await post(served, { query: aliased(PLAYGROUND_LIMITS.maxAliasLength) });
+    expect(within.status).toBe(200);
+    expect(answerOf(await within.text()).errors).toBeUndefined();
+    const before = calls();
+    const over = await post(served, { query: aliased(PLAYGROUND_LIMITS.maxAliasLength + 1) });
+    expect(over.status).toBe(400);
+    expect(answerOf(await over.text())).toEqual({
+      errors: [
+        {
+          message: `An alias is ${String(PLAYGROUND_LIMITS.maxAliasLength + 1)} characters long; the limit is ${String(PLAYGROUND_LIMITS.maxAliasLength)}.`,
+          locations: [{ line: 1, column: 37 }],
+          extensions: { code: "ALIAS_TOO_LONG" },
+        },
+      ],
+    });
+    expect(calls()).toBe(before);
+    expect(playgroundProblems(sdl, aliased(PLAYGROUND_LIMITS.maxAliasLength + 1))).toEqual([
+      `An alias is ${String(PLAYGROUND_LIMITS.maxAliasLength + 1)} characters long; the limit is ${String(PLAYGROUND_LIMITS.maxAliasLength)}.`,
+    ]);
   });
 
   it("counts deferred and streamed parts, and fragments, as the rest", () => {

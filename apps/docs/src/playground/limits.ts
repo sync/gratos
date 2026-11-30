@@ -14,6 +14,12 @@ export const PLAYGROUND_LIMITS = {
   /** The deepest field nesting: deeper is a 400, MAX_DEPTH_EXCEEDED. */
   maxDepth: 8,
   /**
+   * The longest alias, in characters: longer is a 400 validation error, ALIAS_TOO_LONG. The answer
+   * repeats a key once per list item, and the cost estimate counts a field 1 whatever its key, so
+   * a key stays short enough for that 1 to cover it.
+   */
+  maxAliasLength: 32,
+  /**
    * How long one request may take, in milliseconds, from reading its body to writing its answer:
    * it is aborted then (a 504 before the answer has started).
    */
