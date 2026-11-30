@@ -465,6 +465,41 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
     expect(legacy.calls.counted).toBe(2);
   });
 
+  it.each([
+    ["incrementalSpec=v0.2", V02, experimentalExecuteIncrementally],
+    ["deferSpec=20220824", LEGACY, legacyExecuteIncrementally],
+  ] as const)(
+    "a result hook that rebuilds each payload from its data, errors and extensions keeps the protocol members (%s)",
+    async (_name, accept, run) => {
+      const query = '{ hello ... @defer(label: "later") { items { id name } } }';
+      const { text, schema } = await sendDeferred(query, accept, [
+        incremental(),
+        {
+          // Rebuilds the payload with only the members every result has: pending, incremental
+          // and completed are left out.
+          onResult: (payload) => {
+            const rebuilt: ExecutionResult = {
+              extensions: { ...payload.extensions, rebuilt: true },
+            };
+            if (payload.data !== undefined) {
+              rebuilt.data = payload.data;
+            }
+            if (payload.errors !== undefined) {
+              rebuilt.errors = payload.errors;
+            }
+            return rebuilt;
+          },
+        },
+      ]);
+      const own = await ownOutput(run, schema, query);
+      expect(own.some(hasPending)).toBe(accept === V02);
+      // graphql's own output, each payload with the hook's extensions.
+      expect(readMultipart(text)).toEqual(
+        own.map((payload) => ({ ...payload, extensions: { rebuilt: true } })),
+      );
+    },
+  );
+
   it("masks a failed deferred fragment's error in completed[].errors, and reports it once, unmasked", async () => {
     const reported: Array<GraphQLError> = [];
     const query =

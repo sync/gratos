@@ -18,6 +18,7 @@ import type {
   ExecutionArgs,
   ExecutionResult,
   GraphQLSchema,
+  InitialIncrementalExecutionResult,
   OperationDefinitionNode,
   ValidationRule,
 } from "graphql";
@@ -47,6 +48,7 @@ import {
   incrementalExecutorOf,
   NoIncrementalMutationsRule,
 } from "./incremental.ts";
+import type { IncrementalPayload } from "./payload.ts";
 import {
   beginHandling,
   bindOperation,
@@ -170,6 +172,40 @@ const unexpected = (originalError: unknown): GraphQLError =>
  */
 const hasShapeOf = (initial: ExecutionResult, format: IncrementalFormat): boolean =>
   ("pending" in initial && Array.isArray(initial.pending)) === (format === INCREMENTAL_SPEC_V02);
+
+/**
+ * The members of an incremental payload that carry the protocol, not the result: `incremental`
+ * (both formats), and graphql 17's `pending` and `completed`. (`hasNext` is the executor's
+ * always: the framing writes it.)
+ */
+const PROTOCOL_MEMBERS = ["pending", "incremental", "completed"] as const;
+
+type ProtocolMember = (typeof PROTOCOL_MEMBERS)[number];
+
+/** A payload, with the protocol members it may have (ExecutionResult declares none). */
+type Protocol = ExecutionResult & {
+  readonly pending?: InitialIncrementalExecutionResult["pending"];
+  readonly incremental?: IncrementalPayload["incremental"];
+  readonly completed?: IncrementalPayload["completed"];
+};
+
+/**
+ * A result hook's `replacement` of `given`, with each protocol member that `given` has and the
+ * replacement leaves out taken from `given`: a hook that rebuilds a payload from its data, errors
+ * and extensions never drops the work it announces or sends.
+ */
+const keepingProtocol = (given: Protocol, replacement: Protocol): ExecutionResult => {
+  const kept: { -readonly [Key in ProtocolMember]?: Protocol[Key] } = {};
+  const keep = <Key extends ProtocolMember>(key: Key): void => {
+    if (replacement[key] === undefined && given[key] !== undefined) {
+      kept[key] = given[key];
+    }
+  };
+  for (const key of PROTOCOL_MEMBERS) {
+    keep(key);
+  }
+  return Object.keys(kept).length === 0 ? replacement : { ...replacement, ...kept };
+};
 
 /**
  * The executor that runs when no plugin claims the operation. Subscriptions always go through
@@ -976,11 +1012,12 @@ const serve = <Ctx>(
     }
   };
 
-  /** The result hooks (onResult), in list order, on one payload. */
+  /** The result hooks (onResult), in list order, on one payload (see keepingProtocol). */
   const processPayload = (run: Run, ctx: Ctx, payload: ExecutionResult): ExecutionResult => {
     let processed = payload;
     for (const hook of onResult) {
-      processed = hook(processed, ctx, run.request) ?? processed;
+      const replacement = hook(processed, ctx, run.request);
+      processed = replacement === undefined ? processed : keepingProtocol(processed, replacement);
     }
     return processed;
   };
