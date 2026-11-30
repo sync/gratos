@@ -14,7 +14,7 @@ export function getSchema(): GraphQLSchema {
                     type: GraphQLString
                 },
                 oldField: {
-                    deprecationReason: "Please use myNewField instead.",
+                    deprecationReason: "Please use newField instead.",
                     name: "oldField",
                     type: GraphQLString
                 }

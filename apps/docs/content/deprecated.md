@@ -11,7 +11,7 @@ Gratos reads the `@deprecated` JSDoc tag, on fields, enum values and arguments. 
 class User {
   /**
    * @gqlField
-   * @deprecated Please use myNewField instead.
+   * @deprecated Please use newField instead.
    */
   oldField: string;
 
@@ -28,7 +28,7 @@ class User {
 ```graphql file=apps/docs/content/samples/deprecated-field/generated/schema.graphql
 type User {
   newField: String
-  oldField: String @deprecated(reason: "Please use myNewField instead.")
+  oldField: String @deprecated(reason: "Please use newField instead.")
 }
 ```
 
