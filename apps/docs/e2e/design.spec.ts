@@ -4,8 +4,9 @@
 // - axe reports no serious or critical violation on the home page, a docs page with samples and
 //   callouts (Docblock tags › Types), the changelog and /license, in light and dark, at 1440 and
 //   390 px;
-// - the keyboard works: the theme control, a sample's tabs, the copy buttons, the mobile drawer
-//   (open, focus trap, Escape, close on navigation) and the skip link;
+// - the keyboard works: the theme control, a sample's tabs, the copy buttons, the sidebar's
+//   collapsible groups, "On this page" (the column and the row), the mobile drawer (open, focus
+//   trap, Escape, close on navigation) and the skip link;
 // - no flash: with dark stored, no frame before or after the first paint is light, and the
 //   hydration warns about nothing.
 import AxeBuilder from "@axe-core/playwright";
@@ -163,8 +164,10 @@ test("a sample's tabs work from the keyboard", async ({ page }) => {
   await hydrated(page);
   const sample = page.locator(".code-sample").first();
   const typescript = sample.getByRole("tab", { name: "TypeScript" });
-  const graphql = sample.getByRole("tab", { name: /GraphQL/ });
+  const graphql = sample.getByRole("tab", { name: "Generated SDL", exact: true });
   await expect(typescript).toHaveAttribute("aria-selected", "true");
+  // The caption names the file from the sample's folder.
+  await expect(sample.locator(".code-file")).toHaveText("MyClass.ts");
   await expect(sample.getByRole("tabpanel")).toHaveCount(1);
   await expect(sample.getByRole("tabpanel")).toContainText("@gqlType");
 
@@ -176,7 +179,7 @@ test("a sample's tabs work from the keyboard", async ({ page }) => {
   await expect(graphql).toHaveAttribute("tabindex", "0");
   await expect(typescript).toHaveAttribute("tabindex", "-1");
   await expect(sample.getByRole("tabpanel")).toContainText("type MyClass");
-  await expect(sample.locator(".code-file")).toHaveText(/generated\/schema\.graphql$/);
+  await expect(sample.locator(".code-file")).toHaveText("generated/schema.graphql");
 
   await page.keyboard.press("Home");
   await expect(typescript).toBeFocused();
@@ -211,7 +214,7 @@ test("copy buttons copy the code shown, and the page's markdown, from the keyboa
   expect(typescript).toContain("class MyClass");
   await expect(page.locator("#announcer")).toHaveText("Copied to the clipboard.");
 
-  await sample.getByRole("tab", { name: /GraphQL/ }).click();
+  await sample.getByRole("tab", { name: "Generated SDL", exact: true }).click();
   await expect(copy).toHaveText("Copy", { timeout: 5000 });
   await copy.focus();
   await page.keyboard.press("Space");
@@ -228,6 +231,98 @@ test("copy buttons copy the code shown, and the page's markdown, from the keyboa
     "href",
     "https://github.com/sync/gratos/edit/main/apps/docs/content/types.md",
   );
+});
+
+test("a failed fetch of the page's markdown copies nothing, and says so", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/docs/types");
+  await hydrated(page);
+  await page.evaluate(() => navigator.clipboard.writeText("before"));
+  await page.route("**/docs/types.md", (route) => route.abort());
+  const copyPage = page.locator(".page-actions button");
+  await copyPage.click();
+  await expect(copyPage).toHaveText("Copy failed");
+  await expect(copyPage).toHaveAttribute("data-copied", "false");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("before");
+  await expect(copyPage).toHaveText("Copy page as Markdown", { timeout: 5000 });
+});
+
+test("the header marks Docs on every docs page", async ({ page }) => {
+  await page.goto("/docs/types");
+  await hydrated(page);
+  const site = page.getByRole("navigation", { name: "Site" });
+  await expect(site.getByRole("link", { name: "Docs" })).toHaveClass(/active/);
+  await expect(site.getByRole("link", { name: "Changelog" })).not.toHaveClass(/active/);
+});
+
+test("the sidebar's groups: the current page's open, the others opened from the keyboard", async ({
+  page,
+}) => {
+  await page.goto("/docs/types");
+  await hydrated(page);
+  const sidebar = page.getByRole("navigation", { name: "Documentation" });
+  const group = (title: string) =>
+    sidebar.locator("details").filter({ has: page.locator("summary", { hasText: title }) });
+  await expect(group("Docblock tags")).toHaveAttribute("open", "");
+  await expect(sidebar.getByRole("link", { name: "Types", exact: true })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: "Types", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(group("Relay")).not.toHaveAttribute("open");
+  await expect(sidebar.locator('a[href="/docs/relay"]')).toBeHidden();
+
+  // A group's heading is a summary: Enter opens and closes it.
+  const relay = group("Relay").locator("summary");
+  await relay.focus();
+  await page.keyboard.press("Enter");
+  await expect(group("Relay")).toHaveAttribute("open", "");
+  await expect(sidebar.locator('a[href="/docs/relay"]')).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(sidebar.locator('a[href="/docs/relay"]')).toBeHidden();
+
+  // The current page's link is scrolled into view within the sidebar.
+  await page.goto("/docs/directive-annotations");
+  await hydrated(page);
+  await expect(sidebar.getByRole("link", { name: "Directive annotations" })).toBeInViewport();
+});
+
+test("On this page marks nothing until the first heading is reached", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/docs/types");
+  await hydrated(page);
+  const toc = page.locator(".docs-toc").getByRole("navigation", { name: "On this page" });
+  await expect(toc).toBeVisible();
+  await expect(toc.locator("a[aria-current]")).toHaveCount(0);
+  // The heading just under the header.
+  await page.evaluate(() => {
+    const top = document.getElementById("renaming-types")?.getBoundingClientRect().top ?? 0;
+    window.scrollBy(0, top - 80);
+  });
+  await expect(toc.locator('a[aria-current="location"]')).toHaveAttribute(
+    "href",
+    "#renaming-types",
+  );
+});
+
+test("below the wide breakpoint, On this page is a row under the title", async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.goto("/docs/types");
+  await hydrated(page);
+  await expect(page.locator(".docs-toc")).toBeHidden();
+  const row = page.locator(".page-header details");
+  const summary = row.locator("summary");
+  await expect(summary).toHaveText("On this page");
+  const toc = row.getByRole("navigation", { name: "On this page" });
+  await expect(toc).toBeHidden();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(toc).toBeVisible();
+  await toc.getByRole("link", { name: "Type aliases" }).click();
+  await expect(page).toHaveURL(/\/docs\/types#type-aliases$/);
 });
 
 test("skip to content moves focus past the header", async ({ page }) => {
@@ -288,9 +383,16 @@ test.describe("the mobile drawer", () => {
     await expect(menu).toHaveAttribute("aria-expanded", "false");
     await expect(menu).toBeFocused();
 
-    // A link in it navigates, and the drawer closes.
+    // Its groups are the sidebar's: the current page's is open, another opens on a tap. A link
+    // in it navigates, and the drawer closes.
     await menu.click();
     await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("link", { name: "Getting started", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("link", { name: "Types", exact: true })).toBeHidden();
+    await drawer
+      .locator("summary")
+      .filter({ hasText: /^Docblock tags$/ })
+      .click();
     await drawer.getByRole("link", { name: "Types", exact: true }).click();
     await expect(page.getByTestId("title")).toHaveText("Types");
     await expect(drawer).toBeHidden();

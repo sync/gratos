@@ -59,6 +59,14 @@ const consoleMessages = (page: Page) => {
 /** The home page's title (app/routes/home.tsx). */
 const HOME_TITLE = "Your docblocks are the schema.";
 
+/** Opens the sidebar's group titled `title` (only the current page's is open at first). */
+const openSidebarGroup = (page: Page, title: string) =>
+  page
+    .getByRole("navigation", { name: "Documentation" })
+    .locator("summary")
+    .filter({ hasText: new RegExp(`^${title}$`) })
+    .click();
+
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 
 /**
@@ -492,6 +500,7 @@ test("a pending navigation keeps the current page, with a progress bar, until th
   await hydrated(page);
   const gate = await gateGraphql(page);
   try {
+    await openSidebarGroup(page, "Relay");
     await page
       .getByRole("navigation", { name: "Documentation" })
       .locator('a[href="/docs/relay"]')
@@ -557,6 +566,7 @@ test("going back and forward to pages in the store makes no /graphql request", a
   await page.goto("/docs/getting-started");
   await hydrated(page);
   const requests = graphqlRequests(page);
+  await openSidebarGroup(page, "Relay");
   await page
     .getByRole("navigation", { name: "Documentation" })
     .locator('a[href="/docs/relay"]')
