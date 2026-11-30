@@ -5,7 +5,8 @@
 //
 // - Each keystroke aborts the previous subscription: at most one search is active in the browser
 //   at a time, and none once the last one completes; the server sees every replaced
-//   subscription's abort (the abort kind `client`) within 1 s.
+//   subscription's abort (the abort kind `client`) within 1 s. Closing the palette aborts its
+//   subscription too: the browser closes the SSE connection, and the resolver sees `client`.
 // - A result of a replaced search never renders, even when it arrives after the next search's.
 // - The palette renders the stages in order, and its ranked results are the search page's.
 // - The palette works from the keyboard (⌘K, Ctrl K, `/`, arrows, Home, End, Enter, Escape), keeps
@@ -265,18 +266,34 @@ test("each keystroke aborts the previous subscription: one search at a time, non
   await expect.poll(() => typed.slice(0, -1).filter(aborted)).toEqual(typed.slice(0, -1));
 });
 
-test("closing the palette aborts its search", async ({ page }) => {
+test("closing the palette aborts its search: the SSE connection closes, and the resolver sees client", async ({
+  page,
+}) => {
   await countSearches(page);
   await page.goto("/docs/getting-started");
   await hydrated(page);
+  const requests = graphqlRequests(page);
+  // The /graphql requests the browser cut short.
+  const failed: Array<string> = [];
+  page.on("requestfailed", (request) => {
+    if (new URL(request.url()).pathname === "/graphql") {
+      failed.push(JSON.stringify(request.postDataJSON()));
+    }
+  });
   const query = fresh("close");
   await gate.hold(page);
   await openPalette(page);
   await field(page).fill(query);
+  // Its first stage renders, over SSE; its second is held on the server.
   await showsStage(page, query, "TITLES");
+  expect(requests).toHaveLength(1);
+  expect(await requests[0]?.headerValue("accept")).toBe("text/event-stream");
   await page.keyboard.press("Escape");
   await expect(palette(page)).toBeHidden();
   await expect.poll(async () => (await counts(page)).active).toBe(0);
+  // The browser closed the connection, and the server saw the client leave: the resolver's
+  // Stream was interrupted with the abort kind client, long before its stages were over.
+  await expect.poll(() => failed.filter((body) => body.includes(query))).toHaveLength(1);
   await expect
     .poll(() => searchEnd(page, query), { timeout: 1000, intervals: [25] })
     .toBe("client");
