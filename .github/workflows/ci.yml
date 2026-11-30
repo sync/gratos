@@ -70,6 +70,11 @@ jobs:
         run: pnpm exec vitest run test/dev.test.ts
         env:
           GRATOS_DEV_TIMINGS_FILE: ${{ runner.temp }}/dev-timings.json
+      # Informational too (docs/plan.html D6): 50 typists against the docs' search index, p95
+      # from subscribe to first stage. Over its bound it warns, never fails; it appends its own
+      # summary.
+      - name: Docs search bench (apps/docs/bench/search.ts)
+        run: node apps/docs/bench/search.ts --warn-only --out "$RUNNER_TEMP/bench-search.json"
       - name: Job summary
         if: ${{ !cancelled() }}
         run: >-

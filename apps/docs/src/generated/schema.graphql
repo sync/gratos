@@ -31,6 +31,13 @@ Passing a negative level or a level greater than the list dimension is an error.
 """
 directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
 
+"""The stages of a search, in the order Subscription.search sends them."""
+enum SearchStage {
+  FULL_TEXT
+  RANKED
+  TITLES
+}
+
 """An object with a global id."""
 interface Node {
   """
@@ -192,9 +199,50 @@ type Query {
   page(slug: String!): Page
   """Every page, in sidebar order."""
   pages(after: String, first: Int): PageConnection @semanticNonNull
+  """
+  Searches the documentation: the ranked matches, with snippets (Subscription.search's last
+  stage).
+  """
+  search(query: String!): SearchResults @semanticNonNull
+}
+
+"""
+A page, or a section of a page under its heading, that matches a search.
+"""
+type SearchHit {
+  """The title of the page it is on."""
+  pageTitle: String @semanticNonNull
+  """The title of the page's sidebar section."""
+  section: String @semanticNonNull
+  """
+  The text around the match, as HTML: escaped, with each term in <mark> and no other markup.
+  Null before the ranked stage.
+  """
+  snippet: String
+  """The heading's text, or the page's title."""
+  title: String @semanticNonNull
+  """Its URL: the page's, with the heading's anchor."""
+  url: String @semanticNonNull
+}
+
+"""One stage of a search."""
+type SearchResults {
+  """Its hits, at most 50, best first."""
+  hits: [SearchHit!] @semanticNonNull
+  """
+  The query, as it was sent, cut to its first 200 characters (the rest is never read).
+  """
+  query: String @semanticNonNull
+  stage: SearchStage @semanticNonNull
 }
 
 type Subscription {
+  """
+  Searches the documentation in three stages, one event each: title matches at once, then
+  full-text matches, then the ranked matches with snippets; then completes. A client that types
+  replaces the subscription on each keystroke.
+  """
+  search(query: String!): SearchResults @semanticNonNull
   """
   Ticks `count` times (at most 20), the first at once and then every `everyMs` (between 50 ms
   and 10 s), then completes.

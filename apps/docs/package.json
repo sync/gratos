@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:lighthouse": "node scripts/lighthouse.ts",
     "screenshots": "node scripts/screenshots.ts",
+    "bench:search": "node bench/search.ts",
     "codegen": "gratos --tsconfig src/schema/tsconfig.json && node scripts/samples.ts",
     "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json && node scripts/samples.ts --check",
     "content": "node scripts/content.ts",

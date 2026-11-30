@@ -1,9 +1,10 @@
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLList, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLNonNull, GraphQLString, defaultFieldResolver, GraphQLID, GraphQLInterfaceType, GraphQLBoolean } from "graphql";
+import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLList, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLNonNull, GraphQLString, defaultFieldResolver, GraphQLID, GraphQLInterfaceType, GraphQLBoolean, GraphQLEnumType } from "graphql";
 import { changelog as queryChangelogResolver } from "./../schema/ChangelogEntry.ts";
 import { demoPage as queryDemoPageResolver } from "./../schema/Demo.ts";
 import { navigation as queryNavigationResolver } from "./../schema/NavSection.ts";
 import { node as queryNodeResolver } from "./../schema/Node.ts";
 import { page as queryPageResolver, pages as queryPagesResolver } from "./../schema/Page.ts";
+import { search as querySearchResolver, searchStages as subscriptionSearchResolver } from "./../schema/Search.ts";
 import { tick as subscriptionTickResolver } from "./../schema/Tick.ts";
 async function assertNonNull<T>(value: T | Promise<T>): Promise<T> {
     const awaited = await value;
@@ -558,6 +559,97 @@ export function getSchema(): GraphQLSchema {
             return [NodeType];
         }
     });
+    const SearchHitType: GraphQLObjectType = new GraphQLObjectType({
+        name: "SearchHit",
+        description: "A page, or a section of a page under its heading, that matches a search.",
+        fields() {
+            return {
+                pageTitle: {
+                    description: "The title of the page it is on.",
+                    name: "pageTitle",
+                    type: GraphQLString,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                },
+                section: {
+                    description: "The title of the page's sidebar section.",
+                    name: "section",
+                    type: GraphQLString,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                },
+                snippet: {
+                    description: "The text around the match, as HTML: escaped, with each term in <mark> and no other markup.\nNull before the ranked stage.",
+                    name: "snippet",
+                    type: GraphQLString
+                },
+                title: {
+                    description: "The heading's text, or the page's title.",
+                    name: "title",
+                    type: GraphQLString,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                },
+                url: {
+                    description: "Its URL: the page's, with the heading's anchor.",
+                    name: "url",
+                    type: GraphQLString,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                }
+            };
+        }
+    });
+    const SearchStageType: GraphQLEnumType = new GraphQLEnumType({
+        description: "The stages of a search, in the order Subscription.search sends them.",
+        name: "SearchStage",
+        values: {
+            FULL_TEXT: {
+                value: "FULL_TEXT"
+            },
+            RANKED: {
+                value: "RANKED"
+            },
+            TITLES: {
+                value: "TITLES"
+            }
+        }
+    });
+    const SearchResultsType: GraphQLObjectType = new GraphQLObjectType({
+        name: "SearchResults",
+        description: "One stage of a search.",
+        fields() {
+            return {
+                hits: {
+                    description: "Its hits, at most 50, best first.",
+                    name: "hits",
+                    type: new GraphQLList(new GraphQLNonNull(SearchHitType)),
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                },
+                query: {
+                    description: "The query, as it was sent, cut to its first 200 characters (the rest is never read).",
+                    name: "query",
+                    type: GraphQLString,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                },
+                stage: {
+                    name: "stage",
+                    type: SearchStageType,
+                    resolve(source, args, context, info) {
+                        return assertNonNull(defaultFieldResolver(source, args, context, info));
+                    }
+                }
+            };
+        }
+    });
     const QueryType: GraphQLObjectType = new GraphQLObjectType({
         name: "Query",
         fields() {
@@ -660,6 +752,24 @@ export function getSchema(): GraphQLSchema {
                     resolve(_source, args) {
                         return queryPagesResolver(args.first, args.after);
                     }
+                },
+                search: {
+                    description: "Searches the documentation: the ranked matches, with snippets (Subscription.search's last\nstage).",
+                    name: "search",
+                    type: SearchResultsType,
+                    args: {
+                        query: {
+                            type: new GraphQLNonNull(GraphQLString)
+                        }
+                    },
+                    extensions: {
+                        gratos: {
+                            semanticNonNull: true
+                        }
+                    },
+                    resolve(_source, args) {
+                        return querySearchResolver(args.query);
+                    }
                 }
             };
         }
@@ -692,6 +802,22 @@ export function getSchema(): GraphQLSchema {
         name: "Subscription",
         fields() {
             return {
+                search: {
+                    description: "Searches the documentation in three stages, one event each: title matches at once, then\nfull-text matches, then the ranked matches with snippets; then completes. A client that types\nreplaces the subscription on each keystroke.",
+                    name: "search",
+                    type: SearchResultsType,
+                    args: {
+                        query: {
+                            type: new GraphQLNonNull(GraphQLString)
+                        }
+                    },
+                    subscribe(_source, args) {
+                        return subscriptionSearchResolver(args.query);
+                    },
+                    resolve(payload) {
+                        return assertNonNull(payload);
+                    }
+                },
                 tick: {
                     description: "Ticks `count` times (at most 20), the first at once and then every `everyMs` (between 50 ms\nand 10 s), then completes.",
                     name: "tick",
@@ -728,6 +854,6 @@ export function getSchema(): GraphQLSchema {
             })],
         query: QueryType,
         subscription: SubscriptionType,
-        types: [NodeType, ChangelogEntryType, ChangelogEntryConnectionType, ChangelogEntryEdgeType, CodeSampleType, DemoPageType, DemoSectionType, HeadingType, NavSectionType, PageType, PageConnectionType, PageEdgeType, PageInfoType, QueryType, SubscriptionType, TickType]
+        types: [SearchStageType, NodeType, ChangelogEntryType, ChangelogEntryConnectionType, ChangelogEntryEdgeType, CodeSampleType, DemoPageType, DemoSectionType, HeadingType, NavSectionType, PageType, PageConnectionType, PageEdgeType, PageInfoType, QueryType, SearchHitType, SearchResultsType, SubscriptionType, TickType]
     });
 }
