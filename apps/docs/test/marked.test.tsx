@@ -15,6 +15,17 @@ describe("Marked", () => {
     expect(html).toBe("<mark>Relay</mark> &amp; <mark>relay</mark>-compiler");
   });
 
+  it("marks the original text when lower-casing changes its length", () => {
+    // "İ" lower-cases to two code units ("i̇"): an offset found in the lower-cased text is one
+    // past the original's, so a slice of the original at it would mark "elay".
+    expect(renderToStaticMarkup(<Marked text="İ Relay" query="relay" />)).toBe(
+      "İ <mark>Relay</mark>",
+    );
+    expect(renderToStaticMarkup(<Marked text="İstanbul İ" query="i̇stanbul i̇" />)).toBe(
+      "<mark>İstanbul</mark> <mark>İ</mark>",
+    );
+  });
+
   it("marks at most 8 terms of the query, as the index reads it", () => {
     const words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
     const html = renderToStaticMarkup(<Marked text={words.join(" ")} query={words.join(" ")} />);

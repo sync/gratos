@@ -13,9 +13,24 @@ export function Marked({ text, query }: { readonly text: string; readonly query:
     return <>{text}</>;
   }
   const lower = text.toLowerCase();
+  // Lower-casing can change a character's length ("İ" becomes "i̇"): matches are found in `lower`,
+  // and each lower-cased code unit maps back to the start and end of the character it came from.
+  const startOf: Array<number> = [];
+  const endOf: Array<number> = [];
+  let index = 0;
+  for (const char of text) {
+    // A character's lower case has the same length in context (only final sigma reads its
+    // context, and both sigmas are one unit long).
+    for (let unit = 0; unit < char.toLowerCase().length; unit += 1) {
+      startOf.push(index);
+      endOf.push(index + char.length);
+    }
+    index += char.length;
+  }
   const parts: Array<ReactNode> = [];
   let at = 0;
-  while (at < text.length) {
+  let marked = 0;
+  while (at < lower.length) {
     let next = -1;
     let length = 0;
     for (const term of terms) {
@@ -31,9 +46,15 @@ export function Marked({ text, query }: { readonly text: string; readonly query:
     if (next === -1) {
       break;
     }
-    parts.push(text.slice(at, next), <mark key={next}>{text.slice(next, next + length)}</mark>);
     at = next + length;
+    // A match that starts inside a character already marked marks only what follows it.
+    const start = Math.max(startOf[next] ?? next, marked);
+    const end = endOf[at - 1] ?? at;
+    if (end > start) {
+      parts.push(text.slice(marked, start), <mark key={start}>{text.slice(start, end)}</mark>);
+      marked = end;
+    }
   }
-  parts.push(text.slice(at));
+  parts.push(text.slice(marked));
   return <>{parts}</>;
 }
