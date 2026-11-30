@@ -169,10 +169,12 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
       <title>Gratos: a GraphQL schema from your TypeScript</title>
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-text">
-          <p className="eyebrow">Grats, for TypeScript 7 and Effect</p>
-          <h1 id="hero-title">
-            Your <mark className="hero-mark">docblocks</mark> are the schema.
-          </h1>
+          <div className="hero-title">
+            <p className="eyebrow">Grats, for TypeScript 7 and Effect</p>
+            <h1 id="hero-title">
+              Your <mark className="hero-mark">docblocks</mark> are the schema.
+            </h1>
+          </div>
           <div className="hero-about">
             <p className="hero-lede">
               Gratos builds a GraphQL schema from the TypeScript you already write: mark classes,

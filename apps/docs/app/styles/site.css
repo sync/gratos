@@ -1178,6 +1178,15 @@ pre.shiki code {
   font-size: var(--step-1);
 }
 
+/* Inside the changelog's own list, a release's lists keep their bullets. */
+.changelog-entry .prose ul {
+  list-style-type: disc;
+}
+
+.changelog-entry .prose ul ul {
+  list-style-type: circle;
+}
+
 .changelog-entry .prose h3 {
   margin-top: 1rem;
   color: var(--faint);
@@ -1254,23 +1263,8 @@ pre.shiki code {
 .hero-text {
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  grid-template-areas:
-    "eyebrow ."
-    "title lede";
   column-gap: 4rem;
   align-items: end;
-}
-
-.hero-text .eyebrow {
-  grid-area: eyebrow;
-}
-
-.hero h1 {
-  grid-area: title;
-}
-
-.hero-about {
-  grid-area: lede;
 }
 
 .hero h1 {
@@ -1337,7 +1331,7 @@ pre.shiki code {
 .derivation {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) auto minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 1rem;
   margin: 3.5rem 0 0;
 }
