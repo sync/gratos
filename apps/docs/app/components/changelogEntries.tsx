@@ -4,6 +4,7 @@
 // (changelogEntriesPaginationQuery, persisted like every other operation).
 import { graphql, usePaginationFragment } from "react-relay";
 
+import { Html } from "./html.tsx";
 import type { changelogEntries_query$key } from "../../src/generated/relay/changelogEntries_query.graphql.ts";
 
 /** How many entries the changelog asks for at first, and on each "Show more". */
@@ -47,7 +48,7 @@ export function ChangelogEntries({
               <h2 id={`${edge.node.package ?? ""}-${edge.node.version ?? ""}`}>
                 {edge.node.package} {edge.node.version}
               </h2>
-              <div className="prose" dangerouslySetInnerHTML={{ __html: edge.node.html ?? "" }} />
+              <Html className="prose" html={edge.node.html ?? ""} />
             </li>
           ),
         )}

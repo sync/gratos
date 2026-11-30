@@ -390,6 +390,22 @@ test("a docs page hydrates with its deferred panels in place, and fetches nothin
 }) => {
   const requests = graphqlRequests(page);
   const messages = consoleMessages(page);
+  // Counts the nodes removed from the page's body, from the first byte on: hydration keeps the
+  // server's DOM (app/components/html.tsx), so a re-render never replaces it.
+  await page.addInitScript(() => {
+    const removed = { count: 0 };
+    Object.assign(window, { removedFromProse: removed });
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const inProse = [...document.querySelectorAll(".prose")].some((prose) =>
+          prose.contains(record.target),
+        );
+        if (inProse) {
+          removed.count += record.removedNodes.length;
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
   await page.goto("/docs/relay");
   await hydrated(page);
   await expect(page.getByTestId("title")).toHaveText("Relay");
@@ -397,6 +413,16 @@ test("a docs page hydrates with its deferred panels in place, and fetches nothin
   await expect(page.getByTestId("resolver")).toContainText("export function page(slug: string)");
   await page.waitForTimeout(500);
   expect(requests.map((request) => request.url())).toEqual([]);
+  expect(
+    await page.evaluate(() =>
+      "removedFromProse" in window &&
+      typeof window.removedFromProse === "object" &&
+      window.removedFromProse !== null &&
+      "count" in window.removedFromProse
+        ? window.removedFromProse.count
+        : undefined,
+    ),
+  ).toBe(0);
   expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
 });
 
