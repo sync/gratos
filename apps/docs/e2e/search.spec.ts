@@ -498,6 +498,28 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await expect(palette(page).getByRole("listbox")).toBeVisible();
 });
 
+test("See all names a number only once it is the search page's", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await gate.hold(page);
+  await openPalette(page);
+  const count = palette(page).locator(".search-progress-count");
+  const seeAll = palette(page).getByRole("option", { name: /^See all/ });
+  // "persisted": 1 title match, 10 full-text matches. With the titles alone, no number.
+  await field(page).fill("persisted");
+  await showsStage(page, "persisted", "TITLES");
+  await expect(count).toHaveText("1 result");
+  await expect(seeAll).toHaveText("See all results for “persisted”→");
+  // The full text: the number of matches /search shows.
+  await gate.release(page);
+  await showsStage(page, "persisted", "RANKED");
+  await expect(count).toHaveText("8 of 10");
+  await expect(seeAll).toHaveText("See all 10 results for “persisted”→");
+  await seeAll.click();
+  await expect(page).toHaveURL(/\/search\?q=persisted$/);
+  await expect(page.getByTestId("search-count")).toHaveText("10 results, best first.");
+});
+
 test("a failed search says so in the palette, not only to a screen reader", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);

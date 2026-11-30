@@ -13,6 +13,7 @@
 // - With an empty query it shows the recent searches (app/search/recent.ts), with Clear.
 // - "See all N results" opens /search?q=…, the page that works without JavaScript. It sits in the
 //   footer, always in view while there are hits, and stays the listbox's last option (aria-owns).
+//   N is /search's count: with the title matches alone, it is "See all results".
 // - Below 36rem the dialog is full-screen.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
@@ -389,6 +390,10 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
   // (aria-owns): the arrows and End reach it.
   const allIndex = options.findIndex((option) => option.kind === "all");
   const all = options[allIndex];
+  // Its number is the one /search shows: the full-text stage's (the ranked stage has the same
+  // matches). The titles stage has fewer, so until the full text arrives, no number.
+  const allCount =
+    state.results === null || state.results.stage === "TITLES" ? null : resultCount(hitCount);
 
   /** What every option has: its id, its state, and its pointer handlers. */
   const optionProps = (option: Option, index: number) => ({
@@ -603,7 +608,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
           </span>
           {all === undefined ? null : (
             <div {...optionProps(all, allIndex)} className="search-option search-option-all">
-              See all {resultCount(hitCount)}
+              See all {allCount ?? "results"}
               <span className="visually-hidden"> for “{trimmed}”</span>
               <span aria-hidden="true">→</span>
             </div>
