@@ -3,7 +3,9 @@
 A small GraphQL-over-HTTP server core: `createServer(options).handle(request)` takes a Web
 `Request` and returns a `Promise<Response>`, so it runs behind any fetch-style adapter. It has a plugin
 system and ships the plugins the example uses (`apq()`, `incremental()`, `jit()`,
-`reportErrors()`, `maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`). The core never
+`reportErrors()`, `maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`), and
+`trustedDocuments()`, which runs only the persisted documents a compiler wrote (Relay's
+`persistConfig`), read from a top-level `documentId`. The core never
 imports `effect`; the Effect layer is the `gratos-server/effect` entry. `jit()` is the
 `gratos-server/jit` entry, so the core never loads `graphql-jit` unless the app imports
 it.

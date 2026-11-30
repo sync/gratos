@@ -24,6 +24,14 @@ export interface JsonObject {
 /** The GraphQL-over-HTTP request parameters, as read from the JSON body. */
 export interface Params {
   readonly query?: string | undefined;
+  /**
+   * The id of a persisted (trusted) document, a top-level string member as in the GraphQL over
+   * HTTP persisted documents proposal. The core only reads it: a request that sends it with a
+   * `query` is a 400, and one that sends anything but a string in it is a 400. A plugin turns it
+   * into a query in `onParams` (`trustedDocuments()`); without one, a request with a
+   * `documentId` and no `query` gets the "no query" 400.
+   */
+  readonly documentId?: string | undefined;
   readonly operationName?: string | undefined;
   readonly variables?: JsonObject | undefined;
   readonly extensions?: JsonObject | undefined;
@@ -111,6 +119,17 @@ export interface ServerInit {
   readonly control: ServerControl;
 }
 
+/** What `onReady` receives: a schema the server is about to serve, and how it validates. */
+export interface ReadySchema {
+  readonly schema: GraphQLSchema;
+  /**
+   * The rules the core validates every document with on that schema: graphql's specified rules,
+   * every plugin's `validationRules`, and `NoIncrementalMutationsRule` when the schema declares
+   * @defer or @stream.
+   */
+  readonly validationRules: ReadonlyArray<ValidationRule>;
+}
+
 /**
  * A server plugin. Every hook is optional; hook lists are built once at startup, so a hook that
  * no plugin defines costs nothing. `onPhase`, `onExecute` and `onResult` run in the hot loop and
@@ -140,6 +159,17 @@ export interface Plugin<Ctx = unknown> {
   readonly validationRules?: ReadonlyArray<ValidationRule>;
   /** Once, at startup. May replace the schema through `control.replaceSchema`. */
   readonly onServer?: (init: ServerInit) => PromiseOrValue<void>;
+  /**
+   * Checks a schema before the server serves it, and throws to refuse it. Synchronous: it returns
+   * `undefined` (not `void`), so an async hook does not typecheck. It runs once at startup,
+   * inside the startup barrier, on the schema startup leaves once every `onServer` hook has
+   * settled (`incremental()`'s directives included; a `replaceSchema` made during startup does
+   * not run it). A refusal then throws from `createServer` when startup is synchronous, and fails
+   * the startup otherwise (logged once; every request gets a 500). After startup,
+   * `control.replaceSchema(next)` runs every `onReady` on `next` first: a refusal keeps the
+   * current schema and generation serving, and `replaceSchema` rethrows it.
+   */
+  readonly onReady?: (ready: ReadySchema) => undefined;
   /** First, at `handle()` entry. Returning a Response answers the request (onResponse still runs). */
   readonly onRequest?: (request: Request) => PromiseOrValue<Response | undefined | void>;
   /**
@@ -321,7 +351,10 @@ export interface ServerControl {
   readonly generation: () => number;
   /**
    * Starts a new schema generation. In-flight requests finish on the generation they pinned at
-   * `handle()` entry; new requests use the new schema and a fresh set of cached documents.
+   * `handle()` entry; new requests use the new schema and a fresh set of cached documents. After
+   * startup, every `onReady` hook checks the schema first: when one throws, nothing changes (the
+   * current schema and generation keep serving) and `replaceSchema` rethrows its error. During
+   * startup (from an `onServer` hook), the schema is checked once, when startup ends.
    */
   readonly replaceSchema: (schema: GraphQLSchema) => void;
   /**

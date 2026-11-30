@@ -33,6 +33,7 @@ type HookName = {
 /** Every hook, in the order the core calls them. */
 const HOOKS = [
   "onServer",
+  "onReady",
   "onRequest",
   "onParams",
   "onPhase",
@@ -94,6 +95,7 @@ describe("server.md", () => {
     };
     const plugin: Plugin = {
       onServer: () => record("onServer"),
+      onReady: () => record("onReady"),
       onRequest: () => record("onRequest"),
       onParams: () => record("onParams"),
       onPhase: () => record("onPhase"),

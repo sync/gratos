@@ -45,8 +45,9 @@ Options:
 ```
 
 `createServer` returns `{ handle, control }`. `control` has `schema()`, `generation()`,
-`replaceSchema(schema)` (a new generation: in-flight requests finish on the one they pinned),
-`drain({ warnAfterMs })` and `draining()`. Per request, a plugin reads `signalOf(req)` (the core's
+`replaceSchema(schema)` (a new generation: in-flight requests finish on the one they pinned;
+after startup, every `onReady` hook checks the schema first, see below), `drain({ warnAfterMs })`
+and `draining()`. Per request, a plugin reads `signalOf(req)` (the core's
 abort signal), `startOf(req)` (when `handle()` received it) and `mutationOf(req)` (a mutation's
 `started`, `settled` and `status`).
 
@@ -70,6 +71,7 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | Hook            | When                                                                                                                                                                                                | Sync |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `onServer`      | Once, at startup. May replace the schema (`control.replaceSchema`)                                                                                                                                  | no   |
+| `onReady`       | Once at startup, once every `onServer` hook has settled, and on every later `replaceSchema`: gets a schema and the validation rules, and throws to refuse it                                        | yes  |
 | `onRequest`     | First, at `handle()` entry. Returning a Response answers the request                                                                                                                                | no   |
 | `onParams`      | After the body is read, before the "no query" check (so APQ hash-only requests get here). Returns replacement params, or nothing. A throw is a 400, or a 200 SSE error event for an SSE-only client | no   |
 | `onPhase`       | A finished phase: parse and validate on a cache miss; jit when it compiles, later (see below)                                                                                                       | yes  |
@@ -86,6 +88,21 @@ that request reaches the hooks in this order: `onRequest`, `onParams`, `onContex
 
 Two more members are read once, at startup: `validationRules` (run with graphql's specified rules
 on every document the cache does not hold yet) and `hideSuggestions` (`maskErrors()` sets it).
+
+`onReady({ schema, validationRules })` checks a schema before the server serves it. Its
+`validationRules` are the rules the core validates that schema's documents with: graphql's
+specified rules, every plugin's `validationRules`, and `NoIncrementalMutationsRule` when the
+schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and refuses by throwing:
+
+- **At startup** it runs once, inside the startup barrier, after every `onServer` hook has settled,
+  on the schema startup leaves (with `incremental()`'s directives, wherever `incremental()` is
+  listed). A `replaceSchema` that an `onServer` hook makes does not run it. When startup is
+  synchronous, a refusal throws from `createServer()`. When an `onServer` hook is async, a refusal
+  fails the startup as a failing hook does: the error is logged once, and every request gets a
+  500.
+- **After startup**, `control.replaceSchema(next)` runs every `onReady` on `next` before it
+  publishes it. When one throws, the current schema and its generation keep serving, and
+  `replaceSchema` rethrows the error.
 
 Rules a plugin keeps:
 
@@ -136,6 +153,8 @@ Transport errors stay JSON with their status for every client, an SSE-only one i
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | GET, HEAD or any other method than POST                                                              | 405, `Allow: POST`, a null body                                                          |
 | A body that is not JSON, not an object, or has a member of the wrong type                            | 400                                                                                      |
+| A `documentId` that is not a string                                                                  | 400                                                                                      |
+| A `documentId` and a `query` in the same body                                                        | 400                                                                                      |
 | No `query` once every `onParams` hook has run                                                        | 400                                                                                      |
 | A Content-Type other than `application/json`                                                         | 415                                                                                      |
 | An Accept that allows none of the four types below                                                   | 406                                                                                      |
@@ -147,26 +166,29 @@ Transport errors stay JSON with their status for every client, an SSE-only one i
 
 The query check comes after `onParams`, and an `onParams` hook can return replacement params:
 `apq()` supplies the query of a hash-only request this way, and that request gets its data.
+`documentId` is a top-level string member, as in the GraphQL over HTTP persisted documents
+proposal. The core only reads it and checks it; `trustedDocuments()` turns a known one into its
+query, and without that plugin a `documentId` alone gets the "no query" 400.
 
 Beyond the matrix:
 
-| Case                                                                                                                                 | Answer                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An `onParams` hook throws                                                                                                            | 400, whatever status the error carries (its extensions are kept); an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                |
-| A subscription whose Accept does not allow `text/event-stream`                                                                       | 406, before its source starts                                                                                                                                                                                                                                                                                        |
-| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed`                      | 406                                                                                                                                                                                                                                                                                                                  |
-| A mutation once `control.drain()` has begun                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
-| The client left while the operation was being processed (from the context factory to the answer)                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
-| A throw from `onRequest`, a rejected async `onServer`, or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
-| An `Error` thrown by `onExecute`                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
-| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                 | 200, `multipart/mixed; deferSpec=20220824`. A query that defers nothing (`@defer(if: false)`) gets a single result as usual                                                                                                                                                                                          |
-| `@defer` or `@stream` on a mutation                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
-| A subscription                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
+| Case                                                                                                                                                                 | Answer                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An `onParams` hook throws                                                                                                                                            | 400, whatever status the error carries (its extensions are kept); an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                |
+| A subscription whose Accept does not allow `text/event-stream`                                                                                                       | 406, before its source starts                                                                                                                                                                                                                                                                                        |
+| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed`                                                      | 406                                                                                                                                                                                                                                                                                                                  |
+| A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
+| The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
+| A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
+| An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
+| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; deferSpec=20220824`. A query that defers nothing (`@defer(if: false)`) gets a single result as usual                                                                                                                                                                                          |
+| `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
+| A subscription                                                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
 
-A synchronous throw from `onServer` escapes `createServer()`, so no server is made, as long as
-startup has not yet awaited an earlier async `onServer`. Once it has, any later throw or rejection
-fails startup instead: it is logged, `createServer()` returns a server, and every request then
-gets the 500. A throw from `onRequest` and a
+A synchronous throw from `onServer` or `onReady` escapes `createServer()`, so no server is made,
+as long as startup has not yet awaited an earlier async `onServer`. Once it has, any later throw
+or rejection fails startup instead: it is logged once, `createServer()` returns a server, and
+every request then gets the 500. A throw from `onRequest` and a
 failed startup come before the Accept header is read, so their 500 is JSON for every client.
 
 The four types a client can accept are `application/graphql-response+json`, `application/json`,
@@ -187,20 +209,21 @@ Every plugin comes from `gratos-server`, except `jit()`, which is the
 `gratos-server/jit` entry: the main entry never loads `graphql-jit`, an optional peer
 that only an app using `jit()` installs.
 
-| Plugin                    | What it does                                                                                                                            |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `apq({ store, max })`     | Apollo's automatic persisted queries. Stores a query only once it has passed validation. Never claims an operation                      |
-| `incremental()`           | Adds `@defer` and `@stream` to the schema and claims the queries that use them; rejects them on mutations                               |
-| `jit({ after, isSafe })`  | graphql-jit from the `after`-th use (default 3). Declines subscriptions, `@defer`/`@stream`, `@oneOf` variables and `jit: false` fields |
-| `reportErrors(log)`       | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
-| `maskErrors({ message })` | Replaces every unexpected error's message (default "Unexpected error."); turns on `hideSuggestions`                                     |
-| `serverTiming()`          | A `Server-Timing` header with each phase and the total                                                                                  |
-| `maxDepth(limit)`         | Refuses an operation nested deeper than `limit` (400, `MAX_DEPTH_EXCEEDED`)                                                             |
-| `readOnly()`              | Refuses every mutation (403, `READ_ONLY`)                                                                                               |
+| Plugin                            | What it does                                                                                                                            |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation. Never claims an operation                      |
+| `incremental()`                   | Adds `@defer` and `@stream` to the schema and claims the queries that use them; rejects them on mutations                               |
+| `jit({ after, isSafe })`          | graphql-jit from the `after`-th use (default 3). Declines subscriptions, `@defer`/`@stream`, `@oneOf` variables and `jit: false` fields |
+| `reportErrors(log)`               | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
+| `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error."); turns on `hideSuggestions`                                     |
+| `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
+| `maxDepth(limit)`                 | Refuses an operation nested deeper than `limit` (400, `MAX_DEPTH_EXCEEDED`)                                                             |
+| `readOnly()`                      | Refuses every mutation (403, `READ_ONLY`)                                                                                               |
+| `trustedDocuments({ documents })` | Runs only the documents of a map of id to text (relay-compiler's persisted queries); refuses a text query and an unknown `documentId`   |
 
-The order: `apq()` first, so it sees the query before any executor; `incremental()` before
-`jit()` (graphql-jit inlines `@defer`); `reportErrors()` before `maskErrors()`, so the report sees
-the unmasked errors. Plugins that only observe or refuse (`serverTiming()`, `maxDepth()`,
+The order: `apq()` first, so it sees the query before any executor (a server that takes trusted
+documents only has no use for `apq()`); `incremental()` before `jit()` (graphql-jit inlines
+`@defer`); `reportErrors()` before `maskErrors()`, so the report sees the unmasked errors. Plugins that only observe or refuse (`serverTiming()`, `maxDepth()`,
 `readOnly()`, the Effect layer's `effect()`) go anywhere. The example app's list:
 
 ```ts file=examples/orders/src/graphql.ts
@@ -218,6 +241,28 @@ the unmasked errors. Plugins that only observe or refuse (`serverTiming()`, `max
       maskErrors(),
     ],
 ```
+
+## Trusted documents
+
+`trustedDocuments({ documents })` makes the server run only the documents the app's compiler
+produced. `documents` is a map of id to document text, the shape relay-compiler's persist step
+writes (`persistConfig.file`), as an object or a `Map`:
+
+- In `onReady` it validates every entry against the schema the server is about to serve, with the
+  server's rules, so a stale map refuses the schema: `createServer()` throws (or the async startup
+  fails), and a `replaceSchema` that an entry fails against rethrows and keeps the current schema.
+- A request whose `documentId` is in the map runs that document, over JSON, `multipart/mixed` and
+  SSE alike.
+- A request whose `documentId` is not in the map gets a 400 GraphQL error with
+  `extensions.code: "PERSISTED_DOCUMENT_NOT_FOUND"` (what a client built before a deploy sees). A
+  request that sends its query as text (or no document at all) gets a 400 with
+  `PERSISTED_DOCUMENT_REQUIRED`. Both come from `onParams`: no executor runs. An SSE-only client
+  gets them as a 200 SSE error event, as every `onParams` refusal.
+- Its `onExecute` also refuses any document that is not one of the map's texts, so a later
+  `onParams` hook cannot swap one in, whatever the plugin order.
+
+It has no per-route exception: a route that takes text queries (a playground) is a second
+`createServer` without the plugin.
 
 ## Shutdown
 

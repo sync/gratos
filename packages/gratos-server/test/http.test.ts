@@ -49,11 +49,40 @@ describe("400: not JSON, not a request, no query", () => {
     ],
     ["no query", { variables: {} }, "Must provide a query string."],
     ["an empty query", { query: "" }, "Must provide a query string."],
+    ["a non-string documentId", { documentId: 1 }, "`documentId` must be a string."],
+    ["an object documentId", { documentId: { id: "a" } }, "`documentId` must be a string."],
+    [
+      "a documentId with a query",
+      { documentId: "a", query: "{count}" },
+      "Send either `documentId` or `query`, not both.",
+    ],
+    // Without a plugin that knows the id (trustedDocuments()), there is no query to run.
+    ["a documentId alone, with no plugin", { documentId: "a" }, "Must provide a query string."],
   ])("%s", async (_name, body, message) => {
     const sent = await send(server, post(body));
     expect(sent.status).toBe(400);
     expect(sent.headers.get("content-type")).toBe(GRJ);
     expect(sent.body).toEqual({ errors: [{ message }] });
+  });
+
+  it("reads documentId as a top-level string: null is absent, and onParams sees it", async () => {
+    const seen: Array<unknown> = [];
+    const reading = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onParams: (params) => {
+            seen.push(params.documentId);
+            return params.documentId === "count" ? { ...params, query: "{ count }" } : undefined;
+          },
+        },
+      ],
+    });
+    expect((await send(reading, post({ documentId: "count" }))).body).toEqual({
+      data: { count: 1 },
+    });
+    expect((await send(reading, post({ documentId: null, query: "{ count }" }))).status).toBe(200);
+    expect(seen).toEqual(["count", undefined]);
   });
 
   it("is a 400 under application/json too (not a well-formed request)", async () => {
