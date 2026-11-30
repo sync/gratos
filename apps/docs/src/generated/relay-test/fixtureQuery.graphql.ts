@@ -1,6 +1,5 @@
 /**
- * @generated SignedSource<<5222a54947fb23a927dece7a167dc377>>
- * @relayHash 65093d0c894399e7e44a7d835df5bb31
+ * @generated SignedSource<<7eb4b4b114467f334b0c52ff56441c3c>>
  * @lightSyntaxTransform
  */
 
@@ -8,29 +7,27 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 33f3d0c63df0b13dedf7d2af2dccd5454c8fdfa76e6475a0e78cfff9ba6df8da
-
 import type { ConcreteRequest } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
-export type demoQuery$variables = {
+export type fixtureQuery$variables = {
   slug: string;
 };
-export type demoQuery$data = {
-  readonly demoPage: {
+export type fixtureQuery$data = {
+  readonly fixturePage: {
     readonly body: string | null | undefined;
     readonly id: string;
     readonly sections: ReadonlyArray<{
       readonly heading: string | null | undefined;
       readonly text: string | null | undefined;
-      readonly " $fragmentSpreads": FragmentRefs<"demo_sectionDetail">;
+      readonly " $fragmentSpreads": FragmentRefs<"fixture_sectionDetail">;
     }> | null | undefined;
     readonly title: string | null | undefined;
-    readonly " $fragmentSpreads": FragmentRefs<"demo_readingTime">;
+    readonly " $fragmentSpreads": FragmentRefs<"fixture_readingTime">;
   } | null | undefined;
 };
-export type demoQuery = {
-  response: demoQuery$data;
-  variables: demoQuery$variables;
+export type fixtureQuery = {
+  response: fixtureQuery$data;
+  variables: fixtureQuery$variables;
 };
 
 const node: ConcreteRequest = (function(){
@@ -88,14 +85,14 @@ return {
     "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Fragment",
     "metadata": null,
-    "name": "demoQuery",
+    "name": "fixtureQuery",
     "selections": [
       {
         "alias": null,
         "args": (v1/*:: as any*/),
-        "concreteType": "DemoPage",
+        "concreteType": "FixturePage",
         "kind": "LinkedField",
-        "name": "demoPage",
+        "name": "fixturePage",
         "plural": false,
         "selections": [
           (v2/*:: as any*/),
@@ -107,7 +104,7 @@ return {
               {
                 "args": null,
                 "kind": "FragmentSpread",
-                "name": "demo_readingTime"
+                "name": "fixture_readingTime"
               }
             ]
           },
@@ -117,7 +114,7 @@ return {
               {
                 "alias": null,
                 "args": null,
-                "concreteType": "DemoSection",
+                "concreteType": "FixtureSection",
                 "kind": "LinkedField",
                 "name": "sections",
                 "plural": true,
@@ -130,7 +127,7 @@ return {
                       {
                         "args": null,
                         "kind": "FragmentSpread",
-                        "name": "demo_sectionDetail"
+                        "name": "fixture_sectionDetail"
                       }
                     ]
                   }
@@ -150,14 +147,14 @@ return {
   "operation": {
     "argumentDefinitions": (v0/*:: as any*/),
     "kind": "Operation",
-    "name": "demoQuery",
+    "name": "fixtureQuery",
     "selections": [
       {
         "alias": null,
         "args": (v1/*:: as any*/),
-        "concreteType": "DemoPage",
+        "concreteType": "FixturePage",
         "kind": "LinkedField",
-        "name": "demoPage",
+        "name": "fixturePage",
         "plural": false,
         "selections": [
           (v2/*:: as any*/),
@@ -166,7 +163,7 @@ return {
           {
             "if": null,
             "kind": "Defer",
-            "label": "demoQuery$defer$demo_readingTime",
+            "label": "fixtureQuery$defer$fixture_readingTime",
             "selections": [
               {
                 "alias": null,
@@ -180,12 +177,12 @@ return {
           {
             "if": null,
             "kind": "Stream",
-            "label": "demoQuery$stream$sections",
+            "label": "fixtureQuery$stream$sections",
             "selections": [
               {
                 "alias": null,
                 "args": null,
-                "concreteType": "DemoSection",
+                "concreteType": "FixtureSection",
                 "kind": "LinkedField",
                 "name": "sections",
                 "plural": true,
@@ -195,7 +192,7 @@ return {
                   {
                     "if": null,
                     "kind": "Defer",
-                    "label": "demoQuery$defer$demo_sectionDetail",
+                    "label": "fixtureQuery$defer$fixture_sectionDetail",
                     "selections": [
                       {
                         "alias": null,
@@ -217,15 +214,16 @@ return {
     ]
   },
   "params": {
-    "id": "33f3d0c63df0b13dedf7d2af2dccd5454c8fdfa76e6475a0e78cfff9ba6df8da",
+    "cacheID": "5c225e9efe164e42820149dae4aaf8d7",
+    "id": null,
     "metadata": {},
-    "name": "demoQuery",
+    "name": "fixtureQuery",
     "operationKind": "query",
-    "text": null
+    "text": "query fixtureQuery(\n  $slug: String!\n) {\n  fixturePage(slug: $slug) {\n    id\n    title\n    body\n    ...fixture_readingTime @defer(label: \"fixtureQuery$defer$fixture_readingTime\")\n    sections @stream(label: \"fixtureQuery$stream$sections\", initialCount: 0) {\n      heading\n      text\n      ...fixture_sectionDetail @defer(label: \"fixtureQuery$defer$fixture_sectionDetail\")\n    }\n  }\n}\n\nfragment fixture_readingTime on FixturePage {\n  readingTime\n}\n\nfragment fixture_sectionDetail on FixtureSection {\n  detail\n}\n"
   }
 };
 })();
 
-(node as any).hash = "cfee80b1b4de5a88c945b8e4bb3a0395";
+(node as any).hash = "ac1ba4ca691baebc0783c2b2500e6aa1";
 
 export default node;

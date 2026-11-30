@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<3b4d3d38652219691734abfbaed09bd2>>
+ * @generated SignedSource<<5ed32aa91b82160f7dc95bfad3ef6d15>>
  * @lightSyntaxTransform
  */
 
@@ -34,7 +34,7 @@ const node: ReaderFragment = {
           {
             "kind": "Literal",
             "name": "id",
-            "value": "RGVtb1BhZ2U6cmVsYXk"
+            "value": "Rml4dHVyZVBhZ2U6cmVsYXk"
           }
         ],
         "concreteType": null,
@@ -53,11 +53,11 @@ const node: ReaderFragment = {
                 "storageKey": null
               }
             ],
-            "type": "DemoPage",
+            "type": "FixturePage",
             "abstractKey": null
           }
         ],
-        "storageKey": "node(id:\"RGVtb1BhZ2U6cmVsYXk\")"
+        "storageKey": "node(id:\"Rml4dHVyZVBhZ2U6cmVsYXk\")"
       },
       "to": "RESULT"
     }
@@ -66,6 +66,6 @@ const node: ReaderFragment = {
   "abstractKey": null
 };
 
-(node as any).hash = "b41f6b30d0812dfc01852da84c95f4c0";
+(node as any).hash = "e530c0d5c082f1ef69bf58ff8f7b326e";
 
 export default node;

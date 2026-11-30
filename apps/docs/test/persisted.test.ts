@@ -21,10 +21,8 @@ import { graphqlContext } from "../app/context.ts";
 import { createSubscribe } from "../app/relay/eventStream.ts";
 import { createFetch } from "../app/relay/fetchGraphQL.ts";
 import { preload } from "../app/relay/preloaded.ts";
-import liveTickSubscription from "../src/generated/relay/liveTickSubscription.graphql.ts";
 import changelogEntriesPaginationQuery from "../src/generated/relay/changelogEntriesPaginationQuery.graphql.ts";
 import changelogQuery from "../src/generated/relay/changelogQuery.graphql.ts";
-import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
 import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
@@ -34,9 +32,8 @@ import { makeServer } from "../src/graphql.ts";
 import type { Services } from "../src/graphql.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { Content } from "../src/services/Content.ts";
-import { Pages } from "../src/services/Pages.ts";
 import { servicesWith } from "../src/host/app.ts";
-import { serve, TEST_DELAYS } from "./support/serve.ts";
+import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
 const appDir = new URL("../", import.meta.url);
@@ -47,21 +44,19 @@ interface Operation {
   readonly variables: Readonly<Record<string, string | number>>;
 }
 
-const PAGE: Operation = { params: getRequest(demoQuery).params, variables: { slug: "relay" } };
-const TICK: Operation = {
-  params: getRequest(liveTickSubscription).params,
-  variables: { count: 2, everyMs: 50 },
+const PAGE: Operation = { params: getRequest(pageQuery).params, variables: { slug: "relay" } };
+const SEARCH: Operation = {
+  params: getRequest(searchPaletteSubscription).params,
+  variables: { query: "relay" },
 };
 /** Every operation of the app: a new one must be added here, or the first test fails. */
 const OPERATIONS: ReadonlyArray<Operation> = [
   PAGE,
-  TICK,
+  SEARCH,
   { params: getRequest(homeQuery).params, variables: {} },
-  { params: getRequest(pageQuery).params, variables: { slug: "relay" } },
   { params: getRequest(changelogQuery).params, variables: { first: 10 } },
   { params: getRequest(changelogEntriesPaginationQuery).params, variables: { first: 1 } },
   { params: getRequest(searchQuery).params, variables: { query: "relay" } },
-  { params: getRequest(searchPaletteSubscription).params, variables: { query: "relay" } },
 ];
 
 /** An operation's persisted id (every artifact has one: the first test checks it). */
@@ -150,7 +145,7 @@ const recordingFetch = (contentType: string) => {
       new Response(
         contentType === "text/event-stream"
           ? "event: complete\ndata:\n\n"
-          : JSON.stringify({ data: { demoPage: null } }),
+          : JSON.stringify({ data: { page: null } }),
         { status: 200, headers: { "content-type": contentType } },
       ),
     );
@@ -169,14 +164,14 @@ describe("the app sends no query text", () => {
     const { bodies, doFetch } = recordingFetch("application/json");
     await drain(
       createFetch({ url: "/graphql", fetch: doFetch })(
-        getRequest(demoQuery).params,
+        getRequest(pageQuery).params,
         PAGE.variables,
       ),
     );
     expect(bodies).toEqual([
       {
         documentId: idOf(PAGE),
-        operationName: "demoQuery",
+        operationName: "pageQuery",
         variables: PAGE.variables,
       },
     ]);
@@ -186,15 +181,15 @@ describe("the app sends no query text", () => {
     const { bodies, doFetch } = recordingFetch("text/event-stream");
     await drain(
       createSubscribe({ url: "/graphql", fetch: doFetch })(
-        getRequest(liveTickSubscription).params,
-        TICK.variables,
+        getRequest(searchPaletteSubscription).params,
+        SEARCH.variables,
       ),
     );
     expect(bodies).toEqual([
       {
-        documentId: idOf(TICK),
-        operationName: "liveTickSubscription",
-        variables: TICK.variables,
+        documentId: idOf(SEARCH),
+        operationName: "searchPaletteSubscription",
+        variables: SEARCH.variables,
       },
     ]);
   });
@@ -206,19 +201,19 @@ describe("the app sends no query text", () => {
       execute: async (request, read) => {
         bodies.push(await request.json());
         return read(
-          new Response(JSON.stringify({ data: { demoPage: null } }), {
+          new Response(JSON.stringify({ data: { page: null } }), {
             headers: { "content-type": "application/json" },
           }),
         );
       },
     });
-    await preload(context, new Request("http://docs.test/demo/relay"), demoQuery, {
+    await preload(context, new Request("http://docs.test/docs/relay"), pageQuery, {
       slug: "relay",
     });
     expect(bodies).toEqual([
       {
         documentId: idOf(PAGE),
-        operationName: "demoQuery",
+        operationName: "pageQuery",
         variables: { slug: "relay" },
       },
     ]);
@@ -229,7 +224,7 @@ describe("the app sends no query text", () => {
     const unpersisted: RequestParameters = {
       cacheID: "unpersisted",
       id: null,
-      text: 'query unpersisted { demoPage(slug: "relay") { title } }',
+      text: 'query unpersisted { page(slug: "relay") { title } }',
       name: "unpersisted",
       operationKind: "query",
       metadata: {},
@@ -251,13 +246,13 @@ describe("the map is rebuilt from scratch on every compile", () => {
       }
       symlinkSync(new URL("node_modules", appDir).pathname, join(copy, "node_modules"));
       const before = persistedDocuments();
-      const tickId = idOf(TICK);
+      const searchId = idOf(SEARCH);
       const pageId = idOf(PAGE);
-      expect(Object.keys(before)).toContain(tickId);
+      expect(Object.keys(before)).toContain(searchId);
 
-      // Remove the subscription's operation, then compile the way `pnpm relay` does, with the
-      // other artifacts in place.
-      rmSync(join(copy, "app/routes/live.tsx"));
+      // Remove the subscription's operation (the palette's file holds only it), then compile the
+      // way `pnpm relay` does, with the other artifacts in place.
+      rmSync(join(copy, "app/components/searchPalette.tsx"));
       const relay = (args: ReadonlyArray<string>) =>
         execFileSync(join(copy, "node_modules/.bin/relay-compiler"), args, {
           cwd: copy,
@@ -269,7 +264,9 @@ describe("the map is rebuilt from scratch on every compile", () => {
         readFileSync(join(copy, "src/generated/persisted-documents.json"), "utf8"),
       );
       expect(Object.keys(after).toSorted()).toEqual(
-        OPERATIONS.flatMap((operation) => (operation === TICK ? [] : [idOf(operation)])).toSorted(),
+        OPERATIONS.flatMap((operation) =>
+          operation === SEARCH ? [] : [idOf(operation)],
+        ).toSorted(),
       );
       expect(after[pageId]).toBe(before[pageId]);
       // The read-only check agrees with the new artifacts.
@@ -279,15 +276,7 @@ describe("the map is rebuilt from scratch on every compile", () => {
 
       // A server on the rebuilt map: the old id is refused, the unchanged one resolves.
       const services: Context.Context<Services> = Effect.runSync(
-        Effect.scoped(
-          Layer.build(
-            servicesWith({
-              probe: false,
-              content: Content.layer,
-              pages: Pages.layerWith(TEST_DELAYS),
-            }),
-          ),
-        ),
+        Effect.scoped(Layer.build(servicesWith({ probe: false, content: Content.layer }))),
       );
       const server = makeServer(getSchema(), services, { documents: after });
       const removed = await server.handle(
@@ -295,8 +284,8 @@ describe("the map is rebuilt from scratch on every compile", () => {
           method: "POST",
           headers: { "content-type": "application/json", accept: "text/event-stream" },
           body: JSON.stringify({
-            documentId: tickId,
-            variables: TICK.variables,
+            documentId: searchId,
+            variables: SEARCH.variables,
           }),
         }),
       );
@@ -320,7 +309,7 @@ describe("the map is rebuilt from scratch on every compile", () => {
       const merged: Readonly<Record<string, string>> = JSON.parse(
         readFileSync(join(copy, "src/generated/persisted-documents.json"), "utf8"),
       );
-      expect(Object.keys(merged)).toContain(tickId);
+      expect(Object.keys(merged)).toContain(searchId);
     } finally {
       rmSync(copy, { recursive: true, force: true });
     }

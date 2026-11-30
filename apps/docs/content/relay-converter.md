@@ -94,10 +94,10 @@ if (!isJsonList(value)) {
 }
 ```
 
-The data is what the fragment's path holds so far, with only the field each error names set to null. Relay stores each error on that field, so the component reads the failure with `@catch`, as it reads any field error. This site's demo page does:
+The data is what the fragment's path holds so far, with only the field each error names set to null. Relay stores each error on that field, so the component reads the failure with `@catch`, as it reads any field error. The converter's tests read a deferred field so, from the page their recorded payloads come from:
 
-```tsx file=apps/docs/app/routes/demo.tsx
-fragment demo_readingTime on DemoPage {
+```ts file=apps/docs/test/relay/fixture.ts
+fragment fixture_readingTime on FixturePage {
   readingTime @catch(to: RESULT)
 }
 ```
@@ -122,4 +122,4 @@ changelog(first: $first, after: $after)
 }
 ```
 
-The SSR render needs none of this to arrive in stages: the server loader waits for every payload, then hands them to Relay at once (see [Server rendering](/docs/relay-ssr)). On a client navigation, each part renders as it comes. You can watch it on the [incremental-delivery demo](/demo/getting-started), whose reading time is deferred and whose sections are streamed, each with a deferred detail.
+The SSR render needs none of this to arrive in stages: the server loader waits for every payload, then hands them to Relay at once (see [Server rendering](/docs/relay-ssr)). On a client navigation, each part renders as it comes: a docs page's related pages after the page, and the [changelog](/changelog)'s entries one by one.

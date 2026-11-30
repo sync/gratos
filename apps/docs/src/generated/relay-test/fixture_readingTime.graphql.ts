@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<97d669f91fda357390f460a99f02e2d8>>
+ * @generated SignedSource<<0c80a4e507fb734be8d8ccc440567800>>
  * @lightSyntaxTransform
  */
 
@@ -9,20 +9,20 @@
 
 import type { ReaderFragment } from 'relay-runtime';
 import type { FragmentRefs, Result } from "relay-runtime";
-export type demo_readingTime$data = {
+export type fixture_readingTime$data = {
   readonly readingTime: Result<string, unknown>;
-  readonly " $fragmentType": "demo_readingTime";
+  readonly " $fragmentType": "fixture_readingTime";
 };
-export type demo_readingTime$key = {
-  readonly " $data"?: demo_readingTime$data;
-  readonly " $fragmentSpreads": FragmentRefs<"demo_readingTime">;
+export type fixture_readingTime$key = {
+  readonly " $data"?: fixture_readingTime$data;
+  readonly " $fragmentSpreads": FragmentRefs<"fixture_readingTime">;
 };
 
 const node: ReaderFragment = {
   "argumentDefinitions": [],
   "kind": "Fragment",
   "metadata": null,
-  "name": "demo_readingTime",
+  "name": "fixture_readingTime",
   "selections": [
     {
       "kind": "CatchField",
@@ -36,10 +36,10 @@ const node: ReaderFragment = {
       "to": "RESULT"
     }
   ],
-  "type": "DemoPage",
+  "type": "FixturePage",
   "abstractKey": null
 };
 
-(node as any).hash = "e1ade1c7a1400fef64fcc8987176d3f9";
+(node as any).hash = "1a33c76f2294b89e3495fb7da878387e";
 
 export default node;

@@ -5,10 +5,10 @@ import type { GraphQLResponse, RequestParameters } from "relay-runtime";
 import { describe, expect, it } from "vitest";
 
 import { createSubscribe } from "../app/relay/eventStream.ts";
-import liveTickSubscription from "../src/generated/relay/liveTickSubscription.graphql.ts";
+import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
 import { until } from "./support/serve.ts";
 
-const { params } = liveTickSubscription;
+const { params } = searchPaletteSubscription;
 
 /** A body that sends `text`, then fails as a dropped connection does (undici's "terminated"). */
 const dropped = (text: string) =>
@@ -50,15 +50,18 @@ const fakeFetch = (bodies: ReadonlyArray<string | ReadableStream<Uint8Array>>) =
   return { fetch, calls };
 };
 
-const next = (n: number) => `event: next\ndata: {"data":{"tick":{"n":${n},"of":3}}}\n\n`;
+/** The search's stages, in the order it sends them. */
+const STAGES = ["TITLES", "FULL_TEXT", "RANKED"] as const;
+/** The payload of the search's nth event (from 1). */
+const event = (n: 1 | 2 | 3) => ({ data: { search: { query: "relay", stage: STAGES[n - 1] } } });
+const next = (n: 1 | 2 | 3) => `event: next\ndata: ${JSON.stringify(event(n))}\n\n`;
 const complete = "event: complete\ndata:\n\n";
 
 const run = (fetch: typeof globalThis.fetch, request: RequestParameters = params) => {
   const received: Array<GraphQLResponse> = [];
   const state = { completed: false, error: undefined as Error | undefined };
   const subscription = createSubscribe({ url: "/graphql", fetch, reconnectDelayMs: 1 })(request, {
-    count: 3,
-    everyMs: 50,
+    query: "relay",
   }).subscribe({
     next: (payload) => {
       received.push(payload);
@@ -78,10 +81,7 @@ describe("the subscribe function", () => {
     const fake = fakeFetch([`: a heartbeat\n\n${next(1)}${next(2)}${complete}`]);
     const { received, state } = run(fake.fetch);
     await until(() => (state.completed ? true : undefined));
-    expect(received).toEqual([
-      { data: { tick: { n: 1, of: 3 } } },
-      { data: { tick: { n: 2, of: 3 } } },
-    ]);
+    expect(received).toEqual([event(1), event(2)]);
     expect(fake.calls).toHaveLength(1);
     expect(new Headers(fake.calls[0]?.headers).get("accept")).toBe("text/event-stream");
   });
@@ -94,7 +94,7 @@ describe("the subscribe function", () => {
       const { received, state } = run(fake.fetch);
       await until(() => (state.completed || state.error !== undefined ? true : undefined));
       expect(state.error).toBeUndefined();
-      expect(received).toEqual([{ data: { tick: { n: 1, of: 3 } } }]);
+      expect(received).toEqual([event(1)]);
       expect(fake.calls).toHaveLength(1);
     }
   });
@@ -121,10 +121,7 @@ describe("the subscribe function", () => {
     await until(() => (state.completed || state.error !== undefined ? true : undefined));
     expect(state.error).toBeUndefined();
     expect(fake.calls).toHaveLength(2);
-    expect(received).toEqual([
-      { data: { tick: { n: 1, of: 3 } } },
-      { data: { tick: { n: 2, of: 3 } } },
-    ]);
+    expect(received).toEqual([event(1), event(2)]);
   });
 
   it("fails once connections keep dropping without a single event, as streams that end do", async () => {

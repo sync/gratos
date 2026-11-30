@@ -7,6 +7,4 @@ export default [
   route("changelog", "routes/changelog.tsx"),
   route("license", "routes/license.tsx"),
   route("search", "routes/search.tsx"),
-  route("demo/:slug", "routes/demo.tsx"),
-  route("live", "routes/live.tsx"),
 ] satisfies RouteConfig;

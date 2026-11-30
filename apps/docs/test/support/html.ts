@@ -12,14 +12,8 @@ export interface PreloadedInHtml {
   readonly hadFailures: boolean;
 }
 
-/**
- * The payloads the loader of `route` (routes/demo by default, the incremental-delivery demo)
- * serialized into `html`.
- */
-export const preloadedOf = async (
-  html: string,
-  route = "routes/demo",
-): Promise<PreloadedInHtml> => {
+/** The payloads the loader of `route` (its id: routes/page, routes/changelog…) serialized into `html`. */
+export const preloadedOf = async (html: string, route: string): Promise<PreloadedInHtml> => {
   const chunks = [...html.matchAll(/streamController\.enqueue\(("(?:[^"\\]|\\.)*")\)/g)].map(
     (match): string => {
       const literal: unknown = JSON.parse(match[1] ?? '""');

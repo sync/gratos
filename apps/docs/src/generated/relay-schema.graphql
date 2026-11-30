@@ -90,38 +90,6 @@ type CodeSample implements Node {
   typescriptHtml: String @semanticNonNull
 }
 
-"""A page of the incremental-delivery demo."""
-type DemoPage implements Node {
-  """Its text."""
-  body: String @semanticNonNull
-  id: ID!
-  """
-  How long the page takes to read. Slow on purpose, so that a query can defer it: it takes
-  `delayMs` (default: the service's), at most 5 s.
-  """
-  readingTime(delayMs: Int): String @semanticNonNull
-  """
-  The page's sections, in order. Each one's text takes a step longer than the one before, so
-  a query that streams the list sees each item arrive on its own.
-  """
-  sections: [DemoSection!] @semanticNonNull
-  """Its URL segment, under /demo/."""
-  slug: String @semanticNonNull
-  title: String @semanticNonNull
-}
-
-"""One section of a demo page."""
-type DemoSection {
-  """
-  Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)
-  detail steps.
-  """
-  detail: String @semanticNonNull
-  heading: String @semanticNonNull
-  """The section's text, (index + 1) steps after the list."""
-  text: String @semanticNonNull
-}
-
 """An h2 or h3 of a page."""
 type Heading implements Node {
   """The id of its element: the page's URL plus `#anchor` links to it."""
@@ -192,8 +160,6 @@ type PageInfo {
 type Query {
   """Every release of both packages, newest first."""
   changelog(after: String, first: Int): ChangelogEntryConnection @semanticNonNull
-  """One demo page, by its slug; null when there is none."""
-  demoPage(slug: String!): DemoPage
   """The sidebar's sections, in order."""
   navigation: [NavSection!] @semanticNonNull
   """Any record, by its global id."""
@@ -246,19 +212,6 @@ type Subscription {
   replaces the subscription on each keystroke.
   """
   search(query: String!): SearchResults @semanticNonNull
-  """
-  Ticks `count` times (at most 20), the first at once and then every `everyMs` (between 50 ms
-  and 10 s), then completes.
-  """
-  tick(count: Int!, everyMs: Int!): Tick @semanticNonNull
-}
-
-"""One tick of the counter."""
-type Tick {
-  """Its number, from 1."""
-  n: Int @semanticNonNull
-  """How many ticks there are in all."""
-  of: Int @semanticNonNull
 }
 
 # The directives gratos-server's incremental() plugin adds to the schema at startup (graphql 17's

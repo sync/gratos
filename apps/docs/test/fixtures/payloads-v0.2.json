@@ -2,14 +2,14 @@
   "deferred": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "title": "Relay"
         }
       },
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage"],
+          "path": ["fixturePage"],
           "label": "time"
         }
       ],
@@ -35,14 +35,14 @@
   "streamed": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "sections": []
         }
       },
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage", "sections"],
+          "path": ["fixturePage", "sections"],
           "label": "sections"
         }
       ],
@@ -85,7 +85,7 @@
   "nested": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "sections": [
             {
               "heading": "Install"
@@ -96,12 +96,12 @@
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage", "sections", 0],
+          "path": ["fixturePage", "sections", 0],
           "label": "detail"
         },
         {
           "id": "1",
-          "path": ["demoPage", "sections"],
+          "path": ["fixturePage", "sections"],
           "label": "sections"
         }
       ],
@@ -112,7 +112,7 @@
       "pending": [
         {
           "id": "2",
-          "path": ["demoPage", "sections", 1],
+          "path": ["fixturePage", "sections", 1],
           "label": "detail"
         }
       ],
@@ -132,7 +132,7 @@
       "pending": [
         {
           "id": "3",
-          "path": ["demoPage", "sections", 2],
+          "path": ["fixturePage", "sections", 2],
           "label": "detail"
         }
       ],
@@ -158,7 +158,7 @@
         {
           "id": "0",
           "data": {
-            "detail": "/demo/getting-started#section-1"
+            "detail": "/fixture/getting-started#section-1"
           }
         }
       ],
@@ -174,7 +174,7 @@
         {
           "id": "2",
           "data": {
-            "detail": "/demo/getting-started#section-2"
+            "detail": "/fixture/getting-started#section-2"
           }
         }
       ],
@@ -190,7 +190,7 @@
         {
           "id": "3",
           "data": {
-            "detail": "/demo/getting-started#section-3"
+            "detail": "/fixture/getting-started#section-3"
           }
         }
       ],
@@ -204,7 +204,7 @@
   "failing": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "title": "Relay"
         }
       },
@@ -255,14 +255,14 @@
   "deferredError": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "title": "Relay"
         }
       },
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage"],
+          "path": ["fixturePage"],
           "label": "time"
         }
       ],
@@ -285,7 +285,7 @@
                   "column": 35
                 }
               ],
-              "path": ["demoPage", "readingTime"]
+              "path": ["fixturePage", "readingTime"]
             }
           ]
         }
@@ -300,14 +300,14 @@
   "streamedError": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "sections": []
         }
       },
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage", "sections"],
+          "path": ["fixturePage", "sections"],
           "label": "sections"
         }
       ],
@@ -347,7 +347,7 @@
                   "column": 70
                 }
               ],
-              "path": ["demoPage", "sections", 1, "text"]
+              "path": ["fixturePage", "sections", 1, "text"]
             }
           ]
         }
@@ -362,8 +362,8 @@
   "failedFragment": [
     {
       "data": {
-        "demoPage": {
-          "id": "RGVtb1BhZ2U6cmVsYXk",
+        "fixturePage": {
+          "id": "Rml4dHVyZVBhZ2U6cmVsYXk",
           "title": "Relay",
           "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
           "sections": []
@@ -372,13 +372,13 @@
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage"],
-          "label": "demoQuery$defer$demo_readingTime"
+          "path": ["fixturePage"],
+          "label": "fixtureQuery$defer$fixture_readingTime"
         },
         {
           "id": "1",
-          "path": ["demoPage", "sections"],
-          "label": "demoQuery$stream$sections"
+          "path": ["fixturePage", "sections"],
+          "label": "fixtureQuery$stream$sections"
         }
       ],
       "hasNext": true
@@ -397,7 +397,7 @@
                   "column": 3
                 }
               ],
-              "path": ["demoPage", "readingTime"]
+              "path": ["fixturePage", "readingTime"]
             }
           ]
         }
@@ -408,8 +408,8 @@
       "pending": [
         {
           "id": "2",
-          "path": ["demoPage", "sections", 0],
-          "label": "demoQuery$defer$demo_sectionDetail"
+          "path": ["fixturePage", "sections", 0],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
         }
       ],
       "incremental": [
@@ -430,7 +430,7 @@
         {
           "id": "2",
           "data": {
-            "detail": "/demo/relay#section-1"
+            "detail": "/fixture/relay#section-1"
           }
         }
       ],
@@ -445,8 +445,8 @@
       "pending": [
         {
           "id": "3",
-          "path": ["demoPage", "sections", 1],
-          "label": "demoQuery$defer$demo_sectionDetail"
+          "path": ["fixturePage", "sections", 1],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
         }
       ],
       "incremental": [
@@ -472,7 +472,7 @@
         {
           "id": "3",
           "data": {
-            "detail": "/demo/relay#section-2"
+            "detail": "/fixture/relay#section-2"
           }
         }
       ],
@@ -486,8 +486,8 @@
   "failedDetail": [
     {
       "data": {
-        "demoPage": {
-          "id": "RGVtb1BhZ2U6cmVsYXk",
+        "fixturePage": {
+          "id": "Rml4dHVyZVBhZ2U6cmVsYXk",
           "title": "Relay",
           "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
           "sections": []
@@ -496,13 +496,13 @@
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage"],
-          "label": "demoQuery$defer$demo_readingTime"
+          "path": ["fixturePage"],
+          "label": "fixtureQuery$defer$fixture_readingTime"
         },
         {
           "id": "1",
-          "path": ["demoPage", "sections"],
-          "label": "demoQuery$stream$sections"
+          "path": ["fixturePage", "sections"],
+          "label": "fixtureQuery$stream$sections"
         }
       ],
       "hasNext": true
@@ -512,8 +512,8 @@
       "pending": [
         {
           "id": "2",
-          "path": ["demoPage", "sections", 0],
-          "label": "demoQuery$defer$demo_sectionDetail"
+          "path": ["fixturePage", "sections", 0],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
         }
       ],
       "incremental": [
@@ -539,7 +539,7 @@
                   "column": 3
                 }
               ],
-              "path": ["demoPage", "sections", 0, "detail"]
+              "path": ["fixturePage", "sections", 0, "detail"]
             }
           ]
         }
@@ -566,8 +566,8 @@
       "pending": [
         {
           "id": "3",
-          "path": ["demoPage", "sections", 1],
-          "label": "demoQuery$defer$demo_sectionDetail"
+          "path": ["fixturePage", "sections", 1],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
         }
       ],
       "incremental": [
@@ -593,7 +593,7 @@
         {
           "id": "3",
           "data": {
-            "detail": "/demo/relay#section-2"
+            "detail": "/fixture/relay#section-2"
           }
         }
       ],
@@ -627,8 +627,8 @@
         {
           "id": "1",
           "data": {
-            "demoPage": {
-              "id": "RGVtb1BhZ2U6cmVsYXk"
+            "fixturePage": {
+              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
             }
           }
         },
@@ -637,7 +637,7 @@
           "data": {
             "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server."
           },
-          "subPath": ["demoPage"]
+          "subPath": ["fixturePage"]
         }
       ],
       "completed": [
@@ -660,7 +660,7 @@
                   "column": 5
                 }
               ],
-              "path": ["demoPage", "readingTime"]
+              "path": ["fixturePage", "readingTime"]
             }
           ]
         }
@@ -710,9 +710,9 @@
         {
           "id": "1",
           "data": {
-            "demoPage": {
+            "fixturePage": {
               "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
-              "id": "RGVtb1BhZ2U6cmVsYXk"
+              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
             }
           }
         }
@@ -727,15 +727,15 @@
   "nullItem": [
     {
       "data": {
-        "demoPage": {
+        "fixturePage": {
           "sections": [],
-          "id": "RGVtb1BhZ2U6Z2V0dGluZy1zdGFydGVk"
+          "id": "Rml4dHVyZVBhZ2U6Z2V0dGluZy1zdGFydGVk"
         }
       },
       "pending": [
         {
           "id": "0",
-          "path": ["demoPage", "sections"],
+          "path": ["fixturePage", "sections"],
           "label": "nullItemQuery$stream$sections"
         }
       ],
@@ -762,7 +762,7 @@
                   "column": 7
                 }
               ],
-              "path": ["demoPage", "sections", 1, "heading"]
+              "path": ["fixturePage", "sections", 1, "heading"]
             }
           ]
         }

@@ -20,8 +20,8 @@ import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonObject, JsonValue } from "../app/relay/convert.ts";
 import { createConverter } from "../app/relay/convertV02.ts";
 import { ACCEPT, converterFor } from "../app/relay/fetchGraphQL.ts";
-import demo_sectionDetail from "../src/generated/relay/demo_sectionDetail.graphql.ts";
-import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
+import fixture_sectionDetail from "../src/generated/relay-test/fixture_sectionDetail.graphql.ts";
+import fixtureQuery from "../src/generated/relay-test/fixtureQuery.graphql.ts";
 import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
 import abstract_readingTime from "../src/generated/relay-test/abstract_readingTime.graphql.ts";
 import abstractQuery from "../src/generated/relay-test/abstractQuery.graphql.ts";
@@ -103,8 +103,8 @@ const ownParts = async (
  * which Relay never compiled.
  */
 const OPERATIONS: Partial<Record<QueryName, readonly [ConcreteRequest, Variables]>> = {
-  failedFragment: [demoQuery, { slug: "relay" }],
-  failedDetail: [demoQuery, { slug: "relay" }],
+  failedFragment: [fixtureQuery, { slug: "relay" }],
+  failedDetail: [fixtureQuery, { slug: "relay" }],
   failedSibling: [siblingsQuery, {}],
   failedAbstract: [abstractQuery, {}],
   nullItem: [nullItemQuery, {}],
@@ -167,9 +167,9 @@ describe("the recorded payloads", () => {
     expect(parts[2]).toMatchObject({ completed: [{ id: "0" }] });
     expect(parts[3]).toMatchObject({ incremental: [{ id: "1", items: [{ heading: "Defer" }] }] });
     const together = grouped(parts, 2);
-    // Sent together, the fragment's payload (the data at ["demoPage"] so far) holds that section.
+    // Sent together, the fragment's payload (the data at ["fixturePage"] so far) holds that section.
     expect(sortedPayloads(together)).not.toEqual(sortedPayloads(parts));
-    const operation: readonly [ConcreteRequest, Variables] = [demoQuery, { slug: "relay" }];
+    const operation: readonly [ConcreteRequest, Variables] = [fixtureQuery, { slug: "relay" }];
     expect(storedBy(operation, together)).toEqual(storedBy(operation, parts));
   });
 
@@ -191,9 +191,9 @@ describe("createConverter", () => {
   it("makes a deferred fragment one payload with its label and path, once it is completed", () => {
     const { payloads, doneAt } = convertAll(fixtures().deferred);
     expect(payloads).toEqual([
-      { data: { demoPage: { title: "Relay" } } },
+      { data: { fixturePage: { title: "Relay" } } },
       // The data at the fragment's path: what the initial payload had there, and the fragment's.
-      { data: { title: "Relay", readingTime: "1 min read" }, label: "time", path: ["demoPage"] },
+      { data: { title: "Relay", readingTime: "1 min read" }, label: "time", path: ["fixturePage"] },
     ]);
     expect(doneAt).toBe(fixtures().deferred.length - 1);
   });
@@ -201,48 +201,48 @@ describe("createConverter", () => {
   it("splits streamed items into one payload per item, each with its own path", () => {
     const { payloads } = convertAll(fixtures().streamed);
     expect(payloads).toEqual([
-      { data: { demoPage: { sections: [] } } },
+      { data: { fixturePage: { sections: [] } } },
       {
         data: {
           heading: "Node",
           text: "Every record has a global id, refetched through node(id:).",
         },
         label: "sections",
-        path: ["demoPage", "sections", 0],
+        path: ["fixturePage", "sections", 0],
       },
       {
         data: { heading: "Defer", text: "Slow fields arrive after the first payload." },
         label: "sections",
-        path: ["demoPage", "sections", 1],
+        path: ["fixturePage", "sections", 1],
       },
     ]);
   });
 
   it("converts @defer nested inside @stream: the detail's path goes through the item", () => {
     const { payloads } = convertAll(fixtures().nested);
-    expect(payloads[0]).toEqual({ data: { demoPage: { sections: [{ heading: "Install" }] } } });
+    expect(payloads[0]).toEqual({ data: { fixturePage: { sections: [{ heading: "Install" }] } } });
     const details = payloads.filter((payload) => labelOf(payload) === "detail");
     expect(details).toEqual([
       {
-        data: { heading: "Install", detail: "/demo/getting-started#section-1" },
+        data: { heading: "Install", detail: "/fixture/getting-started#section-1" },
         label: "detail",
-        path: ["demoPage", "sections", 0],
+        path: ["fixturePage", "sections", 0],
       },
       {
-        data: { heading: "Annotate", detail: "/demo/getting-started#section-2" },
+        data: { heading: "Annotate", detail: "/fixture/getting-started#section-2" },
         label: "detail",
-        path: ["demoPage", "sections", 1],
+        path: ["fixturePage", "sections", 1],
       },
       {
-        data: { heading: "Serve", detail: "/demo/getting-started#section-3" },
+        data: { heading: "Serve", detail: "/fixture/getting-started#section-3" },
         label: "detail",
-        path: ["demoPage", "sections", 2],
+        path: ["fixturePage", "sections", 2],
       },
     ]);
     const items = payloads.filter((payload) => labelOf(payload) === "sections");
     expect(items).toMatchObject([
-      { path: ["demoPage", "sections", 1] },
-      { path: ["demoPage", "sections", 2] },
+      { path: ["fixturePage", "sections", 1] },
+      { path: ["fixturePage", "sections", 2] },
     ]);
   });
 
@@ -265,7 +265,7 @@ describe("createConverter", () => {
         },
       ],
       label: "time",
-      path: ["demoPage"],
+      path: ["fixturePage"],
     });
   });
 
@@ -277,7 +277,7 @@ describe("createConverter", () => {
         { message: "Unexpected error.", locations: [{ line: 3, column: 70 }], path: ["text"] },
       ],
       label: "sections",
-      path: ["demoPage", "sections", 1],
+      path: ["fixturePage", "sections", 1],
     });
   });
 
@@ -293,7 +293,7 @@ describe("createConverter", () => {
             {
               message: "Unexpected error.",
               locations: [{ line: 18, column: 3 }],
-              path: ["demoPage", "readingTime"],
+              path: ["fixturePage", "readingTime"],
             },
           ],
         },
@@ -302,7 +302,7 @@ describe("createConverter", () => {
     const { payloads, failures } = convertAll(parts);
     expect(payloads[1]).toEqual({
       data: {
-        id: toGlobalId("DemoPage", "relay"),
+        id: toGlobalId("FixturePage", "relay"),
         title: "Relay",
         body: "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
         sections: [],
@@ -315,14 +315,14 @@ describe("createConverter", () => {
           path: ["readingTime"],
         },
       ],
-      label: "demoQuery$defer$demo_readingTime",
-      path: ["demoPage"],
+      label: "fixtureQuery$defer$fixture_readingTime",
+      path: ["fixturePage"],
     });
     expect(failures).toEqual([
       {
-        label: "demoQuery$defer$demo_readingTime",
-        path: ["demoPage"],
-        errors: [expect.objectContaining({ path: ["demoPage", "readingTime"] })],
+        label: "fixtureQuery$defer$fixture_readingTime",
+        path: ["fixturePage"],
+        errors: [expect.objectContaining({ path: ["fixturePage", "readingTime"] })],
       },
     ]);
   });
@@ -335,22 +335,24 @@ describe("createConverter", () => {
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
     );
     expect(parts[index]).toMatchObject({
-      pending: [{ path: ["demoPage", "sections", 0], label: "demoQuery$defer$demo_sectionDetail" }],
+      pending: [
+        { path: ["fixturePage", "sections", 0], label: "fixtureQuery$defer$fixture_sectionDetail" },
+      ],
       incremental: [{ items: [{ heading: "Node" }] }],
-      completed: [{ errors: [{ path: ["demoPage", "sections", 0, "detail"] }] }],
+      completed: [{ errors: [{ path: ["fixturePage", "sections", 0, "detail"] }] }],
     });
     const convert = createConverter();
     const before = parts.slice(0, index).map((part) => convert(part));
     expect(before.every((part) => part.failures.length === 0)).toBe(true);
     const { payloads, failures, done } = convert(parts[index] ?? null);
     expect(payloads.map(labelOf)).toEqual([
-      "demoQuery$stream$sections",
-      "demoQuery$defer$demo_sectionDetail",
+      "fixtureQuery$stream$sections",
+      "fixtureQuery$defer$fixture_sectionDetail",
     ]);
     expect(payloads[1]).toMatchObject({
       data: { heading: "Node", detail: null },
       errors: [{ message: "Unexpected error.", path: ["detail"] }],
-      path: ["demoPage", "sections", 0],
+      path: ["fixturePage", "sections", 0],
     });
     expect(failures).toHaveLength(1);
     expect(done).toBe(false);
@@ -533,7 +535,7 @@ describe("converterFor", () => {
 describe("a real Relay environment, on graphql 17's format", () => {
   it("keeps the field errors of a deferred fragment and of a streamed item", async () => {
     const source = await runPageQuery(recorders.originOf("deferredError"), ACCEPT);
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, page)).toEqual({
       readingTime: [expect.objectContaining({ message: "Unexpected error." })],
     });
@@ -545,10 +547,10 @@ describe("a real Relay environment, on graphql 17's format", () => {
 
   it("stores no field error when nothing fails", async () => {
     const source = await runPageQuery(recorders.originOf("deferred"), ACCEPT);
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, page)).toBeUndefined();
     expect(source.get(page)?.["readingTime"]).toBe("1 min read");
-    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/demo/relay#section-2");
+    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/fixture/relay#section-2");
   });
 
   it("fed a recorded part with a failed fragment and a successful sibling: the sibling is stored, the component sees the failure, and the operation runs on to its end", () => {
@@ -568,15 +570,15 @@ describe("a real Relay environment, on graphql 17's format", () => {
     for (const part of parts.slice(0, index + 1)) {
       feed(part);
     }
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     const first = `client:${page}:sections:0`;
     const source = fed.environment.getStore().getSource();
     // The sibling's data (the streamed section) is in the store.
     expect(source.get(first)?.["heading"]).toBe("Node");
-    // The component reading the failed fragment (demo_sectionDetail, its field under @catch) gets
+    // The component reading the failed fragment (fixture_sectionDetail, its field under @catch) gets
     // the failure, not an empty value. (Relay hands a component a server error without its
     // message, which is for logs: here the masked error has nothing else.)
-    expect(fed.read(demo_sectionDetail, first)).toEqual({ detail: { ok: false, errors: [{}] } });
+    expect(fed.read(fixture_sectionDetail, first)).toEqual({ detail: { ok: false, errors: [{}] } });
     expect(fieldErrorsOf(source, first)).toEqual({
       detail: [expect.objectContaining({ message: "Unexpected error." })],
     });
@@ -588,8 +590,8 @@ describe("a real Relay environment, on graphql 17's format", () => {
     }
     fed.complete();
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
-    expect(fed.read(demo_sectionDetail, `client:${page}:sections:1`)).toEqual({
-      detail: { ok: true, value: "/demo/relay#section-2" },
+    expect(fed.read(fixture_sectionDetail, `client:${page}:sections:1`)).toEqual({
+      detail: { ok: true, value: "/fixture/relay#section-2" },
     });
   });
 
@@ -605,19 +607,19 @@ describe("a real Relay environment, on graphql 17's format", () => {
     }
     fed.complete();
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     const source = fed.environment.getStore().getSource();
     // The failure kept the page linked: the sibling's field is still there.
-    expect(source.get("client:root")?.['demoPage(slug:"relay")']).toEqual({ __ref: page });
+    expect(source.get("client:root")?.['fixturePage(slug:"relay")']).toEqual({ __ref: page });
     expect(fed.read(siblings_body, "client:root")).toEqual({
-      demoPage: { body: expect.stringContaining("Relay") },
+      fixturePage: { body: expect.stringContaining("Relay") },
     });
     // And the failure is on the field that failed, which the component reads under @catch.
     expect(fieldErrorsOf(source, page)).toEqual({
       readingTime: [expect.objectContaining({ message: "Unexpected error." })],
     });
     expect(fed.read(siblings_readingTime, "client:root")).toEqual({
-      demoPage: { readingTime: { ok: false, errors: [{}] } },
+      fixturePage: { readingTime: { ok: false, errors: [{}] } },
     });
   });
 
@@ -634,18 +636,18 @@ describe("a real Relay environment, on graphql 17's format", () => {
     }
     fed.complete();
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     const source = fed.environment.getStore().getSource();
     // The node no part has sent is null, not an object made without its __typename.
-    expect(source.get("client:root")?.['node(id:"RGVtb1BhZ2U6cmVsYXk")']).toBeNull();
+    expect(source.get("client:root")?.['node(id:"Rml4dHVyZVBhZ2U6cmVsYXk")']).toBeNull();
     // The component sees the failure on the node, with the path below it the error came by.
     expect(fed.read(abstract_readingTime, "client:root")).toEqual({
       node: { ok: false, errors: [{ path: ["readingTime"] }] },
     });
     // And the later sibling was stored.
-    expect(source.get("client:root")?.['demoPage(slug:"relay")']).toEqual({ __ref: page });
+    expect(source.get("client:root")?.['fixturePage(slug:"relay")']).toEqual({ __ref: page });
     expect(fed.read(abstract_body, "client:root")).toEqual({
-      demoPage: { body: expect.stringContaining("Relay") },
+      fixturePage: { body: expect.stringContaining("Relay") },
     });
   });
 
@@ -664,7 +666,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
     }
     fed.complete();
     expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
-    const page = toGlobalId("DemoPage", "getting-started");
+    const page = toGlobalId("FixturePage", "getting-started");
     const source = fed.environment.getStore().getSource();
     expect(source.get(`client:${page}:sections:0`)?.["heading"]).toBe("Install");
     expect(source.get(`client:${page}:sections:1`)).toBeUndefined();
@@ -679,8 +681,8 @@ describe("a real Relay environment, on graphql 17's format", () => {
     expect(failures).toEqual([
       {
         label: "nullItemQuery$stream$sections",
-        path: ["demoPage", "sections", 1],
-        errors: [expect.objectContaining({ path: ["demoPage", "sections", 1, "heading"] })],
+        path: ["fixturePage", "sections", 1],
+        errors: [expect.objectContaining({ path: ["fixturePage", "sections", 1, "heading"] })],
       },
     ]);
   });
@@ -693,16 +695,16 @@ describe("a real Relay environment, on graphql 17's format", () => {
       fed.next(payload);
     }
     fed.next({ errors: [{ message: "Unexpected error." }] });
-    expect(fed.events.at(-1)).toMatch(/^error: No data returned for operation `demoQuery`/);
+    expect(fed.events.at(-1)).toMatch(/^error: No data returned for operation `fixtureQuery`/);
     expect(fed.active()).toBe(false);
   });
 
   it("keeps running past a deferred fragment that failed, over the app's fetch function", async () => {
     const source = await runPageQuery(recorders.originOf("failedDetail"), ACCEPT);
-    const page = toGlobalId("DemoPage", "relay");
+    const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, `client:${page}:sections:0`)).toEqual({
       detail: [expect.objectContaining({ message: "Unexpected error." })],
     });
-    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/demo/relay#section-2");
+    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/fixture/relay#section-2");
   });
 });

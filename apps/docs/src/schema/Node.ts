@@ -6,10 +6,8 @@ import { Effect } from "effect";
 import { Content } from "../services/Content.ts";
 import { InvalidId } from "../services/errors.ts";
 import type { AppError } from "../services/errors.ts";
-import { Pages } from "../services/Pages.ts";
 import { ChangelogEntry } from "./ChangelogEntry.ts";
 import { CodeSample } from "./CodeSample.ts";
-import { DemoPage } from "./Demo.ts";
 import { Heading } from "./Heading.ts";
 import { NavSection } from "./NavSection.ts";
 import { Page } from "./Page.ts";
@@ -43,10 +41,7 @@ export const fromGlobalId = (id: string): { type: string; key: string } | undefi
 };
 
 /** The record a global id names, or undefined when there is none. */
-const lookup = (
-  type: string,
-  key: string,
-): Effect.Effect<Node | undefined, never, Content | Pages> =>
+const lookup = (type: string, key: string): Effect.Effect<Node | undefined, never, Content> =>
   Effect.gen(function* () {
     const content = yield* Content;
     switch (type) {
@@ -74,18 +69,13 @@ const lookup = (
         const row = yield* content.entry(key);
         return row === undefined ? undefined : new ChangelogEntry(row);
       }
-      case "DemoPage": {
-        const pages = yield* Pages;
-        const row = yield* pages.bySlug(key);
-        return row === undefined ? undefined : new DemoPage(row);
-      }
       default:
         return undefined;
     }
   });
 
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<Node, AppError, Content | Pages> {
+export function node(id: ID): Effect.Effect<Node, AppError, Content> {
   return Effect.gen(function* () {
     const parsed = fromGlobalId(id);
     const found = parsed === undefined ? undefined : yield* lookup(parsed.type, parsed.key);

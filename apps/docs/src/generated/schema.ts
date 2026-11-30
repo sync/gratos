@@ -1,11 +1,9 @@
 import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLList, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLNonNull, GraphQLString, defaultFieldResolver, GraphQLID, GraphQLInterfaceType, GraphQLBoolean, GraphQLEnumType } from "graphql";
 import { changelog as queryChangelogResolver } from "./../schema/ChangelogEntry.ts";
-import { demoPage as queryDemoPageResolver } from "./../schema/Demo.ts";
 import { navigation as queryNavigationResolver } from "./../schema/NavSection.ts";
 import { node as queryNodeResolver } from "./../schema/Node.ts";
 import { page as queryPageResolver, pages as queryPagesResolver } from "./../schema/Page.ts";
 import { search as querySearchResolver, searchStages as subscriptionSearchResolver } from "./../schema/Search.ts";
-import { tick as subscriptionTickResolver } from "./../schema/Tick.ts";
 async function assertNonNull<T>(value: T | Promise<T>): Promise<T> {
     const awaited = await value;
     if (awaited == null)
@@ -128,111 +126,6 @@ export function getSchema(): GraphQLSchema {
                     type: new GraphQLNonNull(PageInfoType)
                 }
             };
-        }
-    });
-    const DemoSectionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "DemoSection",
-        description: "One section of a demo page.",
-        fields() {
-            return {
-                detail: {
-                    description: "Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)\ndetail steps.",
-                    name: "detail",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve(source) {
-                        return source.detail();
-                    }
-                },
-                heading: {
-                    name: "heading",
-                    type: GraphQLString,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                },
-                text: {
-                    description: "The section's text, (index + 1) steps after the list.",
-                    name: "text",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve(source) {
-                        return source.text();
-                    }
-                }
-            };
-        }
-    });
-    const DemoPageType: GraphQLObjectType = new GraphQLObjectType({
-        name: "DemoPage",
-        description: "A page of the incremental-delivery demo.",
-        fields() {
-            return {
-                body: {
-                    description: "Its text.",
-                    name: "body",
-                    type: GraphQLString,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                },
-                id: {
-                    name: "id",
-                    type: new GraphQLNonNull(GraphQLID)
-                },
-                readingTime: {
-                    description: "How long the page takes to read. Slow on purpose, so that a query can defer it: it takes\n`delayMs` (default: the service's), at most 5 s.",
-                    name: "readingTime",
-                    type: GraphQLString,
-                    args: {
-                        delayMs: {
-                            type: GraphQLInt
-                        }
-                    },
-                    extensions: {
-                        gratos: {
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.readingTime(args.delayMs);
-                    }
-                },
-                sections: {
-                    description: "The page's sections, in order. Each one's text takes a step longer than the one before, so\na query that streams the list sees each item arrive on its own.",
-                    name: "sections",
-                    type: new GraphQLList(new GraphQLNonNull(DemoSectionType)),
-                    resolve(source) {
-                        return assertNonNull(source.sections());
-                    }
-                },
-                slug: {
-                    description: "Its URL segment, under /demo/.",
-                    name: "slug",
-                    type: GraphQLString,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                },
-                title: {
-                    name: "title",
-                    type: GraphQLString,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                }
-            };
-        },
-        interfaces() {
-            return [NodeType];
         }
     });
     const HeadingType: GraphQLObjectType = new GraphQLObjectType({
@@ -675,19 +568,6 @@ export function getSchema(): GraphQLSchema {
                         return queryChangelogResolver(args.first, args.after);
                     }
                 },
-                demoPage: {
-                    description: "One demo page, by its slug; null when there is none.",
-                    name: "demoPage",
-                    type: DemoPageType,
-                    args: {
-                        slug: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryDemoPageResolver(args.slug);
-                    }
-                },
                 navigation: {
                     description: "The sidebar's sections, in order.",
                     name: "navigation",
@@ -774,30 +654,6 @@ export function getSchema(): GraphQLSchema {
             };
         }
     });
-    const TickType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Tick",
-        description: "One tick of the counter.",
-        fields() {
-            return {
-                n: {
-                    description: "Its number, from 1.",
-                    name: "n",
-                    type: GraphQLInt,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                },
-                of: {
-                    description: "How many ticks there are in all.",
-                    name: "of",
-                    type: GraphQLInt,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
-                }
-            };
-        }
-    });
     const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
         name: "Subscription",
         fields() {
@@ -813,25 +669,6 @@ export function getSchema(): GraphQLSchema {
                     },
                     subscribe(_source, args) {
                         return subscriptionSearchResolver(args.query);
-                    },
-                    resolve(payload) {
-                        return assertNonNull(payload);
-                    }
-                },
-                tick: {
-                    description: "Ticks `count` times (at most 20), the first at once and then every `everyMs` (between 50 ms\nand 10 s), then completes.",
-                    name: "tick",
-                    type: TickType,
-                    args: {
-                        count: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        },
-                        everyMs: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        }
-                    },
-                    subscribe(_source, args) {
-                        return subscriptionTickResolver(args.count, args.everyMs);
                     },
                     resolve(payload) {
                         return assertNonNull(payload);
@@ -854,6 +691,6 @@ export function getSchema(): GraphQLSchema {
             })],
         query: QueryType,
         subscription: SubscriptionType,
-        types: [SearchStageType, NodeType, ChangelogEntryType, ChangelogEntryConnectionType, ChangelogEntryEdgeType, CodeSampleType, DemoPageType, DemoSectionType, HeadingType, NavSectionType, PageType, PageConnectionType, PageEdgeType, PageInfoType, QueryType, SearchHitType, SearchResultsType, SubscriptionType, TickType]
+        types: [SearchStageType, NodeType, ChangelogEntryType, ChangelogEntryConnectionType, ChangelogEntryEdgeType, CodeSampleType, HeadingType, NavSectionType, PageType, PageConnectionType, PageEdgeType, PageInfoType, QueryType, SearchHitType, SearchResultsType, SubscriptionType]
     });
 }

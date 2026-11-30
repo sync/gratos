@@ -239,9 +239,7 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
         <p>
           Every page you read came from a Gratos schema, through Relay: rendered on the server with
           its query run in process, hydrated with no request, with <code>@defer</code> for related
-          pages and <code>@stream</code> for the changelog. See it arrive part by part on the{" "}
-          <Link to="/demo/getting-started">demo</Link>, or watch a subscription{" "}
-          <Link to="/live">live</Link>.
+          pages and <code>@stream</code> for the changelog, and search runs over a subscription.
         </p>
       </section>
 

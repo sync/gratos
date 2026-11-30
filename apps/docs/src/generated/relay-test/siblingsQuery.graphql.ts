@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<688aa6b2b17085320462f0fa5af4509c>>
+ * @generated SignedSource<<809f0fa79426b96d19002fcdc8a85a9e>>
  * @lightSyntaxTransform
  */
 
@@ -78,9 +78,9 @@ return {
           {
             "alias": null,
             "args": (v0/*:: as any*/),
-            "concreteType": "DemoPage",
+            "concreteType": "FixturePage",
             "kind": "LinkedField",
-            "name": "demoPage",
+            "name": "fixturePage",
             "plural": false,
             "selections": [
               {
@@ -92,7 +92,7 @@ return {
               },
               (v1/*:: as any*/)
             ],
-            "storageKey": "demoPage(slug:\"relay\")"
+            "storageKey": "fixturePage(slug:\"relay\")"
           }
         ]
       },
@@ -104,9 +104,9 @@ return {
           {
             "alias": null,
             "args": (v0/*:: as any*/),
-            "concreteType": "DemoPage",
+            "concreteType": "FixturePage",
             "kind": "LinkedField",
-            "name": "demoPage",
+            "name": "fixturePage",
             "plural": false,
             "selections": [
               {
@@ -118,19 +118,19 @@ return {
               },
               (v1/*:: as any*/)
             ],
-            "storageKey": "demoPage(slug:\"relay\")"
+            "storageKey": "fixturePage(slug:\"relay\")"
           }
         ]
       }
     ]
   },
   "params": {
-    "cacheID": "30750631e0701f4de8b8c540b2a7bb24",
+    "cacheID": "cf0c9f0fbebad5d3e86822414c7c2853",
     "id": null,
     "metadata": {},
     "name": "siblingsQuery",
     "operationKind": "query",
-    "text": "query siblingsQuery {\n  ...siblings_readingTime @defer(label: \"siblingsQuery$defer$siblings_readingTime\")\n  ...siblings_body @defer(label: \"siblingsQuery$defer$siblings_body\")\n}\n\nfragment siblings_body on Query {\n  demoPage(slug: \"relay\") {\n    body\n    id\n  }\n}\n\nfragment siblings_readingTime on Query {\n  demoPage(slug: \"relay\") {\n    readingTime\n    id\n  }\n}\n"
+    "text": "query siblingsQuery {\n  ...siblings_readingTime @defer(label: \"siblingsQuery$defer$siblings_readingTime\")\n  ...siblings_body @defer(label: \"siblingsQuery$defer$siblings_body\")\n}\n\nfragment siblings_body on Query {\n  fixturePage(slug: \"relay\") {\n    body\n    id\n  }\n}\n\nfragment siblings_readingTime on Query {\n  fixturePage(slug: \"relay\") {\n    readingTime\n    id\n  }\n}\n"
   }
 };
 })();

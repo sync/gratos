@@ -98,7 +98,7 @@ Its `node` resolver is an Effect over the content index: it reads the `Content` 
 
 ```ts file=apps/docs/src/schema/Node.ts
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<Node, AppError, Content | Pages> {
+export function node(id: ID): Effect.Effect<Node, AppError, Content> {
   return Effect.gen(function* () {
     const parsed = fromGlobalId(id);
     const found = parsed === undefined ? undefined : yield* lookup(parsed.type, parsed.key);
@@ -110,7 +110,7 @@ export function node(id: ID): Effect.Effect<Node, AppError, Content | Pages> {
 }
 ```
 
-Every record type of this site's content index is a `Node`: `Page`, `Heading`, `NavSection`, `CodeSample` and `ChangelogEntry`, each with an `id: ID!` (so is the demo's `DemoPage`). The connections and their page info are not records, and have no id. Its tests refetch every record of the index through `node(id:)` and check that each one comes back as the record its own path reaches.
+Every record type of this site's content index is a `Node`: `Page`, `Heading`, `NavSection`, `CodeSample` and `ChangelogEntry`, each with an `id: ID!`. The connections and their page info are not records, and have no id. Its tests refetch every record of the index through `node(id:)` and check that each one comes back as the record its own path reaches.
 
 ## Connections
 
