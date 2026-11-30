@@ -139,7 +139,7 @@ export const hydrate = <T extends OperationType>(
 };
 ```
 
-`usePreloaded` clears the cache once the page has hydrated. It takes over a query its `clientLoader` loaded (`claim`): until then, an aborted navigation releases the query.
+`usePreloaded` clears the cache once the page has hydrated. It takes over a query its `clientLoader` loaded (`claim`): until then, an aborted navigation releases the query, and so do 10 seconds without a claim, since React Router may replace a loader's result before its route commits, without aborting its signal.
 
 ```ts file=apps/docs/app/relay/preloaded.ts
 export const usePreloaded = <T extends OperationType>(

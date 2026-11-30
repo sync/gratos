@@ -148,6 +148,12 @@ const initialOf = (payload: GraphQLResponse | undefined): Initial =>
 export const FIRST_PAYLOAD_TIMEOUT_MS = 30_000;
 
 /**
+ * How long a loaded query waits for its route to take it (`claim`): then it is released. React
+ * Router may replace a loader's result before its route commits, and then never aborts its signal.
+ */
+export const UNCLAIMED_RELEASE_MS = 10_000;
+
+/**
  * A load of one operation, shared by every clientLoader that asks for the operation while it is
  * in flight, each an owner: react-relay 21's loadQuery dedupes a second load of an operation in
  * flight, and disposing that second ref leaves the request running, so no second one is made.
@@ -229,7 +235,8 @@ const start = <T extends OperationType>(
  * load completed cleanly (completeIn), the store serves it (store-or-network): it resolves at once
  * and nothing is fetched. A load of the query already in flight is shared (Shared). A request that
  * fails before its initial payload, or sends none within FIRST_PAYLOAD_TIMEOUT_MS, rejects and
- * releases the query; so does an abort of `signal`, until the route takes the query (`claim`).
+ * releases the query; so does an abort of `signal`, until the route takes the query (`claim`). A
+ * query the route has not taken within UNCLAIMED_RELEASE_MS of loading is released too.
  *
  * It waits on `ref.source`, which replays loadQuery's one request (react-relay 21's loadQuery
  * subscribes to the network itself, and `source` reads its ReplaySubject): subscribing starts no
@@ -252,6 +259,7 @@ export const loadInitial = <T extends OperationType>(
     let released = false;
     let subscription: Subscription | undefined;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let unclaimed: ReturnType<typeof setTimeout> | undefined;
     const stopWaiting = () => {
       clearTimeout(timeout);
       subscription?.unsubscribe();
@@ -260,6 +268,7 @@ export const loadInitial = <T extends OperationType>(
       if (!released) {
         released = true;
         stopWaiting();
+        clearTimeout(unclaimed);
         signal.removeEventListener("abort", onAbort);
         shared.leave();
       }
@@ -275,6 +284,7 @@ export const loadInitial = <T extends OperationType>(
     };
     signal.addEventListener("abort", onAbort);
     const claim = () => {
+      clearTimeout(unclaimed);
       signal.removeEventListener("abort", onAbort);
     };
     // This owner's reference: disposing it releases this owner only.
@@ -287,6 +297,9 @@ export const loadInitial = <T extends OperationType>(
       },
     };
     const loaded = (initial: Initial) => {
+      // A result React Router replaces before its route commits is never taken, and its signal
+      // never aborted: release it once it has waited long enough.
+      unclaimed = setTimeout(release, UNCLAIMED_RELEASE_MS);
       resolve({ ref, initial, claim });
     };
     const { source } = shared.ref;

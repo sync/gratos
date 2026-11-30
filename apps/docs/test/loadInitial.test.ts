@@ -4,8 +4,8 @@
 // times the query's source is read after, and however many loads share it. A query whose last
 // load completed cleanly (every payload, none with errors, no failed fragment or stream), client
 // or server, resolves at once from the store, with no request; any other is fetched again. The
-// wait is bounded, and a load is released when its navigation is aborted, until the route takes
-// it.
+// wait is bounded, and a load is released when its navigation is aborted, or when its route has
+// not taken it in time.
 import { Predicate } from "effect";
 import type { PreloadedQuery } from "react-relay";
 import { createOperationDescriptor, getRequest } from "relay-runtime";
@@ -26,6 +26,7 @@ import {
   found,
   hydrate,
   loadInitial,
+  UNCLAIMED_RELEASE_MS,
 } from "../app/relay/preloaded.ts";
 import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
 import type { demoQuery as DemoQuery } from "../src/generated/relay/demoQuery.graphql.ts";
@@ -70,6 +71,31 @@ const recordingAborts = () => {
       aborted.push(true);
     });
     return fetch(input, init);
+  };
+  return { aborted, doFetch };
+};
+
+/**
+ * A fetch whose response sends `data` as its initial payload, then stays open, with no timer,
+ * until its request is aborted; it records each abort.
+ */
+const openAfterInitial = (data: unknown) => {
+  const aborted: Array<boolean> = [];
+  const doFetch: typeof fetch = async (_input, init) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `\r\n---\r\ncontent-type: application/json\r\n\r\n${JSON.stringify({ data, hasNext: true })}\r\n---`,
+          ),
+        );
+        init?.signal?.addEventListener("abort", () => {
+          aborted.push(true);
+          controller.error(new Error("aborted"));
+        });
+      },
+    });
+    return new Response(body, { headers: { "content-type": 'multipart/mixed; boundary="-"' } });
   };
   return { aborted, doFetch };
 };
@@ -377,6 +403,58 @@ const payloadOf = (text: string): GraphQLSingularResponse => {
   }
   return value;
 };
+
+describe("a loaded query its route has not taken", () => {
+  // React Router may replace a loader's result before its route commits: that route never takes
+  // the query, and the navigation's signal is not aborted.
+  const home = { navigation: [], changelog: { edges: [] } };
+
+  it("is released, and its request cancelled, UNCLAIMED_RELEASE_MS after it loaded", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { aborted, doFetch } = openAfterInitial(home);
+      const { environment } = environmentOver(doFetch);
+      const loaded = await loadInitial<HomeQuery>(
+        environment,
+        homeQuery,
+        {},
+        new AbortController().signal,
+      );
+      await vi.advanceTimersByTimeAsync(UNCLAIMED_RELEASE_MS - 1);
+      expect(loaded.ref.isDisposed).toBe(false);
+      expect(aborted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(loaded.ref.isDisposed).toBe(true);
+      expect(aborted).toEqual([true]);
+      expect(inFlight(environment, homeQuery, {})).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is kept once its route took it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const { aborted, doFetch } = openAfterInitial(home);
+      const { environment } = environmentOver(doFetch);
+      const loaded = await loadInitial<HomeQuery>(
+        environment,
+        homeQuery,
+        {},
+        new AbortController().signal,
+      );
+      loaded.claim();
+      await vi.advanceTimersByTimeAsync(UNCLAIMED_RELEASE_MS);
+      expect(loaded.ref.isDisposed).toBe(false);
+      expect(aborted).toEqual([]);
+      expect(inFlight(environment, homeQuery, {})).toBe(true);
+      loaded.ref.dispose();
+      expect(aborted).toEqual([true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("a query whose stream failed mid-way", () => {
   // Served with the second section's heading failing: the sections stream fails there, and the
