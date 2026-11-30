@@ -47,8 +47,8 @@ Options:
 
 `createServer` returns `{ handle, control }`. `control` has `schema()`, `generation()`,
 `replaceSchema(schema)` (a new generation: in-flight requests finish on the one they pinned;
-after startup, every `onReady` hook checks the schema first, see below), `drain({ warnAfterMs })`
-and `draining()`. Per request, a plugin reads `signalOf(req)` (the core's
+after startup, every `onReady` hook checks the schema first, see below), `drain({ warnAfterMs })`,
+`draining()`, `closeStreams()` and `closingStreams()` (see "Shutdown" below). Per request, a plugin reads `signalOf(req)` (the core's
 abort signal), `startOf(req)` (when `handle()` received it) and `mutationOf(req)` (a mutation's
 `started`, `settled` and `status`).
 
@@ -184,6 +184,7 @@ Beyond the matrix:
 | A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed` in either format                                    | 406                                                                                                                                                                                                                                                                                                                  |
 | An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec` or `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
+| A subscription once `control.closeStreams()` has been called, or one whose source setup is still pending when it is called                                            | 503, `extensions.code: "SERVER_SHUTTING_DOWN"`, JSON for every client (an SSE-only one included, so it subscribes again); a new one's source setup never runs, and a pending setup's signal is aborted                                                                                                               |
 | The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
 | A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
@@ -331,3 +332,35 @@ mutation has settled. It has no deadline: `warnAfterMs` only logs the ones still
 (`draining()` never goes back to false), so build a new server rather than reuse a drained one;
 the Effect layer's `effectRouteLayer` drains in its finalizer, so build the server inside the
 layer ([effect.md](./effect.md)).
+
+`control.closeStreams()` ends every subscription, so a deploy does not wait for open streams and
+their clients subscribe again, to the new instance. It covers subscriptions only, tracked from the
+moment their source setup starts. Once called (`closingStreams()` is then true, for good):
+
+- an open subscription stream ends cleanly, without `event: complete`, and its source is stopped
+  (the core signal aborts, then the source's `return()`);
+- a subscription whose source setup is still pending has that setup's signal aborted, and gets a
+  503 `SERVER_SHUTTING_DOWN` at once, without waiting for the setup to settle;
+- a new subscription (a reconnect that reaches this instance over a kept-alive connection, say)
+  gets the same 503 at once, and its source setup never runs.
+
+The 503 is JSON for every client, an SSE-only one included: a client reading an event stream fails
+the connection on it and subscribes again, where a 200 error event followed by `complete` would end
+the subscription. One-shot SSE answers (a single result or a request error to an SSE-only client)
+and every other request are left alone. The signals it aborts carry the internal abort kind
+`shutdown`: resolvers see the usual `AbortError`, and the Effect layer interrupts their fibers and
+Streams with `RequestEnded`, not `ClientAbort`, so traces and `reportErrors()` do not count a deploy
+as clients leaving; the operation span of a stream it ends is not a cancel.
+
+Call it before the HTTP server starts waiting for its connections. With `NodeHttpServer`, whose
+close waits up to `gracefulShutdownTimeout` for open responses, register a finalizer after
+`HttpRouter.serve`, so it runs first:
+
+```ts
+const closeStreams = Layer.effectDiscard(
+  Effect.addFinalizer(() => Effect.sync(() => server.control.closeStreams())),
+);
+// Built after the served app, so released before it: the streams end, then the close waits only
+// for the requests that end on their own (queries, multipart responses, page renders).
+const app = closeStreams.pipe(Layer.provide(served));
+```

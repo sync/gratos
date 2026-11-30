@@ -393,6 +393,28 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
     expect(built.tracer.open()).toEqual([]);
   });
 
+  it("ends an SSE subscription that control.closeStreams() ended with ok, not cancel, once", async () => {
+    const built = build(executor.plugins(), {
+      Subscription: { events: () => Stream.make("a").pipe(Stream.concat(Stream.never)) },
+    });
+    const response = await built.server.handle(
+      post({ query: "subscription Closed { events }" }, { accept: "text/event-stream" }),
+    );
+    const text = await readBody(response, (sofar) => {
+      if (sofar.includes('"events":"a"')) {
+        built.server.control.closeStreams();
+      }
+    });
+    expect(readSse(text).names).toEqual(["next"]);
+    const [operation] = operations(built.tracer);
+    expect(operation?.name).toBe("graphql Closed");
+    await until(() => operation?.ended === true);
+    // A deploy is not a client leaving: the span is not a cancel.
+    expect(operation?.outcome).toBe("ok");
+    expect(operation?.endCalls).toBe(1);
+    expect(built.tracer.open()).toEqual([]);
+  });
+
   it("ends an SSE subscription whose source failed with error, not cancel", async () => {
     const built = build(
       executor.plugins(),

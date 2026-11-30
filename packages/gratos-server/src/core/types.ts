@@ -395,6 +395,23 @@ export interface ServerControl {
   readonly drain: (options?: DrainOptions) => Promise<void>;
   /** True once `drain()` has been called. */
   readonly draining: () => boolean;
+  /**
+   * Ends every subscription, for a shutdown: the server enters a closing state, and from then on
+   * - an open subscription stream ends cleanly, without `event: complete` (so its client
+   *   subscribes again, to another instance), and its source is stopped;
+   * - a subscription whose source setup is still pending has that setup aborted, and gets a 503
+   *   `SERVER_SHUTTING_DOWN` at once, without waiting for the setup to settle;
+   * - a new subscription gets the same 503 at once, and its source setup never runs.
+   *
+   * Subscriptions are tracked from the moment their source setup starts. A one-shot SSE answer (a
+   * single result or error to an SSE-only client) and every other request are left alone. The
+   * signals it aborts have the internal abort kind `shutdown`: the Effect layer records the end
+   * as `RequestEnded`, not as a client abort. Calling it again ends the subscriptions tracked
+   * since.
+   */
+  readonly closeStreams: () => void;
+  /** True once `closeStreams()` has been called. */
+  readonly closingStreams: () => boolean;
 }
 
 export interface Server {

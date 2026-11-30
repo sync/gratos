@@ -61,6 +61,15 @@ export const serverDraining = (): GraphQLError =>
     code: "SERVER_DRAINING",
   });
 
+/**
+ * The refusal of a subscription once `control.closeStreams()` has been called: a 503 the client
+ * takes as "subscribe again", which reaches another instance once this one has stopped.
+ */
+export const serverShuttingDown = (): GraphQLError =>
+  gqlError("The server is shutting down; subscribe again.", 503, {
+    code: "SERVER_SHUTTING_DOWN",
+  });
+
 /** The errors made by `cancelled()`. */
 const cancellations = new WeakSet<object>();
 

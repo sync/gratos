@@ -103,7 +103,7 @@ const build = (
         : { accept: "text/event-stream", signal };
     return server.handle(post({ query: "subscription { ticks }" }, options));
   };
-  return { seen, subscribe };
+  return { seen, subscribe, server };
 };
 
 /** Waits for both ends to be recorded. */
@@ -165,6 +165,22 @@ describe("a subscription's Stream, stopped by the core", () => {
     const { seen, subscribe } = build({ events: 2, plugins: [throwing] });
     const response = await subscribe();
     await response.text().catch(() => undefined);
+    await ended(seen);
+    expect(seen).toEqual({ stream: "internal", release: "internal", acquired: true });
+  });
+
+  it("sees the internal RequestEnded, not ClientAbort, when control.closeStreams() ends it", async () => {
+    const { seen, subscribe, server } = build({ events: 1 });
+    const response = await subscribe();
+    if (response.body === null) {
+      throw new Error("no body");
+    }
+    const { text, reader } = await readUntil(response.body, (read) => read.includes("\n\n"));
+    expect(readSse(text).payloads).toEqual([{ data: { ticks: 1 } }]);
+    const pending = reader.read();
+    server.control.closeStreams();
+    // The body ends cleanly, without event: complete.
+    expect((await pending).done).toBe(true);
     await ended(seen);
     expect(seen).toEqual({ stream: "internal", release: "internal", acquired: true });
   });
