@@ -357,6 +357,15 @@ export const readParams = async (request: Request, maxBodyBytes: number): Promis
   if (!query.ok) {
     return { _tag: "bad", message: "`query` must be a string." };
   }
+  // A persisted document's id (the persisted documents proposal): a string, and never with a
+  // query, so the server never has to choose which of the two to run.
+  const documentId = optional(body, "documentId", isString);
+  if (!documentId.ok) {
+    return { _tag: "bad", message: "`documentId` must be a string." };
+  }
+  if (documentId.value !== undefined && query.value !== undefined) {
+    return { _tag: "bad", message: "Send either `documentId` or `query`, not both." };
+  }
   const operationName = optional(body, "operationName", isString);
   if (!operationName.ok) {
     return { _tag: "bad", message: "`operationName` must be a string." };
@@ -373,6 +382,7 @@ export const readParams = async (request: Request, maxBodyBytes: number): Promis
     _tag: "ok",
     params: {
       query: query.value,
+      documentId: documentId.value,
       operationName: operationName.value,
       variables: variables.value,
       extensions: extensions.value,

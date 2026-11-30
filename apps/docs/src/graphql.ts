@@ -1,8 +1,16 @@
 // The docs schema on gratos-server: the generated schema wrapped once by effectSchema, and the
-// plugins in their documented order (incremental() for @defer and @stream; reportErrors() before
-// maskErrors(), so the report sees the unmasked errors). The host (src/host.ts) serves it on
+// plugins in their documented order (incremental() for @defer and @stream; trustedDocuments(), so
+// the server runs only the documents relay-compiler persisted, sent by documentId; reportErrors()
+// before maskErrors(), so the report sees the unmasked errors). The host (src/host.ts) serves it on
 // /graphql through effectRoute, and the route loaders run it in process through the same route.
-import { createServer, gqlError, incremental, maskErrors, reportErrors } from "gratos-server";
+import {
+  createServer,
+  gqlError,
+  incremental,
+  maskErrors,
+  reportErrors,
+  trustedDocuments,
+} from "gratos-server";
 import type { Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
 import { Effect, Match } from "effect";
@@ -25,6 +33,11 @@ export const failure = Match.type<AppError>().pipe(
 );
 
 export interface ServerOptions {
+  /**
+   * The only documents the server runs, id to text: relay-compiler's persisted map
+   * (src/host/persisted.ts). A request sends an id (`documentId`), never a query's text.
+   */
+  readonly documents: Readonly<Record<string, string>>;
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
   readonly report?: ((error: GraphQLError) => void) | undefined;
 }
@@ -32,7 +45,7 @@ export interface ServerOptions {
 export const makeServer = (
   schema: GraphQLSchema,
   services: Context.Context<Services>,
-  options: ServerOptions = {},
+  options: ServerOptions,
 ): Server => {
   const report =
     options.report ??
@@ -43,6 +56,7 @@ export const makeServer = (
     schema: effectSchema(schema, { failure, isFailure: isAppError }),
     plugins: [
       incremental(),
+      trustedDocuments({ documents: options.documents }),
       // `context`: resolvers find the app's services also when the server is used without a
       // route (makeServer(...).handle(request) in a test); a route forks with its own context.
       effect({ context: services }),

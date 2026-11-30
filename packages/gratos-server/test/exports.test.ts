@@ -39,6 +39,7 @@ describe("gratos-server's public entries", () => {
       "sha256Hex",
       "signalOf",
       "startOf",
+      "trustedDocuments",
       "usesIncrementalDelivery",
       "withIncrementalDirectives",
     ]);

@@ -5,5 +5,9 @@
   "language": "typescript",
   "eagerEsModules": true,
   "excludes": ["**/node_modules/**", "**/generated/**"],
-  "useImportTypeSyntax": true
+  "useImportTypeSyntax": true,
+  "persistConfig": {
+    "file": "./src/generated/persisted-documents.json",
+    "algorithm": "SHA256"
+  }
 }

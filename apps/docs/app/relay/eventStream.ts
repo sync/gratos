@@ -7,6 +7,7 @@ import { Observable } from "relay-runtime";
 import type { GraphQLResponse, RequestParameters, Variables } from "relay-runtime";
 
 import { parseJson, toRelayPayloads } from "./convert.ts";
+import { requestBody } from "./fetchGraphQL.ts";
 
 export interface EventStreamOptions {
   readonly url: string;
@@ -101,11 +102,8 @@ export const createSubscribe =
           const response = await doFetch(options.url, {
             method: "POST",
             headers: { "content-type": "application/json", accept: "text/event-stream" },
-            body: JSON.stringify({
-              query: params.text,
-              operationName: params.name,
-              variables,
-            }),
+            // The persisted id, never the text (see requestBody).
+            body: requestBody(params, variables),
             signal: controller.signal,
           });
           if (!response.ok || response.body === null) {

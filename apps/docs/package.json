@@ -12,8 +12,8 @@
     "test:e2e": "playwright test",
     "codegen": "gratos --tsconfig src/schema/tsconfig.json",
     "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json",
-    "relay": "node scripts/relay-schema.ts && relay-compiler",
-    "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate"
+    "relay": "node scripts/relay-schema.ts && node scripts/persisted-documents.ts && relay-compiler --repersist",
+    "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate && node scripts/persisted-documents.ts --check"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

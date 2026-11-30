@@ -1,11 +1,14 @@
 /**
- * @generated SignedSource<<0ca4ecafb8a5784bc55d6a009e9017e5>>
+ * @generated SignedSource<<351b4537b4307c16d9521c169e743cf7>>
+ * @relayHash 6962b24e4f54d76bb9941062e19b64cd
  * @lightSyntaxTransform
  */
 
 /* tslint:disable */
 /* eslint-disable */
 // @ts-nocheck
+
+// @relayRequestID 5c517eeaebd552245f3cc006c2932b89a7c237d48ddfc4a24a97299ea05cc629
 
 import type { ConcreteRequest } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
@@ -214,12 +217,11 @@ return {
     ]
   },
   "params": {
-    "cacheID": "6962b24e4f54d76bb9941062e19b64cd",
-    "id": null,
+    "id": "5c517eeaebd552245f3cc006c2932b89a7c237d48ddfc4a24a97299ea05cc629",
     "metadata": {},
     "name": "pageQuery",
     "operationKind": "query",
-    "text": "query pageQuery(\n  $slug: String!\n) {\n  page(slug: $slug) {\n    id\n    title\n    body\n    ...page_readingTime @defer(label: \"pageQuery$defer$page_readingTime\")\n    sections @stream(label: \"pageQuery$stream$sections\", initialCount: 0) {\n      heading\n      text\n      ...page_sectionDetail @defer(label: \"pageQuery$defer$page_sectionDetail\")\n    }\n  }\n}\n\nfragment page_readingTime on Page {\n  readingTime\n}\n\nfragment page_sectionDetail on Section {\n  detail\n}\n"
+    "text": null
   }
 };
 })();

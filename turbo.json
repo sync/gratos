@@ -23,7 +23,11 @@
     "relay": {
       "dependsOn": ["codegen"],
       "inputs": ["$TURBO_DEFAULT$"],
-      "outputs": ["src/generated/relay-schema.graphql", "src/generated/relay/**"]
+      "outputs": [
+        "src/generated/relay-schema.graphql",
+        "src/generated/relay/**",
+        "src/generated/persisted-documents.json"
+      ]
     },
     "relay:check": {
       "dependsOn": ["^transit"],

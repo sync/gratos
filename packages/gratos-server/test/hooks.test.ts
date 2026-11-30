@@ -2,11 +2,23 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { EventEmitter, EventEmitterAsyncResource } from "node:events";
 
-import { GraphQLError, legacyExecuteIncrementally } from "graphql";
-import type { ExecutionResult, GraphQLResolveInfo, OperationDefinitionNode } from "graphql";
+import { GraphQLError, legacyExecuteIncrementally, specifiedRules } from "graphql";
+import type {
+  ExecutionResult,
+  GraphQLResolveInfo,
+  GraphQLSchema,
+  OperationDefinitionNode,
+  ValidationRule,
+} from "graphql";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { createServer, gqlError, incremental, signalOf } from "../src/index.ts";
+import {
+  createServer,
+  gqlError,
+  incremental,
+  NoIncrementalMutationsRule,
+  signalOf,
+} from "../src/index.ts";
 import type { Executor, Phase, Plugin, Server } from "../src/index.ts";
 import { flush, gate, gql, post, send, URL_, waitFor } from "./support/http.ts";
 import type { Sent } from "./support/http.ts";
@@ -84,6 +96,172 @@ describe("onServer", () => {
     const sent = await gql(server, "{ count }");
     expect(sent.status).toBe(500);
     expect(sent.error?.message).toBe("Unexpected error.");
+  });
+});
+
+const refusingReady = (message: string): Plugin => ({
+  onReady: () => {
+    throw new Error(message);
+  },
+});
+
+/** A rule that reports nothing. */
+const extraRule: ValidationRule = () => ({});
+
+describe("onReady", () => {
+  it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
+    const calls: Array<string> = [];
+    const seen: Array<{ schema: GraphQLSchema; rules: ReadonlyArray<ValidationRule> }> = [];
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          validationRules: [extraRule],
+          onReady: ({ schema, validationRules }) => {
+            calls.push("onReady");
+            seen.push({ schema, rules: validationRules });
+            return undefined;
+          },
+        },
+        // Listed after the onReady plugin: it still runs first.
+        incremental(),
+        {
+          onServer: () => {
+            calls.push("onServer");
+          },
+        },
+      ],
+    });
+    expect(calls).toEqual(["onServer", "onReady"]);
+    expect(seen).toHaveLength(1);
+    // incremental()'s replaceSchema ran no onReady; the one call has its schema.
+    expect(seen[0]?.schema).toBe(server.control.schema());
+    expect(seen[0]?.schema.getDirective("defer")).toBeDefined();
+    expect(seen[0]?.rules).toEqual([...specifiedRules, extraRule, NoIncrementalMutationsRule]);
+  });
+
+  it("gets graphql's specified rules on a schema without @defer or @stream", () => {
+    const rules: Array<ReadonlyArray<ValidationRule>> = [];
+    createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onReady: ({ validationRules }) => {
+            rules.push(validationRules);
+            return undefined;
+          },
+        },
+      ],
+    });
+    expect(rules).toEqual([specifiedRules]);
+  });
+
+  it("a refusal at a synchronous startup throws from createServer", () => {
+    expect(() =>
+      createServer({ schema: basicSchema(), plugins: [refusingReady("not ready")] }),
+    ).toThrow("not ready");
+  });
+
+  it("a refusal after an async onServer fails the startup: every request gets a 500, logged once", async () => {
+    const errors: Array<unknown> = [];
+    const logger = { warn: () => {}, error: (...args: Array<unknown>) => errors.push(args) };
+    const onReady = vi.fn((): undefined => {
+      throw new Error("not ready");
+    });
+    const server = createServer({
+      schema: basicSchema(),
+      logger,
+      plugins: [{ onServer: () => Promise.resolve() }, { onReady }],
+    });
+    expect(onReady).not.toHaveBeenCalled();
+    const first = await gql(server, "{ count }");
+    const second = await gql(server, "{ count }");
+    expect([first.status, second.status]).toEqual([500, 500]);
+    expect(first.error?.message).toBe("Unexpected error.");
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toEqual(["gratos-server: the startup failed.", new Error("not ready")]);
+  });
+
+  it("an async onServer's own failure is logged once too", async () => {
+    const errors: Array<unknown> = [];
+    const server = createServer({
+      schema: basicSchema(),
+      logger: { warn: () => {}, error: (...args: Array<unknown>) => errors.push(args) },
+      plugins: [{ onServer: () => Promise.reject(new Error("bad plugin")) }],
+    });
+    expect((await gql(server, "{ count }")).status).toBe(500);
+    expect((await gql(server, "{ count }")).status).toBe(500);
+    expect(errors).toEqual([["gratos-server: the startup failed.", new Error("bad plugin")]]);
+  });
+
+  it("requests wait for it during an async startup, and then run", async () => {
+    const started = gate();
+    const onReady = vi.fn((): undefined => undefined);
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [{ onServer: () => started.promise }, { onReady }],
+    });
+    const pending = gql(server, "{ count }");
+    await flush();
+    expect(onReady).not.toHaveBeenCalled();
+    started.resolve();
+    expect((await pending).body).toEqual({ data: { count: 1 } });
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks a replaceSchema after startup before it publishes; a refusal keeps the current schema", async () => {
+    let refuse = false;
+    const checked: Array<GraphQLSchema> = [];
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onReady: ({ schema }) => {
+            checked.push(schema);
+            if (refuse) {
+              throw new Error("refused");
+            }
+            return undefined;
+          },
+        },
+      ],
+    });
+    const current = server.control.schema();
+    const next = basicSchema({ Query: { count: () => 2 } });
+    refuse = true;
+    expect(() => {
+      server.control.replaceSchema(next);
+    }).toThrow("refused");
+    expect(checked.at(-1)).toBe(next);
+    expect(server.control.schema()).toBe(current);
+    expect(server.control.generation()).toBe(0);
+    expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
+    refuse = false;
+    server.control.replaceSchema(next);
+    expect(server.control.generation()).toBe(1);
+    expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 2 } });
+    expect(checked).toHaveLength(3);
+  });
+
+  it("runs every hook, in list order, and stops at the first refusal", () => {
+    const calls: Array<string> = [];
+    const hook =
+      (name: string, refuse = false) =>
+      (): undefined => {
+        calls.push(name);
+        if (refuse) {
+          throw new Error(name);
+        }
+        return undefined;
+      };
+    expect(() =>
+      createServer({
+        schema: basicSchema(),
+        plugins: [{ onReady: hook("a") }, { onReady: hook("b", true) }, { onReady: hook("c") }],
+      }),
+    ).toThrow("b");
+    expect(calls).toEqual(["a", "b"]);
   });
 });
 

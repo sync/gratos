@@ -21,6 +21,15 @@
 //   the @stream sources from its own listener on that signal, so the abort is part of closing them.
 // - each abort of the core signal the stream makes carries an internal reason (abortReason.ts):
 //   `client` for a body cancel, `source` for a failed source, `stream` for a failed stream.
+// - GraphQL-over-SSE sends a heartbeat (a `:` comment line) once `heartbeatMs` pass with no
+//   event, driven by reads (see `pull`): the body has a high-water mark of 0, so its desiredSize
+//   never rises above 0 and cannot drive it. Each pull races the source's one pending `next()`
+//   (never more than one in flight) against a one-shot timer; when the timer wins, the comment is
+//   enqueued and the pull returns, and the `next()` stays pending for the following pull. A
+//   reader that stops reading triggers no pull, so it is sent nothing to buffer. The pending
+//   `next()` has one continuation, attached once, which also takes its rejection: a heartbeat
+//   adds no handler, and a source that fails during a pause raises no unhandled rejection (its
+//   error is the next pull's payload). The timer is cleared on every way the stream ends.
 import { GraphQLError } from "graphql";
 import type { ExecutionResult } from "graphql";
 
@@ -109,6 +118,11 @@ export interface StreamOptions {
   readonly logger: Logger;
   /** Called once the stream has ended normally: its closing frame is in the body. */
   readonly onEnd: () => void;
+  /**
+   * The heartbeat interval, in milliseconds, for a stream type that has one (GraphQL-over-SSE);
+   * `undefined` for none.
+   */
+  readonly heartbeatMs: number | undefined;
 }
 
 const encoder = new TextEncoder();
@@ -127,6 +141,8 @@ interface Framing {
    * Apollo Client marks the result complete only then).
    */
   readonly lastPayloadRequired: boolean;
+  /** What keeps an idle stream alive (an SSE comment line), or `undefined` for none. */
+  readonly heartbeat: string | undefined;
 }
 
 /** The terminal payload of an incremental result that ended after a `hasNext: true` payload. */
@@ -149,6 +165,7 @@ const multipartFraming: Framing = {
     `\r\ncontent-type: application/json; charset=utf-8\r\n\r\n${JSON.stringify({ ...result, hasNext })}\r\n---`,
   end: "--\r\n",
   lastPayloadRequired: true,
+  heartbeat: undefined,
 };
 
 const sseFraming: Framing = {
@@ -157,11 +174,22 @@ const sseFraming: Framing = {
   frame: ({ result }) => `event: next\ndata: ${JSON.stringify(result)}\n\n`,
   end: "event: complete\ndata:\n\n",
   lastPayloadRequired: false,
+  // A comment line, then the blank line that ends it as an event the client ignores.
+  heartbeat: ":\n\n",
 };
+
+/** How the source's pending `next()` settled. */
+type Pulled =
+  | { readonly ok: true; readonly pulled: IteratorResult<StreamPayload, void> }
+  | { readonly ok: false; readonly error: unknown };
+
+/** What a pull waits for: the pending `next()`, or the heartbeat's timer. */
+type Woken = Pulled | "heartbeat";
 
 const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   const { first, rest, process, failure, controller, enter, clientSignal, logger, onEnd } = options;
   const { signal } = controller;
+  const heartbeatMs = framing.heartbeat === undefined ? undefined : options.heartbeatMs;
   /** Set once the stream has ended or was cancelled: nothing more may touch its controller. */
   let finished = false;
   /** Whether `framing.start` has been sent. */
@@ -182,6 +210,82 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   let stoppingSource = false;
   let closing: Promise<void> | undefined;
 
+  /** Whether the source's one `next()` is in flight (never more than one). */
+  let inFlight = false;
+  /** How that `next()` settled, when it did while no pull was waiting (a paused reader). */
+  let settledPull: Pulled | undefined;
+  /** Wakes the pull that waits, with the `next()`'s outcome or the heartbeat. */
+  let wake: ((woken: Woken) => void) | undefined;
+  /** The heartbeat's one-shot timer, while a pull waits. */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearHeartbeat = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
+  };
+
+  /**
+   * Starts the source's `next()`, with its one continuation: it wakes the waiting pull, or keeps
+   * the outcome for the next one. It takes the rejection too, so none goes unhandled.
+   */
+  const startPull = (source: PayloadSource): void => {
+    inFlight = true;
+    const settle = (pulled: Pulled): void => {
+      inFlight = false;
+      const waiting = wake;
+      if (waiting === undefined) {
+        settledPull = pulled;
+        return;
+      }
+      wake = undefined;
+      clearHeartbeat();
+      waiting(pulled);
+    };
+    let pending: Promise<IteratorResult<StreamPayload, void>>;
+    try {
+      pending = source.next();
+    } catch (error) {
+      pending = Promise.reject(error);
+    }
+    pending.then(
+      (pulled) => {
+        settle({ ok: true, pulled });
+      },
+      (error: unknown) => {
+        settle({ ok: false, error });
+      },
+    );
+  };
+
+  /**
+   * The source's next outcome: one that settled while no pull waited, else the pending `next()`
+   * (started when none is in flight), raced against the heartbeat's timer when there is one.
+   */
+  const nextOf = (source: PayloadSource): Woken | Promise<Woken> => {
+    if (settledPull !== undefined) {
+      const pulled = settledPull;
+      settledPull = undefined;
+      return pulled;
+    }
+    if (!inFlight) {
+      startPull(source);
+    }
+    return new Promise<Woken>((resolve) => {
+      wake = resolve;
+      if (heartbeatMs !== undefined) {
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (wake === resolve) {
+            wake = undefined;
+            resolve("heartbeat");
+          }
+        }, heartbeatMs);
+      }
+    });
+  };
+
   /**
    * Aborts the core signal inside the request's execution wrappers, with a reason of `kind`. A
    * throwing wrapper is logged and the signal aborted anyway, so a stop still reaches the sources
@@ -195,6 +299,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
 
   /** Closes the executor's iterator once; its own failure is not the client's concern. */
   const release = (): Promise<void> => {
+    clearHeartbeat();
     listening.abort();
     closing ??= (async () => {
       try {
@@ -211,6 +316,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
    * pending pull rejects), with a reason of `kind`, then `return()`.
    */
   const stop = (kind: AbortKind): Promise<void> => {
+    clearHeartbeat();
     listening.abort();
     abortCore(kind);
     return release();
@@ -228,6 +334,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
           }
           finished = true;
           pendingFirst = undefined;
+          clearHeartbeat();
           stream.close();
           // The core signal has aborted already (the client's reason, or the core's own).
           void stop("client");
@@ -256,6 +363,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
         /** Sends the last chunk and ends the stream normally. */
         const end = async (text: string): Promise<void> => {
           finished = true;
+          clearHeartbeat();
           stream.enqueue(chunk(text));
           stream.close();
           onEnd();
@@ -267,6 +375,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
          */
         const fail = async (message: string, error: unknown): Promise<void> => {
           finished = true;
+          clearHeartbeat();
           logger.error(message, error);
           stream.error(error);
           await stop("stream");
@@ -320,10 +429,17 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
         if (rest === undefined) {
           return;
         }
-        let pulled: IteratorResult<StreamPayload, void>;
-        try {
-          pulled = await rest.next();
-        } catch (error) {
+        const woken = await nextOf(rest);
+        if (woken === "heartbeat") {
+          // Nothing for a whole interval, with the reader waiting: the comment keeps the
+          // connection alive, and the pending next() is the following pull's.
+          if (!finished && framing.heartbeat !== undefined) {
+            stream.enqueue(chunk(framing.heartbeat));
+          }
+          return;
+        }
+        if (!woken.ok) {
+          const { error } = woken;
           // Once the client has left (the body already ended), a rejected pull is a cancellation
           // (graphql's AbortError, a cancelled() sentinel), not a failure: nothing is reported.
           if (finished) {
@@ -347,6 +463,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
           }
           return;
         }
+        const { pulled } = woken;
         if (finished) {
           return;
         }
@@ -370,6 +487,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
       },
       cancel: async () => {
         finished = true;
+        clearHeartbeat();
         await stop("client");
       },
     },

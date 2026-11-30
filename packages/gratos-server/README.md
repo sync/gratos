@@ -3,7 +3,9 @@
 A small GraphQL-over-HTTP server core: `createServer(options).handle(request)` takes a Web
 `Request` and returns a `Promise<Response>`, so it runs behind any fetch-style adapter. It has a plugin
 system and ships the plugins the example uses (`apq()`, `incremental()`, `jit()`,
-`reportErrors()`, `maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`). The core never
+`reportErrors()`, `maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`), and
+`trustedDocuments()`, which runs only the persisted documents a compiler wrote (Relay's
+`persistConfig`), read from a top-level `documentId`. The core never
 imports `effect`; the Effect layer is the `gratos-server/effect` entry. `jit()` is the
 `gratos-server/jit` entry, so the core never loads `graphql-jit` unless the app imports
 it.
@@ -42,6 +44,11 @@ import type { Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 import { jit } from "gratos-server/jit";
 ```
+
+What `createServer` takes beyond the schema, the context and the plugins (`maxBodyBytes`,
+`sseHeartbeatMs` for the GraphQL-over-SSE heartbeat, default 30 s, `false` for none, and the
+rest), and every hook a plugin may define (`onReady` among them, which checks each schema before
+the server serves it), are in the server core's page above.
 
 The contract itself is [`src/core/types.ts`](https://github.com/sync/gratos/blob/main/packages/gratos-server/src/core/types.ts):
 its comments are the full reference, and

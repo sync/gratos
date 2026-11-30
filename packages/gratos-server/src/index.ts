@@ -36,6 +36,7 @@ export type {
   PhaseName,
   Plugin,
   PromiseOrValue,
+  ReadySchema,
   Server,
   ServerControl,
   ServerInit,
@@ -56,3 +57,5 @@ export { maxDepth, selectionDepth } from "./plugins/maxDepth.ts";
 export { readOnly } from "./plugins/readOnly.ts";
 export { reportErrors } from "./plugins/reportErrors.ts";
 export { serverTiming } from "./plugins/serverTiming.ts";
+export { trustedDocuments } from "./plugins/trustedDocuments.ts";
+export type { TrustedDocumentsOptions } from "./plugins/trustedDocuments.ts";

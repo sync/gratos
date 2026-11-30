@@ -36,6 +36,7 @@ import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
 import { currentScope, servicesFor, stopAnnotation } from "./state.ts";
 import type { RequestScope } from "./state.ts";
+import { toAsyncIterable } from "./streamIterable.ts";
 
 export type EffectSchemaOptions<E> = FromCauseOptions<E>;
 
@@ -269,20 +270,24 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
 /**
  * A Stream as a subscription source (wrapSubscribe): its failures take the same error paths as
  * fields (Stream.catchCause into Stream.die(fromCause)), it runs in the request's fork context
- * (Stream.toAsyncIterableWith), and the iterable is request-local and always returns the same
- * iterator, so `return()` closes the iterator that is being read, and with it the Stream's scope
- * (acquireRelease finalizers). Nothing runs before the first pull: a source that graphql-js drops
- * (one that settles after the client left, a known graphql 17.1 limitation) never acquires
- * anything, so it has nothing to leak.
+ * (toAsyncIterable, streamIterable.ts), and the iterable is request-local and always returns the
+ * same iterator, so `return()` closes the iterator that is being read, and with it the Stream's
+ * scope (acquireRelease finalizers). That close interrupts the Stream with the annotation a
+ * field resolver's fiber gets (stopAnnotation: ClientAbort once the client left, else
+ * RequestEnded), so the Stream sees why it stopped. Nothing runs before the first pull: a source
+ * that graphql-js drops (one that settles after the client left, a known graphql 17.1
+ * limitation) never acquires anything, so it has nothing to leak.
  */
 const streamSource = <A, E, R, F>(
   stream: Stream.Stream<A, E, R>,
   scope: RequestScope,
   options: EffectSchemaOptions<F>,
 ): AsyncIterable<A> => {
-  const iterable = stream.pipe(
-    Stream.catchCause((cause) => Stream.die(fromCause(cause, options))),
-    Stream.toAsyncIterableWith(servicesFor<R>(scope.context)),
+  const iterable = toAsyncIterable(
+    stream.pipe(Stream.catchCause((cause) => Stream.die(fromCause(cause, options)))),
+    servicesFor<R>(scope.context),
+    // An unbound scope has no signal and never stops: its close is upstream's, unannotated.
+    () => stopAnnotation(scope, undefined),
   );
   let iterator: AsyncIterator<A> | undefined;
   return {

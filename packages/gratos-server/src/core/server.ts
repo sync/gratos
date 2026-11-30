@@ -97,6 +97,32 @@ const maxBodyBytesOf = (value: number | undefined): number => {
   return limit;
 };
 
+/** 30 seconds. */
+const DEFAULT_SSE_HEARTBEAT_MS = 30_000;
+/** setTimeout's largest delay: a longer one fires at once. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/**
+ * `sseHeartbeatMs`, checked: a positive integer up to setTimeout's limit, or `false` (no
+ * heartbeat, `undefined` here). Only `undefined` means the default, so a JavaScript caller's
+ * `null` or `0` is refused, not silently read as "off".
+ */
+const sseHeartbeatMsOf = (value: number | false | undefined): number | undefined => {
+  if (value === false) {
+    return undefined;
+  }
+  const interval = value === undefined ? DEFAULT_SSE_HEARTBEAT_MS : value;
+  if (!(Number.isInteger(interval) && interval > 0 && interval <= MAX_TIMER_MS)) {
+    throw new RangeError(
+      `gratos-server: sseHeartbeatMs must be a positive integer up to ${MAX_TIMER_MS}, or false, got ${String(interval)}.`,
+    );
+  }
+  return interval;
+};
+
+/** What a request that waited for a failed startup throws: its 500 is not logged again. */
+const STARTUP_FAILED = new Error("gratos-server: the startup failed.");
+
 /** The status of the response sent when the client has gone (it never reads it). */
 export const CLIENT_CLOSED_REQUEST = 499;
 
@@ -337,6 +363,7 @@ const serve = <Ctx>(
   let schema = options.schema;
   assertValidSchema(schema);
   const maxBodyBytes = maxBodyBytesOf(options.maxBodyBytes);
+  const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
   const cache = new DocumentCache(options.documentCacheSize ?? DEFAULT_DOCUMENT_CACHE_SIZE);
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
@@ -356,8 +383,15 @@ const serve = <Ctx>(
     NoIncrementalMutationsRule,
   ];
 
+  /** The rules the core validates `forSchema`'s documents with (what onReady is given). */
+  const rulesFor = (forSchema: GraphQLSchema): ReadonlyArray<ValidationRule> =>
+    hasIncrementalDirectives(forSchema)
+      ? incrementalValidationRules
+      : (validationRules ?? specifiedRules);
+
   // Hook lists are built once: a hook that no plugin defines costs nothing per request.
   const onServer = hooksOf(plugins, "onServer");
+  const onReady = hooksOf(plugins, "onReady");
   const onRequest = hooksOf(plugins, "onRequest");
   const onParams = hooksOf(plugins, "onParams");
   const onPhase = hooksOf(plugins, "onPhase");
@@ -422,11 +456,32 @@ const serve = <Ctx>(
     await Promise.resolve();
   };
 
+  /** Runs every onReady hook on `checked`, in list order; the first throw refuses it. */
+  const checkReady = (checked: GraphQLSchema): void => {
+    if (onReady.length === 0) {
+      return;
+    }
+    const ready = { schema: checked, validationRules: rulesFor(checked) };
+    for (const hook of onReady) {
+      hook(ready);
+    }
+  };
+
+  /**
+   * True until startup has run onReady (or failed): a replaceSchema made meanwhile (an onServer
+   * hook's) is checked once, with the schema startup leaves, inside the startup barrier.
+   */
+  let starting = true;
+
   const control: ServerControl = {
     schema: () => schema,
     generation: () => generation,
     replaceSchema: (next) => {
       assertValidSchema(next);
+      // A refusal throws before anything changes: the current schema and generation keep serving.
+      if (!starting) {
+        checkReady(next);
+      }
       schema = next;
       generation += 1;
       cache.clear();
@@ -436,26 +491,41 @@ const serve = <Ctx>(
   };
 
   // onServer hooks run in order. Synchronous ones run (and throw) inside createServer; once one
-  // returns a Promise, the rest run after it and requests wait for them. `ready` is the startup
-  // barrier: it is cleared once startup succeeds, so later requests keep the schema they pinned at
-  // handle() entry. A failed startup keeps it, and every request gets a 500.
+  // returns a Promise, the rest run after it and requests wait for them. Then every onReady hook
+  // checks the schema startup leaves, still inside the barrier: synchronously, a refusal throws
+  // from createServer; after an async hook, it fails the startup as a failing hook does. `ready`
+  // is the startup barrier: it is cleared once startup succeeds, so later requests keep the
+  // schema they pinned at handle() entry. A failed startup keeps it, and every request gets a
+  // 500 (its error is logged once, here).
   let ready: Promise<void> | undefined;
   for (const [index, hook] of onServer.entries()) {
     const returned = hook({ schema, control });
     if (isPromiseLike(returned)) {
       const rest = onServer.slice(index + 1);
       ready = (async () => {
-        await returned;
-        for (const next of rest) {
-          await settle(next({ schema, control }));
+        try {
+          await returned;
+          for (const next of rest) {
+            await settle(next({ schema, control }));
+          }
+          checkReady(schema);
+        } finally {
+          starting = false;
         }
         ready = undefined;
       })();
       // A failed startup answers every request with a 500 (handle awaits `ready`).
       ready.catch((error: unknown) => {
-        logger.error("gratos-server: an onServer hook failed.", error);
+        logger.error("gratos-server: the startup failed.", error);
       });
       break;
+    }
+  }
+  if (ready === undefined) {
+    try {
+      checkReady(schema);
+    } finally {
+      starting = false;
     }
   }
 
@@ -522,6 +592,7 @@ const serve = <Ctx>(
         onEnd: () => {
           endStream(run.request);
         },
+        heartbeatMs: sseHeartbeatMs,
       });
     }
     return jsonResponse(result, answered, run.mediaType, () => {
@@ -917,6 +988,7 @@ const serve = <Ctx>(
     onEnd: () => {
       endStream(run.request);
     },
+    heartbeatMs: sseHeartbeatMs,
   });
 
   /**
@@ -1207,13 +1279,22 @@ const serve = <Ctx>(
     try {
       if (ready !== undefined) {
         // Arrived during startup: pin the schema startup leaves (onServer may replace it).
-        await ready;
+        const started = await ready.then(
+          () => true,
+          () => false,
+        );
+        if (!started) {
+          // A failed startup is reported once, where it failed (see `ready`).
+          throw STARTUP_FAILED;
+        }
         run.schema = schema;
         run.generation = generation;
       }
       response = await process(run);
     } catch (error) {
-      logger.error("gratos-server: the request failed.", error);
+      if (error !== STARTUP_FAILED) {
+        logger.error("gratos-server: the request failed.", error);
+      }
       response = respond(run, errorResult([unexpected(error)]), 500);
     } finally {
       run.mutation?.skip();
