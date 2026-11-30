@@ -3,6 +3,11 @@
 // fills with the payloads its server loader sent (app/relay/preloaded.ts): its fetch function
 // answers from the cache first. On the server nothing else is fetched (a query the loader did
 // not preload is an error); in the browser a miss goes to /graphql.
+//
+// Both set `deferDeduplicatedFields: true`: in graphql 17's incremental format, a field selected
+// both deferred and not is sent once, in the initial payload, so a deferred payload lacks it, and
+// Relay reads such a payload without a missing-field warning only with this option (relay#5083).
+// Relay's TypeScript declarations do not have it yet, hence RelayConfig.
 import {
   Environment,
   Network,
@@ -11,7 +16,7 @@ import {
   RecordSource,
   Store,
 } from "relay-runtime";
-import type { FetchFunction, INetwork } from "relay-runtime";
+import type { EnvironmentConfig, FetchFunction, INetwork } from "relay-runtime";
 
 import { createSubscribe } from "./eventStream.ts";
 import { cacheKeyOf, createFetch } from "./fetchGraphQL.ts";
@@ -27,14 +32,21 @@ export const cacheOf = (environment: Environment): QueryResponseCache => {
   return cache;
 };
 
+/** Relay's environment config, with the option its declarations lack (relay-runtime 21.0.1). */
+export interface RelayConfig extends EnvironmentConfig {
+  readonly deferDeduplicatedFields: boolean;
+}
+
 const make = (isServer: boolean, network: (cache: QueryResponseCache) => INetwork): Environment => {
   // Ten minutes: an entry is removed once the page has hydrated, long before that.
   const cache = new QueryResponseCache({ size: 10, ttl: 10 * 60_000 });
-  const environment = new Environment({
+  const config: RelayConfig = {
     isServer,
     network: network(cache),
     store: new Store(new RecordSource()),
-  });
+    deferDeduplicatedFields: true,
+  };
+  const environment = new Environment(config);
   caches.set(environment, cache);
   return environment;
 };
@@ -58,5 +70,16 @@ let browser: Environment | undefined;
 /** The browser's one environment, over /graphql. */
 export const clientEnvironment = (): Environment =>
   (browser ??= make(false, (cache) =>
-    Network.create(createFetch({ url: "/graphql", cache }), createSubscribe({ url: "/graphql" })),
+    Network.create(
+      createFetch({
+        url: "/graphql",
+        cache,
+        // A failed fragment is a field error the component reads; this logs a failed stream too.
+        onFailure: (failure) => {
+          // oxlint-disable-next-line no-console -- the browser's console is where it is seen.
+          console.error(`@${failure.label} at ${failure.path.join(".")} failed`, failure.errors);
+        },
+      }),
+      createSubscribe({ url: "/graphql" }),
+    ),
   ));

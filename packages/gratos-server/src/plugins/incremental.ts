@@ -1,24 +1,22 @@
-// incremental(): `@defer` and `@stream` (docs/plan.html M4b). Grats never emits these directives,
-// so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective to the schema at startup
-// (onServer + replaceSchema). Once the schema has them, the core's default executor is
-// `legacyExecuteIncrementally` (plain `execute()` throws on such a schema), and incremental
-// results go out as multipart/mixed; deferSpec=20220824.
+// incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Grats never emits these
+// directives, so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective to the schema at
+// startup (onServer + replaceSchema). Once the schema has them, the core's default executor is the
+// incremental executor of the negotiated format (plain `execute()` throws on such a schema), and
+// incremental results go out as multipart/mixed in that format: deferSpec=20220824
+// (`legacyExecuteIncrementally`, the default) or incrementalSpec=v0.2
+// (`experimentalExecuteIncrementally`, graphql 17's own, which runs a field selected both deferred
+// and not once).
 //
 // - It claims (returns an executor for) a query only when the selected operation, or a fragment it
 //   reaches, uses @defer or @stream: never because of another operation in the document, and
-//   never a subscription (subscriptions always run through graphql-js `subscribe()`).
+//   never a subscription (subscriptions always run through graphql-js `subscribe()`). The
+//   executor runs the graphql function of `ExecuteInput.incrementalFormat`.
 // - @defer and @stream on mutation operations get a validation error (400): the core runs
 //   NoIncrementalMutationsRule on every schema that declares either directive, so the rule holds
 //   even for a schema that already had them without this plugin.
 // - List it before jit(): graphql-jit inlines @defer. jit() also declines every operation that
 //   uses @defer or @stream, so a deferred operation never reaches graphql-jit whatever the order.
-import {
-  GraphQLDeferDirective,
-  GraphQLSchema,
-  GraphQLStreamDirective,
-  Kind,
-  legacyExecuteIncrementally,
-} from "graphql";
+import { GraphQLDeferDirective, GraphQLSchema, GraphQLStreamDirective, Kind } from "graphql";
 import type {
   DocumentNode,
   FragmentDefinitionNode,
@@ -26,7 +24,7 @@ import type {
   SelectionSetNode,
 } from "graphql";
 
-import { isIncrementalDirective } from "../core/incremental.ts";
+import { incrementalExecutorOf, isIncrementalDirective } from "../core/incremental.ts";
 import type { Plugin } from "../core/types.ts";
 
 /**
@@ -91,7 +89,7 @@ export const incremental = (): Plugin => {
         control.replaceSchema(next);
       }
     },
-    onExecute: ({ operation, document, operationKey }, args) => {
+    onExecute: ({ operation, document, operationKey, incrementalFormat }, args) => {
       // Subscriptions stay on subscribe(); mutations never get here with @defer (validation).
       if (operation.operation !== "query") {
         return undefined;
@@ -101,7 +99,7 @@ export const incremental = (): Plugin => {
         used = usesIncrementalDelivery(document, operation);
         uses.set(operationKey, used);
       }
-      return used ? () => legacyExecuteIncrementally(args) : undefined;
+      return used ? () => incrementalExecutorOf(incrementalFormat)(args) : undefined;
     },
   };
 };

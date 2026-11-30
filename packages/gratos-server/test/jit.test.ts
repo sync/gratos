@@ -283,6 +283,7 @@ describe("jit({ after })", () => {
           document,
           operationName: undefined,
           operationKey: document,
+          incrementalFormat: undefined,
           request: post({}),
           phase: () => {},
           bindOperation: () => {},

@@ -264,5 +264,320 @@
         }
       ]
     }
+  ],
+  "failedFragment": [
+    {
+      "data": {
+        "page": {
+          "id": "UGFnZTpyZWxheQ",
+          "title": "Relay",
+          "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+          "sections": []
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": null,
+          "path": ["page"],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 18,
+                  "column": 3
+                }
+              ],
+              "path": ["page", "readingTime"]
+            }
+          ],
+          "label": "pageQuery$defer$page_readingTime"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            }
+          ],
+          "path": ["page", "sections", 0],
+          "label": "pageQuery$stream$sections"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/relay#section-1"
+          },
+          "path": ["page", "sections", 0],
+          "label": "pageQuery$defer$page_sectionDetail"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "label": "pageQuery$stream$sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/relay#section-2"
+          },
+          "path": ["page", "sections", 1],
+          "label": "pageQuery$defer$page_sectionDetail"
+        }
+      ]
+    }
+  ],
+  "failedDetail": [
+    {
+      "data": {
+        "page": {
+          "id": "UGFnZTpyZWxheQ",
+          "title": "Relay",
+          "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+          "sections": []
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            }
+          ],
+          "path": ["page", "sections", 0],
+          "label": "pageQuery$stream$sections"
+        },
+        {
+          "data": null,
+          "path": ["page", "sections", 0],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 22,
+                  "column": 3
+                }
+              ],
+              "path": ["page", "sections", 0, "detail"]
+            }
+          ],
+          "label": "pageQuery$defer$page_sectionDetail"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": {
+            "readingTime": "1 min read"
+          },
+          "path": ["page"],
+          "label": "pageQuery$defer$page_readingTime"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "label": "pageQuery$stream$sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "detail": "/docs/relay#section-2"
+          },
+          "path": ["page", "sections", 1],
+          "label": "pageQuery$defer$page_sectionDetail"
+        }
+      ]
+    }
+  ],
+  "failedSibling": [
+    {
+      "data": {},
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": {
+            "page": {
+              "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+              "id": "UGFnZTpyZWxheQ"
+            }
+          },
+          "path": [],
+          "label": "siblingsQuery$defer$siblings_body"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "page": null
+          },
+          "path": [],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 15,
+                  "column": 5
+                }
+              ],
+              "path": ["page", "readingTime"]
+            }
+          ],
+          "label": "siblingsQuery$defer$siblings_readingTime"
+        }
+      ]
+    }
+  ],
+  "failedAbstract": [
+    {
+      "data": {},
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": null,
+          "path": [],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 17,
+                  "column": 7
+                }
+              ],
+              "path": ["node", "readingTime"]
+            }
+          ],
+          "label": "abstractQuery$defer$abstract_readingTime"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "page": {
+              "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+              "id": "UGFnZTpyZWxheQ"
+            }
+          },
+          "path": [],
+          "label": "abstractQuery$defer$abstract_body"
+        }
+      ]
+    }
+  ],
+  "nullItem": [
+    {
+      "data": {
+        "page": {
+          "sections": [],
+          "id": "UGFnZTpnZXR0aW5nLXN0YXJ0ZWQ"
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Install",
+              "text": "Add gratos and gratos-server to your app."
+            },
+            null
+          ],
+          "path": ["page", "sections", 0],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 4,
+                  "column": 7
+                }
+              ],
+              "path": ["page", "sections", 1, "heading"]
+            }
+          ],
+          "label": "nullItemQuery$stream$sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Serve",
+              "text": "Wrap the schema with effectSchema and serve it."
+            }
+          ],
+          "path": ["page", "sections", 2],
+          "label": "nullItemQuery$stream$sections"
+        }
+      ]
+    }
   ]
 }

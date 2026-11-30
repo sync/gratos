@@ -1,6 +1,8 @@
-// The streamed encoders (docs/plan.html M4b): incremental (`@defer`/`@stream`) results as
-// multipart/mixed; deferSpec=20220824 (the format Apollo Client reads), and subscription events as
-// GraphQL-over-SSE "distinct connections" (`event: next` per payload, then `event: complete`).
+// The streamed encoders (docs/plan.html M4b, D2): incremental (`@defer`/`@stream`) results as
+// multipart/mixed, in the negotiated format (deferSpec=20220824, the one Apollo Client 3 reads, or
+// incrementalSpec=v0.2, graphql 17's own; the framing is the same, only the Content-Type names the
+// format), and subscription events as GraphQL-over-SSE "distinct connections" (`event: next` per
+// payload, then `event: complete`).
 //
 // Both share one pull loop over the executor's payloads:
 // - each payload goes through the result hooks (`process`: onResult masking and reporting) before
@@ -35,7 +37,8 @@ import type { ExecutionResult } from "graphql";
 
 import { abortAs } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
-import { DEFER_SPEC, MULTIPART_BOUNDARY, MULTIPART_MIXED, TEXT_EVENT_STREAM } from "./http.ts";
+import { MULTIPART_BOUNDARY, MULTIPART_MIXED, TEXT_EVENT_STREAM } from "./http.ts";
+import type { IncrementalFormat } from "./http.ts";
 import type { Logger } from "./types.ts";
 
 /** A payload on its way out, with the `hasNext` the executor gave it (multipart only). */
@@ -158,15 +161,17 @@ const prematureEnd = (): ExecutionResult => ({
  * is byte for byte Apollo Server's framing; only the chunk edges differ, so the close delimiter
  * never needs an empty part before it.
  */
-const multipartFraming: Framing = {
-  contentType: `${MULTIPART_MIXED}; boundary="${MULTIPART_BOUNDARY}"; deferSpec=${DEFER_SPEC}`,
+const multipartFraming = (format: IncrementalFormat): Framing => ({
+  // The format's own parameter (`deferSpec=20220824` or `incrementalSpec=v0.2`) names what the
+  // parts hold.
+  contentType: `${MULTIPART_MIXED}; boundary="${MULTIPART_BOUNDARY}"; ${format}`,
   start: "\r\n---",
   frame: ({ result, hasNext }) =>
     `\r\ncontent-type: application/json; charset=utf-8\r\n\r\n${JSON.stringify({ ...result, hasNext })}\r\n---`,
   end: "--\r\n",
   lastPayloadRequired: true,
   heartbeat: undefined,
-};
+});
 
 const sseFraming: Framing = {
   contentType: `${TEXT_EVENT_STREAM}; charset=utf-8`,
@@ -504,9 +509,12 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   });
 };
 
-/** An incremental result (or a single result for a multipart-only client) as multipart/mixed. */
-export const multipartResponse = (options: StreamOptions): Response =>
-  streamResponse(multipartFraming, options);
+/**
+ * An incremental result (or a single result for a multipart-only client) as multipart/mixed, with
+ * the Content-Type of `format`, the negotiated one.
+ */
+export const multipartResponse = (options: StreamOptions, format: IncrementalFormat): Response =>
+  streamResponse(multipartFraming(format), options);
 
 /** Subscription events (or a single result for an SSE client) as GraphQL-over-SSE. */
 export const sseResponse = (options: StreamOptions): Response =>

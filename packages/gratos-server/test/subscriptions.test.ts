@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 
 import { GraphQLError, parse } from "graphql";
-import type { GraphQLResolveInfo } from "graphql";
+import type { GraphQLResolveInfo, LegacyExperimentalIncrementalExecutionResults } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -47,7 +47,7 @@ const aborted = (signal: AbortSignal | undefined): Promise<void> =>
 const closingWith = (
   close: (signal: AbortSignal | undefined) => Promise<IteratorResult<never, undefined>>,
 ): Plugin => ({
-  onExecute: (_input, args) => () => ({
+  onExecute: (_input, args) => (): LegacyExperimentalIncrementalExecutionResults => ({
     initialResult: { data: { hello: "world" }, hasNext: true },
     subsequentResults: {
       // A pull that never settles: only return() ends this result.

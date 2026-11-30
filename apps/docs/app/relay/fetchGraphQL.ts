@@ -1,7 +1,8 @@
-// The app's fetch function: POSTs an operation to /graphql, accepting gratos-server's incremental
-// format, and hands Relay each part converted (app/relay/convert.ts). The response cache answers
-// first: in the browser it holds the payloads the server loader sent for hydration
-// (app/relay/environment.ts), so hydration fetches nothing.
+// The app's fetch function: POSTs an operation to /graphql, accepting graphql 17's incremental
+// format (incrementalSpec=v0.2), and hands Relay each part converted: by app/relay/convertV02.ts,
+// or by app/relay/convert.ts when the server sends the 2022 format instead (the Content-Type says
+// which). The response cache answers first: in the browser it holds the payloads the server
+// loader sent for hydration (app/relay/environment.ts), so hydration fetches nothing.
 import { Observable } from "relay-runtime";
 import type {
   GraphQLResponse,
@@ -12,11 +13,32 @@ import type {
 } from "relay-runtime";
 
 import { parseJson, toRelayPayloads } from "./convert.ts";
+import type { Converter, Failure } from "./convert.ts";
+import { createConverter } from "./convertV02.ts";
 import { readParts } from "./multipart.ts";
 
-/** What a GraphQL request to gratos-server accepts: incremental delivery, then JSON. */
+/**
+ * What a GraphQL request to gratos-server accepts: incremental delivery in graphql 17's format
+ * (gratos-server's `incrementalSpec=v0.2`, which runs a field selected both deferred and not
+ * once), else in the 2022 one, at a lower quality, for a server that does not send graphql 17's
+ * (the fallback converter reads it), then JSON. The fetch function and the server loader's
+ * in-process request (app/relay/preloaded.ts) both send it.
+ */
 export const ACCEPT =
+  "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json";
+
+/** The same, asking for the 2022 format (`deferSpec=20220824`), which the fallback converter reads. */
+export const ACCEPT_2022 =
   "multipart/mixed; deferSpec=20220824, application/graphql-response+json, application/json";
+
+/**
+ * The converter for a response, by its Content-Type: graphql 17's format when it names
+ * `incrementalSpec=v0.2`, else the 2022 one (which also reads a single JSON result).
+ */
+export const converterFor = (contentType: string | null): Converter =>
+  contentType !== null && /;\s*incrementalspec="?v0\.2"?\s*(;|$)/i.test(contentType)
+    ? createConverter()
+    : toRelayPayloads;
 
 /**
  * The JSON body of a request for `params` with `variables`: the operation's persisted id as
@@ -37,18 +59,24 @@ export const requestBody = (params: RequestParameters, variables: Variables): st
 export const cacheKeyOf = (params: RequestParameters): string => params.id ?? params.cacheID;
 
 /**
- * Reads `response` to its end, converting each part; `next` gets every Relay payload. A body
- * that ends before a part says the response is done (hasNext: false, or a single result) was
- * cut short: that rejects.
+ * Reads `response` to its end, converting each part; `next` gets every Relay payload, and
+ * `onFailure` each deferred fragment or stream that failed (Converted.failures). A body that ends
+ * before a part says the response is done (hasNext: false, or a single result) was cut short:
+ * that rejects.
  */
 export const readResponse = async (
   response: Response,
   next: (payload: GraphQLSingularResponse) => void,
+  onFailure: (failure: Failure) => void = () => {},
 ): Promise<void> => {
+  const convert = converterFor(response.headers.get("content-type"));
   for await (const text of readParts(response)) {
-    const { payloads, done } = toRelayPayloads(parseJson(text));
+    const { payloads, failures, done } = convert(parseJson(text));
     for (const payload of payloads) {
       next(payload);
+    }
+    for (const failure of failures) {
+      onFailure(failure);
     }
     if (done) {
       return;
@@ -61,6 +89,13 @@ export interface FetchOptions {
   readonly url: string;
   readonly cache?: QueryResponseCache | undefined;
   readonly fetch?: typeof fetch;
+  /** The Accept header. Default: ACCEPT (graphql 17's format). */
+  readonly accept?: string | undefined;
+  /**
+   * Each deferred fragment or stream that failed. A failed fragment's errors are field errors in
+   * Relay's store too (read them with @catch); a failed stream's are only here. Default: none.
+   */
+  readonly onFailure?: ((failure: Failure) => void) | undefined;
 }
 
 /** A Relay fetch function over gratos-server. */
@@ -76,11 +111,13 @@ export const createFetch =
       const controller = new AbortController();
       doFetch(options.url, {
         method: "POST",
-        headers: { "content-type": "application/json", accept: ACCEPT },
+        headers: { "content-type": "application/json", accept: options.accept ?? ACCEPT },
         body: requestBody(params, variables),
         signal: controller.signal,
       })
-        .then((response) => readResponse(response, (payload) => sink.next(payload)))
+        .then((response) =>
+          readResponse(response, (payload) => sink.next(payload), options.onFailure),
+        )
         .then(
           () => {
             sink.complete();

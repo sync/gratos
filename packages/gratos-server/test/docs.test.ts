@@ -326,7 +326,25 @@ describe("server.md's HTTP claims", () => {
     // A query that defers needs multipart/mixed.
     const deferred = "{ count ... @defer { later } }";
     expect((await gql(server, deferred, { accept: APPLICATION_JSON })).status).toBe(406);
-    expect((await read(server, post({ query: deferred }))).type).toContain("multipart/mixed");
+    expect((await read(server, post({ query: deferred }))).type).toBe(
+      'multipart/mixed; boundary="-"; deferSpec=20220824',
+    );
+    // "The incremental format": incrementalSpec=v0.2 selects graphql 17's, quality values decide,
+    // and the 2022 format wins a tie.
+    const legacy = 'multipart/mixed; boundary="-"; deferSpec=20220824';
+    const v02 = 'multipart/mixed; boundary="-"; incrementalSpec=v0.2';
+    const formats: ReadonlyArray<readonly [string, string]> = [
+      ["multipart/mixed;incrementalSpec=v0.2", v02],
+      ["multipart/mixed;deferSpec=20220824;q=0.5, multipart/mixed;incrementalSpec=v0.2", v02],
+      ["multipart/mixed;incrementalSpec=v0.2;q=0, multipart/mixed", legacy],
+      ["multipart/mixed;incrementalSpec=v0.2, multipart/mixed;deferSpec=20220824", legacy],
+    ];
+    for (const [accept, type] of formats) {
+      expect((await read(server, post({ query: deferred }, { accept }))).type, accept).toBe(type);
+    }
+    expect(
+      (await gql(server, deferred, { accept: "multipart/mixed;incrementalSpec=v0.3" })).status,
+    ).toBe(406);
     // @defer on a mutation is a validation error, with the validation error's status.
     const deferredMutation = "mutation { ... @defer { bump } }";
     expect((await gql(server, deferredMutation)).status).toBe(400);

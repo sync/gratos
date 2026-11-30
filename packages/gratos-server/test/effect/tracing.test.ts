@@ -22,7 +22,7 @@ type Overrides = Readonly<Record<string, Readonly<Record<string, Resolver>>>>;
 
 const SDL = `
   type Query { value: String, slow: String, item: Item }
-  type Item { value: String, later: String }
+  type Item { value: String, later: String, required: String! }
   type Mutation { first: String, second: String }
   type Subscription { events: String }
 `;
@@ -735,6 +735,31 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
 });
 
 describe("effect() tracing of incremental delivery and jit", () => {
+  it.each([
+    { format: "deferSpec=20220824", accept: "multipart/mixed" },
+    { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+  ])(
+    "counts a failed deferred fragment's error once ($format; incrementalSpec=v0.2 sends it in completed[].errors)",
+    async ({ accept }) => {
+      const built = build(executors[2]?.plugins() ?? [], {
+        Item: { required: () => Effect.die(new Error("required failed")) },
+      });
+      const response = await built.server.handle(
+        post({ query: "query Failed { item { value ... @defer { required } } }" }, { accept }),
+      );
+      const text = await response.text();
+      // The failure is where its format puts it: completed[].errors, or incremental[].errors.
+      expect(text).toContain(
+        accept.includes("v0.2") ? '"completed":[{"id":"0","errors"' : '"data":null',
+      );
+      await until(() => built.ended.length === 1);
+      const [operation] = operations(built.tracer);
+      expect(operation?.attributes.get("graphql.errors")).toBe(1);
+      expect(operation?.outcome).toBe("error");
+      expect(operation?.endCalls).toBe(1);
+    },
+  );
+
   it("ends a @defer response's span once, at or after its last payload", async () => {
     const built = build(executors[2]?.plugins() ?? []);
     const response = await built.server.handle(

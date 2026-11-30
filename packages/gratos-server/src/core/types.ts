@@ -4,11 +4,14 @@ import type {
   DocumentNode,
   ExecutionArgs,
   ExecutionResult,
+  ExperimentalIncrementalExecutionResults,
   GraphQLSchema,
   LegacyExperimentalIncrementalExecutionResults,
   OperationDefinitionNode,
   ValidationRule,
 } from "graphql";
+
+import type { IncrementalFormat } from "./http.ts";
 
 /** A value or a Promise of it. */
 export type PromiseOrValue<T> = T | Promise<T>;
@@ -38,10 +41,17 @@ export interface Params {
 }
 
 /**
- * The incremental (`@defer`/`@stream`) results an executor can return, in graphql 17's legacy
- * format (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824.
+ * The incremental (`@defer`/`@stream`) results an executor can return, in the format the client
+ * negotiated (`ExecuteInput.incrementalFormat`): graphql 17's legacy one
+ * (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824, or its own
+ * (`experimentalExecuteIncrementally`: `pending`, `incremental` with `id`, `completed`), sent as
+ * multipart/mixed; incrementalSpec=v0.2. The core checks the first payload's shape against the
+ * negotiated format before it sends anything (graphql 17's initial payload always has `pending`,
+ * the 2022 one never does), and answers a 500, the result closed unsent, when they differ.
  */
-export type IncrementalResults = LegacyExperimentalIncrementalExecutionResults;
+export type IncrementalResults =
+  | LegacyExperimentalIncrementalExecutionResults
+  | ExperimentalIncrementalExecutionResults;
 
 /** What an executor produces: one result, incremental results, or a subscription's events. */
 export type ExecutorResult =
@@ -101,6 +111,17 @@ export interface ExecuteInput {
   readonly operationKey: object;
   /** The incoming Request (the same object every hook sees; the core never clones it). */
   readonly request: Request;
+  /**
+   * The incremental format the client negotiated (its Accept header): `"deferSpec=20220824"`
+   * (graphql 17's `legacyExecuteIncrementally`, the default) or `"incrementalSpec=v0.2"`
+   * (`experimentalExecuteIncrementally`). `undefined` when the client accepts no multipart/mixed
+   * type (JSON or SSE only): the operation then cannot be sent incrementally, and a result that
+   * defers anything gets a 406. An executor that returns incremental results returns them in this
+   * format (the built-in ones run the matching graphql function, and the 2022 one when it is
+   * `undefined`, so an operation whose @defer does not apply still runs); one in the other format
+   * is a 500.
+   */
+  readonly incrementalFormat: IncrementalFormat | undefined;
   /** Reports a phase to every `onPhase` hook (jit uses it when it compiles). */
   readonly phase: (name: PhaseName, start: number, end: number) => void;
   /**
@@ -216,8 +237,10 @@ export interface Plugin<Ctx = unknown> {
   /**
    * Every payload an executor produces: a single result, the initial result of an incremental
    * response, a subsequent incremental payload, or a subscription event (including the error a
-   * failing source ends with). A subsequent payload keeps its errors in `incremental[].errors`:
-   * read and rewrite errors with `payloadErrors` and `mapPayloadErrors`. Returns a replacement
+   * failing source ends with). A subsequent payload keeps its errors in `incremental[].errors`,
+   * and, in the incrementalSpec=v0.2 format, those of a failed deferred fragment or stream in
+   * `completed[].errors` (a payload may have `completed` and no `incremental`): read and rewrite
+   * errors with `payloadErrors` and `mapPayloadErrors`. Returns a replacement
    * payload, or nothing (`hasNext` stays the executor's). Synchronous. Payloads that arrive
    * after the client has left are skipped (the request is a 499), a query's single result
    * included, even from an executor that ignores the abort signal. A started mutation is the

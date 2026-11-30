@@ -2,7 +2,11 @@
 // on such a schema, the multipart/mixed wire format, masking and reporting of deferred errors,
 // aborts, the mutation rule, and which operations it claims.
 import { AbortedGraphQLExecutionError, GraphQLError, parse } from "graphql";
-import type { ExecutionArgs, LegacySubsequentIncrementalExecutionResult } from "graphql";
+import type {
+  ExecutionArgs,
+  LegacyExperimentalIncrementalExecutionResults,
+  LegacySubsequentIncrementalExecutionResult,
+} from "graphql";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -478,7 +482,7 @@ describe("errors in incremental payloads", () => {
     const closed = gate();
     let pulls = 0;
     const failing: Plugin = {
-      onExecute: (_input, args) => () => ({
+      onExecute: (_input, args) => (): LegacyExperimentalIncrementalExecutionResults => ({
         initialResult: { data: { hello: "world" }, hasNext: true },
         subsequentResults: {
           next: async () => {
@@ -798,6 +802,7 @@ const claims = (query: string, operationName?: string) => {
     document,
     operationName,
     operationKey: {},
+    incrementalFormat: "deferSpec=20220824",
     request: post({ query }),
     phase: () => undefined,
     bindOperation: () => {},
@@ -846,6 +851,7 @@ describe("which operations incremental() claims", () => {
           document,
           operationName: "S",
           operationKey: {},
+          incrementalFormat: "deferSpec=20220824",
           request: post({}),
           phase: () => undefined,
           bindOperation: () => {},

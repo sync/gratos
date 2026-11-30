@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<21dd807d12559fe2be3d269eccb47e80>>
+ * @generated SignedSource<<09800f3192daa09eaf5a034dc7b674b5>>
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,9 @@
 // @ts-nocheck
 
 import type { ReaderFragment } from 'relay-runtime';
-import type { FragmentRefs } from "relay-runtime";
+import type { FragmentRefs, Result } from "relay-runtime";
 export type page_sectionDetail$data = {
-  readonly detail: string | null | undefined;
+  readonly detail: Result<string, unknown>;
   readonly " $fragmentType": "page_sectionDetail";
 };
 export type page_sectionDetail$key = {
@@ -25,17 +25,21 @@ const node: ReaderFragment = {
   "name": "page_sectionDetail",
   "selections": [
     {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "detail",
-      "storageKey": null
+      "kind": "CatchField",
+      "field": {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "detail",
+        "storageKey": null
+      },
+      "to": "RESULT"
     }
   ],
   "type": "Section",
   "abstractKey": null
 };
 
-(node as any).hash = "84c41b6fed2a8118862cc1cfa9fa70df";
+(node as any).hash = "ed4485872d5b39a0e5d03b9e761fdee9";
 
 export default node;
