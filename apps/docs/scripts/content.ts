@@ -13,7 +13,10 @@
 //   so one block serves the light and the dark theme (app/styles/site.css sets both).
 // - A TypeScript block from a model sample (content/samples/<name>/) followed by the schema the
 //   gratos CLI generates from it (content/samples/<name>/generated/schema.graphql) is one code
-//   sample, shown side by side and indexed as a CodeSample.
+//   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
+//   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
+// - A blockquote that starts with **NOTE:**, **INFO:**, **TIP:**, **CAUTION:**, **WARNING:** or
+//   **DANGER:** is a callout.
 // - Related pages are ranked by the words their titles, descriptions and headings share.
 //
 // `--check` writes nothing, and fails when the committed index is not what this would write.
@@ -23,6 +26,7 @@ import { Schema } from "effect";
 import { Marked } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
+import type { ShikiTransformer } from "shiki";
 
 import { ContentIndex } from "../src/services/Content.ts";
 import type {
@@ -80,6 +84,18 @@ const theme = createCssVariablesTheme({
   variablePrefix: "--shiki-",
   fontStyle: true,
 });
+/**
+ * Marks a docblock tag Gratos reads (`@gqlType`, `@gqlField`…, `@killsParentOnException`) with
+ * the class doc-tag: the stylesheet gives it the highlighter, the site's signature.
+ */
+const DOC_TAG = /^@(?:gql\w+|killsParentOnException)$/;
+const markDocTags: ShikiTransformer = {
+  span(hast, _line, _col, _lineElement, token) {
+    if (DOC_TAG.test(token.content.trim())) {
+      this.addClassToHast(hast, "doc-tag");
+    }
+  },
+};
 const highlighter = await createHighlighter({
   themes: [theme],
   langs: [...new Set(Object.values(LANGUAGES))],
@@ -92,7 +108,11 @@ const highlight = (code: string, lang: string): string => {
       `no highlighting for the language ${lang}: use one of ${Object.keys(LANGUAGES).join(", ")}.`,
     );
   }
-  return highlighter.codeToHtml(code, { lang: LANGUAGES[lang], theme: "css-variables" });
+  return highlighter.codeToHtml(code, {
+    lang: LANGUAGES[lang],
+    theme: "css-variables",
+    transformers: [markDocTags],
+  });
 };
 
 const ENTITIES = new Map([
@@ -143,18 +163,79 @@ const fenceOf = (token: Tokens.Code, where: string): Fence => {
   return { lang: match[1], file: match[2], code: token.text };
 };
 
-/** A block of code, with the file it is from as its caption. */
-const codeBlock = (fence: Fence): string =>
-  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption>${escapeHtml(fence.file)}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
+/**
+ * The copy button of a block or a sample. It does nothing until the page has hydrated: the app
+ * handles its click (app/components/html.tsx), copying the code of the block, or of the sample's
+ * selected tab.
+ */
+const COPY_BUTTON = `<button type="button" class="code-copy" data-copy="">Copy</button>`;
 
-/** A code sample: the TypeScript and the schema Gratos generates from it, side by side. */
-const sampleBlock = (sample: SampleRow): string =>
-  [
+/** A block of code, with the file it is from as its caption, and a copy button. */
+const codeBlock = (fence: Fence): string =>
+  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(fence.file)}</span>${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
+
+/**
+ * A code sample: the TypeScript, then the schema Gratos generates from it, as two tabs (the WAI-ARIA
+ * tabs pattern; the app switches them, app/components/html.tsx). `n` numbers the page's samples,
+ * so each tab's id is unique on its page.
+ */
+const sampleBlock = (sample: SampleRow, n: number): string => {
+  const id = `sample-${n}`;
+  const tab = (lang: string, label: string, file: string, selected: boolean) =>
+    `<button type="button" role="tab" class="code-tab" id="${id}-${lang}" aria-controls="${id}-${lang}-panel" aria-selected="${String(selected)}" tabindex="${selected ? "0" : "-1"}" data-file="${escapeHtml(file)}">${label}</button>`;
+  const panel = (lang: string, html: string, selected: boolean) =>
+    `<div role="tabpanel" class="code-panel" id="${id}-${lang}-panel" aria-labelledby="${id}-${lang}" data-lang="${lang}"${selected ? "" : " hidden"}>${html}</div>`;
+  return [
     `<figure class="code-sample" data-sample="${escapeHtml(sample.id)}">`,
-    `<div class="code-sample-pane" data-lang="ts"><figcaption>${escapeHtml(sample.file)}</figcaption>${sample.typescriptHtml}</div>`,
-    `<div class="code-sample-pane" data-lang="graphql"><figcaption>${escapeHtml(sample.sdlFile)}</figcaption>${sample.sdlHtml}</div>`,
+    `<figcaption class="code-tabs">`,
+    `<span role="tablist" aria-label="${escapeHtml(sample.id)}: the TypeScript and the schema">`,
+    tab("ts", "TypeScript", sample.file, true),
+    tab("graphql", `GraphQL <span class="code-tab-note">generated</span>`, sample.sdlFile, false),
+    `</span>`,
+    `<span class="code-file">${escapeHtml(sample.file)}</span>`,
+    COPY_BUTTON,
+    `</figcaption>`,
+    panel("ts", sample.typescriptHtml, true),
+    panel("graphql", sample.sdlHtml, false),
     `</figure>`,
   ].join("");
+};
+
+/** The callouts a page's blockquotes start with (`> **TIP:**`), and how each is labelled. */
+const CALLOUTS = {
+  NOTE: { kind: "note", label: "Note" },
+  INFO: { kind: "note", label: "Info" },
+  TIP: { kind: "tip", label: "Tip" },
+  CAUTION: { kind: "caution", label: "Caution" },
+  WARNING: { kind: "caution", label: "Warning" },
+  DANGER: { kind: "danger", label: "Danger" },
+} as const;
+
+const isCallout = (word: string): word is keyof typeof CALLOUTS => Object.hasOwn(CALLOUTS, word);
+
+/** Each kind's icon: 20 by 20, drawn with the current colour. */
+const CALLOUT_ICONS: Record<(typeof CALLOUTS)[keyof typeof CALLOUTS]["kind"], string> = {
+  note: `<circle cx="10" cy="10" r="7.25"/><path d="M10 9v4.5M10 6.5v.01"/>`,
+  tip: `<path d="M7.5 15.5h5M8.25 18h3.5M10 2.5a5.25 5.25 0 0 0-3 9.56V13.5h6v-1.44A5.25 5.25 0 0 0 10 2.5Z"/>`,
+  caution: `<path d="M10 3 2.75 16h14.5L10 3Z"/><path d="M10 8.5v3.5M10 14v.01"/>`,
+  danger: `<path d="M7 2.75h6L17.25 7v6L13 17.25H7L2.75 13V7L7 2.75Z"/><path d="M10 6.5v4.5M10 13.5v.01"/>`,
+};
+
+/**
+ * A blockquote that starts with `**TIP:**` (or NOTE, INFO, CAUTION, WARNING, DANGER) as a
+ * callout, labelled and with its icon; any other blockquote as it is.
+ */
+const calloutOf = (body: string): string => {
+  const match = /^<p><strong>([A-Z]+):<\/strong>\s*/.exec(body);
+  const word = match?.[1];
+  if (match === null || word === undefined || !isCallout(word)) {
+    return `<blockquote>\n${body}</blockquote>\n`;
+  }
+  const { kind, label } = CALLOUTS[word];
+  const rest = `<p>${body.slice(match[0].length)}`.replace(/^<p><\/p>\n?/, "");
+  const icon = `<svg class="callout-icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${CALLOUT_ICONS[kind]}</svg>`;
+  return `<div class="callout callout-${kind}" role="note"><p class="callout-label">${icon}${label}</p>${rest}</div>\n`;
+};
 
 /** The sample a TypeScript block and the schema block after it form, if they form one. */
 const sampleOf = (ts: Fence, sdl: Fence | undefined): SampleRow | undefined => {
@@ -219,6 +300,9 @@ const renderPage = (slug: string, markdown: string): Parsed => {
         description ??= plain(token.tokens).replaceAll(/\s+/g, " ").trim();
         return `<p>${this.parser.parseInline(token.tokens)}</p>\n`;
       },
+      blockquote(token) {
+        return calloutOf(this.parser.parse(token.tokens));
+      },
     },
   });
   const tokens = marked.lexer(markdown);
@@ -240,7 +324,7 @@ const renderPage = (slug: string, markdown: string): Parsed => {
         : undefined;
       if (sample !== undefined) {
         samples.push(sample);
-        const html = sampleBlock(sample);
+        const html = sampleBlock(sample, samples.length);
         merged.push({ type: "html", raw: html, text: html, block: true, pre: false });
         index = next;
         continue;
