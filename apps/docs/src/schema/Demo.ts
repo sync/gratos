@@ -9,11 +9,11 @@ import { Pages } from "../services/Pages.ts";
 import type { PageRow, SectionRow } from "../services/Pages.ts";
 import { probed } from "../services/Probe.ts";
 import type { Probe } from "../services/Probe.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 
 /** A page of the incremental-delivery demo. @gqlType */
-export class DemoPage implements GqlNode {
+export class DemoPage implements Node {
   __typename = "DemoPage" as const;
   /**
    * @gqlField

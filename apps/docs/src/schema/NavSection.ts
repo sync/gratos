@@ -7,12 +7,12 @@ import type { PageRow, SectionRow } from "../services/Content.ts";
 import type { AppError } from "../services/errors.ts";
 import { connectionOf } from "./Connection.ts";
 import type { Connection } from "./Connection.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 import { Page } from "./Page.ts";
 
 /** A group of pages in the sidebar. @gqlType */
-export class NavSection implements GqlNode {
+export class NavSection implements Node {
   __typename = "NavSection" as const;
   /**
    * @gqlField

@@ -13,11 +13,11 @@ import { connectionOf } from "./Connection.ts";
 import type { Connection } from "./Connection.ts";
 import { Heading } from "./Heading.ts";
 import { NavSection } from "./NavSection.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 
 /** A page of the documentation. @gqlType */
-export class Page implements GqlNode {
+export class Page implements Node {
   __typename = "Page" as const;
   /**
    * @gqlField

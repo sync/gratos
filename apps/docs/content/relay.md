@@ -6,7 +6,7 @@ The guide has four parts. This page is the schema: a Node interface and connecti
 
 ## A Node interface
 
-Relay refetches any record with `node(id:)`, so every type it caches implements `Node`, whose `id` is global: unique across types, and the same for every query that reaches the record. In Gratos, `Node` is an interface marked `@gqlInterface`, a type implements it with `implements`, and `node` is a query field that decodes the id. The [Global Object Identification spec](https://relay.dev/graphql/objectidentification.htm) wants `id: ID!`, and Gratos makes every field nullable by default, so `id` is marked `@killsParentOnException`, on the interface and on every type that implements it: it is non-null, and an error in it nulls the record that holds it:
+Relay refetches any record with `node(id:)`, so every type it caches implements `Node`, whose `id` is global: unique across types, and the same for every query that reaches the record. In Gratos, `Node` is an interface marked `@gqlInterface`, a type implements it with `implements`, and `node` is a query field that decodes the id. Declared in a module, the interface can be named `Node`: it shadows the DOM's global `Node` instead of [merging](/docs/interfaces#merged-interfaces) with it. The [Global Object Identification spec](https://relay.dev/graphql/objectidentification.htm) wants `id: ID!`, and Gratos makes every field nullable by default, so `id` is marked `@killsParentOnException`, on the interface and on every type that implements it: it is non-null, and an error in it nulls the record that holds it:
 
 ```ts file=apps/docs/content/samples/node/Node.ts
 import type { ID } from "gratos";
@@ -14,9 +14,9 @@ import { Effect, Schema } from "effect";
 
 /**
  * An object with a global id.
- * @gqlInterface Node
+ * @gqlInterface
  */
-export interface GqlNode {
+export interface Node {
   /**
    * @gqlField
    * @killsParentOnException
@@ -25,7 +25,7 @@ export interface GqlNode {
 }
 
 /** @gqlType */
-export class Author implements GqlNode {
+export class Author implements Node {
   __typename = "Author" as const;
   /**
    * @gqlField
@@ -52,7 +52,7 @@ export class InvalidId extends Schema.TaggedError<InvalidId>()("InvalidId", {
 const AUTHORS = new Map([["ada", "Ada Lovelace"]]);
 
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<GqlNode, InvalidId> {
+export function node(id: ID): Effect.Effect<Node, InvalidId> {
   return Effect.gen(function* () {
     const [type, key] = Buffer.from(id, "base64url").toString("utf8").split(":");
     const name = key === undefined ? undefined : AUTHORS.get(key);
@@ -98,7 +98,7 @@ Its `node` resolver is an Effect over the content index: it reads the `Content` 
 
 ```ts file=apps/docs/src/schema/Node.ts
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<GqlNode, AppError, Content | Pages> {
+export function node(id: ID): Effect.Effect<Node, AppError, Content | Pages> {
   return Effect.gen(function* () {
     const parsed = fromGlobalId(id);
     const found = parsed === undefined ? undefined : yield* lookup(parsed.type, parsed.key);

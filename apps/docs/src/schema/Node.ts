@@ -16,9 +16,9 @@ import { Page } from "./Page.ts";
 
 /**
  * An object with a global id.
- * @gqlInterface Node
+ * @gqlInterface
  */
-export interface GqlNode {
+export interface Node {
   /**
    * The record's global id, the same for every query that reaches it. Non-null, as the Global
    * Object Identification spec requires.
@@ -46,7 +46,7 @@ export const fromGlobalId = (id: string): { type: string; key: string } | undefi
 const lookup = (
   type: string,
   key: string,
-): Effect.Effect<GqlNode | undefined, never, Content | Pages> =>
+): Effect.Effect<Node | undefined, never, Content | Pages> =>
   Effect.gen(function* () {
     const content = yield* Content;
     switch (type) {
@@ -85,7 +85,7 @@ const lookup = (
   });
 
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<GqlNode, AppError, Content | Pages> {
+export function node(id: ID): Effect.Effect<Node, AppError, Content | Pages> {
   return Effect.gen(function* () {
     const parsed = fromGlobalId(id);
     const found = parsed === undefined ? undefined : yield* lookup(parsed.type, parsed.key);

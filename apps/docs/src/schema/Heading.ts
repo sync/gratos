@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Content } from "../services/Content.ts";
 import type { HeadingRow } from "../services/Content.ts";
 import { MissingRecord } from "../services/errors.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 import { Page } from "./Page.ts";
 
@@ -13,7 +13,7 @@ import { Page } from "./Page.ts";
 export const headingKey = (slug: string, anchor: string): string => `${slug}#${anchor}`;
 
 /** An h2 or h3 of a page. @gqlType */
-export class Heading implements GqlNode {
+export class Heading implements Node {
   __typename = "Heading" as const;
   /**
    * @gqlField
