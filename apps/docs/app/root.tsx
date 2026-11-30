@@ -1,5 +1,7 @@
 // The document: a slim header, the route, and the footer, which credits Grats in one line and
 // links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content": Credit). The stylesheet is plain until D5's design.
+// While a client navigation is pending, the current page stays on screen (each clientLoader waits
+// for the next page's initial payload, app/relay/preloaded.ts) and a slim bar runs along the top.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import {
@@ -11,12 +13,26 @@ import {
   Outlet,
   Scripts,
   ScrollRestoration,
+  useNavigation,
 } from "react-router";
 import type { LinksFunction } from "react-router";
 
 import stylesheet from "./styles/site.css?url";
 
 export const links: LinksFunction = () => [{ rel: "stylesheet", href: stylesheet }];
+
+/** A slim bar along the top of the window while a navigation is pending. D5 designs it. */
+function NavigationProgress() {
+  const pending = useNavigation().state !== "idle";
+  return pending ? (
+    <div
+      className="navigation-progress"
+      role="progressbar"
+      aria-label="Loading the page"
+      data-testid="navigation-progress"
+    />
+  ) : null;
+}
 
 function Header() {
   return (
@@ -57,6 +73,7 @@ export function Layout({ children }: { readonly children: ReactNode }) {
         <Links />
       </head>
       <body>
+        <NavigationProgress />
         <Header />
         {children}
         <Footer />
