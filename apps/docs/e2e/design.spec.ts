@@ -401,7 +401,8 @@ const cardDescriptions = (page: Page) =>
   );
 
 test.describe("card descriptions read whole", () => {
-  for (const width of WIDTHS) {
+  // Just past each column breakpoint (896 and 1200 px) the cards are at their narrowest.
+  for (const width of [...WIDTHS, 897, 1201]) {
     test(`on /docs/types, and the Docblock tags card shows none, at ${width} px`, async ({
       page,
     }) => {
