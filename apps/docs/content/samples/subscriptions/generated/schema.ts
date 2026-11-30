@@ -3,9 +3,23 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLInt } from "graphql";
-import { countdown as subscriptionCountdownResolver } from "./../countdown.ts";
+import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLInt } from "graphql";
+import { ping as queryPingResolver, countdown as subscriptionCountdownResolver } from "./../countdown.ts";
 export function getSchema(): GraphQLSchema {
+    const QueryType: GraphQLObjectType = new GraphQLObjectType({
+        name: "Query",
+        fields() {
+            return {
+                ping: {
+                    name: "ping",
+                    type: GraphQLString,
+                    resolve() {
+                        return queryPingResolver();
+                    }
+                }
+            };
+        }
+    });
     const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
         name: "Subscription",
         fields() {
@@ -24,7 +38,8 @@ export function getSchema(): GraphQLSchema {
         }
     });
     return new GraphQLSchema({
+        query: QueryType,
         subscription: SubscriptionType,
-        types: [SubscriptionType]
+        types: [QueryType, SubscriptionType]
     });
 }

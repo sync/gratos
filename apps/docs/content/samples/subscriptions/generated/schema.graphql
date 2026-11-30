@@ -1,3 +1,7 @@
+type Query {
+  ping: String
+}
+
 type Subscription {
   countdown: Int
 }
