@@ -6,8 +6,9 @@ name: release
 #
 #   release  (contents: write, pull-requests: write; no id-token)
 #     changesets/action/select-mode decides what this push to main is for:
-#       version  changesets are pending: changesets/action/version opens or updates the Version
-#                Packages PR;
+#       version  changesets are pending: changesets/action/version runs `pnpm run
+#                release:version` (`changeset version`, then the docs content, which renders
+#                the changelogs) and opens or updates the Version Packages PR;
 #       publish  no changeset is pending, and the registry lacks a version (select-mode runs
 #                `changeset publish-plan` to find out): only when the repo variable
 #                GRATOS_PUBLISH is exactly "true", `pnpm run release:pack` (scripts/release.ts
@@ -97,6 +98,10 @@ jobs:
           # history.
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
+          # `changeset version`, then the docs content (docs#codegen, then docs#content), which
+          # renders both CHANGELOG.md files: without it, the PR's content.json is stale and its
+          # `ci` check (content:check) fails. Both tasks run from source, on the install above.
+          script: pnpm run release:version
       # Publishing is off until the maintainer sets the repo variable GRATOS_PUBLISH to "true",
       # after the first release, published by hand (AGENTS.md "Releasing"). The comparison is
       # made in the shell, because an expression's `==`, and contains(), ignore case: there,

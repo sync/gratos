@@ -16,6 +16,7 @@
     "release:pack": "node scripts/release.ts --pack-only",
     "release:gate": "pnpm check && pnpm --filter gratos vendor:verify",
     "release:publish": "changeset publish --from-pack-dir .pack",
+    "release:version": "changeset version && turbo run content --filter=docs",
     "release:test": "node scripts/install-test.ts .pack --peers min && node scripts/install-test.ts .pack --peers newest && node scripts/install-test.ts .pack --peers core",
     "test:e2e": "turbo run test:e2e"
   },
