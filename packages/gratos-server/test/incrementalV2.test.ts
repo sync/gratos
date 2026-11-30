@@ -159,6 +159,11 @@ describe("negotiating the incremental format", () => {
       "incrementalSpec=v0.2",
     ],
     ["Apollo Client 4's Accept", V02_ACCEPT, "incrementalSpec=v0.2"],
+    [
+      "the docs app's Accept (apps/docs/app/relay/fetchGraphQL.ts)",
+      "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json",
+      "incrementalSpec=v0.2",
+    ],
     ["deferSpec=20220824", LEGACY, "deferSpec=20220824"],
     ["a bare multipart/mixed", "multipart/mixed", "deferSpec=20220824"],
     ["multipart/*", "multipart/*", "deferSpec=20220824"],

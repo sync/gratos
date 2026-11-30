@@ -1249,7 +1249,7 @@ Each starts only after the previous one is merged.</div>
     <li><strong>Ties.</strong> At equal quality the 2022 format wins. A range that names neither format selects only the 2022 one: with that one refused, a wildcard negotiates no multipart format, as before D2 (review round 1).</li>
     <li><strong>New exports.</strong> <code>INCREMENTAL_SPEC</code> and the <code>IncrementalFormat</code> type.</li>
     <li><strong>A typing change.</strong> <code>IncrementalResults</code> now covers both formats, so TypeScript cannot type an executor's hand-built result (an object literal with <code>[Symbol.asyncIterator]() { return this; }</code>) until it is annotated with its format. Four tests now annotate theirs, and the changeset says so.</li>
-    <li><strong>The converter follows the Content-Type.</strong> The app picks its converter from the response's Content-Type, so it reads either format, whichever the server sends.</li>
+    <li><strong>The converter follows the Content-Type.</strong> The app picks its converter from the response's Content-Type, so it reads either format, whichever the server sends. Its Accept header (the fetch function's and the server loader's) offers both: <code>multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9</code>, then JSON, so a server without graphql 17's format sends the 2022 one, and <code>gratos-server</code> picks graphql 17's (review round 1: the app offered only graphql 17's, so its fallback converter could not run).</li>
   </ul>
   <p><strong>What moves on.</strong> Nothing to D3. As in D0 and D1, there was no Docker on the development machine, so <code>test:e2e</code> ran against a runtime tree built with the Dockerfile's steps.</p>
 </div>

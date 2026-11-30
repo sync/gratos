@@ -20,10 +20,12 @@ import { readParts } from "./multipart.ts";
 /**
  * What a GraphQL request to gratos-server accepts: incremental delivery in graphql 17's format
  * (gratos-server's `incrementalSpec=v0.2`, which runs a field selected both deferred and not
- * once), then JSON.
+ * once), else in the 2022 one, at a lower quality, for a server that does not send graphql 17's
+ * (the fallback converter reads it), then JSON. The fetch function and the server loader's
+ * in-process request (app/relay/preloaded.ts) both send it.
  */
 export const ACCEPT =
-  "multipart/mixed; incrementalSpec=v0.2, application/graphql-response+json, application/json";
+  "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json";
 
 /** The same, asking for the 2022 format (`deferSpec=20220824`), which the fallback converter reads. */
 export const ACCEPT_2022 =
