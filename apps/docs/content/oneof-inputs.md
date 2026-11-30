@@ -1,6 +1,6 @@
 # OneOf inputs
 
-A OneOf input type is an input type of which exactly one field must be provided, a feature [proposed to the GraphQL specification](https://github.com/graphql/graphql-spec/pull/825). It models structures similar to [unions](/docs/unions), for input types. graphql-js supports it from v16.9.0, and Gratos requires graphql 17, so no upgrade is needed.
+A OneOf input type is an input type of which exactly one field must be provided, and the value given for that field must not be null. OneOf inputs are part of the [GraphQL specification](https://spec.graphql.org/September2025/#sec-OneOf-Input-Objects) since its September 2025 edition. It models structures similar to [unions](/docs/unions), for input types. graphql-js supports it from v16.9.0, and Gratos requires graphql 17, so no upgrade is needed.
 
 To define a OneOf input, put `@gqlInput` in a docblock directly before a type alias of a union of object literal types.
 
