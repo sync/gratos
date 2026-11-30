@@ -113,12 +113,3 @@ export function page(slug: string): Effect.Effect<Page | null, never, Pages> {
     return row === undefined ? null : new Page(row);
   });
 }
-
-/** Every page, in sidebar order. @gqlQueryField */
-export function pages(): Effect.Effect<Array<Page>, never, Pages> {
-  return Effect.gen(function* () {
-    const service = yield* Pages;
-    const rows = yield* service.all;
-    return rows.map((row) => new Page(row));
-  });
-}

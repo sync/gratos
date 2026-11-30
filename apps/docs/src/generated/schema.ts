@@ -1,6 +1,6 @@
 import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLList, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLInterfaceType, GraphQLID, GraphQLNonNull, GraphQLString, defaultFieldResolver } from "graphql";
 import { node as queryNodeResolver } from "./../schema/Node.ts";
-import { page as queryPageResolver, pages as queryPagesResolver } from "./../schema/Page.ts";
+import { page as queryPageResolver } from "./../schema/Page.ts";
 import { tick as subscriptionTickResolver } from "./../schema/Tick.ts";
 async function assertNonNull<T>(value: T | Promise<T>): Promise<T> {
     const awaited = await value;
@@ -163,19 +163,6 @@ export function getSchema(): GraphQLSchema {
                     },
                     resolve(_source, args) {
                         return queryPageResolver(args.slug);
-                    }
-                },
-                pages: {
-                    description: "Every page, in sidebar order.",
-                    name: "pages",
-                    type: new GraphQLList(new GraphQLNonNull(PageType)),
-                    extensions: {
-                        gratos: {
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve() {
-                        return queryPagesResolver();
                     }
                 }
             };

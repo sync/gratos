@@ -65,8 +65,6 @@ type Query {
   node(id: ID!): Node @semanticNonNull
   """One page, by its slug; null when there is none."""
   page(slug: String!): Page
-  """Every page, in sidebar order."""
-  pages: [Page!] @semanticNonNull
 }
 
 """One section of a page."""

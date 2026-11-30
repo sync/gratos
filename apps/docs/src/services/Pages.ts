@@ -49,14 +49,12 @@ const PAGES: ReadonlyArray<PageRow> = [
 export class Pages extends Context.Service<
   Pages,
   {
-    readonly all: Effect.Effect<ReadonlyArray<PageRow>>;
     readonly bySlug: (slug: string) => Effect.Effect<PageRow | undefined>;
     readonly delays: Delays;
   }
 >()("docs/services/Pages") {
   static readonly layerWith = (delays: Delays) =>
     Layer.succeed(Pages)({
-      all: Effect.succeed(PAGES),
       bySlug: (slug) => Effect.succeed(PAGES.find((page) => page.slug === slug)),
       delays,
     });
