@@ -52,8 +52,12 @@ const productionModules = async (): Promise<Array<string>> => {
   try {
     await until(
       async () => {
-        const response = await fetch(`http://127.0.0.1:${port}/docs/relay`).catch(() => undefined);
-        const html = await response?.text();
+        // One attempt, headers and body, is bounded; a stalled one counts as a failed attempt.
+        const signal = AbortSignal.timeout(5000);
+        const response = await fetch(`http://127.0.0.1:${port}/docs/relay`, { signal }).catch(
+          () => undefined,
+        );
+        const html = await response?.text().catch(() => undefined);
         return response?.status === 200 && html?.includes("1 min read") === true ? true : undefined;
       },
       { timeoutMs: 20_000, message: "the production server never rendered a page" },

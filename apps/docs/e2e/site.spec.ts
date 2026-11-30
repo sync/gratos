@@ -328,3 +328,18 @@ test("the subscription's events render; leaving the route closes the SSE connect
   expect(latest?.end).toBe("interrupt");
   await expect(page.getByTestId("tick")).toHaveCount(0);
 });
+
+test("new subscription inputs start from no ticks, not the previous subscription's", async ({
+  page,
+}) => {
+  await page.goto("/live?count=1&everyMs=50");
+  await hydrated(page);
+  await expect(page.getByTestId("ticks-done")).toBeVisible({ timeout: 10_000 });
+  // The navigation's Live link has the default inputs (20 ticks, every 500 ms): the same route,
+  // new inputs. The previous subscription's ticks and its "Done." must not carry over.
+  await page.getByRole("link", { name: "Live" }).first().click();
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByTestId("ticks-done")).toHaveCount(0, { timeout: 2000 });
+  await expect(page.getByTestId("tick").first()).toHaveText("Tick 1");
+  await page.getByRole("link", { name: "Home" }).first().click();
+});

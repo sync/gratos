@@ -20,6 +20,11 @@ export default function Live() {
   const [search] = useSearchParams();
   const count = Number(search.get("count") ?? "20");
   const everyMs = Number(search.get("everyMs") ?? "500");
+  // Keyed by the subscription's inputs, so new inputs start from no ticks and not done.
+  return <Ticks key={`${count}:${everyMs}`} count={count} everyMs={everyMs} />;
+}
+
+function Ticks({ count, everyMs }: { readonly count: number; readonly everyMs: number }) {
   const [ticks, setTicks] = useState<ReadonlyArray<number>>([]);
   const [done, setDone] = useState(false);
   const config = useMemo(

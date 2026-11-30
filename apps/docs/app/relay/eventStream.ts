@@ -30,13 +30,18 @@ async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Sse
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  // A "\r" that ends a chunk may be the first half of a "\r\n" split across chunks: it waits
+  // for the next chunk before line endings are normalized.
+  let carriage = "";
   try {
     for (;;) {
       const chunk = await reader.read();
       if (chunk.done) {
         return;
       }
-      buffer += decoder.decode(chunk.value, { stream: true }).replaceAll("\r\n", "\n");
+      const text = carriage + decoder.decode(chunk.value, { stream: true });
+      carriage = text.endsWith("\r") ? "\r" : "";
+      buffer += text.slice(0, text.length - carriage.length).replaceAll("\r\n", "\n");
       let end = buffer.indexOf("\n\n");
       while (end !== -1) {
         const frame = buffer.slice(0, end);

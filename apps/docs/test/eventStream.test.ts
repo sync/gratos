@@ -23,6 +23,20 @@ const dropped = (text: string) =>
     },
   });
 
+/** A body that sends each of `parts` as its own chunk, then ends. */
+const chunked = (parts: ReadonlyArray<string>) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const part of parts) {
+        controller.enqueue(new TextEncoder().encode(part));
+      }
+      controller.close();
+    },
+  });
+
+/** `text` with CRLF line endings. */
+const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+
 /** A fetch that answers each call with the next of `bodies`, as an event stream. */
 const fakeFetch = (bodies: ReadonlyArray<string | ReadableStream<Uint8Array>>) => {
   const calls: Array<RequestInit | undefined> = [];
@@ -70,6 +84,19 @@ describe("the subscribe function", () => {
     ]);
     expect(fake.calls).toHaveLength(1);
     expect(new Headers(fake.calls[0]?.headers).get("accept")).toBe("text/event-stream");
+  });
+
+  it("completes when a CRLF line ending is split across chunks, as when it is not", async () => {
+    const whole = `${crlf(next(1))}${crlf(complete)}`;
+    const split = whole.lastIndexOf("\r\n") + 1;
+    for (const parts of [[whole], [whole.slice(0, split), whole.slice(split)]]) {
+      const fake = fakeFetch([chunked(parts)]);
+      const { received, state } = run(fake.fetch);
+      await until(() => (state.completed || state.error !== undefined ? true : undefined));
+      expect(state.error).toBeUndefined();
+      expect(received).toEqual([{ data: { tick: { n: 1, of: 3 } } }]);
+      expect(fake.calls).toHaveLength(1);
+    }
   });
 
   it("resubscribes after a stream that ends without event: complete", async () => {
