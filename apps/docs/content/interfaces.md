@@ -117,7 +117,7 @@ interface User implements Person {
 
 ## Merged interfaces
 
-TypeScript [merges interfaces](https://www.typescriptlang.org/docs/handbook/declaration-merging.html#merging-interfaces) when you define several interfaces with the same name in the same scope. For example, `Node` is a built-in interface that describes DOM nodes, so a `Node` interface of your own, declared in a file with no `import` or `export` (a script, whose declarations are global), is merged with the built-in one. In a module, your `Node` shadows the built-in one instead, and needs no rename: this site's own `Node` interface is declared that way.
+TypeScript [merges interfaces](https://www.typescriptlang.org/docs/handbook/declaration-merging.html#merging-interfaces) when you define several interfaces with the same name in the same scope. For example, `Node` is a built-in interface that describes DOM nodes, so a top-level `Node` interface of your own is merged with the built-in one when TypeScript treats its file as a global script (typically a file with no `import` or `export`, depending on your `module` settings). In a module, your `Node` shadows the built-in one instead, and needs no rename: this site's own `Node` interface is declared that way.
 
 To avoid ambiguity, Gratos reports an error when a GraphQL interface is defined with a merged TypeScript interface. To avoid the error, define an interface with a unique name, and [rename](/docs/renaming) it to the name you want in your schema:
 

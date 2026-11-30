@@ -139,9 +139,10 @@ describe("Grats' pages", () => {
     expect(listed).toEqual(upstreamPages);
     // JSON.parse keeps the last of two equal keys, so a page listed twice in one list is counted
     // in the file itself.
-    const twice = upstreamPages.filter(
-      (path) => manifestText.split(`${JSON.stringify(path)}:`).length - 1 !== 1,
-    );
+    const twice = upstreamPages.filter((path) => {
+      const key = new RegExp(`${RegExp.escape(JSON.stringify(path))}\\s*:`, "g");
+      return [...manifestText.matchAll(key)].length !== 1;
+    });
     expect(twice).toEqual([]);
   });
 
