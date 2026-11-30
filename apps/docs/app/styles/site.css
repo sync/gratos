@@ -79,6 +79,7 @@
   --hero-marker: var(--marker);
   --header-background: rgb(250 251 253 / 88%);
   --shadow: 0 1px 2px rgb(20 26 46 / 6%), 0 8px 24px rgb(20 26 46 / 8%);
+  --scroll-shadow: rgb(20 26 46 / 18%);
 
   --shiki-foreground: #141a2e;
   --shiki-background: var(--panel);
@@ -117,6 +118,7 @@
     --hero-marker: rgb(246 218 75 / 38%);
     --header-background: rgb(13 17 32 / 85%);
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
+    --scroll-shadow: rgb(0 0 0 / 50%);
 
     --shiki-foreground: #e5e8f3;
     --shiki-token-constant: #f1b65c;
@@ -152,6 +154,7 @@
   --hero-marker: rgb(246 218 75 / 38%);
   --header-background: rgb(13 17 32 / 85%);
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
+  --scroll-shadow: rgb(0 0 0 / 50%);
 
   --shiki-foreground: #e5e8f3;
   --shiki-token-constant: #f1b65c;
@@ -613,6 +616,12 @@ kbd {
   scrollbar-width: thin;
 }
 
+/* A gutter left of the column, inside its scroller, for the changelog link's bar. */
+.docs-sidebar {
+  margin-left: -0.625rem;
+  padding-left: 0.625rem;
+}
+
 .docs-main {
   width: 100%;
   min-width: 0;
@@ -691,10 +700,12 @@ kbd {
   text-decoration: none;
 }
 
+/* A link outside a group (the changelog) reads as a group's title: its text on the titles' edge,
+   its bar and its background in the gutter to their left, so it is marked as every other link is,
+   and moves nothing when it is. */
 .sidebar-section:not(.sidebar-group) .sidebar-link {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: 0;
+  margin-left: -0.625rem;
+  padding-left: calc(0.625rem - 2px);
   color: var(--ink);
   font-family: var(--font-display);
   font-weight: 650;
@@ -713,7 +724,7 @@ kbd {
 }
 
 .sidebar-section:not(.sidebar-group) .sidebar-link.active {
-  padding-left: 0.5rem;
+  color: var(--cobalt);
 }
 
 /* "On this page". */
@@ -917,14 +928,16 @@ kbd {
   color: var(--faint);
 }
 
+/* A chip with no border, so dense prose stays calm; a chip that wraps keeps both its ends. */
 .prose :not(pre) > code {
-  padding: 0.1em 0.3em;
-  border: 1px solid color-mix(in srgb, var(--rule) 70%, transparent);
+  padding: 0.1em 0.2em;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--panel-strong) 55%, transparent);
+  background: var(--panel-strong);
   font-size: 0.85em;
   font-weight: 500;
   overflow-wrap: break-word;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .prose a code {
@@ -976,7 +989,6 @@ kbd {
    scrolls with the content (local) and hides the shadow under it (scroll) once that edge is
    reached. */
 pre.shiki {
-  --scroll-shadow: color-mix(in srgb, var(--ink) 22%, transparent);
   margin: 0;
   padding: 1rem 1.125rem;
   overflow-x: auto;
@@ -1201,9 +1213,10 @@ pre.shiki code {
   text-align: right;
 }
 
-/* With no previous page, the next one takes the row. */
+/* With no previous page, the next one takes the row, and reads from the left. */
 .pager-next:only-child {
   grid-column: 1 / -1;
+  text-align: left;
 }
 
 .pager-label {
@@ -1359,6 +1372,22 @@ pre.shiki code {
 
 .changelog-entry .prose ul ul {
   list-style-type: circle;
+}
+
+/* An entry's pull request and commit, after what it changed. */
+.changelog-entry .prose .changelog-meta {
+  margin: 0.375rem 0 0;
+  color: var(--faint);
+  font-size: var(--step--1);
+}
+
+.changelog-meta a {
+  color: inherit;
+}
+
+.changelog-entry .prose .changelog-meta code {
+  padding: 0;
+  background: none;
 }
 
 .changelog-entry .prose h3 {
@@ -1757,9 +1786,31 @@ pre.shiki code {
     height: 2.5rem;
   }
 
+  /* 40 px to touch, a 32 px circle to see (as Copy does): the transparent border is the hit
+     area's margin, and the control's own padding goes, so it is no taller than before. */
+  .theme-control {
+    padding: 0;
+  }
+
   .theme-option {
-    width: 2.25rem;
+    width: 2.5rem;
     height: 2.5rem;
+    border: 0.25rem solid transparent;
+    background-clip: padding-box;
+  }
+
+  .theme-option:has(input:focus-visible) {
+    outline-offset: -0.125rem;
+  }
+
+  .page-action,
+  .toc-inline .toc a {
+    min-height: 2.5rem;
+  }
+
+  .toc-inline .toc a {
+    display: flex;
+    align-items: center;
   }
 
   .drawer-site a,
@@ -1827,6 +1878,16 @@ pre.shiki code {
     margin-top: 1.5rem;
   }
 
+  /* The arrow points down, centred between the cards, with "gratos" on its left. */
+  .derivation-arrow {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .derivation-arrow span {
+    justify-self: end;
+  }
+
   .derivation-arrow svg {
     transform: rotate(90deg);
   }
@@ -1861,13 +1922,33 @@ pre.shiki code {
     font-size: var(--step--1);
   }
 
+  /* 32 / 24 / 19 px: the title, then h2, then h3. */
   .prose h2 {
     font-size: var(--step-4);
   }
 
-  /* The hero gets to the generated schema sooner: tighter gaps, and the sample whole, unscrolled. */
+  .prose h3 {
+    font-size: 1.1875rem;
+  }
+
+  /* The hero gets to the generated schema sooner: tighter gaps, a shorter lede (its first
+     sentence), and the sample whole, unscrolled. */
   .hero {
     padding-top: 1.25rem;
+    padding-bottom: 0;
+  }
+
+  .hero-lede-more {
+    display: none;
+  }
+
+  .parts {
+    padding-top: 3.5rem;
+  }
+
+  .home-heading {
+    font-size: var(--step-5);
+    line-height: 1.15;
   }
 
   .hero-lede {
@@ -1893,8 +1974,14 @@ pre.shiki code {
     min-height: 2.25rem;
   }
 
+  /* The arrow points down, 24 px long, centred in a 40 px row: 8 px clear of each card. */
   .derivation-arrow {
-    height: 2rem;
+    height: 2.5rem;
+  }
+
+  .derivation-arrow svg {
+    width: 1.5rem;
+    height: auto;
   }
 
   .derivation-code pre.shiki {
@@ -1914,18 +2001,38 @@ pre.shiki code {
 
   .pager-next {
     grid-column: 1;
+    text-align: left;
   }
 
   .site-proof {
     padding: 1.5rem;
   }
 
-  .code-tabs .code-file {
-    display: none;
+  /* The tabs and Copy on the caption's row, and the shown tab's file on a compact row under them,
+     on the code's surface: the selected tab still joins the code. The caption's rule is drawn
+     under the tabs' row only. */
+  .code-tabs {
+    flex-wrap: wrap;
+    row-gap: 0;
+    border-bottom: 0;
+    background: linear-gradient(
+      var(--panel-strong) calc(2.75rem - 1px),
+      var(--rule) calc(2.75rem - 1px) 2.75rem,
+      var(--panel) 2.75rem
+    );
   }
 
   .code-tabs [role="tablist"] {
     flex: 1;
+    min-height: 2.75rem;
+  }
+
+  .code-tabs .code-file {
+    order: 1;
+    flex: 1 0 100%;
+    padding: 0.25rem 0.5rem 0 0.625rem;
+    line-height: 1.25rem;
+    text-align: left;
   }
 
   .site-version {

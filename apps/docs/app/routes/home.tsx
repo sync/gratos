@@ -185,8 +185,12 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
             <p className="hero-lede">
               Gratos builds a GraphQL schema from the TypeScript you already write: mark classes,
               types and functions with docblock tags, and the <code>gratos</code> CLI writes the
-              schema. Resolvers may return an <code>Effect</code>, and <code>gratos-server</code>{" "}
-              serves it with <code>@defer</code>, <code>@stream</code> and subscriptions.
+              schema.
+              <span className="hero-lede-more">
+                {" "}
+                Resolvers may return an <code>Effect</code>, and <code>gratos-server</code> serves
+                it with <code>@defer</code>, <code>@stream</code> and subscriptions.
+              </span>
             </p>
             <div className="hero-actions">
               <Link to="/docs/getting-started" className="button button-primary">

@@ -4,9 +4,9 @@
 // - axe reports no serious or critical violation on the home page, a docs page with samples and
 //   callouts (Docblock tags › Types), the changelog and /license, in light and dark, at 1440 and
 //   390 px;
-// - the keyboard works: the theme control, a sample's tabs, the copy buttons, the sidebar's
-//   collapsible groups, "On this page" (the column and the row), the mobile drawer (open, focus
-//   trap, Escape, close on navigation) and the skip link;
+// - the keyboard works: the theme control, a sample's tabs (and, on a phone, the file each shows),
+//   the copy buttons, the sidebar's collapsible groups, "On this page" (the column and the row),
+//   the mobile drawer (open, focus trap, Escape, close on navigation) and the skip link;
 // - no flash: with dark stored, no frame before or after the first paint is light, and the
 //   hydration warns about nothing.
 import AxeBuilder from "@axe-core/playwright";
@@ -192,6 +192,38 @@ test("a sample's tabs work from the keyboard", async ({ page }) => {
   // A click selects too.
   await graphql.click();
   await expect(graphql).toHaveAttribute("aria-selected", "true");
+});
+
+test("on a phone, a sample shows its shown tab's file on a row under the tabs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/docs/types");
+  await hydrated(page);
+  const sample = page.locator(".code-sample").first();
+  const typescript = sample.getByRole("tab", { name: "TypeScript" });
+  const graphql = sample.getByRole("tab", { name: "Generated SDL", exact: true });
+  const file = sample.locator(".code-file");
+  const copy = sample.getByRole("button", { name: "Copy" });
+  await expect(file).toBeVisible();
+  await expect(file).toHaveText("MyClass.ts");
+
+  // The tabs and Copy share the first row, 44 px tall; the file's row is under it, compact.
+  const [tab, button, name] = await Promise.all(
+    [typescript, copy, file].map(async (locator) => locator.boundingBox()),
+  );
+  expect(tab?.height).toBeGreaterThanOrEqual(44);
+  expect(button?.height).toBeGreaterThanOrEqual(44);
+  expect(Math.abs((tab?.y ?? 0) - (button?.y ?? 1))).toBeLessThanOrEqual(1);
+  expect(name?.y).toBeGreaterThanOrEqual((tab?.y ?? 0) + (tab?.height ?? 0) - 1);
+  expect(name?.height).toBeLessThanOrEqual(28);
+
+  // It follows the tab.
+  await graphql.click();
+  await expect(file).toBeVisible();
+  await expect(file).toHaveText("generated/schema.graphql");
+  await typescript.click();
+  await expect(file).toHaveText("MyClass.ts");
 });
 
 test("copy buttons copy the code shown, and the page's markdown, from the keyboard", async ({
@@ -387,7 +419,12 @@ test.describe("the mobile drawer", () => {
     // in it navigates, and the drawer closes.
     await menu.click();
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByRole("link", { name: "Getting started", exact: true })).toBeVisible();
+    // A group's first page with the group's own title is its "Overview", and the current one.
+    const overview = drawer.getByRole("link", { name: "Overview", exact: true });
+    await expect(overview).toBeVisible();
+    await expect(overview).toHaveAttribute("href", "/docs/getting-started");
+    await expect(overview).toHaveClass(/active/);
+    await expect(drawer.getByRole("link", { name: "Getting started", exact: true })).toHaveCount(0);
     await expect(drawer.getByRole("link", { name: "Types", exact: true })).toBeHidden();
     await drawer
       .locator("summary")
