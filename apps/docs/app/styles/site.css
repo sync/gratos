@@ -951,6 +951,12 @@ kbd {
   list-style: none;
 }
 
+/* display: grid would override [hidden]: the listbox with no options is not shown, nor in the
+   accessibility tree. */
+.search-options[hidden] {
+  display: none;
+}
+
 /* A row: a glyph in a fixed left gutter (a page, "#" for a section, a clock for a recent
    search), then its text: the title, the breadcrumb beneath it, then the snippet. */
 .search-option {

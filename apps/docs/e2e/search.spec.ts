@@ -20,7 +20,8 @@ const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")
 
 const palette = (page: Page) => page.getByRole("dialog", { name: "Search the documentation" });
 const field = (page: Page) => page.getByRole("combobox", { name: "Search the documentation" });
-const listbox = (page: Page) => palette(page).getByRole("listbox");
+/** The listbox, hidden or not: its data-query and data-stage are there while it has no options. */
+const listbox = (page: Page) => palette(page).getByRole("listbox", { includeHidden: true });
 
 /** Waits until the palette shows `stage` of the search for `query`. */
 const showsStage = async (page: Page, query: string, stage: string) => {
@@ -477,6 +478,9 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await expect(count).toHaveCount(0);
   await expect(keys).toHaveCount(0);
   await expect(palette(page).getByText(/^No page matches/)).toHaveCount(0);
+  // The empty listbox is hidden: not displayed, and not in the accessibility tree.
+  await expect(listbox(page)).toHaveCSS("display", "none");
+  await expect(palette(page).getByRole("listbox")).toHaveCount(0);
   // Once it completes: no match, and 0 results.
   await gate.release(page);
   await showsStage(page, query, "RANKED");
@@ -485,10 +489,13 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await expect(palette(page).getByRole("status")).toHaveText(`0 results for ${query}`);
   await expect(searching).toHaveCount(0);
   await expect(keys).toHaveCount(0);
-  // With options, the key hints.
+  await expect(listbox(page)).toHaveCSS("display", "none");
+  // With options, the key hints, and the listbox.
   await field(page).fill("relay");
   await showsStage(page, "relay", "RANKED");
   await expect(keys).toBeVisible();
+  await expect(listbox(page)).toHaveCSS("display", "grid");
+  await expect(palette(page).getByRole("listbox")).toBeVisible();
 });
 
 test("a failed search says so in the palette, not only to a screen reader", async ({ page }) => {
