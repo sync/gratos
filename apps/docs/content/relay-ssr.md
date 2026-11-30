@@ -139,7 +139,7 @@ export const hydrate = <T extends OperationType>(
 };
 ```
 
-`usePreloaded` clears the cache once the page has hydrated. It takes over a query its `clientLoader` loaded (`claim`): until then, an aborted navigation releases the query, and so do 10 seconds without a claim, since React Router may replace a loader's result before its route commits, without aborting its signal. A route that renders after its query was released (behind a slow route chunk, say) loads it again rather than reading it disposed.
+`usePreloaded` clears the cache once the page has hydrated. It takes over a query its `clientLoader` loaded (`claim`): until then, an aborted navigation releases the query, and so do 10 seconds without a claim, since React Router may replace a loader's result before its route commits, without aborting its signal. A route that renders after its query was released (behind a slow route chunk, say) loads it again, through the same tracked load, rather than reading it disposed.
 
 ```ts file=apps/docs/app/relay/preloaded.ts
 /**
@@ -155,9 +155,29 @@ export const queryFor = <T extends OperationType>(
   if ("preloaded" in data) {
     return hydrate<T>(environment, query, data.preloaded);
   }
-  return data.ref.isDisposed
-    ? loadQuery<T>(environment, query, data.ref.variables, { fetchPolicy: "network-only" })
-    : data.ref;
+  if (!data.ref.isDisposed) {
+    return data.ref;
+  }
+  // The same tracked load a clientLoader makes (start), so the reload counts toward the operation's
+  // clean completion like any other.
+  const { variables } = data.ref;
+  const id = identifierOf(query, variables);
+  const shared = inFlightIn(environment).get(id) ?? start<T>(environment, id, query, variables);
+  shared.owners += 1;
+  let released = false;
+  return {
+    ...shared.ref,
+    variables,
+    dispose: () => {
+      if (!released) {
+        released = true;
+        shared.leave();
+      }
+    },
+    get isDisposed() {
+      return released;
+    },
+  };
 };
 
 /** The route's query: loaded from its server loader's payloads, or the clientLoader's. */

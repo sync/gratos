@@ -361,9 +361,29 @@ export const queryFor = <T extends OperationType>(
   if ("preloaded" in data) {
     return hydrate<T>(environment, query, data.preloaded);
   }
-  return data.ref.isDisposed
-    ? loadQuery<T>(environment, query, data.ref.variables, { fetchPolicy: "network-only" })
-    : data.ref;
+  if (!data.ref.isDisposed) {
+    return data.ref;
+  }
+  // The same tracked load a clientLoader makes (start), so the reload counts toward the operation's
+  // clean completion like any other.
+  const { variables } = data.ref;
+  const id = identifierOf(query, variables);
+  const shared = inFlightIn(environment).get(id) ?? start<T>(environment, id, query, variables);
+  shared.owners += 1;
+  let released = false;
+  return {
+    ...shared.ref,
+    variables,
+    dispose: () => {
+      if (!released) {
+        released = true;
+        shared.leave();
+      }
+    },
+    get isDisposed() {
+      return released;
+    },
+  };
 };
 
 /** The route's query: loaded from its server loader's payloads, or the clientLoader's. */

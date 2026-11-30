@@ -8,7 +8,7 @@
 // not taken it in time.
 import { Predicate } from "effect";
 import type { PreloadedQuery } from "react-relay";
-import { createOperationDescriptor, getRequest } from "relay-runtime";
+import { commitLocalUpdate, createOperationDescriptor, getRequest } from "relay-runtime";
 import type {
   Environment,
   GraphQLSingularResponse,
@@ -469,12 +469,46 @@ describe("a query released before its route rendered", () => {
     await completion(loaded.ref);
     // The route's chunk took longer than UNCLAIMED_RELEASE_MS: the query was released.
     loaded.ref.dispose();
-    const before = requests.count;
     const ref = queryFor<HomeQuery>(environment, homeQuery, loaded);
     expect(ref).not.toBe(loaded.ref);
     expect(ref.isDisposed).toBe(false);
-    expect(requests.count).toBe(before + 1);
+    // It completed cleanly and its data is still in the store: served from it, with no request.
+    expect(ref.source).toBeUndefined();
+    expect(requests.count).toBe(1);
     ref.dispose();
+  });
+
+  it("is reloaded through the tracked load, so a failed reload is not served from the store", async () => {
+    let failNow = false;
+    const { environment, requests } = environmentOver((input, init) =>
+      failNow ? failing(input, init) : fetch(input, init),
+    );
+    const loaded = await loadInitial<HomeQuery>(
+      environment,
+      homeQuery,
+      {},
+      new AbortController().signal,
+    );
+    await completion(loaded.ref);
+    loaded.ref.dispose();
+    // Its data is gone from the store (as if collected), so the reload goes to the network, and
+    // answers with errors: the operation must not count as cleanly completed.
+    commitLocalUpdate(environment, (store) => {
+      store.invalidateStore();
+    });
+    failNow = true;
+    const reloaded = queryFor<HomeQuery>(environment, homeQuery, loaded);
+    await completion(reloaded);
+    reloaded.dispose();
+    const before = requests.count;
+    const again = await loadInitial<HomeQuery>(
+      environment,
+      homeQuery,
+      {},
+      new AbortController().signal,
+    );
+    expect(requests.count).toBe(before + 1);
+    again.ref.dispose();
   });
 
   it("is the clientLoader's own query while it is held", async () => {
