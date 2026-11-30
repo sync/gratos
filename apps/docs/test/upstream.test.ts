@@ -30,13 +30,17 @@ const appDir = join(import.meta.dirname, "..");
 const contentDir = join(appDir, "content");
 const upstreamDir = join(appDir, "..", "..", "packages", "gratos", "llm-docs");
 
-/** Each upstream page: the slug of the site page that adapts it, or the reason it is dropped. */
+/**
+ * Each upstream page: the slug of the site page that adapts it, or the reason it is dropped. The
+ * lists are arrays of entries, not objects, so a page listed twice survives JSON parsing.
+ */
 const Manifest = Schema.Struct({
-  adapted: Schema.Record(Schema.String, Schema.String),
-  dropped: Schema.Record(Schema.String, Schema.String),
+  adapted: Schema.Array(Schema.Struct({ upstream: Schema.String, page: Schema.String })),
+  dropped: Schema.Array(Schema.Struct({ upstream: Schema.String, reason: Schema.String })),
 });
-const manifestText = readFileSync(join(contentDir, "upstream.json"), "utf8");
-const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(manifestText);
+const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
+  readFileSync(join(contentDir, "upstream.json"), "utf8"),
+);
 
 const Nav = Schema.Struct({
   sections: Schema.Array(
@@ -55,7 +59,7 @@ const upstreamPages = readdirSync(upstreamDir, { recursive: true, encoding: "utf
   .toSorted(byName);
 
 /** The site's pages that adapt an upstream page, each once. */
-const adaptedSlugs = [...new Set(Object.values(manifest.adapted))];
+const adaptedSlugs = [...new Set(manifest.adapted.map((entry) => entry.page))];
 
 const read = (slug: string): string => readFileSync(join(contentDir, `${slug}.md`), "utf8");
 
@@ -133,21 +137,15 @@ const linesMatching = (text: string, pattern: RegExp): Array<string> =>
 
 describe("Grats' pages", () => {
   it("are each adapted or dropped, once", () => {
-    const listed = [...Object.keys(manifest.adapted), ...Object.keys(manifest.dropped)].toSorted(
-      byName,
-    );
+    const listed = [...manifest.adapted, ...manifest.dropped]
+      .map((entry) => entry.upstream)
+      .toSorted(byName);
+    // A page listed twice, in one list or in both, makes `listed` longer than `upstreamPages`.
     expect(listed).toEqual(upstreamPages);
-    // JSON.parse keeps the last of two equal keys, so a page listed twice in one list is counted
-    // in the file itself.
-    const twice = upstreamPages.filter((path) => {
-      const key = new RegExp(`${RegExp.escape(JSON.stringify(path))}\\s*:`, "g");
-      return [...manifestText.matchAll(key)].length !== 1;
-    });
-    expect(twice).toEqual([]);
   });
 
   it("are dropped with a reason", () => {
-    for (const reason of Object.values(manifest.dropped)) {
+    for (const { reason } of manifest.dropped) {
       expect(reason.trim()).not.toBe("");
     }
   });
