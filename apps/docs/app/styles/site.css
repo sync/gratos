@@ -1111,6 +1111,13 @@ kbd {
 
 /* The search page (/search): the heading and the form read as one unit, and the results are a
    ruled list, each one link, with a cobalt rule on hover and focus. */
+/* A query echoed back can be one long word: it wraps anywhere rather than overflow the column. */
+.search-page h1,
+.search-empty strong,
+.search-count {
+  overflow-wrap: anywhere;
+}
+
 .search-page .page-header {
   margin-bottom: 1rem;
   padding-bottom: 0;
