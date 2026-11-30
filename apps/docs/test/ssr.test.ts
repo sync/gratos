@@ -57,8 +57,8 @@ const sentFor = async (query: ConcreteRequest, variables: Variables) => {
 const sorted = (payloads: ReadonlyArray<GraphQLSingularResponse>) =>
   payloads.map((payload) => JSON.stringify(payload)).toSorted();
 
-/** The changelog's entries, newest first, as the content index holds them. */
-const entries = readIndex().changelog;
+/** The changelog's first page (its first PAGE_SIZE entries, newest first), as the content index holds them. */
+const entries = readIndex().changelog.slice(0, PAGE_SIZE);
 
 describe("a document request", () => {
   it("renders a docs page with its deferred fragment", async () => {
@@ -72,7 +72,8 @@ describe("a document request", () => {
   it("renders the changelog with every streamed entry", async () => {
     const html = await documentOf("/changelog");
     expect(html).toContain('<h1 data-testid="title">Changelog</h1>');
-    // Every entry, the first from the initial payload and the rest streamed, all in the HTML.
+    // Every entry of the first page, the first from the initial payload and the rest streamed, all
+    // in the HTML.
     expect(entries.length).toBeGreaterThan(1);
     expect([...html.matchAll(/data-testid="changelog-entry"/g)]).toHaveLength(entries.length);
     expect(html).not.toContain("-pending");
