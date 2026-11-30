@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 
 import type { Failure } from "../app/relay/convert.ts";
 import { ACCEPT, createFetch } from "../app/relay/fetchGraphQL.ts";
-import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
+import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
 
-const { params } = getRequest(pageQuery);
+const { params } = getRequest(demoQuery);
 
 /** One part of a multipart/mixed body (boundary "-"), with its delimiter before it. */
 const part = (json: unknown) =>
@@ -50,9 +50,9 @@ const run = (doFetch: typeof fetch, onFailure?: (failure: Failure) => void) =>
     });
   });
 
-const first = { data: { page: { title: "Relay" } }, hasNext: true };
+const first = { data: { demoPage: { title: "Relay" } }, hasNext: true };
 const last = {
-  incremental: [{ data: { readingTime: "1 min read" }, path: ["page"], label: "time" }],
+  incremental: [{ data: { readingTime: "1 min read" }, path: ["demoPage"], label: "time" }],
   hasNext: false,
 };
 
@@ -61,14 +61,14 @@ describe("the fetch function", () => {
     const doFetch = multipart(
       [
         part({
-          data: { page: { sections: [] } },
-          pending: [{ id: "0", path: ["page", "sections"], label: "s" }],
+          data: { demoPage: { sections: [] } },
+          pending: [{ id: "0", path: ["demoPage", "sections"], label: "s" }],
           hasNext: true,
         }),
         part({ incremental: [{ id: "0", items: [{ heading: "Node" }] }], hasNext: true }),
         part({
           completed: [
-            { id: "0", errors: [{ message: "source failed", path: ["page", "sections"] }] },
+            { id: "0", errors: [{ message: "source failed", path: ["demoPage", "sections"] }] },
           ],
           hasNext: false,
         }),
@@ -83,14 +83,14 @@ describe("the fetch function", () => {
     expect(new Headers(doFetch.requests[0]?.headers).get("accept")).toBe(ACCEPT);
     expect(result.error).toBeUndefined();
     expect(result.payloads).toEqual([
-      { data: { page: { sections: [] } } },
-      { data: { heading: "Node" }, label: "s", path: ["page", "sections", 0] },
+      { data: { demoPage: { sections: [] } } },
+      { data: { heading: "Node" }, label: "s", path: ["demoPage", "sections", 0] },
     ]);
     expect(failures).toEqual([
       {
         label: "s",
-        path: ["page", "sections"],
-        errors: [{ message: "source failed", path: ["page", "sections"] }],
+        path: ["demoPage", "sections"],
+        errors: [{ message: "source failed", path: ["demoPage", "sections"] }],
       },
     ]);
   });
@@ -109,8 +109,8 @@ describe("the fetch function", () => {
     expect(result.error).toBeUndefined();
     // Converted from the 2022 format: the deferred fragment's payload has its own label and path.
     expect(result.payloads).toEqual([
-      { data: { page: { title: "Relay" } } },
-      { data: { readingTime: "1 min read" }, label: "time", path: ["page"] },
+      { data: { demoPage: { title: "Relay" } } },
+      { data: { readingTime: "1 min read" }, label: "time", path: ["demoPage"] },
     ]);
   });
 
@@ -124,7 +124,7 @@ describe("the fetch function", () => {
     // The body closes cleanly, or ends after the next delimiter: the first part was read.
     for (const body of [`${part(first)}\r\n-----\r\n`, `${part(first)}\r\n---\r\n`]) {
       const result = await run(multipart(body));
-      expect(result.payloads).toEqual([{ data: { page: { title: "Relay" } } }]);
+      expect(result.payloads).toEqual([{ data: { demoPage: { title: "Relay" } } }]);
       expect(result.error?.message).toMatch(/ended before its last part/);
     }
     // The body ends inside the first part: no part was read.

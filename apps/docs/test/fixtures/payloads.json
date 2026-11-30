@@ -2,7 +2,7 @@
   "deferred": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "title": "Relay"
         }
       },
@@ -15,7 +15,7 @@
           "data": {
             "readingTime": "1 min read"
           },
-          "path": ["page"],
+          "path": ["demoPage"],
           "label": "time"
         }
       ]
@@ -24,7 +24,7 @@
   "streamed": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "sections": []
         }
       },
@@ -40,7 +40,7 @@
               "text": "Every record has a global id, refetched through node(id:)."
             }
           ],
-          "path": ["page", "sections", 0],
+          "path": ["demoPage", "sections", 0],
           "label": "sections"
         }
       ]
@@ -55,7 +55,7 @@
               "text": "Slow fields arrive after the first payload."
             }
           ],
-          "path": ["page", "sections", 1],
+          "path": ["demoPage", "sections", 1],
           "label": "sections"
         }
       ]
@@ -64,7 +64,7 @@
   "nested": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "sections": [
             {
               "heading": "Install"
@@ -83,7 +83,7 @@
               "heading": "Annotate"
             }
           ],
-          "path": ["page", "sections", 1],
+          "path": ["demoPage", "sections", 1],
           "label": "sections"
         }
       ]
@@ -97,7 +97,7 @@
               "heading": "Serve"
             }
           ],
-          "path": ["page", "sections", 2],
+          "path": ["demoPage", "sections", 2],
           "label": "sections"
         }
       ]
@@ -107,9 +107,9 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/getting-started#section-1"
+            "detail": "/demo/getting-started#section-1"
           },
-          "path": ["page", "sections", 0],
+          "path": ["demoPage", "sections", 0],
           "label": "detail"
         }
       ]
@@ -119,9 +119,9 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/getting-started#section-2"
+            "detail": "/demo/getting-started#section-2"
           },
-          "path": ["page", "sections", 1],
+          "path": ["demoPage", "sections", 1],
           "label": "detail"
         }
       ]
@@ -131,9 +131,9 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/getting-started#section-3"
+            "detail": "/demo/getting-started#section-3"
           },
-          "path": ["page", "sections", 2],
+          "path": ["demoPage", "sections", 2],
           "label": "detail"
         }
       ]
@@ -142,7 +142,7 @@
   "failing": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "title": "Relay"
         }
       },
@@ -182,7 +182,7 @@
   "deferredError": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "title": "Relay"
         }
       },
@@ -195,7 +195,7 @@
           "data": {
             "readingTime": null
           },
-          "path": ["page"],
+          "path": ["demoPage"],
           "errors": [
             {
               "message": "Unexpected error.",
@@ -205,7 +205,7 @@
                   "column": 35
                 }
               ],
-              "path": ["page", "readingTime"]
+              "path": ["demoPage", "readingTime"]
             }
           ],
           "label": "time"
@@ -216,7 +216,7 @@
   "streamedError": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "sections": []
         }
       },
@@ -232,7 +232,7 @@
               "text": "Every record has a global id, refetched through node(id:)."
             }
           ],
-          "path": ["page", "sections", 0],
+          "path": ["demoPage", "sections", 0],
           "label": "sections"
         }
       ]
@@ -247,7 +247,7 @@
               "text": null
             }
           ],
-          "path": ["page", "sections", 1],
+          "path": ["demoPage", "sections", 1],
           "errors": [
             {
               "message": "Unexpected error.",
@@ -257,7 +257,7 @@
                   "column": 70
                 }
               ],
-              "path": ["page", "sections", 1, "text"]
+              "path": ["demoPage", "sections", 1, "text"]
             }
           ],
           "label": "sections"
@@ -268,8 +268,8 @@
   "failedFragment": [
     {
       "data": {
-        "page": {
-          "id": "UGFnZTpyZWxheQ",
+        "demoPage": {
+          "id": "RGVtb1BhZ2U6cmVsYXk",
           "title": "Relay",
           "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
           "sections": []
@@ -282,7 +282,7 @@
       "incremental": [
         {
           "data": null,
-          "path": ["page"],
+          "path": ["demoPage"],
           "errors": [
             {
               "message": "Unexpected error.",
@@ -292,10 +292,10 @@
                   "column": 3
                 }
               ],
-              "path": ["page", "readingTime"]
+              "path": ["demoPage", "readingTime"]
             }
           ],
-          "label": "pageQuery$defer$page_readingTime"
+          "label": "demoQuery$defer$demo_readingTime"
         }
       ]
     },
@@ -309,8 +309,8 @@
               "text": "Every record has a global id, refetched through node(id:)."
             }
           ],
-          "path": ["page", "sections", 0],
-          "label": "pageQuery$stream$sections"
+          "path": ["demoPage", "sections", 0],
+          "label": "demoQuery$stream$sections"
         }
       ]
     },
@@ -319,10 +319,10 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/relay#section-1"
+            "detail": "/demo/relay#section-1"
           },
-          "path": ["page", "sections", 0],
-          "label": "pageQuery$defer$page_sectionDetail"
+          "path": ["demoPage", "sections", 0],
+          "label": "demoQuery$defer$demo_sectionDetail"
         }
       ]
     },
@@ -336,8 +336,8 @@
               "text": "Slow fields arrive after the first payload."
             }
           ],
-          "path": ["page", "sections", 1],
-          "label": "pageQuery$stream$sections"
+          "path": ["demoPage", "sections", 1],
+          "label": "demoQuery$stream$sections"
         }
       ]
     },
@@ -346,10 +346,10 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/relay#section-2"
+            "detail": "/demo/relay#section-2"
           },
-          "path": ["page", "sections", 1],
-          "label": "pageQuery$defer$page_sectionDetail"
+          "path": ["demoPage", "sections", 1],
+          "label": "demoQuery$defer$demo_sectionDetail"
         }
       ]
     }
@@ -357,8 +357,8 @@
   "failedDetail": [
     {
       "data": {
-        "page": {
-          "id": "UGFnZTpyZWxheQ",
+        "demoPage": {
+          "id": "RGVtb1BhZ2U6cmVsYXk",
           "title": "Relay",
           "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
           "sections": []
@@ -376,12 +376,12 @@
               "text": "Every record has a global id, refetched through node(id:)."
             }
           ],
-          "path": ["page", "sections", 0],
-          "label": "pageQuery$stream$sections"
+          "path": ["demoPage", "sections", 0],
+          "label": "demoQuery$stream$sections"
         },
         {
           "data": null,
-          "path": ["page", "sections", 0],
+          "path": ["demoPage", "sections", 0],
           "errors": [
             {
               "message": "Unexpected error.",
@@ -391,10 +391,10 @@
                   "column": 3
                 }
               ],
-              "path": ["page", "sections", 0, "detail"]
+              "path": ["demoPage", "sections", 0, "detail"]
             }
           ],
-          "label": "pageQuery$defer$page_sectionDetail"
+          "label": "demoQuery$defer$demo_sectionDetail"
         }
       ]
     },
@@ -405,8 +405,8 @@
           "data": {
             "readingTime": "1 min read"
           },
-          "path": ["page"],
-          "label": "pageQuery$defer$page_readingTime"
+          "path": ["demoPage"],
+          "label": "demoQuery$defer$demo_readingTime"
         }
       ]
     },
@@ -420,8 +420,8 @@
               "text": "Slow fields arrive after the first payload."
             }
           ],
-          "path": ["page", "sections", 1],
-          "label": "pageQuery$stream$sections"
+          "path": ["demoPage", "sections", 1],
+          "label": "demoQuery$stream$sections"
         }
       ]
     },
@@ -430,10 +430,10 @@
       "incremental": [
         {
           "data": {
-            "detail": "/docs/relay#section-2"
+            "detail": "/demo/relay#section-2"
           },
-          "path": ["page", "sections", 1],
-          "label": "pageQuery$defer$page_sectionDetail"
+          "path": ["demoPage", "sections", 1],
+          "label": "demoQuery$defer$demo_sectionDetail"
         }
       ]
     }
@@ -448,9 +448,9 @@
       "incremental": [
         {
           "data": {
-            "page": {
+            "demoPage": {
               "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
-              "id": "UGFnZTpyZWxheQ"
+              "id": "RGVtb1BhZ2U6cmVsYXk"
             }
           },
           "path": [],
@@ -463,7 +463,7 @@
       "incremental": [
         {
           "data": {
-            "page": null
+            "demoPage": null
           },
           "path": [],
           "errors": [
@@ -475,7 +475,7 @@
                   "column": 5
                 }
               ],
-              "path": ["page", "readingTime"]
+              "path": ["demoPage", "readingTime"]
             }
           ],
           "label": "siblingsQuery$defer$siblings_readingTime"
@@ -515,9 +515,9 @@
       "incremental": [
         {
           "data": {
-            "page": {
+            "demoPage": {
               "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
-              "id": "UGFnZTpyZWxheQ"
+              "id": "RGVtb1BhZ2U6cmVsYXk"
             }
           },
           "path": [],
@@ -529,9 +529,9 @@
   "nullItem": [
     {
       "data": {
-        "page": {
+        "demoPage": {
           "sections": [],
-          "id": "UGFnZTpnZXR0aW5nLXN0YXJ0ZWQ"
+          "id": "RGVtb1BhZ2U6Z2V0dGluZy1zdGFydGVk"
         }
       },
       "hasNext": true
@@ -547,7 +547,7 @@
             },
             null
           ],
-          "path": ["page", "sections", 0],
+          "path": ["demoPage", "sections", 0],
           "errors": [
             {
               "message": "Unexpected error.",
@@ -557,7 +557,7 @@
                   "column": 7
                 }
               ],
-              "path": ["page", "sections", 1, "heading"]
+              "path": ["demoPage", "sections", 1, "heading"]
             }
           ],
           "label": "nullItemQuery$stream$sections"
@@ -574,7 +574,7 @@
               "text": "Wrap the schema with effectSchema and serve it."
             }
           ],
-          "path": ["page", "sections", 2],
+          "path": ["demoPage", "sections", 2],
           "label": "nullItemQuery$stream$sections"
         }
       ]

@@ -14,7 +14,7 @@ export const siblingsQuery = graphql`
 
 export const siblingsReadingTime = graphql`
   fragment siblings_readingTime on Query {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       readingTime @catch(to: RESULT)
     }
   }
@@ -22,7 +22,7 @@ export const siblingsReadingTime = graphql`
 
 export const siblingsBody = graphql`
   fragment siblings_body on Query {
-    page(slug: "relay") {
+    demoPage(slug: "relay") {
       body
     }
   }

@@ -1,0 +1,8 @@
+{
+  "sections": [
+    { "title": "Getting started", "pages": ["getting-started", "differences"] },
+    { "title": "Effect", "pages": ["effect", "effect-layer"] },
+    { "title": "Server", "pages": ["server", "server-http", "server-plugins"] },
+    { "title": "Relay", "pages": ["relay", "relay-converter", "relay-ssr", "relay-persisted"] }
+  ]
+}

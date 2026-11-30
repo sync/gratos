@@ -3,15 +3,21 @@
 import { Predicate } from "effect";
 import { UNSAFE_decodeViaTurboStream } from "react-router";
 
-/** What the page route's loader returned into a document: each payload as JSON text. */
+/** What a route's loader returned into a document: each payload as JSON text. */
 export interface PreloadedInHtml {
   readonly key: string;
   readonly variables: string;
   readonly payloads: Array<string>;
 }
 
-/** The payloads the page route's loader (routes/page) serialized into `html`. */
-export const preloadedOf = async (html: string): Promise<PreloadedInHtml> => {
+/**
+ * The payloads the loader of `route` (routes/demo by default, the incremental-delivery demo)
+ * serialized into `html`.
+ */
+export const preloadedOf = async (
+  html: string,
+  route = "routes/demo",
+): Promise<PreloadedInHtml> => {
   const chunks = [...html.matchAll(/streamController\.enqueue\(("(?:[^"\\]|\\.)*")\)/g)].map(
     (match): string => {
       const literal: unknown = JSON.parse(match[1] ?? '""');
@@ -31,9 +37,7 @@ export const preloadedOf = async (html: string): Promise<PreloadedInHtml> => {
   await decoded.done;
   const { value } = decoded;
   const loaderData = Predicate.hasProperty(value, "loaderData") ? value.loaderData : undefined;
-  const page = Predicate.hasProperty(loaderData, "routes/page")
-    ? loaderData["routes/page"]
-    : undefined;
+  const page = Predicate.hasProperty(loaderData, route) ? loaderData[route] : undefined;
   const preloaded = Predicate.hasProperty(page, "preloaded") ? page.preloaded : undefined;
   if (
     !Predicate.hasProperty(preloaded, "key") ||
@@ -42,7 +46,7 @@ export const preloadedOf = async (html: string): Promise<PreloadedInHtml> => {
     !Predicate.hasProperty(preloaded, "payloads") ||
     !Array.isArray(preloaded.payloads)
   ) {
-    throw new Error("The document holds no preloaded query from routes/page.");
+    throw new Error(`The document holds no preloaded query from ${route}.`);
   }
   return {
     key: preloaded.key,

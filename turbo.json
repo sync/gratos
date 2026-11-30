@@ -34,6 +34,15 @@
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
+    "content": {
+      "dependsOn": ["codegen"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": ["src/generated/content.json"]
+    },
+    "content:check": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
     "build": {
       "dependsOn": ["^transit"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"],
@@ -65,7 +74,8 @@
         "typecheck",
         "test",
         "codegen:check",
-        "relay:check"
+        "relay:check",
+        "content:check"
       ]
     },
     "dev": {

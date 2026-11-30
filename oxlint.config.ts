@@ -7,6 +7,8 @@ export default defineConfig({
   ignorePatterns: [
     ...cloudflare.ignorePatterns,
     "**/src/generated/**",
+    // The docs' model samples' generated schemas (gratos writes them: apps/docs/scripts/samples.ts).
+    "apps/docs/content/samples/*/generated/**",
     "packages/gratos/llm-docs/**",
     "packages/gratos/src/upstream/**",
     "packages/gratos/test/fixtures/**",

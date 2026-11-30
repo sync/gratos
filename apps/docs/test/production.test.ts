@@ -58,7 +58,10 @@ const productionModules = async (): Promise<Array<string>> => {
           () => undefined,
         );
         const html = await response?.text().catch(() => undefined);
-        return response?.status === 200 && html?.includes("1 min read") === true ? true : undefined;
+        // The Relay guide, with its deferred resolver panel rendered.
+        return response?.status === 200 && html?.includes('data-testid="resolver"') === true
+          ? true
+          : undefined;
       },
       { timeoutMs: 20_000, message: "the production server never rendered a page" },
     );
@@ -95,6 +98,10 @@ describe("a production start", () => {
     );
     expect(urls.filter((url) => url.endsWith("/gratos/src/dev.ts"))).toEqual([]);
     expect(urls.filter((url) => /\/node_modules\/vite\//.test(url))).toEqual([]);
+    // The content index is built at build time: no markdown parser or highlighter at runtime.
+    expect(
+      urls.filter((url) => /\/node_modules\/(?:marked|shiki|@shikijs\/[^/]+)\//.test(url)),
+    ).toEqual([]);
   });
 
   it("builds a server that bundles none of them", () => {

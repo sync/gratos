@@ -8,6 +8,7 @@
     ".claude/**",
     "docs/plan.html",
     "**/src/generated/**",
+    "apps/docs/content/samples/*/generated/**",
     "packages/gratos/llm-docs/**",
     "packages/gratos/src/upstream/**",
     "packages/gratos/test/fixtures/**",

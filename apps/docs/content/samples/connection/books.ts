@@ -1,0 +1,52 @@
+import type { Int } from "gratos";
+import { Effect } from "effect";
+
+/** @gqlType */
+export type Connection<T> = {
+  /** @gqlField */
+  readonly edges: ReadonlyArray<Edge<T>>;
+  /** @gqlField */
+  readonly pageInfo: PageInfo;
+};
+
+/** @gqlType */
+export type Edge<T> = {
+  /** @gqlField */
+  readonly node: T;
+  /** @gqlField */
+  readonly cursor: string;
+};
+
+/** @gqlType */
+export type PageInfo = {
+  /** @gqlField */
+  readonly endCursor: string | null;
+  /** @gqlField */
+  readonly hasNextPage: boolean;
+};
+
+/** @gqlType */
+export type Book = {
+  /** @gqlField */
+  readonly title: string;
+};
+
+const BOOKS: ReadonlyArray<Book> = [{ title: "Dune" }, { title: "Emma" }, { title: "Ulysses" }];
+
+/** Every book, `first` at a time. @gqlQueryField */
+export function books(first: Int, after?: string | null): Effect.Effect<Connection<Book>> {
+  return Effect.sync(() => {
+    const start = after === null || after === undefined ? 0 : Number(after) + 1;
+    const edges = BOOKS.slice(start, start + first).map((node, index) => ({
+      node,
+      cursor: String(start + index),
+    }));
+    return {
+      edges,
+      pageInfo: {
+        endCursor: edges.at(-1)?.cursor ?? null,
+        hasNextPage: start + first < BOOKS.length,
+      },
+    };
+  });
+}

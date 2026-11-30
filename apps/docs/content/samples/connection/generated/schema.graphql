@@ -1,0 +1,23 @@
+type Book {
+  title: String
+}
+
+type BookConnection {
+  edges: [BookEdge!]
+  pageInfo: PageInfo
+}
+
+type BookEdge {
+  cursor: String
+  node: Book
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean
+}
+
+type Query {
+  """Every book, `first` at a time."""
+  books(after: String, first: Int!): BookConnection
+}

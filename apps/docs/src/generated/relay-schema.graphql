@@ -40,8 +40,48 @@ interface Node {
   id: ID @semanticNonNull
 }
 
-"""A documentation page."""
-type Page implements Node {
+"""One release of one package."""
+type ChangelogEntry implements Node {
+  """Its notes, as HTML."""
+  html: String @semanticNonNull
+  id: ID @semanticNonNull
+  """The package: gratos or gratos-server."""
+  package: String @semanticNonNull
+  version: String @semanticNonNull
+}
+
+"""A page of a list, in the shape of Relay's connection spec."""
+type ChangelogEntryConnection {
+  edges: [ChangelogEntryEdge!] @semanticNonNull
+  pageInfo: PageInfo @semanticNonNull
+}
+
+"""One item of a connection, and where it is."""
+type ChangelogEntryEdge {
+  """Pass it as `after` to get the items after this one."""
+  cursor: String @semanticNonNull
+  node: ChangelogEntry @semanticNonNull
+}
+
+"""TypeScript, and the GraphQL schema Gratos generates from it."""
+type CodeSample implements Node {
+  """The TypeScript file, from the repository's root."""
+  file: String @semanticNonNull
+  id: ID @semanticNonNull
+  """The GraphQL schema the gratos CLI generates."""
+  sdl: String @semanticNonNull
+  """The generated schema's file, from the repository's root."""
+  sdlFile: String @semanticNonNull
+  """The GraphQL schema, highlighted."""
+  sdlHtml: String @semanticNonNull
+  """The TypeScript source."""
+  typescript: String @semanticNonNull
+  """The TypeScript source, highlighted."""
+  typescriptHtml: String @semanticNonNull
+}
+
+"""A page of the incremental-delivery demo."""
+type DemoPage implements Node {
   """Its text."""
   body: String @semanticNonNull
   id: ID @semanticNonNull
@@ -54,21 +94,14 @@ type Page implements Node {
   The page's sections, in order. Each one's text takes a step longer than the one before, so
   a query that streams the list sees each item arrive on its own.
   """
-  sections: [Section!] @semanticNonNull
-  """Its URL segment, under /docs/."""
+  sections: [DemoSection!] @semanticNonNull
+  """Its URL segment, under /demo/."""
   slug: String @semanticNonNull
   title: String @semanticNonNull
 }
 
-type Query {
-  """Any record, by its global id."""
-  node(id: ID!): Node @semanticNonNull
-  """One page, by its slug; null when there is none."""
-  page(slug: String!): Page
-}
-
-"""One section of a page."""
-type Section {
+"""One section of a demo page."""
+type DemoSection {
   """
   Where the section lives. Slow on purpose, to defer inside a streamed list: (index + 1)
   detail steps.
@@ -77,6 +110,92 @@ type Section {
   heading: String @semanticNonNull
   """The section's text, (index + 1) steps after the list."""
   text: String @semanticNonNull
+}
+
+"""An h2 or h3 of a page."""
+type Heading implements Node {
+  """The id of its element: the page's URL plus `#anchor` links to it."""
+  anchor: String @semanticNonNull
+  """2 for an h2, 3 for an h3."""
+  depth: Int @semanticNonNull
+  id: ID @semanticNonNull
+  """The page it is on."""
+  page: Page @semanticNonNull
+  """Its text."""
+  text: String @semanticNonNull
+}
+
+"""A group of pages in the sidebar."""
+type NavSection implements Node {
+  id: ID @semanticNonNull
+  """Its pages, in order."""
+  pages(after: String, first: Int): PageConnection @semanticNonNull
+  slug: String @semanticNonNull
+  title: String @semanticNonNull
+}
+
+"""A page of the documentation."""
+type Page implements Node {
+  """Its first paragraph, as text."""
+  description: String @semanticNonNull
+  """Its h2 and h3 headings, in order: the page's "On this page"."""
+  headings: [Heading!] @semanticNonNull
+  """Its body as HTML, every code block highlighted (its h1 is the title)."""
+  html: String @semanticNonNull
+  id: ID @semanticNonNull
+  """The page after it in the sidebar; null for the last."""
+  next: Page
+  """The page before it in the sidebar; null for the first."""
+  previous: Page
+  """The other pages, most related first."""
+  related(after: String, first: Int): PageConnection @semanticNonNull
+  """
+  The resolver that serves this page (Query.page, in this file), and its schema.
+  """
+  resolver: CodeSample @semanticNonNull
+  """The code samples it shows, in order."""
+  samples: [CodeSample!] @semanticNonNull
+  """The sidebar section it belongs to."""
+  section: NavSection @semanticNonNull
+  """Its URL segment, under /docs/."""
+  slug: String @semanticNonNull
+  title: String @semanticNonNull
+}
+
+"""A page of a list, in the shape of Relay's connection spec."""
+type PageConnection {
+  edges: [PageEdge!] @semanticNonNull
+  pageInfo: PageInfo @semanticNonNull
+}
+
+"""One item of a connection, and where it is."""
+type PageEdge {
+  """Pass it as `after` to get the items after this one."""
+  cursor: String @semanticNonNull
+  node: Page @semanticNonNull
+}
+
+"""Where a connection's page sits in its list."""
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean @semanticNonNull
+  hasPreviousPage: Boolean @semanticNonNull
+  startCursor: String
+}
+
+type Query {
+  """Every release of both packages, newest first."""
+  changelog(after: String, first: Int): ChangelogEntryConnection @semanticNonNull
+  """One demo page, by its slug; null when there is none."""
+  demoPage(slug: String!): DemoPage
+  """The sidebar's sections, in order."""
+  navigation: [NavSection!] @semanticNonNull
+  """Any record, by its global id."""
+  node(id: ID!): Node @semanticNonNull
+  """One page, by its slug; null when there is none."""
+  page(slug: String!): Page
+  """Every page, in sidebar order."""
+  pages(after: String, first: Int): PageConnection @semanticNonNull
 }
 
 type Subscription {

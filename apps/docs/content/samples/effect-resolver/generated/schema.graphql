@@ -1,0 +1,9 @@
+type Order {
+  id: ID
+  total: Float
+}
+
+type Query {
+  """One order, by its id."""
+  order(id: ID!): Order
+}

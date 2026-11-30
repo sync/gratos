@@ -13,6 +13,7 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { makeServer } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
+import { Content } from "../services/Content.ts";
 import { Pages } from "../services/Pages.ts";
 import { Probe } from "../services/Probe.ts";
 import { documentRoute } from "./documents.ts";
@@ -41,7 +42,7 @@ export interface HostOptions {
  * else one that keeps nothing. A test builds its own (shorter delays, its own Probe).
  */
 export const defaultServices = (options: { readonly probe: boolean }): Layer.Layer<Services> =>
-  Layer.mergeAll(Pages.layer, options.probe ? Probe.layer : Probe.noop);
+  Layer.mergeAll(Content.layer, Pages.layer, options.probe ? Probe.layer : Probe.noop);
 
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
 export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>

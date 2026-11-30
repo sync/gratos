@@ -15,6 +15,8 @@ import { getSchema } from "../../src/generated/schema.ts";
 import type { Services } from "../../src/graphql.ts";
 import { routesLayer } from "../../src/host/app.ts";
 import { asServerBuild } from "../../src/host/documents.ts";
+import { Content } from "../../src/services/Content.ts";
+import type { ContentIndex } from "../../src/services/Content.ts";
 import { Pages } from "../../src/services/Pages.ts";
 import type { Delays } from "../../src/services/Pages.ts";
 import { Probe } from "../../src/services/Probe.ts";
@@ -35,6 +37,8 @@ export interface Served {
 
 export interface ServeOptions {
   readonly delays?: Delays | undefined;
+  /** The content index to serve. Default: the committed one (src/generated/content.json). */
+  readonly content?: ContentIndex | undefined;
   readonly tracing?: Layer.Layer<never> | undefined;
   /** The services to run on, instead of the test's (TEST_DELAYS and a recording Probe). */
   readonly services?: Layer.Layer<Services> | undefined;
@@ -58,7 +62,11 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   const services = await Effect.runPromise(
     Layer.buildWithScope(
       options.services ??
-        Layer.mergeAll(Pages.layerWith(options.delays ?? TEST_DELAYS), Probe.layer),
+        Layer.mergeAll(
+          options.content === undefined ? Content.layer : Content.layerFrom(options.content),
+          Pages.layerWith(options.delays ?? TEST_DELAYS),
+          Probe.layer,
+        ),
       scope,
     ),
   );

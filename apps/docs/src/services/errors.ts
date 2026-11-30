@@ -7,7 +7,19 @@ export class InvalidId extends Schema.TaggedError<InvalidId>()("InvalidId", {
   id: Schema.String,
 }) {}
 
-export type AppError = InvalidId;
+/** A connection's `after` that is not one of its cursors, or a negative `first`. */
+export class InvalidPage extends Schema.TaggedError<InvalidPage>()("InvalidPage", {
+  reason: Schema.String,
+}) {}
+
+/** The content index refers to a record it does not hold (a bug in scripts/content.ts). */
+export class MissingRecord extends Schema.TaggedError<MissingRecord>()("MissingRecord", {
+  what: Schema.String,
+}) {}
+
+export type AppError = InvalidId | InvalidPage | MissingRecord;
 
 /** Tells an AppError from anything else a resolver fails with (effectSchema's `isFailure`). */
-export const isAppError: (error: unknown) => error is AppError = Schema.is(InvalidId);
+export const isAppError: (error: unknown) => error is AppError = Schema.is(
+  Schema.Union([InvalidId, InvalidPage, MissingRecord]),
+);

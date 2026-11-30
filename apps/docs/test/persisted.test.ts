@@ -22,11 +22,16 @@ import { createSubscribe } from "../app/relay/eventStream.ts";
 import { createFetch } from "../app/relay/fetchGraphQL.ts";
 import { preload } from "../app/relay/preloaded.ts";
 import liveTickSubscription from "../src/generated/relay/liveTickSubscription.graphql.ts";
+import changelogEntriesPaginationQuery from "../src/generated/relay/changelogEntriesPaginationQuery.graphql.ts";
+import changelogQuery from "../src/generated/relay/changelogQuery.graphql.ts";
+import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
+import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import { getSchema } from "../src/generated/schema.ts";
 import { makeServer } from "../src/graphql.ts";
 import type { Services } from "../src/graphql.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
+import { Content } from "../src/services/Content.ts";
 import { Pages } from "../src/services/Pages.ts";
 import { Probe } from "../src/services/Probe.ts";
 import { serve, TEST_DELAYS } from "./support/serve.ts";
@@ -40,13 +45,20 @@ interface Operation {
   readonly variables: Readonly<Record<string, string | number>>;
 }
 
-const PAGE: Operation = { params: getRequest(pageQuery).params, variables: { slug: "relay" } };
+const PAGE: Operation = { params: getRequest(demoQuery).params, variables: { slug: "relay" } };
 const TICK: Operation = {
   params: getRequest(liveTickSubscription).params,
   variables: { count: 2, everyMs: 50 },
 };
 /** Every operation of the app: a new one must be added here, or the first test fails. */
-const OPERATIONS: ReadonlyArray<Operation> = [PAGE, TICK];
+const OPERATIONS: ReadonlyArray<Operation> = [
+  PAGE,
+  TICK,
+  { params: getRequest(homeQuery).params, variables: {} },
+  { params: getRequest(pageQuery).params, variables: { slug: "relay" } },
+  { params: getRequest(changelogQuery).params, variables: { first: 10 } },
+  { params: getRequest(changelogEntriesPaginationQuery).params, variables: { first: 1 } },
+];
 
 /** An operation's persisted id (every artifact has one: the first test checks it). */
 const idOf = ({ params }: Operation): string => params.id ?? "";
@@ -134,7 +146,7 @@ const recordingFetch = (contentType: string) => {
       new Response(
         contentType === "text/event-stream"
           ? "event: complete\ndata:\n\n"
-          : JSON.stringify({ data: { page: null } }),
+          : JSON.stringify({ data: { demoPage: null } }),
         { status: 200, headers: { "content-type": contentType } },
       ),
     );
@@ -153,14 +165,14 @@ describe("the app sends no query text", () => {
     const { bodies, doFetch } = recordingFetch("application/json");
     await drain(
       createFetch({ url: "/graphql", fetch: doFetch })(
-        getRequest(pageQuery).params,
+        getRequest(demoQuery).params,
         PAGE.variables,
       ),
     );
     expect(bodies).toEqual([
       {
         documentId: idOf(PAGE),
-        operationName: "pageQuery",
+        operationName: "demoQuery",
         variables: PAGE.variables,
       },
     ]);
@@ -190,19 +202,19 @@ describe("the app sends no query text", () => {
       execute: async (request, read) => {
         bodies.push(await request.json());
         return read(
-          new Response(JSON.stringify({ data: { page: null } }), {
+          new Response(JSON.stringify({ data: { demoPage: null } }), {
             headers: { "content-type": "application/json" },
           }),
         );
       },
     });
-    await preload(context, new Request("http://docs.test/docs/relay"), pageQuery, {
+    await preload(context, new Request("http://docs.test/demo/relay"), demoQuery, {
       slug: "relay",
     });
     expect(bodies).toEqual([
       {
         documentId: idOf(PAGE),
-        operationName: "pageQuery",
+        operationName: "demoQuery",
         variables: { slug: "relay" },
       },
     ]);
@@ -213,7 +225,7 @@ describe("the app sends no query text", () => {
     const unpersisted: RequestParameters = {
       cacheID: "unpersisted",
       id: null,
-      text: 'query unpersisted { page(slug: "relay") { title } }',
+      text: 'query unpersisted { demoPage(slug: "relay") { title } }',
       name: "unpersisted",
       operationKind: "query",
       metadata: {},
@@ -252,7 +264,9 @@ describe("the map is rebuilt from scratch on every compile", () => {
       const after: Readonly<Record<string, string>> = JSON.parse(
         readFileSync(join(copy, "src/generated/persisted-documents.json"), "utf8"),
       );
-      expect(Object.keys(after)).toEqual([pageId]);
+      expect(Object.keys(after).toSorted()).toEqual(
+        OPERATIONS.flatMap((operation) => (operation === TICK ? [] : [idOf(operation)])).toSorted(),
+      );
       expect(after[pageId]).toBe(before[pageId]);
       // The read-only check agrees with the new artifacts.
       execFileSync(process.execPath, ["scripts/persisted-documents.ts", "--check"], {
@@ -261,7 +275,9 @@ describe("the map is rebuilt from scratch on every compile", () => {
 
       // A server on the rebuilt map: the old id is refused, the unchanged one resolves.
       const services: Context.Context<Services> = Effect.runSync(
-        Effect.scoped(Layer.build(Layer.mergeAll(Pages.layerWith(TEST_DELAYS), Probe.noop))),
+        Effect.scoped(
+          Layer.build(Layer.mergeAll(Content.layer, Pages.layerWith(TEST_DELAYS), Probe.noop)),
+        ),
       );
       const server = makeServer(getSchema(), services, { documents: after });
       const removed = await server.handle(

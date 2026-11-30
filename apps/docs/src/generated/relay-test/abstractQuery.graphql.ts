@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<d580a03225b73b922680fc5c104eff76>>
+ * @generated SignedSource<<69203b655cc4f7e2e5e7a1d1022be489>>
  * @lightSyntaxTransform
  */
 
@@ -74,7 +74,7 @@ return {
               {
                 "kind": "Literal",
                 "name": "id",
-                "value": "UGFnZTpyZWxheQ"
+                "value": "RGVtb1BhZ2U6cmVsYXk"
               }
             ],
             "concreteType": null,
@@ -100,12 +100,12 @@ return {
                     "storageKey": null
                   }
                 ],
-                "type": "Page",
+                "type": "DemoPage",
                 "abstractKey": null
               },
               (v0/*:: as any*/)
             ],
-            "storageKey": "node(id:\"UGFnZTpyZWxheQ\")"
+            "storageKey": "node(id:\"RGVtb1BhZ2U6cmVsYXk\")"
           }
         ]
       },
@@ -123,9 +123,9 @@ return {
                 "value": "relay"
               }
             ],
-            "concreteType": "Page",
+            "concreteType": "DemoPage",
             "kind": "LinkedField",
-            "name": "page",
+            "name": "demoPage",
             "plural": false,
             "selections": [
               {
@@ -137,19 +137,19 @@ return {
               },
               (v0/*:: as any*/)
             ],
-            "storageKey": "page(slug:\"relay\")"
+            "storageKey": "demoPage(slug:\"relay\")"
           }
         ]
       }
     ]
   },
   "params": {
-    "cacheID": "036bde25f64327e5387a62d8d84daa19",
+    "cacheID": "f8184c2c8176e4bdd7e47148b933169d",
     "id": null,
     "metadata": {},
     "name": "abstractQuery",
     "operationKind": "query",
-    "text": "query abstractQuery {\n  ...abstract_readingTime @defer(label: \"abstractQuery$defer$abstract_readingTime\")\n  ...abstract_body @defer(label: \"abstractQuery$defer$abstract_body\")\n}\n\nfragment abstract_body on Query {\n  page(slug: \"relay\") {\n    body\n    id\n  }\n}\n\nfragment abstract_readingTime on Query {\n  node(id: \"UGFnZTpyZWxheQ\") {\n    __typename\n    ... on Page {\n      readingTime\n    }\n    id\n  }\n}\n"
+    "text": "query abstractQuery {\n  ...abstract_readingTime @defer(label: \"abstractQuery$defer$abstract_readingTime\")\n  ...abstract_body @defer(label: \"abstractQuery$defer$abstract_body\")\n}\n\nfragment abstract_body on Query {\n  demoPage(slug: \"relay\") {\n    body\n    id\n  }\n}\n\nfragment abstract_readingTime on Query {\n  node(id: \"RGVtb1BhZ2U6cmVsYXk\") {\n    __typename\n    ... on DemoPage {\n      readingTime\n    }\n    id\n  }\n}\n"
   }
 };
 })();

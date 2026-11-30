@@ -19,7 +19,7 @@ describe("the host's probe", () => {
   it("records nothing when DOCS_PROBE is off", async () => {
     const served = await serve({ services: defaultServices({ probe: false }) });
     opened.push(served);
-    const response = await fetch(`${served.origin}/docs/relay`);
+    const response = await fetch(`${served.origin}/demo/relay`);
     expect(response.status).toBe(200);
     // The page rendered with its deferred fragment and its streamed sections, all probed.
     expect(await response.text()).toContain("1 min read");
@@ -29,9 +29,9 @@ describe("the host's probe", () => {
   it("records each probed resolver's end when DOCS_PROBE=1", async () => {
     const served = await serve({ services: defaultServices({ probe: true }) });
     opened.push(served);
-    const response = await fetch(`${served.origin}/docs/relay`);
+    const response = await fetch(`${served.origin}/demo/relay`);
     expect(response.status).toBe(200);
     await response.text();
-    expect(served.probe.ends()).toContainEqual({ field: "Page.readingTime", end: "success" });
+    expect(served.probe.ends()).toContainEqual({ field: "DemoPage.readingTime", end: "success" });
   });
 });

@@ -1,5 +1,5 @@
-// The site's pages. D0 has two, hard-coded; D3 replaces them with the content index built from
-// apps/docs/content/. The delays make the slow fields slow enough to see @defer and @stream at
+// The incremental-delivery demo's pages (src/schema/Demo.ts, D0's), two, hard-coded. The
+// documentation's own pages are the content index (src/services/Content.ts). The delays make the slow fields slow enough to see @defer and @stream at
 // work; a test builds the layer with shorter ones.
 import { Context, Effect, Layer } from "effect";
 

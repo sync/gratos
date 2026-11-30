@@ -19,16 +19,20 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { isAppError } from "./services/errors.ts";
 import type { AppError } from "./services/errors.ts";
+import type { Content } from "./services/Content.ts";
 import type { Pages } from "./services/Pages.ts";
 import type { Probe } from "./services/Probe.ts";
 
 /** The services resolvers may use: the fork context of every resolver provides them. */
-export type Services = Pages | Probe;
+export type Services = Content | Pages | Probe;
 
 /** One error union, mapped with Match: a new tag fails this type check until it is mapped. */
 export const failure = Match.type<AppError>().pipe(
   Match.tagsExhaustive({
     InvalidId: (error) => gqlError(`No record has the id ${error.id}`, 404, { code: "NOT_FOUND" }),
+    InvalidPage: (error) => gqlError(error.reason, 400, { code: "BAD_USER_INPUT" }),
+    MissingRecord: (error) =>
+      gqlError(`The content index has no ${error.what}`, 500, { code: "INTERNAL" }),
   }),
 );
 

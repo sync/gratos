@@ -84,3 +84,12 @@ export const usePreloaded = <T extends OperationType>(
   }, [environment, data, ref]);
   return ref;
 };
+
+/**
+ * Whether the preloaded query found its root `field`: false when the initial payload's data
+ * holds null there (a page with no such slug), so the loader can answer a 404.
+ */
+export const found = <T extends OperationType>(preloaded: Preloaded<T>, field: string): boolean => {
+  const data = preloaded.preloaded.payloads[0]?.data;
+  return typeof data === "object" && data !== null && field in data && data[field] !== null;
+};
