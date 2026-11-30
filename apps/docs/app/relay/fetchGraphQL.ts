@@ -88,7 +88,7 @@ export const readResponse = async (
 export interface FetchOptions {
   readonly url: string;
   readonly cache?: QueryResponseCache | undefined;
-  readonly fetch?: typeof fetch;
+  readonly fetch?: typeof fetch | undefined;
   /** The Accept header. Default: ACCEPT (graphql 17's format). */
   readonly accept?: string | undefined;
   /**

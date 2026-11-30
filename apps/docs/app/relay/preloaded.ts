@@ -5,9 +5,10 @@
 // same payloads and the browser fetches nothing; once hydrated, the entry is removed. On client
 // navigation, the route's clientLoader calls loadQuery over /graphql instead, and waits for the
 // initial payload (loadInitial): the current page stays on screen until the next one can render,
-// and the deferred and streamed parts arrive after it. Its fetch policy is store-or-network, so a
-// page whose data is still in the store (a page seen a moment ago, hydrated or not) renders at
-// once, with no request.
+// and the deferred and streamed parts arrive after it. A page whose last load completed cleanly
+// (every payload arrived, none with errors), hydrated or not, is served from the store
+// (store-or-network) and renders at once, with no request; any other is fetched again
+// (network-only).
 import { useEffect, useMemo } from "react";
 import { loadQuery, useRelayEnvironment } from "react-relay";
 import type { GraphQLTaggedNode, PreloadedQuery } from "react-relay";
@@ -17,10 +18,12 @@ import type {
   Environment,
   GraphQLResponse,
   GraphQLSingularResponse,
+  Observable,
   OperationType,
   PayloadError,
   SelectorData,
   Subscription,
+  Variables,
   VariablesOf,
 } from "relay-runtime";
 
@@ -54,6 +57,35 @@ export interface Loaded<T extends OperationType> {
 }
 
 export type QueryData<T extends OperationType> = Preloaded<T> | Loaded<T>;
+
+/** A value per environment, made on first use. */
+const perEnvironment = <V>(make: () => V): ((environment: Environment) => V) => {
+  const values = new WeakMap<Environment, V>();
+  return (environment) => {
+    let value = values.get(environment);
+    if (value === undefined) {
+      value = make();
+      values.set(environment, value);
+    }
+    return value;
+  };
+};
+
+/**
+ * The operations whose last load completed cleanly: every payload arrived, and none carried
+ * errors. Only these are served from the store: a load left mid-stream leaves partial data that
+ * Relay calls available, and a response with errors is not one to serve again. The key is Relay's
+ * request identifier: the query and its variables.
+ */
+const completeIn = perEnvironment(() => new Set<string>());
+
+/** The operation's key in completeIn. */
+const identifierOf = (query: GraphQLTaggedNode, variables: Variables): string =>
+  createOperationDescriptor(getRequest(query), variables).request.identifier;
+
+/** Whether a payload carries errors. */
+const hasErrors = (payload: GraphQLResponse): boolean =>
+  "errors" in payload && (payload.errors?.length ?? 0) > 0;
 
 /** Runs `query` in process for the document `request`, and returns every payload, converted. */
 export const preload = async <T extends OperationType>(
@@ -98,10 +130,31 @@ const initialOf = (response: GraphQLResponse | undefined): Initial => {
 };
 
 /**
+ * Records a network load of the operation `id`: the operation is complete again only once this
+ * load completes, with no payload carrying errors. One that errors or is cancelled leaves it out.
+ */
+const track = (environment: Environment, id: string, source: Observable<GraphQLResponse>) => {
+  const complete = completeIn(environment);
+  complete.delete(id);
+  let clean = true;
+  source.subscribe({
+    next: (payload) => {
+      clean &&= !hasErrors(payload);
+    },
+    complete: () => {
+      if (clean) {
+        complete.add(id);
+      }
+    },
+  });
+};
+
+/**
  * Loads `query` over the environment's network (/graphql in the browser), and resolves once its
- * initial payload is in the store; its deferred and streamed parts keep arriving. When the store
- * holds the query's data (store-or-network), it resolves at once and nothing is fetched. A request
- * that fails before its initial payload, or that `signal` aborts, rejects, and releases the query.
+ * initial payload is in the store; its deferred and streamed parts keep arriving. When its last
+ * load completed cleanly (completeIn), the store serves it (store-or-network): it resolves at once
+ * and nothing is fetched. A request that fails before its initial payload, or that `signal`
+ * aborts, rejects, and releases the query.
  *
  * It waits on `ref.source`, which replays loadQuery's one request (react-relay 21's loadQuery
  * subscribes to the network itself, and `source` reads its ReplaySubject): subscribing starts no
@@ -113,13 +166,16 @@ export const loadInitial = async <T extends OperationType>(
   variables: VariablesOf<T>,
   signal: AbortSignal,
 ): Promise<Loaded<T>> => {
-  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy: "store-or-network" });
+  const id = identifierOf(query, variables);
+  const fetchPolicy = completeIn(environment).has(id) ? "store-or-network" : "network-only";
+  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
   const { source } = ref;
   if (source === null || source === undefined) {
     // Served by the store: read the query's data from it.
     const { fragment } = createOperationDescriptor(getRequest(query), variables);
     return { ref, initial: { data: environment.lookup(fragment).data } };
   }
+  track(environment, id, source);
   try {
     const initial = await new Promise<Initial>((resolve, reject) => {
       let subscription: Subscription | undefined;
@@ -154,18 +210,32 @@ export const loadInitial = async <T extends OperationType>(
         },
       });
     });
-    if ((initial.errors?.length ?? 0) > 0) {
-      // A failed response is not served from the store again: every query reads the root record,
-      // so invalidating it makes the next load of any query fetch anew.
-      environment.commitUpdate((store) => {
-        store.getRoot().invalidateRecord();
-      });
-    }
     return { ref, initial };
   } catch (error) {
     ref.dispose();
     throw error;
   }
+};
+
+/**
+ * Loads `query` from its server loader's payloads, through the response cache: the hydration. The
+ * server loader read every payload (readResponse rejects a response cut short), so the query is
+ * complete when none of them carries errors.
+ */
+export const hydrate = <T extends OperationType>(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  { key, variables, payloads }: Preloaded<T>["preloaded"],
+): PreloadedQuery<T> => {
+  const complete = completeIn(environment);
+  const id = identifierOf(query, variables);
+  if (payloads.some(hasErrors)) {
+    complete.delete(id);
+  } else {
+    complete.add(id);
+  }
+  cacheOf(environment).set(key, variables, [...payloads]);
+  return loadQuery<T>(environment, query, variables, { fetchPolicy: "network-only" });
 };
 
 /** The route's query: loaded from its server loader's payloads, or the clientLoader's. */
@@ -174,14 +244,10 @@ export const usePreloaded = <T extends OperationType>(
   data: QueryData<T>,
 ): PreloadedQuery<T> => {
   const environment = useRelayEnvironment();
-  const ref = useMemo(() => {
-    if ("ref" in data) {
-      return data.ref;
-    }
-    const { key, variables, payloads } = data.preloaded;
-    cacheOf(environment).set(key, variables, [...payloads]);
-    return loadQuery<T>(environment, query, variables, { fetchPolicy: "network-only" });
-  }, [environment, query, data]);
+  const ref = useMemo(
+    () => ("ref" in data ? data.ref : hydrate<T>(environment, query, data.preloaded)),
+    [environment, query, data],
+  );
   useEffect(() => {
     if ("preloaded" in data) {
       // Hydrated: a later navigation back to this page never reads these payloads again.
