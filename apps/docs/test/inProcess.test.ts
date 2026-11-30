@@ -1,7 +1,8 @@
 // The loader's in-process query (docs/plan.html, "The SSR contract", "In process means through
 // the route"): it runs in the document request's Effect context, so its spans share the
 // document's trace; and it is tied to the document request's signal, so a client that leaves
-// aborts it, and the resolver sees the abort kind `client` (F5).
+// aborts it, and the resolvers it started see the abort kind `client` (F5): a deferred fragment's,
+// and a streamed item's.
 import { afterEach, describe, expect, it } from "vitest";
 
 import { heldSchema } from "./support/held.ts";
@@ -59,5 +60,32 @@ describe("the loader's in-process query", () => {
     );
     expect(ended.end).toBe("client");
     expect(served.probe.ends()).toEqual([{ field: "Page.related", end: "client" }]);
+  });
+
+  it("is aborted mid-stream with the document request, and the streamed item's resolver sees the abort kind client", async () => {
+    const tracer = recordingTracer();
+    // The changelog's first streamed entry (its second edge: the first is in the initial payload,
+    // initial_count: 1) never resolves: the loader waits for it. Its path is changelog > edges >
+    // index > node.
+    const served = await serve({
+      tracing: tracer.layer,
+      schema: heldSchema("ChangelogEntryEdge", "node", (info) => info.path.prev?.key === 1),
+    });
+    opened.push(served);
+    const client = new AbortController();
+    const pending = fetch(`${served.origin}/changelog`, { signal: client.signal });
+    // The stream is running: the held item's resolver has started (the other edges' nodes resolve
+    // at once, with no span).
+    await until(() => tracer.named("resolve ChangelogEntryEdge.node")[0], {
+      message: "the streamed item's resolver never started",
+    });
+    client.abort();
+    await expect(pending).rejects.toThrow();
+    const ended = await until(
+      () => served.probe.ends().find((end) => end.field === "ChangelogEntryEdge.node"),
+      { message: "the streamed item's resolver never ended" },
+    );
+    expect(ended.end).toBe("client");
+    expect(served.probe.ends()).toEqual([{ field: "ChangelogEntryEdge.node", end: "client" }]);
   });
 });
