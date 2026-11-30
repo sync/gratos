@@ -13,7 +13,7 @@ import type { page_related$key } from "../../src/generated/relay/page_related.gr
 import type { page_resolver$key } from "../../src/generated/relay/page_resolver.graphql.ts";
 import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
-import { Html } from "../components/html.tsx";
+import { Html, Prose } from "../components/html.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { found, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
@@ -169,7 +169,7 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
       <article className="page">
         <p className="page-section">{page.section?.title}</p>
         <h1 data-testid="title">{page.title}</h1>
-        <Html className="prose" html={page.html ?? ""} />
+        <Prose html={page.html ?? ""} />
       </article>
       <nav className="pager" aria-label="Previous and next">
         {page.previous === null || page.previous === undefined ? (

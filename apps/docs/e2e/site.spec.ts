@@ -454,6 +454,31 @@ test("a client navigation to a docs page renders the page first, then its deferr
   }
 });
 
+test("a link in a page's body navigates on the client, and a fragment link stays native", async ({
+  page,
+}) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  const requests = graphqlRequests(page);
+  const documents: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") {
+      documents.push(request.url());
+    }
+  });
+  // A heading's anchor, inside the body: the browser scrolls, and nothing is fetched.
+  await page.locator('.prose a.anchor[href="#connections"]').click();
+  await expect(page).toHaveURL(/\/docs\/relay#connections$/);
+  // A cross-page link in the markdown: one /graphql request (the route's clientLoader), no
+  // document request.
+  await page.locator('.prose a[href="/docs/relay-ssr"]').first().click();
+  await expect(page).toHaveURL(/\/docs\/relay-ssr$/);
+  await expect(page.getByTestId("title")).toHaveText("Server rendering");
+  expect(documents).toEqual([]);
+  expect(requests).toHaveLength(1);
+  expect(requests.every(sendsDocumentId)).toBe(true);
+});
+
 test("the changelog streams its entries on a client navigation", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
