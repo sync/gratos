@@ -43,6 +43,8 @@ export interface HostOptions {
    * (src/host/persisted.ts).
    */
   readonly documents?: Readonly<Record<string, string>> | undefined;
+  /** The playground's response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes. */
+  readonly playgroundMaxResponseBytes?: number | undefined;
 }
 
 /**
@@ -73,7 +75,10 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         documents: options.documents ?? persistedDocuments(),
         report: options.report,
       });
-      const playground = makePlaygroundServer(schema, services, { report: options.report });
+      const playground = makePlaygroundServer(schema, services, {
+        report: options.report,
+        maxResponseBytes: options.playgroundMaxResponseBytes,
+      });
       const documents = documentRoute(server, options.load, options.mode);
       const files =
         options.staticRoot === undefined

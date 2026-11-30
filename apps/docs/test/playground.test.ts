@@ -559,7 +559,8 @@ describe("the deadline covers the whole request", () => {
   it("frees the slot of a client that stops reading a large answer, by the deadline", async () => {
     const { schema, started } = holding();
     // Page.description is 16 MiB in an operation named Big: more than the socket buffers hold
-    // (loopback's grow to a few MiB), so the server's writes back up.
+    // (loopback's grow to a few MiB), so the server's writes back up. The response cap is raised
+    // above it, so only the deadline can end the answer.
     const big = "x".repeat(16 * 1024 * 1024);
     const page = schema.getType("Page");
     const description = isObjectType(page) ? page.getFields()["description"] : undefined;
@@ -569,7 +570,7 @@ describe("the deadline covers the whole request", () => {
     const resolve = description.resolve ?? defaultFieldResolver;
     description.resolve = (source, args, context, info) =>
       info.operation.name?.value === "Big" ? big : resolve(source, args, context, info);
-    const served = await open({ schema });
+    const served = await open({ schema, playgroundMaxResponseBytes: 2 * big.length });
     const t0 = performance.now();
     stalledReader(served, `query Big { page(slug: "relay") { description } }`);
     // The answer is being written: its slot is taken.

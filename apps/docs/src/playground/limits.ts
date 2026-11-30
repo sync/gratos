@@ -13,12 +13,46 @@ export const PLAYGROUND_LIMITS = {
   maxTokens: 1000,
   /** The deepest field nesting: deeper is a 400, MAX_DEPTH_EXCEEDED. */
   maxDepth: 8,
-  /** How long one operation may run, in milliseconds, before it is aborted. */
+  /**
+   * How long one request may take, in milliseconds, from reading its body to writing its answer:
+   * it is aborted then (a 504 before the answer has started).
+   */
   deadlineMs: 5000,
   /** How many operations may run at once: one more gets a 429. */
   maxConcurrent: 8,
   /** The 429's Retry-After, in seconds. */
   retryAfterSeconds: 1,
+  /**
+   * The most an operation may cost, as src/playground/cost.ts estimates it before it runs: more
+   * is a 400, QUERY_TOO_COSTLY. A field costs 1 and a large one its size in KiB (FIELD_COSTS), so
+   * 1000 keeps an answer's large fields near maxResponseBytes: the estimate refuses up front what
+   * would plainly pass the cap, and the cap ends what it underestimates. The page's examples cost
+   * 302 at most, and the docs' linked operations 11 at most (test/playgroundCost.test.ts).
+   */
+  maxCost: 1000,
+  /**
+   * The most bytes of an answer the playground sends: it ends one that grows past it, with a last
+   * error (RESPONSE_TOO_LARGE) where the format has room for one.
+   */
+  maxResponseBytes: 1024 * 1024,
+} as const;
+
+/**
+ * What a field whose value can be large costs, by `Type.field`: the size of its largest value, in
+ * KiB, rounded up, as JSON. Each is measured in the content index (src/generated/content.json),
+ * except a search snippet's, which is bound by construction (at most 162 characters, each escaped
+ * to 6 bytes at most and inside a 13-byte <mark> at most). test/playgroundCost.test.ts fails when
+ * a value outgrows its cost. Every other field costs 1.
+ */
+export const FIELD_COSTS = {
+  "Page.html": 91,
+  "Page.description": 1,
+  "CodeSample.typescriptHtml": 32,
+  "CodeSample.typescript": 3,
+  "CodeSample.sdlHtml": 5,
+  "CodeSample.sdl": 2,
+  "ChangelogEntry.html": 5,
+  "SearchHit.snippet": 4,
 } as const;
 
 /** The deepest the docs' own operations go; maxDepth leaves this margin above it. */

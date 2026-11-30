@@ -38,7 +38,7 @@ export const DEFAULT_QUERY = `query RelayPage {
 `;
 
 /** A few queries to start from, each a link (they work without JavaScript). */
-const EXAMPLES: ReadonlyArray<{ readonly label: string; readonly query: string }> = [
+export const EXAMPLES: ReadonlyArray<{ readonly label: string; readonly query: string }> = [
   { label: "A page, its related pages deferred", query: DEFAULT_QUERY },
   {
     label: "The changelog, streamed",
@@ -82,11 +82,14 @@ export const playgroundHref = (query: string, variables = ""): string => {
 const LIMITS = [
   "queries only",
   `${String(MAX_PAGE_SIZE)} items per list`,
-  `${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s per operation`,
+  `${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s per request`,
   `${String(PLAYGROUND_LIMITS.maxConcurrent)} operations at once`,
   `${String(PLAYGROUND_LIMITS.maxDepth)} levels deep`,
+  // The estimate of src/playground/cost.ts: a field 1, a large one its KiB, a list times its length.
+  `cost ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")} at most`,
   `${PLAYGROUND_LIMITS.maxTokens.toLocaleString("en")} tokens`,
   `${String(PLAYGROUND_LIMITS.maxBodyBytes / 1024)} KiB per request`,
+  `${String(PLAYGROUND_LIMITS.maxResponseBytes / 1024 / 1024)} MiB per answer`,
 ];
 
 type State =

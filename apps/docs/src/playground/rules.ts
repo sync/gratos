@@ -6,6 +6,7 @@ import { selectionDepth, withIncrementalDirectives } from "gratos-server";
 import { GraphQLError, Kind, parse, specifiedRules, validate } from "graphql";
 import type { GraphQLSchema, ValidationRule } from "graphql";
 
+import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
 
 /** Refuses every operation but a query (a subscription; a mutation, which the schema lacks). */
@@ -25,8 +26,9 @@ export const QueriesOnlyRule: ValidationRule = (context) => ({
 /**
  * Why the playground would refuse `text` before running it, or nothing: a syntax error or more
  * than maxTokens tokens, a validation error (QueriesOnlyRule included, with @defer and @stream
- * declared as incremental() declares them), or a depth over maxDepth. The content pipeline links
- * a block to the playground only when this is empty.
+ * declared as incremental() declares them), a depth over maxDepth, or an estimated cost over
+ * maxCost (with no variables: each takes its default). The content pipeline links a block to the
+ * playground only when this is empty.
  */
 export const playgroundProblems = (schema: GraphQLSchema, text: string): ReadonlyArray<string> => {
   let document;
@@ -35,10 +37,8 @@ export const playgroundProblems = (schema: GraphQLSchema, text: string): Readonl
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
   }
-  const errors = validate(withIncrementalDirectives(schema), document, [
-    ...specifiedRules,
-    QueriesOnlyRule,
-  ]);
+  const executable = withIncrementalDirectives(schema);
+  const errors = validate(executable, document, [...specifiedRules, QueriesOnlyRule]);
   if (errors.length > 0) {
     return errors.map((error) => error.message);
   }
@@ -51,6 +51,12 @@ export const playgroundProblems = (schema: GraphQLSchema, text: string): Readonl
     if (depth > PLAYGROUND_LIMITS.maxDepth) {
       problems.push(
         `nested ${String(depth)} levels deep; the limit is ${String(PLAYGROUND_LIMITS.maxDepth)}`,
+      );
+    }
+    const cost = operationCost(executable, document, definition);
+    if (cost > PLAYGROUND_LIMITS.maxCost) {
+      problems.push(
+        `costs ${cost.toLocaleString("en")}; the limit is ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")}`,
       );
     }
   }

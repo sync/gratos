@@ -28,6 +28,15 @@
 //   body), on an error answer, and on the deadline. NodeHttpServer closes it as it ends the
 //   response, so a client that reads one answer to its end and sends its next request finds the
 //   slot free (a test sends 35 such requests through the last free slot).
+// - A cost budget. maxCost() estimates an operation before it runs (src/playground/cost.ts: every
+//   field 1, a large field its size in KiB, a list times its length, with the request's
+//   variables) and refuses one over PLAYGROUND_LIMITS.maxCost (400, QUERY_TOO_COSTLY). It is an
+//   onExecute step, not a validation rule: validation is cached by text, before the variables are
+//   known, and a `first` may come from one.
+// - A response cap. maxResponseBytes() counts the bytes of the answer as the transport reads
+//   them, and ends it before the chunk that passes PLAYGROUND_LIMITS.maxResponseBytes, with a last
+//   error (RESPONSE_TOO_LARGE): a multipart part or an SSE event, or, for JSON (one chunk, so
+//   nothing has been sent yet), the error as the whole answer.
 // - maskErrors(), with reportErrors() before it, as /graphql has.
 //
 // Every connection holds at most 50 items, on every route, in the resolvers
@@ -52,6 +61,7 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 import { failure } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
 import { isAppError } from "../services/errors.ts";
+import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
 import { QueriesOnlyRule } from "./rules.ts";
 
@@ -75,9 +85,111 @@ export const queriesOnly = (): Plugin => ({
   },
 });
 
+/**
+ * Refuses an operation whose estimated cost (src/playground/cost.ts, with the request's variables)
+ * is over `limit`: a 400, QUERY_TOO_COSTLY, before anything runs.
+ */
+export const maxCost = (limit: number): Plugin => ({
+  name: "maxCost",
+  onExecute: ({ operation, document }, { schema, variableValues }) => {
+    const cost = operationCost(schema, document, operation, variableValues);
+    if (cost > limit) {
+      throw gqlError(
+        `The operation's estimated cost is ${cost.toLocaleString("en")}; the limit is ${limit.toLocaleString("en")}.`,
+        400,
+        { code: "QUERY_TOO_COSTLY" },
+      );
+    }
+    return undefined;
+  },
+});
+
+const encoder = new TextEncoder();
+
+/** The error that ends an answer larger than `limit` bytes. */
+const tooLarge = (limit: number) => ({
+  message: `The answer is larger than the playground's ${String(limit / 1024 / 1024)} MiB limit.`,
+  extensions: { code: "RESPONSE_TOO_LARGE" },
+});
+
+/**
+ * What ends an answer of `contentType` in place of the chunk that passes the cap: a last part (the
+ * opening delimiter first when nothing was sent), a last event, or, for JSON, the whole answer;
+ * undefined when the format has no room for one (JSON that has started).
+ */
+const lastChunk = (contentType: string, limit: number, started: boolean): string | undefined => {
+  const errors = [tooLarge(limit)];
+  if (contentType.startsWith("multipart/mixed")) {
+    const part = JSON.stringify({ errors, hasNext: false });
+    return `${started ? "" : "\r\n---"}\r\ncontent-type: application/json; charset=utf-8\r\n\r\n${part}\r\n-----\r\n`;
+  }
+  if (contentType.startsWith("text/event-stream")) {
+    return `event: next\ndata: ${JSON.stringify({ errors })}\n\nevent: complete\ndata:\n\n`;
+  }
+  return started ? undefined : JSON.stringify({ data: null, errors });
+};
+
+/**
+ * Ends every answer before the chunk that would take it past `limit` bytes, with lastChunk in its
+ * place, and cancels the core's body (its executor stops, as when the client leaves). The body is
+ * wrapped, not replaced, and pulled only on demand, as the core's.
+ */
+export const maxResponseBytes = (limit: number): Plugin => ({
+  name: "maxResponseBytes",
+  onResponse: (response) => {
+    const { body } = response;
+    if (body === null || response.status === 0) {
+      return undefined;
+    }
+    const contentType = response.headers.get("content-type") ?? "";
+    const reader = body.getReader();
+    let sent = 0;
+    const capped = new ReadableStream<Uint8Array>(
+      {
+        pull: async (controller) => {
+          let read;
+          try {
+            read = await reader.read();
+          } catch (error) {
+            controller.error(error);
+            return;
+          }
+          if (read.done) {
+            controller.close();
+            return;
+          }
+          if (sent + read.value.byteLength <= limit) {
+            sent += read.value.byteLength;
+            controller.enqueue(read.value);
+            return;
+          }
+          reader.cancel().catch(() => {});
+          const last = lastChunk(contentType, limit, sent > 0);
+          if (last === undefined) {
+            // A body that has started and has no room for an error: it must not look complete.
+            controller.error(new Error(tooLarge(limit).message));
+            return;
+          }
+          controller.enqueue(encoder.encode(last));
+          controller.close();
+        },
+        cancel: (reason) => reader.cancel(reason),
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(capped, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
+  },
+});
+
 export interface PlaygroundServerOptions {
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
   readonly report?: ((error: GraphQLError) => void) | undefined;
+  /** The response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes (a test raises it). */
+  readonly maxResponseBytes?: number | undefined;
 }
 
 /** The playground's server: the docs schema, any query as text, within PLAYGROUND_LIMITS. */
@@ -99,12 +211,14 @@ export const makePlaygroundServer = (
       incremental(),
       queriesOnly(),
       maxDepth(PLAYGROUND_LIMITS.maxDepth),
+      maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),
       effect({ context: services }),
       reportErrors((error) => {
         report(error);
       }),
       maskErrors(),
+      maxResponseBytes(options.maxResponseBytes ?? PLAYGROUND_LIMITS.maxResponseBytes),
     ],
   });
 };
