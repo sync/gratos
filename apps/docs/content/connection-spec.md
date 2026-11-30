@@ -13,7 +13,7 @@ Most applications are built around lists of data, so a consistent way to read pa
 
 ## Example connection
 
-Gratos' support for [generic types](/docs/generics-guide) is a perfect fit for connections. Here is a generic, reusable `Connection` type. Feel free to copy these reusable types into your own code base.
+Gratos' support for [generic types](/docs/generics-guide) is a perfect fit for connections. Here is a generic, reusable `Connection` type. Feel free to copy these reusable types into your own code base. The spec requires `pageInfo`, `hasNextPage` and `hasPreviousPage` to be non-null, and Gratos makes every field nullable by default, so those three fields are marked [`@killsParentOnException`](/docs/nullability#killsparentonexception).
 
 ```ts file=apps/docs/content/samples/connection-spec/users.ts
 import type { Int } from "gratos";
@@ -35,7 +35,10 @@ export function users(args: {
 export type Connection<T> = {
   /** @gqlField */
   edges: Edge<T>[];
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   pageInfo: PageInfo;
 };
 
@@ -53,9 +56,15 @@ export type PageInfo = {
   startCursor: string | null;
   /** @gqlField */
   endCursor: string | null;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   hasNextPage: boolean;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   hasPreviousPage: boolean;
 };
 
@@ -65,9 +74,9 @@ type User = {
   name: string;
 };
 
-// This function can be found in the module `graphql-relay`.
-// Extracted here for example purposes.
-declare function connectionFromArray<T>(
+// A minimal version of `connectionFromArray` from the module `graphql-relay`, whose
+// cursors are opaque strings: here, each item's index.
+function connectionFromArray<T>(
   data: ReadonlyArray<T>,
   args: {
     first?: Int | null;
@@ -75,14 +84,38 @@ declare function connectionFromArray<T>(
     last?: Int | null;
     before?: string | null;
   },
-): Connection<T>;
+): Connection<T> {
+  const lower = args.after == null ? 0 : Number(args.after) + 1;
+  const upper = args.before == null ? data.length : Math.min(Number(args.before), data.length);
+  let start = lower;
+  let end = upper;
+  if (args.first != null) {
+    end = Math.min(end, start + args.first);
+  }
+  if (args.last != null) {
+    start = Math.max(start, end - args.last);
+  }
+  const edges = data.slice(start, end).map((node, index) => ({
+    node,
+    cursor: String(start + index),
+  }));
+  return {
+    edges,
+    pageInfo: {
+      startCursor: edges[0]?.cursor ?? null,
+      endCursor: edges.at(-1)?.cursor ?? null,
+      hasNextPage: end < upper,
+      hasPreviousPage: start > lower,
+    },
+  };
+}
 ```
 
 ```graphql file=apps/docs/content/samples/connection-spec/generated/schema.graphql
 type PageInfo {
   endCursor: String
-  hasNextPage: Boolean
-  hasPreviousPage: Boolean
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
   startCursor: String
 }
 
@@ -96,7 +129,7 @@ type User {
 
 type UserConnection {
   edges: [UserEdge!]
-  pageInfo: PageInfo
+  pageInfo: PageInfo!
 }
 
 type UserEdge {

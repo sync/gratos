@@ -42,11 +42,11 @@ export function getSchema(): GraphQLSchema {
                 },
                 hasNextPage: {
                     name: "hasNextPage",
-                    type: GraphQLBoolean
+                    type: new GraphQLNonNull(GraphQLBoolean)
                 },
                 hasPreviousPage: {
                     name: "hasPreviousPage",
-                    type: GraphQLBoolean
+                    type: new GraphQLNonNull(GraphQLBoolean)
                 },
                 startCursor: {
                     name: "startCursor",
@@ -65,7 +65,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 pageInfo: {
                     name: "pageInfo",
-                    type: PageInfoType
+                    type: new GraphQLNonNull(PageInfoType)
                 }
             };
         }

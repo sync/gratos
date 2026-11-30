@@ -17,7 +17,10 @@ export function users(args: {
 export type Connection<T> = {
   /** @gqlField */
   edges: Edge<T>[];
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   pageInfo: PageInfo;
 };
 
@@ -35,9 +38,15 @@ export type PageInfo = {
   startCursor: string | null;
   /** @gqlField */
   endCursor: string | null;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   hasNextPage: boolean;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   hasPreviousPage: boolean;
 };
 
@@ -47,9 +56,9 @@ type User = {
   name: string;
 };
 
-// This function can be found in the module `graphql-relay`.
-// Extracted here for example purposes.
-declare function connectionFromArray<T>(
+// A minimal version of `connectionFromArray` from the module `graphql-relay`, whose
+// cursors are opaque strings: here, each item's index.
+function connectionFromArray<T>(
   data: ReadonlyArray<T>,
   args: {
     first?: Int | null;
@@ -57,4 +66,28 @@ declare function connectionFromArray<T>(
     last?: Int | null;
     before?: string | null;
   },
-): Connection<T>;
+): Connection<T> {
+  const lower = args.after == null ? 0 : Number(args.after) + 1;
+  const upper = args.before == null ? data.length : Math.min(Number(args.before), data.length);
+  let start = lower;
+  let end = upper;
+  if (args.first != null) {
+    end = Math.min(end, start + args.first);
+  }
+  if (args.last != null) {
+    start = Math.max(start, end - args.last);
+  }
+  const edges = data.slice(start, end).map((node, index) => ({
+    node,
+    cursor: String(start + index),
+  }));
+  return {
+    edges,
+    pageInfo: {
+      startCursor: edges[0]?.cursor ?? null,
+      endCursor: edges.at(-1)?.cursor ?? null,
+      hasNextPage: end < upper,
+      hasPreviousPage: start > lower,
+    },
+  };
+}
