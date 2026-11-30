@@ -474,6 +474,34 @@ test("a failed search says so in the palette, not only to a screen reader", asyn
   await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
 });
 
+test("an execution error says the search failed, not 0 results", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  // What the server sends when Subscription.search fails: errors, a null search, then complete.
+  const payload = {
+    errors: [{ message: "Unexpected error.", path: ["search"] }],
+    data: { search: null },
+  };
+  await page.route("**/graphql", async (route) => {
+    if (route.request().headers()["accept"] === "text/event-stream") {
+      await route.fulfill({
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+        body: `event: next\ndata: ${JSON.stringify(payload)}\n\nevent: complete\ndata:\n\n`,
+      });
+    } else {
+      await route.continue();
+    }
+  });
+  await openPalette(page);
+  await field(page).fill("relay");
+  await expect(
+    palette(page).getByText("The search failed. Edit the query to try again."),
+  ).toBeVisible();
+  await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
+  await expect(palette(page).locator(".search-progress-count")).toHaveCount(0);
+});
+
 test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);

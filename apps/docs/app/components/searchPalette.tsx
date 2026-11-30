@@ -16,9 +16,10 @@
 // - Below 36rem the dialog is full-screen.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { graphql, requestSubscription, useRelayEnvironment } from "react-relay";
+import { graphql, useRelayEnvironment } from "react-relay";
 import { useNavigate } from "react-router";
-import type { Environment } from "relay-runtime";
+import { createOperationDescriptor, createReaderSelector, getRequest } from "relay-runtime";
+import type { Environment, Subscription } from "relay-runtime";
 
 import type { searchPaletteSubscription } from "../../src/generated/relay/searchPaletteSubscription.graphql.ts";
 import { capQuery } from "../../src/services/searchQuery.ts";
@@ -62,20 +63,57 @@ const STAGE_NAMES: Readonly<Record<Stage, string>> = {
 const isStage = (value: unknown): value is Stage =>
   typeof value === "string" && (STAGES as ReadonlyArray<string>).includes(value);
 
+/** Whether `data`, read from the store for the subscription's operation, is its response. */
+const isResponse = (data: unknown): data is searchPaletteSubscription["response"] =>
+  typeof data === "object" && data !== null && "search" in data;
+
 /** The URL of the search page for `query` (a lone surrogate in it is read as U+FFFD). */
 export const searchHref = (query: string): string =>
   `/search?q=${encodeURIComponent(capQuery(query.trim()).trim().toWellFormed())}`;
 
-/** Subscription.search over `environment`'s network: the palette's StartSearch. */
+/**
+ * Subscription.search over `environment`'s network: the palette's StartSearch. A payload with
+ * errors, or with no search (Subscription.search always answers one), fails the search: an
+ * execution error is never "0 results".
+ */
 const startOver =
   (environment: Environment): StartSearch =>
   (query, observer) => {
-    const disposable = requestSubscription<searchPaletteSubscription>(environment, {
-      subscription,
-      variables: { query },
-      onNext: (response) => {
-        const search = response?.search;
-        if (search === null || search === undefined || !isStage(search.stage)) {
+    const operation = createOperationDescriptor(getRequest(subscription), { query });
+    let failed = false;
+    let running: Subscription | undefined;
+    const fail = (error: Error) => {
+      failed = true;
+      running?.unsubscribe();
+      observer.error(error);
+    };
+    environment.execute({ operation }).subscribe({
+      start: (started) => {
+        running = started;
+      },
+      next: (response) => {
+        if (failed) {
+          return;
+        }
+        const payloads = [response].flat();
+        const errors = payloads.some(
+          (payload) => "errors" in payload && (payload.errors?.length ?? 0) > 0,
+        );
+        // Relay stores each payload of a subscription under its own root, as requestSubscription
+        // reads it.
+        const root: unknown = payloads[0]?.extensions?.["__relay_subscription_root_id"];
+        const { fragment } = operation;
+        const data = environment.lookup(
+          typeof root === "string"
+            ? createReaderSelector(fragment.node, root, fragment.variables, fragment.owner)
+            : fragment,
+        ).data;
+        const search = isResponse(data) ? data.search : null;
+        if (errors || search === null || search === undefined) {
+          fail(new Error("The search failed."));
+          return;
+        }
+        if (!isStage(search.stage)) {
           return;
         }
         const hits: Array<Hit> = [];
@@ -92,11 +130,19 @@ const startOver =
         }
         observer.next({ query: search.query ?? query, stage: search.stage, hits });
       },
-      onCompleted: observer.complete,
-      onError: observer.error,
+      complete: () => {
+        if (!failed) {
+          observer.complete();
+        }
+      },
+      error: (error: Error) => {
+        if (!failed) {
+          observer.error(error);
+        }
+      },
     });
     return () => {
-      disposable.dispose();
+      running?.unsubscribe();
     };
   };
 
