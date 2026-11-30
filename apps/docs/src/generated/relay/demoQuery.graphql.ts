@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<0bac53bf063126f70284335bc2ce9b45>>
+ * @generated SignedSource<<5222a54947fb23a927dece7a167dc377>>
  * @relayHash 65093d0c894399e7e44a7d835df5bb31
  * @lightSyntaxTransform
  */
@@ -18,7 +18,7 @@ export type demoQuery$variables = {
 export type demoQuery$data = {
   readonly demoPage: {
     readonly body: string | null | undefined;
-    readonly id: string | null | undefined;
+    readonly id: string;
     readonly sections: ReadonlyArray<{
       readonly heading: string | null | undefined;
       readonly text: string | null | undefined;

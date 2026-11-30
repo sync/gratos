@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<e281bde24603196883f99ad8b037f985>>
+ * @generated SignedSource<<044f6f5ea11d6b70b5b6611fd3019934>>
  * @lightSyntaxTransform
  */
 
@@ -14,7 +14,7 @@ export type page_related$data = {
     readonly edges: ReadonlyArray<{
       readonly node: {
         readonly description: string | null | undefined;
-        readonly id: string | null | undefined;
+        readonly id: string;
         readonly slug: string | null | undefined;
         readonly title: string | null | undefined;
       } | null | undefined;

@@ -6,7 +6,7 @@ The guide has four parts. This page is the schema: a Node interface and connecti
 
 ## A Node interface
 
-Relay refetches any record with `node(id:)`, so every type it caches implements `Node`, whose `id` is global: unique across types, and the same for every query that reaches the record. In Gratos, `Node` is an interface marked `@gqlInterface`, a type implements it with `implements`, and `node` is a query field that decodes the id:
+Relay refetches any record with `node(id:)`, so every type it caches implements `Node`, whose `id` is global: unique across types, and the same for every query that reaches the record. In Gratos, `Node` is an interface marked `@gqlInterface`, a type implements it with `implements`, and `node` is a query field that decodes the id. The [Global Object Identification spec](https://relay.dev/graphql/objectidentification.htm) wants `id: ID!`, and Gratos makes every field nullable by default, so `id` is marked `@killsParentOnException`, on the interface and on every type that implements it: it is non-null, and an error in it nulls the record that holds it:
 
 ```ts file=apps/docs/content/samples/node/Node.ts
 import type { ID } from "gratos";
@@ -17,14 +17,20 @@ import { Effect, Schema } from "effect";
  * @gqlInterface Node
  */
 export interface GqlNode {
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
 }
 
 /** @gqlType */
 export class Author implements GqlNode {
   __typename = "Author" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** @gqlField */
   readonly name: string;
@@ -61,11 +67,11 @@ export function node(id: ID): Effect.Effect<GqlNode, InvalidId> {
 ```graphql file=apps/docs/content/samples/node/generated/schema.graphql
 """An object with a global id."""
 interface Node {
-  id: ID
+  id: ID!
 }
 
 type Author implements Node {
-  id: ID
+  id: ID!
   name: String
 }
 
@@ -104,11 +110,11 @@ export function node(id: ID): Effect.Effect<GqlNode, AppError, Content | Pages> 
 }
 ```
 
-Every type of this site's schema is a `Node`: `Page`, `Heading`, `NavSection`, `CodeSample` and `ChangelogEntry`. Its tests refetch every record of the index through `node(id:)` and check that each one comes back as the record its own path reaches.
+Every record type of this site's content index is a `Node`: `Page`, `Heading`, `NavSection`, `CodeSample` and `ChangelogEntry`, each with an `id: ID!` (so is the demo's `DemoPage`). The connections and their page info are not records, and have no id. Its tests refetch every record of the index through `node(id:)` and check that each one comes back as the record its own path reaches.
 
 ## Connections
 
-A long list is a connection, in the shape of Relay's [connection spec](https://relay.dev/graphql/connections.htm): edges, each with a node and a cursor, and the page info. Grats' generics fit it: `Connection<T>` is a generic type, and Gratos writes one `BookConnection` (and one `BookEdge`) for each `T` it is used with. The resolver is an Effect like any other:
+A long list is a connection, in the shape of Relay's [connection spec](https://relay.dev/graphql/connections.htm): edges, each with a node and a cursor, and the page info. Grats' generics fit it: `Connection<T>` is a generic type, and Gratos writes one `BookConnection` (and one `BookEdge`) for each `T` it is used with. The spec wants `pageInfo: PageInfo!`, with both cursors and the `hasNextPage: Boolean!` and `hasPreviousPage: Boolean!` flags, so those three fields are marked `@killsParentOnException`. The resolver is an Effect like any other:
 
 ```ts file=apps/docs/content/samples/connection/books.ts
 import type { Int } from "gratos";
@@ -118,7 +124,10 @@ import { Effect } from "effect";
 export type Connection<T> = {
   /** @gqlField */
   readonly edges: ReadonlyArray<Edge<T>>;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly pageInfo: PageInfo;
 };
 
@@ -133,9 +142,19 @@ export type Edge<T> = {
 /** @gqlType */
 export type PageInfo = {
   /** @gqlField */
-  readonly endCursor: string | null;
+  readonly startCursor: string | null;
   /** @gqlField */
+  readonly endCursor: string | null;
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly hasNextPage: boolean;
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
+  readonly hasPreviousPage: boolean;
 };
 
 /** @gqlType */
@@ -157,8 +176,10 @@ export function books(first: Int, after?: string | null): Effect.Effect<Connecti
     return {
       edges,
       pageInfo: {
+        startCursor: edges[0]?.cursor ?? null,
         endCursor: edges.at(-1)?.cursor ?? null,
         hasNextPage: start + first < BOOKS.length,
+        hasPreviousPage: start > 0,
       },
     };
   });
@@ -172,7 +193,7 @@ type Book {
 
 type BookConnection {
   edges: [BookEdge!]
-  pageInfo: PageInfo
+  pageInfo: PageInfo!
 }
 
 type BookEdge {
@@ -182,7 +203,9 @@ type BookEdge {
 
 type PageInfo {
   endCursor: String
-  hasNextPage: Boolean
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
 }
 
 type Query {

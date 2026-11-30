@@ -11,7 +11,10 @@ import { InvalidPage } from "../services/errors.ts";
 export type Connection<T> = {
   /** @gqlField */
   readonly edges: ReadonlyArray<Edge<T>>;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly pageInfo: PageInfo;
 };
 
@@ -29,9 +32,15 @@ export type PageInfo = {
   readonly startCursor: string | null;
   /** @gqlField */
   readonly endCursor: string | null;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly hasNextPage: boolean;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly hasPreviousPage: boolean;
 };
 

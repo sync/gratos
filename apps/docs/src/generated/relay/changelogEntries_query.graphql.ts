@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2f301eca4e4b81ddf27fc54e63f27a77>>
+ * @generated SignedSource<<31134e639a2023a17659d1554607dee2>>
  * @lightSyntaxTransform
  */
 
@@ -14,7 +14,7 @@ export type changelogEntries_query$data = {
     readonly edges: ReadonlyArray<{
       readonly node: {
         readonly html: string | null | undefined;
-        readonly id: string | null | undefined;
+        readonly id: string;
         readonly package: string | null | undefined;
         readonly version: string | null | undefined;
       } | null | undefined;

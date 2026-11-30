@@ -19,7 +19,10 @@ import { toGlobalId } from "./Node.ts";
 /** A page of the documentation. @gqlType */
 export class Page implements GqlNode {
   __typename = "Page" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** Its URL segment, under /docs/. @gqlField */
   readonly slug: string;

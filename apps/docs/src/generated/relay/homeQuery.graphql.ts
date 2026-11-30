@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<2d0aac809def2166ddf182750d91ed80>>
+ * @generated SignedSource<<4771aeccd3561b9019b6b9a1e6795e1f>>
  * @relayHash 27ef86c7bbedcee5f954fdee5c8d176e
  * @lightSyntaxTransform
  */
@@ -16,18 +16,18 @@ export type homeQuery$data = {
   readonly changelog: {
     readonly edges: ReadonlyArray<{
       readonly node: {
-        readonly id: string | null | undefined;
+        readonly id: string;
         readonly version: string | null | undefined;
       } | null | undefined;
     }> | null | undefined;
   } | null | undefined;
   readonly navigation: ReadonlyArray<{
-    readonly id: string | null | undefined;
+    readonly id: string;
     readonly pages: {
       readonly edges: ReadonlyArray<{
         readonly node: {
           readonly description: string | null | undefined;
-          readonly id: string | null | undefined;
+          readonly id: string;
           readonly slug: string | null | undefined;
           readonly title: string | null | undefined;
         } | null | undefined;

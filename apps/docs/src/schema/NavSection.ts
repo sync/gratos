@@ -14,7 +14,10 @@ import { Page } from "./Page.ts";
 /** A group of pages in the sidebar. @gqlType */
 export class NavSection implements GqlNode {
   __typename = "NavSection" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** @gqlField */
   readonly slug: string;

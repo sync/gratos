@@ -20,8 +20,10 @@ import { Page } from "./Page.ts";
  */
 export interface GqlNode {
   /**
-   * The record's global id, the same for every query that reaches it.
+   * The record's global id, the same for every query that reaches it. Non-null, as the Global
+   * Object Identification spec requires.
    * @gqlField
+   * @killsParentOnException
    */
   readonly id: ID;
 }

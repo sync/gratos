@@ -18,9 +18,9 @@ export function getSchema(): GraphQLSchema {
         fields() {
             return {
                 id: {
-                    description: "The record's global id, the same for every query that reaches it.",
+                    description: "The record's global id, the same for every query that reaches it. Non-null, as the Global\nObject Identification spec requires.",
                     name: "id",
-                    type: GraphQLID
+                    type: new GraphQLNonNull(GraphQLID)
                 }
             };
         }
@@ -40,10 +40,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 package: {
                     description: "The package: gratos or gratos-server.",
@@ -100,17 +97,11 @@ export function getSchema(): GraphQLSchema {
                 },
                 hasNextPage: {
                     name: "hasNextPage",
-                    type: GraphQLBoolean,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLBoolean)
                 },
                 hasPreviousPage: {
                     name: "hasPreviousPage",
-                    type: GraphQLBoolean,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLBoolean)
                 },
                 startCursor: {
                     name: "startCursor",
@@ -133,10 +124,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 pageInfo: {
                     name: "pageInfo",
-                    type: PageInfoType,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(PageInfoType)
                 }
             };
         }
@@ -197,10 +185,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 readingTime: {
                     description: "How long the page takes to read. Slow on purpose, so that a query can defer it: it takes\n`delayMs` (default: the service's), at most 5 s.",
@@ -272,10 +257,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 page: {
                     description: "The page it is on.",
@@ -319,10 +301,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 sdl: {
                     description: "The GraphQL schema the gratos CLI generates.",
@@ -401,10 +380,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 next: {
                     description: "The page after it in the sidebar; null for the last.",
@@ -540,10 +516,7 @@ export function getSchema(): GraphQLSchema {
                 },
                 pageInfo: {
                     name: "pageInfo",
-                    type: PageInfoType,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(PageInfoType)
                 }
             };
         }
@@ -555,10 +528,7 @@ export function getSchema(): GraphQLSchema {
             return {
                 id: {
                     name: "id",
-                    type: GraphQLID,
-                    resolve(source, args, context, info) {
-                        return assertNonNull(defaultFieldResolver(source, args, context, info));
-                    }
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 pages: {
                     description: "Its pages, in order.",

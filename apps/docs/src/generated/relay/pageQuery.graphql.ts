@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9299a78f20d61f98b36002f0269fe8ba>>
+ * @generated SignedSource<<ccf1678e2194fa26caeb102905fd0cf0>>
  * @relayHash 6c28e2af78423c13d12847da7e2795fd
  * @lightSyntaxTransform
  */
@@ -20,11 +20,11 @@ export type pageQuery$data = {
     readonly headings: ReadonlyArray<{
       readonly anchor: string | null | undefined;
       readonly depth: number | null | undefined;
-      readonly id: string | null | undefined;
+      readonly id: string;
       readonly text: string | null | undefined;
     }> | null | undefined;
     readonly html: string | null | undefined;
-    readonly id: string | null | undefined;
+    readonly id: string;
     readonly next: {
       readonly slug: string | null | undefined;
       readonly title: string | null | undefined;

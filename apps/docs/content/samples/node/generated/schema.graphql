@@ -1,10 +1,10 @@
 """An object with a global id."""
 interface Node {
-  id: ID
+  id: ID!
 }
 
 type Author implements Node {
-  id: ID
+  id: ID!
   name: String
 }
 

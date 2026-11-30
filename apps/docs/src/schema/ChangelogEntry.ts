@@ -15,7 +15,10 @@ import { toGlobalId } from "./Node.ts";
 /** One release of one package. @gqlType */
 export class ChangelogEntry implements GqlNode {
   __typename = "ChangelogEntry" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** The package: gratos or gratos-server. @gqlField */
   readonly package: string;

@@ -36,15 +36,18 @@ directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
 
 """An object with a global id."""
 interface Node {
-  """The record's global id, the same for every query that reaches it."""
-  id: ID @semanticNonNull
+  """
+  The record's global id, the same for every query that reaches it. Non-null, as the Global
+  Object Identification spec requires.
+  """
+  id: ID!
 }
 
 """One release of one package."""
 type ChangelogEntry implements Node {
   """Its notes, as HTML."""
   html: String @semanticNonNull
-  id: ID @semanticNonNull
+  id: ID!
   """The package: gratos or gratos-server."""
   package: String @semanticNonNull
   version: String @semanticNonNull
@@ -53,7 +56,7 @@ type ChangelogEntry implements Node {
 """A page of a list, in the shape of Relay's connection spec."""
 type ChangelogEntryConnection {
   edges: [ChangelogEntryEdge!] @semanticNonNull
-  pageInfo: PageInfo @semanticNonNull
+  pageInfo: PageInfo!
 }
 
 """One item of a connection, and where it is."""
@@ -67,7 +70,7 @@ type ChangelogEntryEdge {
 type CodeSample implements Node {
   """The TypeScript file, from the repository's root."""
   file: String @semanticNonNull
-  id: ID @semanticNonNull
+  id: ID!
   """The GraphQL schema the gratos CLI generates."""
   sdl: String @semanticNonNull
   """The generated schema's file, from the repository's root."""
@@ -84,7 +87,7 @@ type CodeSample implements Node {
 type DemoPage implements Node {
   """Its text."""
   body: String @semanticNonNull
-  id: ID @semanticNonNull
+  id: ID!
   """
   How long the page takes to read. Slow on purpose, so that a query can defer it: it takes
   `delayMs` (default: the service's), at most 5 s.
@@ -118,7 +121,7 @@ type Heading implements Node {
   anchor: String @semanticNonNull
   """2 for an h2, 3 for an h3."""
   depth: Int @semanticNonNull
-  id: ID @semanticNonNull
+  id: ID!
   """The page it is on."""
   page: Page @semanticNonNull
   """Its text."""
@@ -127,7 +130,7 @@ type Heading implements Node {
 
 """A group of pages in the sidebar."""
 type NavSection implements Node {
-  id: ID @semanticNonNull
+  id: ID!
   """Its pages, in order."""
   pages(after: String, first: Int): PageConnection @semanticNonNull
   slug: String @semanticNonNull
@@ -142,7 +145,7 @@ type Page implements Node {
   headings: [Heading!] @semanticNonNull
   """Its body as HTML, every code block highlighted (its h1 is the title)."""
   html: String @semanticNonNull
-  id: ID @semanticNonNull
+  id: ID!
   """The page after it in the sidebar; null for the last."""
   next: Page
   """The page before it in the sidebar; null for the first."""
@@ -165,7 +168,7 @@ type Page implements Node {
 """A page of a list, in the shape of Relay's connection spec."""
 type PageConnection {
   edges: [PageEdge!] @semanticNonNull
-  pageInfo: PageInfo @semanticNonNull
+  pageInfo: PageInfo!
 }
 
 """One item of a connection, and where it is."""
@@ -178,8 +181,8 @@ type PageEdge {
 """Where a connection's page sits in its list."""
 type PageInfo {
   endCursor: String
-  hasNextPage: Boolean @semanticNonNull
-  hasPreviousPage: Boolean @semanticNonNull
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
   startCursor: String
 }
 

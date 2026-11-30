@@ -4,7 +4,7 @@ type Book {
 
 type BookConnection {
   edges: [BookEdge!]
-  pageInfo: PageInfo
+  pageInfo: PageInfo!
 }
 
 type BookEdge {
@@ -14,7 +14,9 @@ type BookEdge {
 
 type PageInfo {
   endCursor: String
-  hasNextPage: Boolean
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
 }
 
 type Query {

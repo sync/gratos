@@ -6,14 +6,20 @@ import { Effect, Schema } from "effect";
  * @gqlInterface Node
  */
 export interface GqlNode {
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
 }
 
 /** @gqlType */
 export class Author implements GqlNode {
   __typename = "Author" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** @gqlField */
   readonly name: string;

@@ -9,7 +9,10 @@ import { toGlobalId } from "./Node.ts";
 /** TypeScript, and the GraphQL schema Gratos generates from it. @gqlType */
 export class CodeSample implements GqlNode {
   __typename = "CodeSample" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** The TypeScript file, from the repository's root. @gqlField */
   readonly file: string;

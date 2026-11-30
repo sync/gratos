@@ -15,7 +15,10 @@ import { toGlobalId } from "./Node.ts";
 /** A page of the incremental-delivery demo. @gqlType */
 export class DemoPage implements GqlNode {
   __typename = "DemoPage" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** Its URL segment, under /demo/. @gqlField */
   readonly slug: string;

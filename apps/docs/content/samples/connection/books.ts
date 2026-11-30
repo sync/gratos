@@ -5,7 +5,10 @@ import { Effect } from "effect";
 export type Connection<T> = {
   /** @gqlField */
   readonly edges: ReadonlyArray<Edge<T>>;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly pageInfo: PageInfo;
 };
 
@@ -20,9 +23,19 @@ export type Edge<T> = {
 /** @gqlType */
 export type PageInfo = {
   /** @gqlField */
-  readonly endCursor: string | null;
+  readonly startCursor: string | null;
   /** @gqlField */
+  readonly endCursor: string | null;
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly hasNextPage: boolean;
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
+  readonly hasPreviousPage: boolean;
 };
 
 /** @gqlType */
@@ -44,8 +57,10 @@ export function books(first: Int, after?: string | null): Effect.Effect<Connecti
     return {
       edges,
       pageInfo: {
+        startCursor: edges[0]?.cursor ?? null,
         endCursor: edges.at(-1)?.cursor ?? null,
         hasNextPage: start + first < BOOKS.length,
+        hasPreviousPage: start > 0,
       },
     };
   });

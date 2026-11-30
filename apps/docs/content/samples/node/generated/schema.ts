@@ -3,7 +3,7 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLInterfaceType, GraphQLID, GraphQLNonNull, GraphQLString } from "graphql";
+import { GraphQLSchema, GraphQLObjectType, GraphQLInterfaceType, GraphQLNonNull, GraphQLID, GraphQLString } from "graphql";
 import { node as queryNodeResolver } from "./../Node.ts";
 export function getSchema(): GraphQLSchema {
     const NodeType: GraphQLInterfaceType = new GraphQLInterfaceType({
@@ -13,7 +13,7 @@ export function getSchema(): GraphQLSchema {
             return {
                 id: {
                     name: "id",
-                    type: GraphQLID
+                    type: new GraphQLNonNull(GraphQLID)
                 }
             };
         }
@@ -44,7 +44,7 @@ export function getSchema(): GraphQLSchema {
             return {
                 id: {
                     name: "id",
-                    type: GraphQLID
+                    type: new GraphQLNonNull(GraphQLID)
                 },
                 name: {
                     name: "name",

@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<9dab28b777961d4196c62a03c6b11785>>
+ * @generated SignedSource<<86a71db2c4fde5bfd5b018fb4ee2e90a>>
  * @lightSyntaxTransform
  */
 
@@ -11,11 +11,11 @@ import type { ReaderFragment } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
 export type sidebar_navigation$data = {
   readonly navigation: ReadonlyArray<{
-    readonly id: string | null | undefined;
+    readonly id: string;
     readonly pages: {
       readonly edges: ReadonlyArray<{
         readonly node: {
-          readonly id: string | null | undefined;
+          readonly id: string;
           readonly slug: string | null | undefined;
           readonly title: string | null | undefined;
         } | null | undefined;

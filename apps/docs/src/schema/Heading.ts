@@ -15,7 +15,10 @@ export const headingKey = (slug: string, anchor: string): string => `${slug}#${a
 /** An h2 or h3 of a page. @gqlType */
 export class Heading implements GqlNode {
   __typename = "Heading" as const;
-  /** @gqlField */
+  /**
+   * @gqlField
+   * @killsParentOnException
+   */
   readonly id: ID;
   /** 2 for an h2, 3 for an h3. @gqlField */
   readonly depth: Int;
