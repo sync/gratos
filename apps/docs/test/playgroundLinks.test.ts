@@ -1,8 +1,10 @@
 // "Open in playground" links (docs/plan.html D7): the content pipeline links a GraphQL block to
 // /playground?query=… only when the block is an operation the playground runs against the docs
 // schema, so no link opens a query the playground refuses. Every link here is checked twice: its
-// query passes playgroundProblems, and it runs on /graphql/playground, every payload without an
-// error. A GraphQL block that is a schema, or an operation for another schema, has no link.
+// query passes playgroundLinkProblems (one operation, a request body within the limit, and
+// playgroundProblems), and it runs on /graphql/playground, every payload without an error. A
+// GraphQL block that is a schema, several operations, or an operation for another schema, has no
+// link.
 import { readFileSync } from "node:fs";
 
 import { buildSchema } from "graphql";
@@ -10,8 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
-import { PLAYGROUND_PATH } from "../src/playground/limits.ts";
-import { playgroundProblems } from "../src/playground/rules.ts";
+import { PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
+import { playgroundLinkProblems, playgroundProblems } from "../src/playground/rules.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -72,7 +74,7 @@ describe("Open in playground", () => {
     for (const block of graphqlBlocks) {
       const text = readFileSync(new URL(block.file, repoRoot), "utf8");
       // A block is linked exactly when the playground would run its file.
-      const runs = /^\s*(?:query|\{)/.test(text) && playgroundProblems(schema, text).length === 0;
+      const runs = playgroundLinkProblems(schema, text).length === 0;
       expect(block.query !== undefined, `${block.page}: ${block.file}`).toBe(runs);
       if (block.query !== undefined) {
         expect(block.query).toBe(text.trimEnd());
@@ -84,6 +86,30 @@ describe("Open in playground", () => {
       file: "apps/docs/content/snippets/ViewerFeedQuery.graphql",
       query: undefined,
     });
+  });
+
+  it("links no block of several operations, and none whose request body would be over the limit", () => {
+    const two = `query A { page(slug: "relay") { title } }\nquery B { page(slug: "unions") { title } }`;
+    // The server would run each operation, but Run sends no operationName.
+    expect(playgroundProblems(schema, two)).toEqual([]);
+    expect(playgroundLinkProblems(schema, two)).toEqual([
+      "it has 2 operations; a link runs its only one, and sends no operationName",
+    ]);
+    // Few tokens, but a body Run would send over the playground's 32 KiB.
+    const big = `query Big { search(query: "${"x".repeat(33 * 1024)}") { query } }`;
+    expect(playgroundProblems(schema, big)).toEqual([]);
+    const bytes = new TextEncoder().encode(JSON.stringify({ query: big })).byteLength;
+    expect(playgroundLinkProblems(schema, big)).toEqual([
+      `its request body is ${String(bytes)} bytes; the limit is ${String(PLAYGROUND_LIMITS.maxBodyBytes)}`,
+    ]);
+    // A schema, or fragments alone, are not an operation to link.
+    expect(playgroundLinkProblems(schema, "type Query { a: Int }")).toEqual([
+      "it is not an operation",
+    ]);
+    expect(playgroundLinkProblems(schema, "fragment F on Page { title }")).toEqual([
+      "it has 0 operations; a link runs its only one, and sends no operationName",
+    ]);
+    expect(playgroundLinkProblems(schema, `{ page(slug: "relay") { title } }`)).toEqual([]);
   });
 
   describe("each linked query runs on the playground", () => {

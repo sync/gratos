@@ -16,11 +16,11 @@
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
 //   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
 // - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
-// - A GraphQL block that is an operation the playground runs against the docs schema (it parses,
-//   validates, is a query, and keeps within the playground's limits: src/playground/rules.ts) gets
-//   an "Open in playground" link beside Copy, to /playground?query=<its text>. Any other GraphQL
-//   block (a schema, an operation for another schema) gets none, so no link opens a query the
-//   playground refuses.
+// - A GraphQL block that is one operation the playground runs against the docs schema (it parses,
+//   validates, is a query, keeps within the playground's limits, and Run's request body for it
+//   does too: src/playground/rules.ts) gets an "Open in playground" link beside Copy, to
+//   /playground?query=<its text>. Any other GraphQL block (a schema, several operations, an
+//   operation for another schema) gets none, so no link opens a query the playground refuses.
 // - A table is wrapped in a region that scrolls sideways when the table is wider than the column,
 //   named by its columns and in the tab order, so a keyboard can scroll it (axe's
 //   scrollable-region-focusable).
@@ -33,7 +33,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
-import { buildSchema, Kind, parse } from "graphql";
+import { buildSchema } from "graphql";
 import { Marked, Renderer } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
@@ -48,7 +48,7 @@ import type {
   SectionRow,
 } from "../src/services/Content.ts";
 
-import { playgroundProblems } from "../src/playground/rules.ts";
+import { playgroundLinkProblems } from "../src/playground/rules.ts";
 import { anchorOf, slugify } from "./anchors.ts";
 import { describeDifference } from "./firstDifference.ts";
 
@@ -202,24 +202,11 @@ const docsSchema = buildSchema(read(new URL("src/generated/schema.graphql", appR
 
 /**
  * The playground's address for a GraphQL block that is an operation the playground runs against
- * the docs schema; undefined for any other block.
+ * the docs schema, as a link runs it (one operation, a request body within the limit:
+ * playgroundLinkProblems); undefined for any other block.
  */
 const playgroundHrefOf = (fence: Fence): string | undefined => {
-  if (fence.lang !== "graphql") {
-    return undefined;
-  }
-  let definitions;
-  try {
-    ({ definitions } = parse(fence.code));
-  } catch {
-    return undefined;
-  }
-  const operation = definitions.some((definition) => definition.kind === Kind.OPERATION_DEFINITION);
-  const executable = definitions.every(
-    (definition) =>
-      definition.kind === Kind.OPERATION_DEFINITION || definition.kind === Kind.FRAGMENT_DEFINITION,
-  );
-  if (!operation || !executable || playgroundProblems(docsSchema, fence.code).length > 0) {
+  if (fence.lang !== "graphql" || playgroundLinkProblems(docsSchema, fence.code).length > 0) {
     return undefined;
   }
   // The playground's own URL for a query (app/routes/playground.tsx, playgroundHref).

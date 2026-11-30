@@ -1,7 +1,7 @@
 // The playground's rules, without its server: QueriesOnlyRule, which the server validates every
-// document with, and playgroundProblems, which the content pipeline (scripts/content.ts) runs on a
-// GraphQL block before it links the block to the playground, so no link opens a query the
-// playground refuses.
+// document with, playgroundProblems, what the server would refuse, and playgroundLinkProblems,
+// which the content pipeline (scripts/content.ts) runs on a GraphQL block before it links the
+// block to the playground, so no link opens a query the playground refuses.
 import { selectionDepth, withIncrementalDirectives } from "gratos-server";
 import { GraphQLError, Kind, parse, specifiedRules, validate } from "graphql";
 import type { GraphQLSchema, ValidationRule } from "graphql";
@@ -61,4 +61,48 @@ export const playgroundProblems = (schema: GraphQLSchema, text: string): Readonl
     }
   }
   return problems;
+};
+
+const encoder = new TextEncoder();
+
+/**
+ * Why a link to the playground must not open `text`, or nothing: it is not an operation (a
+ * schema), it holds other than exactly one operation (a link's Run sends no operationName, so the
+ * server would refuse several), the JSON body Run sends for it (`{ "query": text }`, a link has no
+ * variables) is over maxBodyBytes, or playgroundProblems.
+ */
+export const playgroundLinkProblems = (
+  schema: GraphQLSchema,
+  text: string,
+): ReadonlyArray<string> => {
+  let definitions;
+  try {
+    ({ definitions } = parse(text, { maxLexicalTokens: PLAYGROUND_LIMITS.maxTokens }));
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+  if (
+    !definitions.every(
+      (definition) =>
+        definition.kind === Kind.OPERATION_DEFINITION ||
+        definition.kind === Kind.FRAGMENT_DEFINITION,
+    )
+  ) {
+    return ["it is not an operation"];
+  }
+  const operations = definitions.filter(
+    (definition) => definition.kind === Kind.OPERATION_DEFINITION,
+  ).length;
+  if (operations !== 1) {
+    return [
+      `it has ${String(operations)} operations; a link runs its only one, and sends no operationName`,
+    ];
+  }
+  const bytes = encoder.encode(JSON.stringify({ query: text })).byteLength;
+  if (bytes > PLAYGROUND_LIMITS.maxBodyBytes) {
+    return [
+      `its request body is ${String(bytes)} bytes; the limit is ${String(PLAYGROUND_LIMITS.maxBodyBytes)}`,
+    ];
+  }
+  return playgroundProblems(schema, text);
 };
