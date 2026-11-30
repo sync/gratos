@@ -180,10 +180,10 @@ There are some limitations to how generics can be used:
 
 ### Only unadorned type names may be passed as GraphQL type parameters
 
-You may not pass scalars, arrays, or unions as type parameters. This ensures Gratos can derive a sensible name for each materialized type.
+A type argument must name a GraphQL type: an object type, a union or a scalar, say, including a `@gqlScalar` of your own and Gratos' `Int`, `Float` and `ID`. Gratos derives each materialized type's name from it: `Wrapper<Custom>` becomes `CustomWrapper`, and `Wrapper<Int>` becomes `IntWrapper`. A TypeScript primitive (`string`, `number`, `boolean`), an array (`User[]`) or an inline union (`User | Post`) names no GraphQL type, so passing one is an error.
 
 ### Parameterized types may not implement interfaces or be members of unions
 
-For a type to be part of an abstract type, the executor must be able to determine its concrete type at runtime. Gratos enforces this by requiring every type that is part of an abstract type to define a `__typename` field, typed as a string literal matching the type's name. A parameterized type cannot, so it may not be part of an abstract type: `Result<Connection<Review>>`, a union with a generic member, is an error.
+For a type to be part of an abstract type, the executor must be able to determine its concrete type at runtime. Gratos enforces this by requiring every type that is part of an abstract type either to define a `__typename` property, typed as or set to its name as a string literal, or to be an exported class (see [Unions](/docs/unions)). A parameterized type is one declaration for several GraphQL types, each with its own name, so it can do neither: it may not implement an interface or be a member of a union. `Result<Connection<Review>>`, a union with a generic member, is an error.
 
 Adapted from Grats' [Generics](https://grats.capt.dev/docs/resolvers/generics) page (MIT).
