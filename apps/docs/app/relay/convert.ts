@@ -9,6 +9,11 @@
 // per streamed item, each with its label and its own path ([...listPath, index]). Relay never
 // reads hasNext: the operation ends when the Observable completes, so `hasNext: false` is
 // returned as `done`, and the caller completes.
+//
+// A field error's path is absolute on the wire, but Relay reads an incremental payload's errors
+// relative to that payload's data (its own path): an error at ["page", "readingTime"] in a
+// fragment deferred at ["page"] must be at ["readingTime"], or Relay drops it. So each error is
+// rebased onto its payload's path, and a streamed chunk's errors go to the item they belong to.
 import type { GraphQLSingularResponse, PayloadError } from "relay-runtime";
 
 /** A JSON value, as `JSON.parse` returns it. */
@@ -93,6 +98,21 @@ const payloadOf = (
   return payload;
 };
 
+/** `path` relative to `prefix`, or undefined when it is not below `prefix`. */
+const below = (
+  path: ReadonlyArray<string | number>,
+  prefix: ReadonlyArray<string | number>,
+): Array<string | number> | undefined =>
+  path.length >= prefix.length && prefix.every((key, index) => path[index] === key)
+    ? path.slice(prefix.length)
+    : undefined;
+
+/** `error` with its path relative to `prefix`; unchanged when its path is not below it. */
+const rebased = (error: PayloadError, prefix: ReadonlyArray<string | number>): PayloadError => {
+  const relative = error.path === undefined ? undefined : below(error.path, prefix);
+  return relative === undefined ? error : { ...error, path: relative };
+};
+
 /** One incremental entry as Relay payloads: a deferred fragment, or one payload per item. */
 const fromEntry = (entry: JsonValue): Array<GraphQLSingularResponse> => {
   if (!isJsonObject(entry) || !isPath(entry["path"])) {
@@ -107,15 +127,37 @@ const fromEntry = (entry: JsonValue): Array<GraphQLSingularResponse> => {
     const listPath = path.slice(0, -1);
     const first = path.at(-1);
     const start = typeof first === "number" ? first : 0;
-    // The errors and extensions of a streamed chunk belong to the chunk: they go with its first
-    // item, so Relay reports them once.
-    return items.map((item: JsonValue, offset: number) =>
-      offset === 0
-        ? payloadOf(item, errors, extensions, { label, path: [...listPath, start] })
-        : payloadOf(item, undefined, undefined, { label, path: [...listPath, start + offset] }),
-    );
+    // Each error goes to the item whose index follows the list's path, rebased onto that item.
+    // An error that belongs to no item of the chunk stays with the first item, unchanged, so
+    // Relay reports it once; so do the chunk's extensions.
+    const errorsByItem = items.map((): Array<PayloadError> => []);
+    for (const error of errors ?? []) {
+      const index = error.path === undefined ? undefined : below(error.path, listPath)?.[0];
+      const own = typeof index === "number" ? errorsByItem[index - start] : undefined;
+      if (typeof index === "number" && own !== undefined) {
+        own.push(rebased(error, [...listPath, index]));
+      } else {
+        errorsByItem[0]?.push(error);
+      }
+    }
+    return items.map((item: JsonValue, offset: number) => {
+      const own = errorsByItem[offset] ?? [];
+      return payloadOf(
+        item,
+        own.length === 0 ? undefined : own,
+        offset === 0 ? extensions : undefined,
+        { label, path: [...listPath, start + offset] },
+      );
+    });
   }
-  return [payloadOf(entry["data"], errors, extensions, { label, path: [...path] })];
+  return [
+    payloadOf(
+      entry["data"],
+      errors?.map((error) => rebased(error, path)),
+      extensions,
+      { label, path: [...path] },
+    ),
+  ];
 };
 
 export interface Converted {

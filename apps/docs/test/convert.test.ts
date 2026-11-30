@@ -1,15 +1,21 @@
 // The converter (app/relay/convert.ts) on payloads recorded from the server
 // (test/fixtures/payloads.json, written by test/support/record.ts): a deferred fragment,
-// streamed items, @defer nested inside @stream, an error in a deferred fragment, and completion.
-// The first test checks that the recordings are still what the server sends.
+// streamed items, @defer nested inside @stream, errors in a deferred fragment and in a streamed
+// item, and completion. The first test checks that the recordings are still what the server
+// sends; the last ones run a real Relay environment on the converted payloads.
 import { readFileSync, writeFileSync } from "node:fs";
 
+import { Environment, fetchQuery, Network, RecordSource, Store } from "relay-runtime";
+import type { GraphQLSingularResponse, PayloadError } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { isJsonObject, parseJson, toRelayPayloads } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
-import type { GraphQLSingularResponse } from "relay-runtime";
-import { NAMES, QUERIES, record } from "./support/record.ts";
+import { createFetch } from "../app/relay/fetchGraphQL.ts";
+import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
+import { toGlobalId } from "../src/schema/Node.ts";
+import { failingSchema } from "./support/failing.ts";
+import { FAILING, NAMES, QUERIES, record } from "./support/record.ts";
 import type { QueryName } from "./support/record.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -36,6 +42,8 @@ const readFixtures = (): Fixtures => {
     streamed: partsOf("streamed"),
     nested: partsOf("nested"),
     failing: partsOf("failing"),
+    deferredError: partsOf("deferredError"),
+    streamedError: partsOf("streamedError"),
   };
 };
 
@@ -63,13 +71,19 @@ const convertAll = (parts: Array<JsonValue>) => {
 };
 
 let served: Served;
+/** A server of failingSchema(): Page.readingTime and the second Section.text fail. */
+let failing: Served;
+
+/** The origin a query is recorded from. */
+const originOf = (name: QueryName) => (FAILING.has(name) ? failing : served).origin;
 
 beforeAll(async () => {
   served = await serve();
+  failing = await serve({ schema: failingSchema() });
   if (recording) {
     const fixtures: Record<string, Array<JsonValue>> = {};
     for (const name of NAMES) {
-      fixtures[name] = await record(served.origin, QUERIES[name]);
+      fixtures[name] = await record(originOf(name), QUERIES[name]);
     }
     writeFileSync(fixturesFile, `${JSON.stringify(fixtures, null, 2)}\n`);
   }
@@ -77,11 +91,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await served.close();
+  await failing.close();
 });
 
 describe("the recorded payloads", () => {
   it.each(NAMES)("are what the server sends now: %s", async (name) => {
-    const live = await record(served.origin, QUERIES[name]);
+    const live = await record(originOf(name), QUERIES[name]);
     // Timing may group payloads into parts differently; the payloads themselves may not differ.
     expect(sortedPayloads(live)).toEqual(sortedPayloads(readFixtures()[name]));
   });
@@ -167,6 +182,79 @@ describe("toRelayPayloads", () => {
     expect(errorsOf(missing)?.[0]?.path).toEqual(["node"]);
   });
 
+  it("rebases an error in a deferred fragment onto the fragment's path", () => {
+    const { payloads } = convertAll(readFixtures().deferredError);
+    // On the wire: path ["page"], and the error at ["page", "readingTime"]. Relay reads a
+    // payload's errors relative to its data, so the error is at ["readingTime"].
+    expect(payloads[1]).toEqual({
+      data: { readingTime: null },
+      errors: [
+        {
+          message: "Unexpected error.",
+          locations: [{ line: 4, column: 35 }],
+          path: ["readingTime"],
+        },
+      ],
+      label: "time",
+      path: ["page"],
+    });
+  });
+
+  it("rebases an error in a streamed item onto that item's path", () => {
+    const { payloads } = convertAll(readFixtures().streamedError);
+    expect(errorsOf(payloads[1])).toBeUndefined();
+    // On the wire: the item at ["page", "sections", 1], the error at [..., 1, "text"].
+    expect(payloads[2]).toEqual({
+      data: { heading: "Defer", text: null },
+      errors: [
+        {
+          message: "Unexpected error.",
+          locations: [{ line: 3, column: 70 }],
+          path: ["text"],
+        },
+      ],
+      label: "sections",
+      path: ["page", "sections", 1],
+    });
+  });
+
+  it("gives each error of a chunk to its item, and the others to the first item", () => {
+    const { payloads } = toRelayPayloads({
+      incremental: [
+        {
+          items: [{ a: null }, { b: null }, { c: 1 }],
+          path: ["list", 3],
+          label: "s",
+          errors: [
+            { message: "b", path: ["list", 4, "b"] },
+            { message: "a", path: ["list", 3, "a"] },
+            { message: "no path" },
+            { message: "elsewhere", path: ["other", 0] },
+            { message: "past the chunk", path: ["list", 9, "x"] },
+          ],
+          extensions: { cost: 1 },
+        },
+      ],
+      hasNext: true,
+    });
+    expect(payloads).toEqual([
+      {
+        data: { a: null },
+        errors: [
+          { message: "a", path: ["a"] },
+          { message: "no path" },
+          { message: "elsewhere", path: ["other", 0] },
+          { message: "past the chunk", path: ["list", 9, "x"] },
+        ],
+        extensions: { cost: 1 },
+        label: "s",
+        path: ["list", 3],
+      },
+      { data: { b: null }, errors: [{ message: "b", path: ["b"] }], label: "s", path: ["list", 4] },
+      { data: { c: 1 }, label: "s", path: ["list", 5] },
+    ]);
+  });
+
   it("turns hasNext: false into completion, also on a part with nothing left", () => {
     for (const parts of Object.values(readFixtures())) {
       const converted = parts.map((part) => toRelayPayloads(part));
@@ -180,5 +268,55 @@ describe("toRelayPayloads", () => {
       payloads: [{ data: { page: null } }],
       done: true,
     });
+  });
+});
+
+/** Runs `pageQuery` on a real Relay environment, over the app's fetch function, to its end. */
+const runPageQuery = async (origin: string) => {
+  const environment = new Environment({
+    network: Network.create(createFetch({ url: `${origin}/graphql` })),
+    store: new Store(new RecordSource()),
+  });
+  await new Promise<void>((resolve, reject) => {
+    fetchQuery(environment, pageQuery, { slug: "relay" }).subscribe({
+      complete: resolve,
+      error: reject,
+    });
+  });
+  return environment.getStore().getSource();
+};
+
+/** The field errors Relay stored on record `id`, by field. */
+const fieldErrorsOf = (
+  source: ReturnType<Store["getSource"]>,
+  id: string,
+): Record<string, ReadonlyArray<PayloadError>> | undefined => {
+  const record = source.get(id);
+  const errors: unknown = record?.["__errors"];
+  return typeof errors === "object" && errors !== null
+    ? Object.fromEntries(Object.entries(errors))
+    : undefined;
+};
+
+describe("a real Relay environment", () => {
+  it("keeps the field errors of a deferred fragment and of a streamed item", async () => {
+    const source = await runPageQuery(failing.origin);
+    const page = toGlobalId("Page", "relay");
+    // Relay stores each error under its field, without the path it was found by.
+    expect(fieldErrorsOf(source, page)).toEqual({
+      readingTime: [expect.objectContaining({ message: "Unexpected error." })],
+    });
+    // A streamed Section has no id: Relay names it after its parent, field and index.
+    expect(fieldErrorsOf(source, `client:${page}:sections:0`)).toBeUndefined();
+    expect(fieldErrorsOf(source, `client:${page}:sections:1`)).toEqual({
+      text: [expect.objectContaining({ message: "Unexpected error." })],
+    });
+  });
+
+  it("stores no field error when nothing fails", async () => {
+    const source = await runPageQuery(served.origin);
+    const page = toGlobalId("Page", "relay");
+    expect(fieldErrorsOf(source, page)).toBeUndefined();
+    expect(source.get(page)?.["readingTime"]).toBe("1 min read");
   });
 });

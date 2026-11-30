@@ -8,7 +8,7 @@ import { createServer as createHttpServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import type { GraphQLError } from "graphql";
+import type { GraphQLError, GraphQLSchema } from "graphql";
 import type { ServerBuild } from "react-router";
 
 import { getSchema } from "../../src/generated/schema.ts";
@@ -35,6 +35,8 @@ export interface Served {
 export interface ServeOptions {
   readonly delays?: Delays | undefined;
   readonly tracing?: Layer.Layer<never> | undefined;
+  /** The schema to serve. Default: the generated one. */
+  readonly schema?: GraphQLSchema | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -55,7 +57,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
     ),
   );
   const layer = HttpRouter.serve(
-    routesLayer(getSchema(), {
+    routesLayer(options.schema ?? getSchema(), {
       mode: "production",
       load: loadBuild,
       staticRoot: new URL("build/client", appDir).pathname,

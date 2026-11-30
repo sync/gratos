@@ -178,5 +178,91 @@
         }
       ]
     }
+  ],
+  "deferredError": [
+    {
+      "data": {
+        "page": {
+          "title": "Relay"
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "readingTime": null
+          },
+          "path": ["page"],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 4,
+                  "column": 35
+                }
+              ],
+              "path": ["page", "readingTime"]
+            }
+          ],
+          "label": "time"
+        }
+      ]
+    }
+  ],
+  "streamedError": [
+    {
+      "data": {
+        "page": {
+          "sections": []
+        }
+      },
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            }
+          ],
+          "path": ["page", "sections", 0],
+          "label": "sections"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "items": [
+            {
+              "heading": "Defer",
+              "text": null
+            }
+          ],
+          "path": ["page", "sections", 1],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 3,
+                  "column": 70
+                }
+              ],
+              "path": ["page", "sections", 1, "text"]
+            }
+          ],
+          "label": "sections"
+        }
+      ]
+    }
   ]
 }
