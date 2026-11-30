@@ -2,7 +2,8 @@
 // production container in CI):
 //
 // - axe reports no serious or critical violation on any route (the home page, every page in
-//   content/nav.json, the changelog and /license), in light and dark, at 1440 and 390 px;
+//   content/nav.json, the changelog, /license, /search and /playground), in light and dark, at
+//   1440 and 390 px;
 // - the keyboard works: the theme control, a sample's tabs (and, on a phone, the file each shows),
 //   the copy buttons, the sidebar's collapsible groups, "On this page" (the column and the row),
 //   the mobile drawer (open, focus trap, Escape, close on navigation) and the skip link;
@@ -46,8 +47,9 @@ const isFrame = (value: unknown): value is Frame =>
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 
 /**
- * Every route: the home page, each page content/nav.json lists, the changelog, /license and the
- * search page (the palette has its own axe test, e2e/search.spec.ts).
+ * Every route: the home page, each page content/nav.json lists, the changelog, /license, the
+ * search page and the playground (the palette has its own axe test, e2e/search.spec.ts, and the
+ * playground with payloads on screen its own, e2e/playground.spec.ts).
  */
 const nav: unknown = JSON.parse(
   readFileSync(new URL("../content/nav.json", import.meta.url), "utf8"),
@@ -72,6 +74,7 @@ const AXE_PAGES = [
   "/changelog",
   "/license",
   "/search?q=relay",
+  "/playground",
 ];
 const WIDTHS = [1440, 390] as const;
 
@@ -80,6 +83,7 @@ test("the axe routes are every page in content/nav.json, and the site's own", ()
   expect(AXE_PAGES).toContain("/docs/effect");
   expect(AXE_PAGES).toContain("/docs/server-http");
   expect(AXE_PAGES).toContain("/search?q=relay");
+  expect(AXE_PAGES).toContain("/playground");
 });
 
 test.describe("axe: no serious or critical violation", () => {

@@ -1,6 +1,8 @@
 // The host's routes, shared by production and development (src/host.ts): /graphql is the GraphQL
 // route (effectRouteLayer, with its drain finalizer), which runs only the documents relay-compiler
-// persisted (trustedDocuments(): a request sends a documentId); every other path is React Router's handler,
+// persisted (trustedDocuments(): a request sends a documentId); /graphql/playground is the
+// playground's server, a second one over the same schema that takes any query as text, within
+// its limits (src/playground/server.ts); every other path is React Router's handler,
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
 // ends, and /__search-gate holds and releases the search's second stage, when the probe is on
 // (the browser tests). The caller provides the services outside the
@@ -14,6 +16,8 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { makeServer } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
+import { PLAYGROUND_PATH } from "../playground/limits.ts";
+import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
@@ -39,6 +43,8 @@ export interface HostOptions {
    * (src/host/persisted.ts).
    */
   readonly documents?: Readonly<Record<string, string>> | undefined;
+  /** The playground's response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes. */
+  readonly playgroundMaxResponseBytes?: number | undefined;
 }
 
 /**
@@ -68,6 +74,10 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
       const server = makeServer(schema, services, {
         documents: options.documents ?? persistedDocuments(),
         report: options.report,
+      });
+      const playground = makePlaygroundServer(schema, services, {
+        report: options.report,
+        maxResponseBytes: options.playgroundMaxResponseBytes,
       });
       const documents = documentRoute(server, options.load, options.mode);
       const files =
@@ -100,6 +110,7 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           : documents(request);
       return Layer.mergeAll(
         effectRouteLayer(server),
+        HttpRouter.add("*", PLAYGROUND_PATH, playgroundRoute(playground)),
         HttpRouter.add("*", "/*", pages),
         options.probe === true
           ? HttpRouter.add(

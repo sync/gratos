@@ -16,6 +16,11 @@
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
 //   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
 // - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
+// - A GraphQL block that is one operation the playground runs against the docs schema (it parses,
+//   validates, is a query, keeps within the playground's limits, and Run's request body for it
+//   does too: src/playground/rules.ts) gets an "Open in playground" link beside Copy, to
+//   /playground?query=<its text>. Any other GraphQL block (a schema, several operations, an
+//   operation for another schema) gets none, so no link opens a query the playground refuses.
 // - A table is wrapped in a region that scrolls sideways when the table is wider than the column,
 //   named by its columns and in the tab order, so a keyboard can scroll it (axe's
 //   scrollable-region-focusable).
@@ -28,6 +33,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
+import { buildSchema } from "graphql";
 import { Marked, Renderer } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
@@ -42,6 +48,7 @@ import type {
   SectionRow,
 } from "../src/services/Content.ts";
 
+import { playgroundLinkProblems } from "../src/playground/rules.ts";
 import { anchorOf, slugify } from "./anchors.ts";
 import { describeDifference } from "./firstDifference.ts";
 
@@ -190,9 +197,36 @@ const fenceOf = (token: Tokens.Code, where: string): Fence => {
  */
 const COPY_BUTTON = `<button type="button" class="code-copy" data-copy="">Copy</button>`;
 
-/** A block of code, with the file it is from as its caption, and a copy button. */
+/** The docs schema, as the gratos CLI wrote it (the `content` task runs after codegen). */
+const docsSchema = buildSchema(read(new URL("src/generated/schema.graphql", appRoot)));
+
+/**
+ * The playground's address for a GraphQL block that is an operation the playground runs against
+ * the docs schema, as a link runs it (one operation, a request body within the limit:
+ * playgroundLinkProblems); undefined for any other block.
+ */
+const playgroundHrefOf = (fence: Fence): string | undefined => {
+  if (fence.lang !== "graphql" || playgroundLinkProblems(docsSchema, fence.code).length > 0) {
+    return undefined;
+  }
+  // The playground's own URL for a query (app/routes/playground.tsx, playgroundHref).
+  return `/playground?${new URLSearchParams({ query: fence.code }).toString()}`;
+};
+
+/** A block's "Open in playground" link, when it has one. */
+const playgroundLink = (fence: Fence): string => {
+  const href = playgroundHrefOf(fence);
+  return href === undefined
+    ? ""
+    : `<a class="code-playground" href="${escapeHtml(href)}">Open in playground</a>`;
+};
+
+/**
+ * A block of code, with the file it is from as its caption, a copy button, and, for an operation
+ * the playground runs, a link that opens it there.
+ */
 const codeBlock = (fence: Fence): string =>
-  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(shownFile(fence.file))}</span>${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
+  `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(shownFile(fence.file))}</span>${playgroundLink(fence)}${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
 
 /**
  * A code sample: the TypeScript, then the schema Gratos generates from it, as two tabs (the WAI-ARIA

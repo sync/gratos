@@ -1,0 +1,14 @@
+query RelatedPages {
+  page(slug: "relay-converter") {
+    title
+    ... @defer {
+      related(first: 3) {
+        edges {
+          node {
+            title
+          }
+        }
+      }
+    }
+  }
+}

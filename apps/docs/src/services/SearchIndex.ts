@@ -351,7 +351,7 @@ export const searchStages = (documents: ReadonlyArray<SearchDocument>) => ({
 /**
  * Holds the second stage of every search while it is closed (SearchIndex.gated): a test closes it,
  * types, and opens it, so the next keystroke always reaches the server before the previous
- * search's second stage. Open by default.
+ * search's second stage. It holds Query.search's answer too. Open by default.
  */
 export class SearchGate extends Context.Service<
   SearchGate,
@@ -401,6 +401,8 @@ export interface SearchIndexService {
   readonly fullText: (query: string) => Effect.Effect<ReadonlyArray<SearchHitRow>>;
   /** Stage 3: the same matches, ranked, with snippets. */
   readonly ranked: (query: string) => Effect.Effect<ReadonlyArray<SearchHitRow>>;
+  /** Query.search's answer: the ranked matches alone (stage 3, without the stages before it). */
+  readonly answer: (query: string) => Effect.Effect<ReadonlyArray<SearchHitRow>>;
 }
 
 const serviceOver = (index: Pick<ContentIndex, "pages" | "sections">): SearchIndexService => {
@@ -409,6 +411,7 @@ const serviceOver = (index: Pick<ContentIndex, "pages" | "sections">): SearchInd
     titles: (query) => Effect.sync(() => stages.titles(query)),
     fullText: (query) => Effect.sync(() => stages.fullText(query)),
     ranked: (query) => Effect.sync(() => stages.ranked(query)),
+    answer: (query) => Effect.sync(() => stages.ranked(query)),
   };
 };
 
@@ -432,7 +435,8 @@ export class SearchIndex extends Context.Service<SearchIndex, SearchIndexService
 
   /**
    * The index of `layer`, with its second stage held while the SearchGate is closed (the tests'
-   * SearchIndex: the browser tests close it through /__search-gate, with DOCS_PROBE=1).
+   * SearchIndex: the browser tests close it through /__search-gate, with DOCS_PROBE=1), and
+   * Query.search's answer too, so a test can hold a query (the playground's deferred one).
    */
   static readonly gated = Layer.effect(SearchIndex)(
     Effect.gen(function* () {
@@ -441,6 +445,7 @@ export class SearchIndex extends Context.Service<SearchIndex, SearchIndexService
       return {
         ...index,
         fullText: (query) => gate.pass.pipe(Effect.andThen(index.fullText(query))),
+        answer: (query) => gate.pass.pipe(Effect.andThen(index.answer(query))),
       };
     }),
   );

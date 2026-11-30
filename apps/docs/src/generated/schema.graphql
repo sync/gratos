@@ -57,7 +57,10 @@ type ChangelogEntry implements Node {
   version: String @semanticNonNull
 }
 
-"""A page of a list, in the shape of Relay's connection spec."""
+"""
+A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`
+above 50, or no `first`, gets 50.
+"""
 type ChangelogEntryConnection {
   edges: [ChangelogEntryEdge!] @semanticNonNull
   pageInfo: PageInfo!
@@ -133,7 +136,10 @@ type Page implements Node {
   title: String @semanticNonNull
 }
 
-"""A page of a list, in the shape of Relay's connection spec."""
+"""
+A page of a list, in the shape of Relay's connection spec. It holds at most 50 items: `first`
+above 50, or no `first`, gets 50.
+"""
 type PageConnection {
   edges: [PageEdge!] @semanticNonNull
   pageInfo: PageInfo!

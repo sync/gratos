@@ -1,4 +1,5 @@
-// The document: a skip link, the slim header (the logo, the version, the site's links, search
+// The document: a skip link, the slim header (the logo, the version, the site's links (Docs,
+// Changelog, Playground), search
 // with its ⌘K palette, the theme control and GitHub), the route, and the footer, which credits Grats in one line
 // and links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content":
 // Credit). Below the desktop breakpoint, the header's menu button opens the navigation drawer.
@@ -72,6 +73,7 @@ function SiteLinks() {
         Docs
       </NavLink>
       <NavLink to="/changelog">Changelog</NavLink>
+      <NavLink to="/playground">Playground</NavLink>
     </>
   );
 }

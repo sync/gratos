@@ -218,7 +218,7 @@ type Query {
 }
 ```
 
-This site's lists page through one function: the items after the `after` cursor, `first` of them, as edges with cursors and the page info. It is an Effect, so a cursor that is not one of the list's fails with the app's typed error:
+This site's lists page through one function: the items after the `after` cursor, `first` of them and never more than 50, as edges with cursors and the page info. It is an Effect, so a cursor that is not one of the list's fails with the app's typed error:
 
 ```ts file=apps/docs/src/schema/Connection.ts
 export const connectionOf = <A, T>(
@@ -235,11 +235,13 @@ export const connectionOf = <A, T>(
     if (after !== null && after !== undefined) {
       const offset = offsetOf(after);
       if (offset === undefined || offset >= items.length) {
-        return yield* new InvalidPage({ reason: `${after} is not a cursor of this list.` });
+        return yield* new InvalidPage({ reason: `${echoed(after)} is not a cursor of this list.` });
       }
       start = offset + 1;
     }
-    const end = first === null || first === undefined ? items.length : start + first;
+    const count =
+      first === null || first === undefined ? MAX_PAGE_SIZE : Math.min(first, MAX_PAGE_SIZE);
+    const end = start + count;
     const edges = items
       .slice(start, end)
       .map((item, index) => ({ node: toNode(item), cursor: cursorOf(start + index) }));

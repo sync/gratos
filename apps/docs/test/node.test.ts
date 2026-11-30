@@ -21,14 +21,15 @@ const FRAGMENTS = `
   fragment C on ChangelogEntry { __typename id package version html }
 `;
 
+// Every page through its section: a connection holds at most 50 items, and the site has more
+// pages than that, but no section does.
 const ALL = `query All {
-  pages { edges { node {
+  navigation { ...N pages { edges { node {
     ...P
     headings { ...H }
     samples { ...S }
     section { ...N }
-  } } }
-  navigation { ...N }
+  } } } }
   changelog { edges { node { ...C } } }
 }
 ${FRAGMENTS}`;

@@ -45,6 +45,8 @@ export interface ServeOptions {
   readonly schema?: GraphQLSchema | undefined;
   /** The documents /graphql runs. Default: relay-compiler's persisted map, as the host's. */
   readonly documents?: Readonly<Record<string, string>> | undefined;
+  /** The playground's response cap, in bytes. Default: the host's. */
+  readonly playgroundMaxResponseBytes?: number | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -75,6 +77,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
       load: loadBuild,
       staticRoot: new URL("build/client", appDir).pathname,
       documents: options.documents,
+      playgroundMaxResponseBytes: options.playgroundMaxResponseBytes,
       report: (error) => {
         reported.push(error);
       },
