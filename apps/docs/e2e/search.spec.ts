@@ -442,7 +442,7 @@ test("the stage bar counts what the palette shows, and no match offers no See al
   await field(page).fill("e");
   await showsStage(page, "e", "RANKED");
   await expect(count).toHaveText(/^8 of \d+\+?$/);
-  await expect(seeAll).toHaveText(/^See all \d+\+? results for “e” →$/);
+  await expect(seeAll).toHaveText(/^See all \d+\+? results for “e”→$/);
   await expect(seeAll).toBeInViewport();
   await expect(listbox(page)).toHaveAttribute("aria-owns", (await seeAll.getAttribute("id")) ?? "");
   // A few: their number.

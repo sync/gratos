@@ -594,7 +594,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
             <div {...optionProps(all, allIndex)} className="search-option search-option-all">
               See all {resultCount(hitCount)}
               <span className="visually-hidden"> for “{trimmed}”</span>
-              <span aria-hidden="true"> →</span>
+              <span aria-hidden="true">→</span>
             </div>
           )}
         </footer>
