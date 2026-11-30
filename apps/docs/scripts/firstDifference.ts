@@ -94,9 +94,12 @@ const excerpt = (text: string, at: number): string => {
   return `${start > 0 ? "…" : ""}${shown}${end < text.length ? "…" : ""}`;
 };
 
-/** A value as the excerpt shows it: a string as is, anything else as JSON, or (missing). */
-const asText = (value: Json | undefined): string =>
-  value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value);
+/**
+ * A value as the excerpt shows it: a string as is, anything else as JSON, or (missing). `json`
+ * shows a string as JSON too: when the two values' types differ, so 2 and "2" read apart.
+ */
+const asText = (value: Json | undefined, json: boolean): string =>
+  value === undefined ? "" : typeof value === "string" && !json ? value : JSON.stringify(value);
 
 /**
  * What a failing check prints after its first line: where `actual` (the committed file, or
@@ -125,8 +128,12 @@ export const describeDifference = (expected: string, actual: string | undefined)
       lengths,
     ].join("\n");
   }
-  const expectedText = asText(found.expected);
-  const actualText = asText(found.actual);
+  const json =
+    found.expected !== undefined &&
+    found.actual !== undefined &&
+    typeof found.expected !== typeof found.actual;
+  const expectedText = asText(found.expected, json);
+  const actualText = asText(found.actual, json);
   const at = firstIndex(expectedText, actualText);
   const page =
     pageOf(parsedExpected.value, found.path) ?? pageOf(parsedActual?.value ?? null, found.path);

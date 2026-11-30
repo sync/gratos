@@ -41,6 +41,14 @@ describe("describeDifference", () => {
     );
   });
 
+  it("shows both values as JSON when their types differ", () => {
+    const expected = JSON.stringify({ pages: [{ slug: "relay", order: 2 }] });
+    const actual = JSON.stringify({ pages: [{ slug: "relay", order: "2" }] });
+    expect(describeDifference(expected, actual)).toContain(
+      'First difference at pages[0].order (page "relay"), character 0:\n  expected: 2\n  actual:   "2"',
+    );
+  });
+
   it("falls back to the first character when the file is not JSON, or is missing", () => {
     expect(describeDifference('{"pages":[]}\n', '{"pages":[]\n<<<<<<< HEAD\n')).toBe(
       [
