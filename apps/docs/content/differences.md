@@ -1,6 +1,6 @@
 # Coming from Grats
 
-Gratos is Grats v0.0.36, ported to TypeScript 7's compiler API, renamed, and extended to read Effect. Its docblock tags, its type rules and the schema it generates are Grats' own, so Grats' documentation for [resolvers](https://grats.capt.dev/docs/resolvers) and [docblock tags](https://grats.capt.dev/docs/docblock-tags) applies as written, with the differences on this page.
+Gratos is Grats v0.0.36, ported to TypeScript 7's compiler API, renamed, and extended to read Effect. Its docblock tags, its type rules and the schema it generates are Grats' own, so Grats' documentation applies, with the differences on this page. This site's [Resolvers](/docs/resolvers), [Docblock tags](/docs/docblock-tags), Guides and FAQ pages are Grats' own, adapted for Gratos.
 
 ## Renamed
 
@@ -78,7 +78,7 @@ None of these ports to the TypeScript 7 API, so all of them were cut:
 
 ## Reading Grats' pages
 
-Where a Grats page says `grats`, read `gratos`. In particular:
+This site's adapted pages already apply these differences. On [grats.capt.dev](https://grats.capt.dev) itself, where a page says `grats`, read `gratos`. In particular:
 
 - **Quick start** and **CLI**: install `gratos`, run `gratos` (not `npx grats`), and pass no `--watch`, `--fix` or `locate`.
 - **Configuration**: the headers name `gratos`, and the list of options lacks `libraryImport`.

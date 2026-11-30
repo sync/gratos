@@ -42,7 +42,7 @@ Gratos reads its options from the `grats` key of a `tsconfig.json`: where to wri
 }
 ```
 
-Every option, its default included, is in Grats' [configuration reference](https://grats.capt.dev/docs/getting-started/configuration). Gratos adds one, `libraryImport` (see [Coming from Grats](/docs/differences#renamed)).
+Every option, its default included, is on the [Configuration](/docs/configuration) page.
 
 ## Write a type
 
@@ -91,6 +91,45 @@ type User {
 ```
 
 A field's type comes from its TypeScript type: `string` is `String`, and `Int`, `Float` and `ID` are type aliases you import from `gratos`. By default every field is nullable, as in Grats; with `strictSemanticNullability` on, a field that never returns null is marked `@semanticNonNull` instead (this site's own schema does that).
+
+The same schema can come from functions instead of a class: a type alias for the data, and a derived field as an exported function whose first argument is its parent. Use whichever style suits your code, or both:
+
+```ts file=apps/docs/content/samples/first-type-functions/User.ts
+import type { Int } from "gratos";
+
+/** A person who uses the app. @gqlType */
+export type User = {
+  /** @gqlField */
+  readonly name: string;
+  /** @gqlField */
+  readonly age: Int;
+};
+
+/** A greeting, from its name. @gqlField */
+export function greeting(user: User): string {
+  return `Hello, ${user.name}!`;
+}
+
+/** The user who is signed in. @gqlQueryField */
+export function viewer(): User {
+  return { name: "Ada", age: 36 };
+}
+```
+
+```graphql file=apps/docs/content/samples/first-type-functions/generated/schema.graphql
+type Query {
+  """The user who is signed in."""
+  viewer: User
+}
+
+"""A person who uses the app."""
+type User {
+  age: Int
+  """A greeting, from its name."""
+  greeting: String
+  name: String
+}
+```
 
 ## Generate the schema
 
@@ -143,3 +182,24 @@ return Layer.mergeAll(
 ```
 
 The [Effect](/docs/effect) pages cover the resolvers and the layer; the [Server](/docs/server) pages cover `createServer`, its plugins and what it answers over HTTP; and [Relay](/docs/relay) shows how this site, a Relay app, reads a Gratos schema.
+
+## How it works
+
+Gratos is a **build step**: it statically analyzes your TypeScript code, and generates a TypeScript module that defines an executable schema, and a `.graphql` schema file for clients and other tools.
+
+To tell Gratos which parts of your code the schema exposes, annotate them with [docblock tags](/docs/docblock-tags) like `/** @gqlField */`. Gratos finds these tags in your code and builds your schema from them.
+
+> **TIP:**
+> Docblock tags generally correspond one to one with GraphQL schema constructs, so you should be able to add Gratos annotations to your code without learning a new DSL. If you guess wrong, Gratos tells you, with a helpful error message.
+>
+> Sometimes Gratos asks you for a more explicit type annotation, so that it can "see" all the type information it needs.
+
+For a deep dive into Gratos' _implementation_, see [How Gratos works](/docs/how-gratos-works).
+
+## Next steps
+
+- Learn every docblock tag in [Docblock tags](/docs/docblock-tags).
+- Read [Configuration](/docs/configuration) for every configuration option.
+- Read [Workflows](/docs/workflows) to integrate Gratos into your development workflow.
+
+Adapted in part from Grats' [Welcome](https://grats.capt.dev/docs/getting-started) and [Quick Start](https://grats.capt.dev/docs/getting-started/quick-start) pages (MIT).
