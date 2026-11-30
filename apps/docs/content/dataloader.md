@@ -32,7 +32,8 @@ class DataLoader<K, V> {
   _dispatchQueue() {
     const queue = this._queue;
     this._queue = [];
-    this._batchLoadFn(queue.map((item) => item.key)).then(
+    // Promise.try turns a batch function that throws into a rejection, so every load settles.
+    Promise.try(() => this._batchLoadFn(queue.map((item) => item.key))).then(
       (values) => queue.forEach((item, i) => item.pending.resolve(values[i] as V)),
       (error) => queue.forEach((item) => item.pending.reject(error)),
     );
