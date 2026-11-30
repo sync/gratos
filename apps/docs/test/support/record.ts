@@ -8,7 +8,8 @@
 // - The PAGE ones are the app's own pageQuery, by its persisted id, on a schema made to fail
 //   (test/support/failing.ts), so a real Relay environment can read them.
 // - failedSibling is siblingsQuery (test/relay/siblings.ts, compiled but never persisted), by its
-//   text as a recorded query, on a schema made to fail, for a real Relay environment too.
+//   text as a recorded query, on a schema made to fail, for a real Relay environment too; so is
+//   failedAbstract, abstractQuery (test/relay/abstract.ts).
 // Each name is served by the schema SCHEMAS gives it (the docs schema by default).
 // `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts test/convertV02.test.ts` writes
 // both files (then `pnpm fmt`).
@@ -22,9 +23,11 @@ import type { JsonValue } from "../../app/relay/convert.ts";
 import { ACCEPT, ACCEPT_2022, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
 import pageQuery from "../../src/generated/relay/pageQuery.graphql.ts";
+import abstractQuery from "../../src/generated/relay-test/abstractQuery.graphql.ts";
 import siblingsQuery from "../../src/generated/relay-test/siblingsQuery.graphql.ts";
 import { persistedDocuments } from "../../src/host/persisted.ts";
 import {
+  abstractFailureSchema,
   failedDetailSchema,
   failedFragmentSchema,
   failingSchema,
@@ -42,6 +45,7 @@ export const NAMES = [
   "failedFragment",
   "failedDetail",
   "failedSibling",
+  "failedAbstract",
 ] as const;
 
 export type QueryName = (typeof NAMES)[number];
@@ -83,6 +87,7 @@ const QUERIES: Partial<Record<QueryName, string>> = {
     }
   }`,
   failedSibling: getRequest(siblingsQuery).params.text ?? "",
+  failedAbstract: getRequest(abstractQuery).params.text ?? "",
 };
 
 /** The schema each name is recorded against, when it is not the docs schema. */
@@ -92,6 +97,7 @@ export const SCHEMAS: Partial<Record<QueryName, () => GraphQLSchema>> = {
   failedFragment: failedFragmentSchema,
   failedDetail: failedDetailSchema,
   failedSibling: lateFailureSchema,
+  failedAbstract: abstractFailureSchema,
 };
 
 /** The recorded queries as trusted documents, under the id `recorded:<name>`. */
@@ -146,6 +152,7 @@ export const readFixtures = (format: Format): Fixtures => {
     failedFragment: partsOf("failedFragment"),
     failedDetail: partsOf("failedDetail"),
     failedSibling: partsOf("failedSibling"),
+    failedAbstract: partsOf("failedAbstract"),
   };
 };
 

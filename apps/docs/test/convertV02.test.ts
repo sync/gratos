@@ -21,6 +21,9 @@ import type { JsonValue } from "../app/relay/convert.ts";
 import { createConverter } from "../app/relay/convertV02.ts";
 import { ACCEPT, converterFor } from "../app/relay/fetchGraphQL.ts";
 import page_sectionDetail from "../src/generated/relay/page_sectionDetail.graphql.ts";
+import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
+import abstract_readingTime from "../src/generated/relay-test/abstract_readingTime.graphql.ts";
+import abstractQuery from "../src/generated/relay-test/abstractQuery.graphql.ts";
 import siblingsQuery from "../src/generated/relay-test/siblingsQuery.graphql.ts";
 import siblings_body from "../src/generated/relay-test/siblings_body.graphql.ts";
 import siblings_readingTime from "../src/generated/relay-test/siblings_readingTime.graphql.ts";
@@ -504,6 +507,34 @@ describe("a real Relay environment, on graphql 17's format", () => {
     });
     expect(fed.read(siblings_readingTime, "client:root")).toEqual({
       page: { readingTime: { ok: false, errors: [{}] } },
+    });
+  });
+
+  it("fed a recorded fragment that fails above an abstract object no part has sent: the failure nulls that object, and a later sibling is stored", () => {
+    // abstractQuery (test/relay/abstract.ts) defers two fragments at the root: abstract_readingTime
+    // fails at node.readingTime, and the null reaches the node (a Node, abstract), then the
+    // fragment; abstract_body arrives in a later part.
+    const fed = feedQuery(abstractQuery, {});
+    const convert = createConverter();
+    for (const part of fixtures().failedAbstract) {
+      for (const payload of convert(part).payloads) {
+        fed.next(payload);
+      }
+    }
+    fed.complete();
+    expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
+    const page = toGlobalId("Page", "relay");
+    const source = fed.environment.getStore().getSource();
+    // The node no part has sent is null, not an object made without its __typename.
+    expect(source.get("client:root")?.['node(id:"UGFnZTpyZWxheQ")']).toBeNull();
+    // The component sees the failure on the node, with the path below it the error came by.
+    expect(fed.read(abstract_readingTime, "client:root")).toEqual({
+      node: { ok: false, errors: [{ path: ["readingTime"] }] },
+    });
+    // And the later sibling was stored.
+    expect(source.get("client:root")?.['page(slug:"relay")']).toEqual({ __ref: page });
+    expect(fed.read(abstract_body, "client:root")).toEqual({
+      page: { body: expect.stringContaining("Relay") },
     });
   });
 

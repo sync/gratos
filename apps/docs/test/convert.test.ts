@@ -11,10 +11,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { toRelayPayloads } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
 import { ACCEPT_2022 } from "../app/relay/fetchGraphQL.ts";
+import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
+import abstract_readingTime from "../src/generated/relay-test/abstract_readingTime.graphql.ts";
+import abstractQuery from "../src/generated/relay-test/abstractQuery.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
 import { NAMES, readFixtures, record, recordAll, startRecorders } from "./support/record.ts";
 import type { Recorders } from "./support/record.ts";
-import { fieldErrorsOf, runPageQuery } from "./support/relay.ts";
+import { feedQuery, fieldErrorsOf, runPageQuery } from "./support/relay.ts";
 
 const FORMAT = "deferSpec=20220824";
 const recording = process.env["RECORD_PAYLOADS"] === "1";
@@ -327,5 +330,28 @@ describe("a real Relay environment, on the 2022 format", () => {
     });
     // The rest of the response was applied: the second section and its detail.
     expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/docs/relay#section-2");
+  });
+
+  it("fed a recorded fragment that fails above an abstract object: the failure nulls that object, and a later sibling is stored", () => {
+    // abstractQuery (test/relay/abstract.ts): abstract_readingTime fails at node.readingTime, the
+    // null reaching the node (a Node, abstract), then the fragment; abstract_body comes later.
+    const fed = feedQuery(abstractQuery, {});
+    for (const part of readFixtures2022().failedAbstract) {
+      for (const payload of toRelayPayloads(part).payloads) {
+        fed.next(payload);
+      }
+    }
+    fed.complete();
+    expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
+    const source = fed.environment.getStore().getSource();
+    // The node is null, not an object made without its __typename.
+    expect(source.get("client:root")?.['node(id:"UGFnZTpyZWxheQ")']).toBeNull();
+    // The component sees the failure on the node, with the path below it the error came by.
+    expect(fed.read(abstract_readingTime, "client:root")).toEqual({
+      node: { ok: false, errors: [{ path: ["readingTime"] }] },
+    });
+    expect(fed.read(abstract_body, "client:root")).toEqual({
+      page: { body: expect.stringContaining("Relay") },
+    });
   });
 });

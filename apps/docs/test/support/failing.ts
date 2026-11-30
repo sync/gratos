@@ -5,6 +5,8 @@
 // fragment fails as a whole (graphql 17's completed[].errors; the 2022 format's data: null).
 // lateFailureSchema(): the same, failing only after a while, so that a sibling fragment's data
 // comes first.
+// abstractFailureSchema(): Query.node non-null too, and Page.body slow, so that a fragment that
+// reads the page through the node fails above it, before a sibling's data comes.
 // Every other field resolves as usual, through the same server and plugins.
 import { GraphQLNonNull, isNullableType, isObjectType } from "graphql";
 import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
@@ -89,6 +91,34 @@ export const lateFailureSchema = (): GraphQLSchema => {
       }),
   );
   nonNull(schema, "Page", "readingTime");
+  return schema;
+};
+
+/**
+ * A new docs schema whose Query.node and Page.readingTime are non-null, whose Page.readingTime
+ * fails at once, and whose Page.body takes LATE_MS: in abstractQuery (test/relay/abstract.ts), the
+ * fragment that reads the page through Query.node fails as a whole (the null reaches the node,
+ * then the fragment), with nothing of the node sent, and then the sibling that reads the page's
+ * body arrives.
+ */
+export const abstractFailureSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  replace(schema, "Page", "readingTime", () => () => {
+    throw new Error(FAILURE);
+  });
+  replace(
+    schema,
+    "Page",
+    "body",
+    (resolve) => (source, args, context, info) =>
+      new Promise((resolved) => {
+        setTimeout(() => {
+          resolved(resolve(source, args, context, info));
+        }, LATE_MS);
+      }),
+  );
+  nonNull(schema, "Page", "readingTime");
+  nonNull(schema, "Query", "node");
   return schema;
 };
 

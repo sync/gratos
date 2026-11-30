@@ -482,5 +482,48 @@
         }
       ]
     }
+  ],
+  "failedAbstract": [
+    {
+      "data": {},
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "data": null,
+          "path": [],
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 17,
+                  "column": 7
+                }
+              ],
+              "path": ["node", "readingTime"]
+            }
+          ],
+          "label": "abstractQuery$defer$abstract_readingTime"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "data": {
+            "page": {
+              "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+              "id": "UGFnZTpyZWxheQ"
+            }
+          },
+          "path": [],
+          "label": "abstractQuery$defer$abstract_body"
+        }
+      ]
+    }
   ]
 }
