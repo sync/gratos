@@ -8,11 +8,17 @@
 import type { PreloadedQuery } from "react-relay";
 import { createOperationDescriptor, getRequest } from "relay-runtime";
 import type { Environment, GraphQLTaggedNode, OperationType, Variables } from "relay-runtime";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { cacheOf, createBrowserEnvironment } from "../app/relay/environment.ts";
 import { cacheKeyOf } from "../app/relay/fetchGraphQL.ts";
-import { failed, found, hydrate, loadInitial } from "../app/relay/preloaded.ts";
+import {
+  failed,
+  FIRST_PAYLOAD_TIMEOUT_MS,
+  found,
+  hydrate,
+  loadInitial,
+} from "../app/relay/preloaded.ts";
 import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
 import type { demoQuery as DemoQuery } from "../src/generated/relay/demoQuery.graphql.ts";
 import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
@@ -260,5 +266,90 @@ describe("loadInitial", () => {
     expect(again.ref.source).toBeDefined();
     expect(requests.count).toBe(1);
     again.ref.dispose();
+  });
+
+  it("cancels the request two loads of one query share once both are released", async () => {
+    const { aborted, doFetch } = recordingAborts();
+    const { environment, requests } = environmentOver(doFetch);
+    const variables = { slug: "relay" };
+    const signal = new AbortController().signal;
+    const [first, second] = await Promise.all([
+      loadInitial<DemoQuery>(environment, demoQuery, variables, signal),
+      loadInitial<DemoQuery>(environment, demoQuery, variables, signal),
+    ]);
+    expect(requests.count).toBe(1);
+    first.ref.dispose();
+    // The other load still reads it.
+    expect(aborted).toEqual([]);
+    second.ref.dispose();
+    expect(aborted).toEqual([true]);
+    expect(inFlight(environment, demoQuery, variables)).toBe(false);
+  });
+
+  it("releases a loaded query whose navigation is aborted before the route takes it", async () => {
+    const { aborted, doFetch } = recordingAborts();
+    const { environment } = environmentOver(doFetch);
+    const controller = new AbortController();
+    const loaded = await loadInitial<DemoQuery>(
+      environment,
+      demoQuery,
+      { slug: "relay" },
+      controller.signal,
+    );
+    controller.abort(new Error("navigated away"));
+    expect(aborted).toEqual([true]);
+    expect(loaded.ref.isDisposed).toBe(true);
+  });
+
+  it("keeps a query the route took when its navigation's signal aborts after", async () => {
+    const { aborted, doFetch } = recordingAborts();
+    const { environment } = environmentOver(doFetch);
+    const controller = new AbortController();
+    const loaded = await loadInitial<DemoQuery>(
+      environment,
+      demoQuery,
+      { slug: "relay" },
+      controller.signal,
+    );
+    loaded.claim();
+    controller.abort(new Error("too late"));
+    expect(aborted).toEqual([]);
+    loaded.ref.dispose();
+    expect(aborted).toEqual([true]);
+  });
+
+  it("rejects, and cancels the request, when no payload arrives in time", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const aborted: Array<boolean> = [];
+      // A connection that stays open without a payload.
+      const { environment } = environmentOver(
+        (_input, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              aborted.push(true);
+              reject(new Error("aborted"));
+            });
+          }),
+      );
+      const loading = loadInitial<HomeQuery>(
+        environment,
+        homeQuery,
+        {},
+        new AbortController().signal,
+      );
+      let settled = false;
+      const settle = () => {
+        settled = true;
+      };
+      loading.then(settle, settle);
+      await vi.advanceTimersByTimeAsync(FIRST_PAYLOAD_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(loading).rejects.toThrow(/no payload/);
+      expect(aborted).toEqual([true]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

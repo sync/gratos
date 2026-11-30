@@ -45,18 +45,11 @@ export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs
 `loadInitial` serves a query from the store only when its last load completed cleanly: every payload arrived (the response ended with `hasNext: false`), and none carried errors. Relay cannot tell this itself: a load left mid-stream leaves partial data that Relay calls available, the deferred parts in and some streamed items not, and a response with errors is complete data too. So the loader keeps the set of operations (each query with its variables) whose last load completed cleanly. A load from the network takes its operation out of the set, and puts it back once it completes with no errors; a hydrated query is in the set when its payloads carry no errors. A query in the set is loaded with `store-or-network`: when the store still holds its data, `loadQuery` makes no request and its reference has no `source`, so the loader returns at once. Any other is loaded with `network-only`:
 
 ```ts file=apps/docs/app/relay/preloaded.ts
-  const id = identifierOf(query, variables);
-  const fetchPolicy = completeIn(environment).has(id) ? "store-or-network" : "network-only";
+  const fetchPolicy = complete.has(id) ? "store-or-network" : "network-only";
   const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
-  const { source } = ref;
-  if (source === null || source === undefined) {
-    // Served by the store: read the query's data from it.
-    const { fragment } = createOperationDescriptor(getRequest(query), variables);
-    return { ref, initial: { data: environment.lookup(fragment).data } };
-  }
 ```
 
-Otherwise it subscribes to `ref.source` and resolves at its first `next`, once Relay has written the initial payload to the store. `source` replays the one request `loadQuery` started, so reading it starts no second one, and neither does `usePreloadedQuery`, which reads the same `source` and renders without suspending. The rest of the response keeps streaming into the store. A request that fails before its initial payload rejects, so React Router's error handling applies, and so does a navigation that is cancelled.
+Otherwise it subscribes to `ref.source` and resolves at its first `next`, once Relay has written the initial payload to the store. `source` replays the one request `loadQuery` started, so reading it starts no second one, and neither does `usePreloadedQuery`, which reads the same `source` and renders without suspending. The rest of the response keeps streaming into the store. A request that fails before its initial payload rejects, so React Router's error handling applies, and so does one that sends no payload within 30 seconds, and a navigation that is cancelled. Two navigations to a page whose query is still loading share its one request, which is cancelled once both have left.
 
 A navigation is a transition, and in one React keeps the previous page on screen rather than hide a Suspense boundary that already shows content. So each deferred panel's boundary is keyed by its page: a new page mounts new boundaries, which show their fallbacks while the panels stream in.
 

@@ -18,7 +18,6 @@ import type {
   Environment,
   GraphQLResponse,
   GraphQLSingularResponse,
-  Observable,
   OperationType,
   PayloadError,
   SelectorData,
@@ -54,6 +53,11 @@ export interface Initial {
 export interface Loaded<T extends OperationType> {
   readonly ref: PreloadedQuery<T>;
   readonly initial: Initial;
+  /**
+   * The route takes the query (usePreloaded, once it is on screen): from then on, only disposing
+   * `ref` releases it, not an abort of the navigation's signal.
+   */
+  readonly claim: () => void;
 }
 
 export type QueryData<T extends OperationType> = Preloaded<T> | Loaded<T>;
@@ -129,93 +133,167 @@ const initialOf = (response: GraphQLResponse | undefined): Initial => {
       };
 };
 
+/** How long a clientLoader waits for its query's initial payload: then it rejects. */
+export const FIRST_PAYLOAD_TIMEOUT_MS = 30_000;
+
 /**
- * Records a network load of the operation `id`: the operation is complete again only once this
- * load completes, with no payload carrying errors. One that errors or is cancelled leaves it out.
+ * A load of one operation, shared by every clientLoader that asks for the operation while it is
+ * in flight, each an owner: react-relay 21's loadQuery dedupes a second load of an operation in
+ * flight, and disposing that second ref leaves the request running, so no second one is made.
+ * The load is disposed when its last owner leaves.
  */
-const track = (environment: Environment, id: string, source: Observable<GraphQLResponse>) => {
+interface Shared {
+  readonly ref: PreloadedQuery<OperationType>;
+  owners: number;
+  readonly leave: () => void;
+}
+
+/** The network loads in flight, by operation. */
+const inFlightIn = perEnvironment(() => new Map<string, Shared>());
+
+/**
+ * Starts a load of the operation `id`: from the store when its last load completed cleanly, else
+ * from the network. A network load is shared while it is in flight, and the operation is complete
+ * again only once the load completes with no payload carrying errors: one that errors, or is
+ * cancelled, leaves it out.
+ */
+const start = <T extends OperationType>(
+  environment: Environment,
+  id: string,
+  query: GraphQLTaggedNode,
+  variables: VariablesOf<T>,
+): Shared => {
   const complete = completeIn(environment);
-  complete.delete(id);
-  let clean = true;
-  source.subscribe({
-    next: (payload) => {
-      clean &&= !hasErrors(payload);
-    },
-    complete: () => {
-      if (clean) {
-        complete.add(id);
+  const inFlight = inFlightIn(environment);
+  const fetchPolicy = complete.has(id) ? "store-or-network" : "network-only";
+  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
+  const landed = () => {
+    if (inFlight.get(id) === shared) {
+      inFlight.delete(id);
+    }
+  };
+  const shared: Shared = {
+    ref,
+    owners: 0,
+    leave: () => {
+      shared.owners -= 1;
+      if (shared.owners === 0) {
+        landed();
+        ref.dispose();
       }
     },
-  });
+  };
+  const { source } = ref;
+  if (source !== null && source !== undefined) {
+    complete.delete(id);
+    inFlight.set(id, shared);
+    let clean = true;
+    source.subscribe({
+      next: (payload) => {
+        clean &&= !hasErrors(payload);
+      },
+      error: landed,
+      complete: () => {
+        landed();
+        if (clean) {
+          complete.add(id);
+        }
+      },
+    });
+  }
+  return shared;
 };
 
 /**
  * Loads `query` over the environment's network (/graphql in the browser), and resolves once its
  * initial payload is in the store; its deferred and streamed parts keep arriving. When its last
  * load completed cleanly (completeIn), the store serves it (store-or-network): it resolves at once
- * and nothing is fetched. A request that fails before its initial payload, or that `signal`
- * aborts, rejects, and releases the query.
+ * and nothing is fetched. A load of the query already in flight is shared (Shared). A request that
+ * fails before its initial payload, or sends none within FIRST_PAYLOAD_TIMEOUT_MS, rejects and
+ * releases the query; so does an abort of `signal`, until the route takes the query (`claim`).
  *
  * It waits on `ref.source`, which replays loadQuery's one request (react-relay 21's loadQuery
  * subscribes to the network itself, and `source` reads its ReplaySubject): subscribing starts no
  * second request, and neither does usePreloadedQuery, which reads the same `source`.
  */
-export const loadInitial = async <T extends OperationType>(
+export const loadInitial = <T extends OperationType>(
   environment: Environment,
   query: GraphQLTaggedNode,
   variables: VariablesOf<T>,
   signal: AbortSignal,
-): Promise<Loaded<T>> => {
-  const id = identifierOf(query, variables);
-  const fetchPolicy = completeIn(environment).has(id) ? "store-or-network" : "network-only";
-  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
-  const { source } = ref;
-  if (source === null || source === undefined) {
-    // Served by the store: read the query's data from it.
-    const { fragment } = createOperationDescriptor(getRequest(query), variables);
-    return { ref, initial: { data: environment.lookup(fragment).data } };
-  }
-  track(environment, id, source);
-  try {
-    const initial = await new Promise<Initial>((resolve, reject) => {
-      let subscription: Subscription | undefined;
-      const settle = () => {
-        subscription?.unsubscribe();
+): Promise<Loaded<T>> =>
+  new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const id = identifierOf(query, variables);
+    const shared = inFlightIn(environment).get(id) ?? start<T>(environment, id, query, variables);
+    shared.owners += 1;
+    let released = false;
+    let subscription: Subscription | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const stopWaiting = () => {
+      clearTimeout(timeout);
+      subscription?.unsubscribe();
+    };
+    const release = () => {
+      if (!released) {
+        released = true;
+        stopWaiting();
         signal.removeEventListener("abort", onAbort);
-      };
-      const onAbort = () => {
-        settle();
-        reject(signal.reason);
-      };
-      if (signal.aborted) {
-        onAbort();
-        return;
+        shared.leave();
       }
-      signal.addEventListener("abort", onAbort);
-      source.subscribe({
-        start: (started) => {
-          subscription = started;
-        },
-        next: (response) => {
-          settle();
-          resolve(initialOf(response));
-        },
-        error: (error: Error) => {
-          settle();
-          reject(error);
-        },
-        complete: () => {
-          settle();
-          reject(new Error(`${ref.name} completed without a payload.`));
-        },
-      });
+    };
+    const fail = (error: unknown) => {
+      release();
+      reject(error);
+    };
+    // Until the route takes the query, an aborted navigation releases it, even once it resolved:
+    // React Router discards that result.
+    const onAbort = () => {
+      fail(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort);
+    const claim = () => {
+      signal.removeEventListener("abort", onAbort);
+    };
+    // This owner's reference: disposing it releases this owner only.
+    const ref: PreloadedQuery<T> = {
+      ...shared.ref,
+      variables,
+      dispose: release,
+      get isDisposed() {
+        return released;
+      },
+    };
+    const loaded = (initial: Initial) => {
+      resolve({ ref, initial, claim });
+    };
+    const { source } = shared.ref;
+    if (source === null || source === undefined) {
+      // Served by the store: read the query's data from it.
+      const { fragment } = createOperationDescriptor(getRequest(query), variables);
+      loaded({ data: environment.lookup(fragment).data });
+      return;
+    }
+    source.subscribe({
+      start: (started) => {
+        subscription = started;
+        timeout = setTimeout(() => {
+          fail(new Error(`${ref.name} sent no payload in ${FIRST_PAYLOAD_TIMEOUT_MS / 1000} s.`));
+        }, FIRST_PAYLOAD_TIMEOUT_MS);
+      },
+      next: (response) => {
+        stopWaiting();
+        loaded(initialOf(response));
+      },
+      error: fail,
+      complete: () => {
+        fail(new Error(`${ref.name} completed without a payload.`));
+      },
     });
-    return { ref, initial };
-  } catch (error) {
-    ref.dispose();
-    throw error;
-  }
-};
+  });
 
 /**
  * Loads `query` from its server loader's payloads, through the response cache: the hydration. The
@@ -252,6 +330,8 @@ export const usePreloaded = <T extends OperationType>(
     if ("preloaded" in data) {
       // Hydrated: a later navigation back to this page never reads these payloads again.
       cacheOf(environment).clear();
+    } else {
+      data.claim();
     }
     return () => {
       ref.dispose();
