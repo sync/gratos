@@ -1,6 +1,6 @@
 # @stream
 
-A field that returns its items one at a time is compatible with the [`@stream` directive](https://github.com/graphql/graphql-wg/blob/main/rfcs/DeferStream.md). Define the field as returning an `AsyncIterable<YourType>`.
+Any list field is compatible with the [`@stream` directive](https://github.com/graphql/graphql-wg/blob/main/rfcs/DeferStream.md), even one that returns a plain array: the server sends the items after the first `initialCount` in later payloads. To produce the items lazily, one at a time, define the field as returning an `AsyncIterable<YourType>`.
 
 ## Example
 
@@ -92,7 +92,7 @@ query ViewerFeedQuery {
 }
 ```
 
-In Gratos, a `@stream` field returns an `AsyncIterable`, not an Effect `Stream.Stream`: a `Stream.Stream` is a subscription's source only, and the compiler rejects it on any other field (see [The rules](/docs/effect#the-rules)).
+In Gratos, a streamed field's lazy source is an `AsyncIterable`, never an Effect `Stream.Stream`: a `Stream.Stream` is a subscription's source only, and the compiler rejects it on any other field (see [The rules](/docs/effect#the-rules)).
 
 ## Enabling for your GraphQL server
 
