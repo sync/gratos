@@ -21,13 +21,15 @@ name: release
 #     runs the gate (`pnpm check` and `vendor:verify`), then downloads the artifact by its id,
 #     checks it against the recorded plan sha256 (scripts/verify-pack.ts), and runs the install
 #     test (min, newest, core) on it. Nothing it runs can change what publish gets: an
-#     upload-artifact v4 artifact is immutable once uploaded ("They cannot be altered by
-#     subsequent jobs unless the Artifacts are deleted and recreated (where they will have a new
-#     ID)", actions/upload-artifact v4 README, "v4 - What's new"), and download-artifact v4, given
-#     `artifact-ids`, downloads that id only, and fails when it no longer exists (its
-#     src/download-artifact.ts: "None of the provided artifact IDs were found"). So a step that
-#     deletes the artifact and uploads another under the same name makes publish fail, not
-#     publish something else.
+#     upload-artifact artifact (v4 and later) is immutable once uploaded ("Although it's not
+#     possible to mutate an Artifact, can completely overwrite one. But do note that this will
+#     give the Artifact a new ID, the previous one will no longer exist", actions/upload-artifact
+#     v7 README, "Overwriting an Artifact"), and download-artifact v8, given `artifact-ids`,
+#     downloads that id only, and fails when it no longer exists (its src/download-artifact.ts:
+#     "None of the provided artifact IDs were found"). So a step that deletes the artifact and
+#     uploads another under the same name makes publish fail, not publish something else. It
+#     also fails when the downloaded bytes do not match the digest the upload recorded
+#     (`digest-mismatch: error`, its default since v8, set by name below).
 #   publish  (id-token: write, contents: write; only when release uploaded a pack and test passed)
 #     downloads the same artifact by its id, checks it again (verify-pack: the plan's sha256 from
 #     the release job, then every tarball's integrity, package and version), and publishes exactly
@@ -68,24 +70,27 @@ jobs:
       pack-artifact-id: ${{ steps.upload.outputs.artifact-id }}
       plan-sha256: ${{ steps.packed.outputs.plan-sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           # The version sub-action commits and pushes through the GitHub API, so the token is
           # not left in .git/config for the pack's prepack scripts to read.
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       # No `cache: pnpm`, and no turbo cache, in any job, on purpose: the Actions cache is
       # writable from lower-privileged runs, and these jobs build, test and publish with
       # provenance. They install from the registry, checked against the lockfile, and run from
-      # scratch.
+      # scratch. setup-node v7 also caches on its own when package.json's packageManager names
+      # npm (`package-manager-cache`); it names pnpm, so it would not, but
+      # every job here turns that off by name, so a change to packageManager cannot turn it on.
       #
       # Unlike shadcn-ui/cn's release workflow, there is no npm 11 pin and no `registry-url`:
       # pnpm 12 runs `info`, `pack` and `publish` itself, and does the OIDC token exchange with
       # the registry itself, so npm and an .npmrc written by setup-node play no part.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - name: Select the mode
         id: mode
@@ -135,12 +140,15 @@ jobs:
       - name: Upload the pack
         id: upload
         if: steps.packed.outputs.plan-sha256 != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-pack
           path: .pack
           # .pack is a dot directory, which upload-artifact skips by default.
           include-hidden-files: true
+          # The default, said by name: a zip of the directory. `archive: false` uploads one file
+          # only, unzipped.
+          archive: true
           if-no-files-found: error
           retention-days: 7
 
@@ -151,13 +159,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       # Before the download, so the gate (oxfmt and oxlint on `.`) never reads .pack.
       - name: Gate
@@ -166,14 +175,17 @@ jobs:
           # For `vendor:verify` only; no other step gets it.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Whatever this job does to its own copy, the publish job downloads the artifact again,
-      # by id: an upload-artifact v4 artifact is immutable (see the top of this file).
+      # by id: an upload-artifact artifact is immutable (see the top of this file).
       - name: Download the pack
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.release.outputs.pack-artifact-id }}
           path: .pack
-          # Into .pack itself, not .pack/release-pack/.
+          # Into .pack itself, not .pack/release-pack/ (where download-artifact v4 put a single
+          # artifact downloaded by id; v5 and later put it in `path` itself either way).
           merge-multiple: true
+          # Fail when the bytes do not match the digest the upload recorded (v8's default).
+          digest-mismatch: error
       - name: Check the pack against the plan the release job packed
         run: node scripts/verify-pack.ts .pack --plan-sha256 "$PLAN_SHA256"
         env:
@@ -189,22 +201,26 @@ jobs:
       contents: write # the release tags and GitHub releases, through the API
       id-token: write # npm trusted publishing and provenance
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
+          package-manager-cache: false
       # The Changesets CLI that publishes, and nothing else runs: no lifecycle script.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Download the tested pack
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.release.outputs.pack-artifact-id }}
           path: .pack
-          # Into .pack itself, not .pack/release-pack/.
+          # Into .pack itself, not .pack/release-pack/ (where download-artifact v4 put a single
+          # artifact downloaded by id; v5 and later put it in `path` itself either way).
           merge-multiple: true
+          # Fail when the bytes do not match the digest the upload recorded (v8's default).
+          digest-mismatch: error
       - name: Check the pack against the plan the release job packed
         run: node scripts/verify-pack.ts .pack --plan-sha256 "$PLAN_SHA256"
         env:
