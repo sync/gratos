@@ -41,7 +41,7 @@ export const legacySchema = new GraphQLSchema({
 });
 ```
 
-And this module merges them, and writes the merged schema to disk, sorted:
+And this module merges them, and, when you run it, writes the merged schema to disk, sorted:
 
 ```ts file=apps/docs/content/samples/schema-merging/mergedSchema.ts
 import { writeFileSync } from "node:fs";
@@ -54,17 +54,20 @@ import { legacySchema } from "./legacySchema.ts";
 
 /**
  * Merges the legacy and Gratos (new) schemas into a single schema for use at
- * runtime. It then sorts the schema and writes the file to disk, next to this
- * module.
+ * runtime. Run directly (`node mergedSchema.ts`), it also sorts the schema and
+ * writes it to disk, next to this module; a server that imports `schema` writes
+ * nothing.
  */
 
 export const schema = mergeSchemas({
   schemas: [legacySchema, getSchema()],
 });
 
-// Sort the schema to ensure stable output when written to disk
-const SDL = printSchema(lexicographicSortSchema(schema));
-writeFileSync(new URL("mergedSchema.graphql", import.meta.url), SDL);
+if (import.meta.main) {
+  // Sort the schema to ensure stable output when written to disk
+  const SDL = printSchema(lexicographicSortSchema(schema));
+  writeFileSync(new URL("mergedSchema.graphql", import.meta.url), SDL);
+}
 ```
 
 Run this module whenever you run Gratos, from the same script: `"codegen": "gratos && node mergedSchema.ts"`.
