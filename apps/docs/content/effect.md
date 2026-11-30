@@ -180,4 +180,32 @@ Compare a typed failure that crossed a span (`Effect.withSpan`, or `Effect.fn` w
 
 ## The development loop
 
-`gratos` has no watch mode. Restart the app on save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry: it regenerates the schema, writing only the files that changed, and then loads the app. When the models do not build, the server still starts, and every request answers 500 `GRATS_ERROR` with the diagnostics until the next good save. A production start never loads the compiler or TypeScript.
+`gratos` has no watch mode. Restart the app on save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry: `devSchema` (an Effect) or `loadSchema` (a Promise of a `Result`) regenerates the schema, writing only the files that changed, and then calls your `load` to import the app. It starts no server and answers no request: when the models do not build, or the app does not load, it fails with a `GratsDevError` holding the diagnostics (`loadSchema` resolves to a failed `Result`, and never rejects). Serving that is the caller's job, since the caller owns the listener. `error.response()` builds the answer, a 500 with one `GRATS_ERROR` error and the diagnostics, new on each call. The orders app serves it for every request, on any path, until the next good save restarts the process:
+
+```ts file=examples/orders/src/server.ts
+/** The app, or (in dev) why the models or the app do not build or load. */
+const app: Effect.Effect<Result.Result<AppLayer, GratsDevError>, never, FileSystem.FileSystem> = dev
+  ? Effect.promise(() => import("gratos/dev")).pipe(
+      Effect.flatMap((gratos) =>
+        gratos.devSchema({ tsconfig: new URL("tsconfig.json", import.meta.url), load: loadApp }),
+      ),
+      Effect.result,
+    )
+  : Effect.map(Effect.promise(loadApp), Result.succeed);
+
+/**
+ * The app, or GRATS_ERROR for every request: served by the HTTP server itself, with no router, so
+ * no path (not even one the router could not decode, such as `/%FF`) misses it.
+ */
+const appLayer = Layer.unwrap(
+  Effect.map(app, (loaded) => {
+    if (Result.isSuccess(loaded)) {
+      return loaded.success;
+    }
+    const error = loaded.failure;
+    return HttpServer.serve(Effect.sync(() => HttpServerResponse.fromWeb(error.response())));
+  }),
+);
+```
+
+A production start loads the same modules directly, and never loads the compiler or TypeScript.
