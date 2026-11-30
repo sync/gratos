@@ -71,7 +71,9 @@ const references: ReadonlyArray<Shot> = [
 const WIDTHS = [1440, 390] as const;
 const THEMES = ["light", "dark"] as const;
 
-const shoot = async (browser: Browser, shot: Shot, target: string) => {
+/** Takes `shot` at every width and theme; resolves to how many of its captures failed. */
+const shoot = async (browser: Browser, shot: Shot, target: string): Promise<number> => {
+  let failed = 0;
   for (const width of WIDTHS) {
     for (const theme of THEMES) {
       const context = await browser.newContext({
@@ -101,20 +103,24 @@ const shoot = async (browser: Browser, shot: Shot, target: string) => {
         await page.screenshot({ path: file, fullPage: true });
         process.stdout.write(`${file}\n`);
       } catch (error) {
+        failed += 1;
         process.stderr.write(`${shot.url} (${width}, ${theme}): ${String(error)}\n`);
       } finally {
         await context.close();
       }
     }
   }
+  return failed;
 };
 
 const browser = await chromium.launch();
+// Our pages' captures are required; the reference sites' are best effort (a site can be down).
+let oursFailed = 0;
 try {
   mkdirSync(out, { recursive: true });
   for (const shot of ours) {
     if (only === undefined || shot.name === only) {
-      await shoot(browser, shot, out);
+      oursFailed += await shoot(browser, shot, out);
     }
   }
   if (!args.includes("--no-reference")) {
@@ -128,4 +134,8 @@ try {
   }
 } finally {
   await browser.close();
+}
+if (oursFailed > 0) {
+  process.stderr.write(`${oursFailed} capture(s) of this site failed.\n`);
+  process.exitCode = 1;
 }
