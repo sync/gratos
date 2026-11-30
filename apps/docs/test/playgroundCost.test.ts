@@ -9,7 +9,7 @@
 // - the page's examples and the docs' linked operations are well within the budget, and run;
 // - each large field's cost is at least the size of its largest value in the content index;
 // - an answer that grows past the response cap ends there, with a last error payload in JSON,
-//   multipart/mixed and SSE.
+//   multipart/mixed and SSE, and the bytes sent, that error included, are never over the cap.
 import { readFileSync } from "node:fs";
 
 import { buildSchema, defaultFieldResolver, isObjectType, Kind, parse } from "graphql";
@@ -23,6 +23,7 @@ import { getSchema } from "../src/generated/schema.ts";
 import { operationCost } from "../src/playground/cost.ts";
 import { FIELD_COSTS, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
 import { playgroundProblems } from "../src/playground/rules.ts";
+import { maxResponseBytes } from "../src/playground/server.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -323,5 +324,46 @@ describe("the playground's response cap", () => {
     expect(answerOf(await within.text()).data).toMatchObject({
       page: { html: expect.any(String) },
     });
+  });
+
+  it("never sends more than the cap, its last error included, in JSON, multipart and SSE", async () => {
+    const cap = PLAYGROUND_LIMITS.maxResponseBytes;
+    const plugin = maxResponseBytes(cap);
+    /** The bytes the capped answer sends for a body of these chunks, of `contentType`. */
+    const capped = async (contentType: string, sizes: ReadonlyArray<number>) => {
+      const chunks = sizes.map((size) => new Uint8Array(size).fill(0x78));
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          const chunk = chunks.shift();
+          if (chunk === undefined) {
+            controller.close();
+          } else {
+            controller.enqueue(chunk);
+          }
+        },
+      });
+      const response = new Response(body, { headers: { "content-type": contentType } });
+      const replaced = await plugin.onResponse?.(response, new Request("http://docs.test/"), {});
+      return new TextDecoder().decode(await bytesOf(replaced ?? response));
+    };
+    const multipart = `multipart/mixed; boundary="-"; deferSpec=20220824`;
+    // A first chunk a few bytes short of the cap, then one that passes it: the error must fit.
+    for (const [contentType, ending] of [
+      [multipart, "\r\n-----\r\n"],
+      ["text/event-stream; charset=utf-8", "event: complete\ndata:\n\n"],
+    ] as const) {
+      for (const first of [cap - 10, cap - 200, cap - 1000, 1000]) {
+        const sent = await capped(contentType, [first, cap]);
+        expect(Buffer.byteLength(sent), `${contentType}: ${String(first)}`).toBeLessThanOrEqual(
+          cap,
+        );
+        expect(sent).toContain('"RESPONSE_TOO_LARGE"');
+        expect(sent.endsWith(ending)).toBe(true);
+      }
+    }
+    // JSON is one chunk: the cap itself passes, one byte more is the error alone.
+    expect(Buffer.byteLength(await capped("application/json", [cap]))).toBe(cap);
+    const json = await capped("application/json", [cap + 1]);
+    expect(answerOf(json)).toEqual({ data: null, errors: [TOO_LARGE] });
   });
 });

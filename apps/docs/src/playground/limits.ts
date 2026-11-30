@@ -37,8 +37,8 @@ export const PLAYGROUND_LIMITS = {
    */
   maxCost: 1000,
   /**
-   * The most bytes of an answer the playground sends: it ends one that grows past it, with a last
-   * error (RESPONSE_TOO_LARGE) where the format has room for one.
+   * The most bytes of an answer the playground sends, its last error included: it ends one that
+   * would grow past it, with a last error (RESPONSE_TOO_LARGE) where the format has room for one.
    */
   maxResponseBytes: 1024 * 1024,
 } as const;

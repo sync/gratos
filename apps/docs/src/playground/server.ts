@@ -36,9 +36,10 @@
 //   onExecute step, not a validation rule: validation is cached by text, before the variables are
 //   known, and a `first` may come from one.
 // - A response cap. maxResponseBytes() counts the bytes of the answer as the transport reads
-//   them, and ends it before the chunk that passes PLAYGROUND_LIMITS.maxResponseBytes, with a last
-//   error (RESPONSE_TOO_LARGE): a multipart part or an SSE event, or, for JSON (one chunk, so
-//   nothing has been sent yet), the error as the whole answer.
+//   them, and ends it before the chunk that would leave no room for a last error within
+//   PLAYGROUND_LIMITS.maxResponseBytes, with that error (RESPONSE_TOO_LARGE): a multipart part or
+//   an SSE event, or, for JSON (one chunk, so nothing has been sent yet), the error as the whole
+//   answer. The answer, its last error included, is never over the cap.
 // - maskErrors(), with reportErrors() before it, as /graphql has; reportErrors() skips the app's
 //   input failures (an invalid id or cursor, InvalidPage: answers to the caller's input, not
 //   defects) but reports a MissingRecord (broken content), and every message repeats a caller's
@@ -141,9 +142,11 @@ const lastChunk = (contentType: string, limit: number, started: boolean): string
 };
 
 /**
- * Ends every answer before the chunk that would take it past `limit` bytes, with lastChunk in its
- * place, and cancels the core's body (its executor stops, as when the client leaves). The body is
- * wrapped, not replaced, and pulled only on demand, as the core's.
+ * Ends every answer before the chunk that would leave no room for its last error within `limit`
+ * bytes, with lastChunk in its place, and cancels the core's body (its executor stops, as when the
+ * client leaves). Every chunk sent leaves room for that last chunk, so the answer, its last error
+ * included, is never over `limit`. The body is wrapped, not replaced, and pulled only on demand, as
+ * the core's.
  */
 export const maxResponseBytes = (limit: number): Plugin => ({
   name: "maxResponseBytes",
@@ -153,6 +156,8 @@ export const maxResponseBytes = (limit: number): Plugin => ({
       return undefined;
     }
     const contentType = response.headers.get("content-type") ?? "";
+    // The last chunk once something was sent (none for JSON): every chunk leaves room for it.
+    const reserve = encoder.encode(lastChunk(contentType, limit, true) ?? "").byteLength;
     const reader = body.getReader();
     let sent = 0;
     const capped = new ReadableStream<Uint8Array>(
@@ -169,7 +174,7 @@ export const maxResponseBytes = (limit: number): Plugin => ({
             controller.close();
             return;
           }
-          if (sent + read.value.byteLength <= limit) {
+          if (sent + read.value.byteLength + reserve <= limit) {
             sent += read.value.byteLength;
             controller.enqueue(read.value);
             return;
