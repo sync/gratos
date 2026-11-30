@@ -1,0 +1,4 @@
+"""My great description"""
+type Query {
+  hello: String
+}
