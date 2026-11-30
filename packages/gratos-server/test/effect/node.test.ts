@@ -278,75 +278,90 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
   });
 });
 
-describe("over NodeHttpServer, incremental delivery", () => {
-  it("interrupts the deferred resolver of a client that disconnects after the first payload", async () => {
-    const executor = executors[2];
-    if (executor === undefined) {
-      throw new Error("no incremental executor");
-    }
-    const { served, tracer, journal, reported } = await start(executor);
-    const controller = new AbortController();
-    const response = await graphql(
-      served.url,
-      'query Deferred { order(id: "o-1") { id ... @defer { slowNote } } }',
-      { accept: "multipart/mixed", signal: controller.signal },
-    );
-    const body = response.body;
-    if (body === null) {
-      throw new Error("no body");
-    }
-    const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
-    expect(text).toContain('"id":"o-1"');
-    await until(() => journal.entries.includes("note started o-1"));
-    controller.abort();
-    await until(() => journal.entries.includes("note interrupted o-1"));
-    await until(() => tracer.open().length === 0);
-    expect(reported).toEqual([]);
-    const [operation] = tracer.named("graphql Deferred");
-    expect(operation?.endCalls).toBe(1);
-    expect(operation?.outcome).toBe("cancel");
-  });
+/**
+ * The two incremental formats the core negotiates (docs/plan.html D2), each run by its own graphql
+ * 17.1 executor: the F5 abort paths hold for both.
+ */
+const INCREMENTAL_ACCEPTS = [
+  { format: "deferSpec=20220824", accept: "multipart/mixed" },
+  { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+] as const;
 
-  it("ends the span of a client that leaves mid-multipart once its interrupted resolver's held finalizer ran", async () => {
-    const executor = executors[2];
-    if (executor === undefined) {
-      throw new Error("no incremental executor");
-    }
-    const { served, tracer, journal, reported } = await start(executor);
-    const hold = Promise.withResolvers<void>();
-    journal.holds.set("note o-1", hold.promise);
-    releases.push(hold.resolve);
-    const controller = new AbortController();
-    const response = await graphql(
-      served.url,
-      'query HeldDefer { order(id: "o-1") { id ... @defer { heldNote } } }',
-      { accept: "multipart/mixed", signal: controller.signal },
-    );
-    const body = response.body;
-    if (body === null) {
-      throw new Error("no body");
-    }
-    const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
-    expect(text).toContain('"id":"o-1"');
-    await until(() => journal.entries.includes("acquired note o-1"));
-    controller.abort();
-    await until(() => journal.entries.includes("releasing note o-1"));
-    const [operation] = tracer.named("graphql HeldDefer");
-    // The client has left, but the interrupted resolver's fiber is still in its finalizer.
-    expect(operation?.ended).toBe(false);
-    hold.resolve();
-    await until(() => tracer.open().length === 0);
-    const [resolver] = tracer.named("resolve Order.heldNote");
-    const [release] = tracer.named("release note o-1");
-    expectChildOf(resolver, operation);
-    expectChildOf(release, resolver);
-    expect(resolver?.outcome).toBe("cancel");
-    expect(operation?.endCalls).toBe(1);
-    expect(operation?.outcome).toBe("cancel");
-    expect((operation?.endTime ?? 0n) >= (resolver?.endTime ?? 1n)).toBe(true);
-    expect((operation?.endedAtPerf ?? 0) >= (resolver?.endedAtPerf ?? 1)).toBe(true);
-    expect(reported).toEqual([]);
-  });
+describe("over NodeHttpServer, incremental delivery", () => {
+  it.each(INCREMENTAL_ACCEPTS)(
+    "interrupts the deferred resolver of a client that disconnects after the first payload ($format)",
+    async ({ accept }) => {
+      const executor = executors[2];
+      if (executor === undefined) {
+        throw new Error("no incremental executor");
+      }
+      const { served, tracer, journal, reported } = await start(executor);
+      const controller = new AbortController();
+      const response = await graphql(
+        served.url,
+        'query Deferred { order(id: "o-1") { id ... @defer { slowNote } } }',
+        { accept, signal: controller.signal },
+      );
+      const body = response.body;
+      if (body === null) {
+        throw new Error("no body");
+      }
+      const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
+      expect(text).toContain('"id":"o-1"');
+      await until(() => journal.entries.includes("note started o-1"));
+      controller.abort();
+      await until(() => journal.entries.includes("note interrupted o-1"));
+      await until(() => tracer.open().length === 0);
+      expect(reported).toEqual([]);
+      const [operation] = tracer.named("graphql Deferred");
+      expect(operation?.endCalls).toBe(1);
+      expect(operation?.outcome).toBe("cancel");
+    },
+  );
+
+  it.each(INCREMENTAL_ACCEPTS)(
+    "ends the span of a client that leaves mid-multipart once its interrupted resolver's held finalizer ran ($format)",
+    async ({ accept }) => {
+      const executor = executors[2];
+      if (executor === undefined) {
+        throw new Error("no incremental executor");
+      }
+      const { served, tracer, journal, reported } = await start(executor);
+      const hold = Promise.withResolvers<void>();
+      journal.holds.set("note o-1", hold.promise);
+      releases.push(hold.resolve);
+      const controller = new AbortController();
+      const response = await graphql(
+        served.url,
+        'query HeldDefer { order(id: "o-1") { id ... @defer { heldNote } } }',
+        { accept, signal: controller.signal },
+      );
+      const body = response.body;
+      if (body === null) {
+        throw new Error("no body");
+      }
+      const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
+      expect(text).toContain('"id":"o-1"');
+      await until(() => journal.entries.includes("acquired note o-1"));
+      controller.abort();
+      await until(() => journal.entries.includes("releasing note o-1"));
+      const [operation] = tracer.named("graphql HeldDefer");
+      // The client has left, but the interrupted resolver's fiber is still in its finalizer.
+      expect(operation?.ended).toBe(false);
+      hold.resolve();
+      await until(() => tracer.open().length === 0);
+      const [resolver] = tracer.named("resolve Order.heldNote");
+      const [release] = tracer.named("release note o-1");
+      expectChildOf(resolver, operation);
+      expectChildOf(release, resolver);
+      expect(resolver?.outcome).toBe("cancel");
+      expect(operation?.endCalls).toBe(1);
+      expect(operation?.outcome).toBe("cancel");
+      expect((operation?.endTime ?? 0n) >= (resolver?.endTime ?? 1n)).toBe(true);
+      expect((operation?.endedAtPerf ?? 0) >= (resolver?.endedAtPerf ?? 1)).toBe(true);
+      expect(reported).toEqual([]);
+    },
+  );
 });
 
 /** Sends `method` with node:http (fetch refuses TRACE), and reads the status and Allow. */

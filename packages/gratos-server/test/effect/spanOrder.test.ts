@@ -260,6 +260,15 @@ interface Client {
 const incrementalPlugins = (): ReadonlyArray<Plugin> => [incremental()];
 
 /**
+ * The two incremental formats the core negotiates (docs/plan.html D2), each run by its own graphql
+ * 17.1 executor: the F5 abort paths hold for both.
+ */
+const INCREMENTAL_ACCEPTS = [
+  { format: "deferSpec=20220824", accept: "multipart/mixed" },
+  { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+] as const;
+
+/**
  * Waits up to `turns` event-loop turns for `check()` to hold, and never fails: the test asserts on
  * what it waited for itself, so a failure names what changed rather than a timeout.
  */
@@ -280,48 +289,48 @@ const until = async (check: () => boolean): Promise<void> => {
 };
 
 describe("F5: deferred startup (incremental executor)", () => {
-  it("ends the operation span after a deferred resolver that cancels its own response before its first suspension, once", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    const client: Client = {};
-    const sibling = held(log, "later", () => {
-      // Synchronously, inside the fiber's start: the client cancels the response body.
-      void client.reader?.cancel();
-    });
-    const built = build(log, incrementalPlugins(), {
-      Item: {
-        later: () =>
-          recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
-      },
-    });
-    const response = await built.server.handle(
-      post(
-        { query: "query Deferred { item { value ... @defer { later } } }" },
-        { accept: "multipart/mixed" },
-      ),
-    );
-    const reader = response.body?.getReader();
-    client.reader = reader;
-    // The initial payload; the deferred work runs on the next pull.
-    expect((await reader?.read())?.done).toBe(false);
-    expect((await reader?.read())?.done).toBe(true);
-    await sibling.releasing.promise;
-    await flush();
-    const [operation] = built.operations();
-    // The interrupted resolver is still in its finalizer.
-    expect(operation?.ended).toBe(false);
-    sibling.hold.resolve();
-    await built.spanEnded();
-    const [resolver] = built.named("resolve Item.later");
-    expect(at(log, "later finalizer")).toBeLessThan(at(log, "later released"));
-    expect(at(log, "end resolve Item.later")).toBeLessThan(at(log, "end graphql Deferred"));
-    expect(at(log, "later exit client")).toBeLessThan(at(log, "end graphql Deferred"));
-    endedNotBefore(operation, resolver);
-    expect(operation?.outcome).toBe("cancel");
-    expect(operation?.endCalls).toBe(1);
-    expect(built.endCount()).toBe(1);
-    expect(stops).toEqual(["client"]);
-  });
+  it.each(INCREMENTAL_ACCEPTS)(
+    "ends the operation span after a deferred resolver that cancels its own response before its first suspension, once ($format)",
+    async ({ accept }) => {
+      const log: Array<string> = [];
+      const stops: Array<Stop> = [];
+      const client: Client = {};
+      const sibling = held(log, "later", () => {
+        // Synchronously, inside the fiber's start: the client cancels the response body.
+        void client.reader?.cancel();
+      });
+      const built = build(log, incrementalPlugins(), {
+        Item: {
+          later: () =>
+            recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
+        },
+      });
+      const response = await built.server.handle(
+        post({ query: "query Deferred { item { value ... @defer { later } } }" }, { accept }),
+      );
+      const reader = response.body?.getReader();
+      client.reader = reader;
+      // The initial payload; the deferred work runs on the next pull.
+      expect((await reader?.read())?.done).toBe(false);
+      expect((await reader?.read())?.done).toBe(true);
+      await sibling.releasing.promise;
+      await flush();
+      const [operation] = built.operations();
+      // The interrupted resolver is still in its finalizer.
+      expect(operation?.ended).toBe(false);
+      sibling.hold.resolve();
+      await built.spanEnded();
+      const [resolver] = built.named("resolve Item.later");
+      expect(at(log, "later finalizer")).toBeLessThan(at(log, "later released"));
+      expect(at(log, "end resolve Item.later")).toBeLessThan(at(log, "end graphql Deferred"));
+      expect(at(log, "later exit client")).toBeLessThan(at(log, "end graphql Deferred"));
+      endedNotBefore(operation, resolver);
+      expect(operation?.outcome).toBe("cancel");
+      expect(operation?.endCalls).toBe(1);
+      expect(built.endCount()).toBe(1);
+      expect(stops).toEqual(["client"]);
+    },
+  );
 });
 
 /** A Stream whose one pull never ends, logging `${name} pull exit` once its fiber exits. */
@@ -682,50 +691,53 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
     },
   );
 
-  it("interrupts a held @defer sibling with the internal annotation when a result hook fails the stream", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    const sibling = held(log, "later");
-    const built = build(
-      log,
-      incrementalPlugins(),
-      {
-        Item: {
-          value: () => Effect.promise(() => sibling.started.promise).pipe(Effect.as("i")),
-          later: () =>
-            recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
-        },
-      },
-      {
-        after: [
-          {
-            onResult: (payload) => {
-              if ("incremental" in payload) {
-                throw new Error("result hook failed");
-              }
-              return undefined;
-            },
+  it.each(INCREMENTAL_ACCEPTS)(
+    "interrupts a held @defer sibling with the internal annotation when a result hook fails the stream ($format)",
+    async ({ accept }) => {
+      const log: Array<string> = [];
+      const stops: Array<Stop> = [];
+      const sibling = held(log, "later");
+      const built = build(
+        log,
+        incrementalPlugins(),
+        {
+          Item: {
+            value: () => Effect.promise(() => sibling.started.promise).pipe(Effect.as("i")),
+            later: () =>
+              recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
           },
-        ],
-      },
-    );
-    const response = await built.server.handle(
-      post(
-        { query: "query Failing { item { ... @defer { value } ... @defer { later } } }" },
-        { accept: "multipart/mixed" },
-      ),
-    );
-    await expect(response.text()).rejects.toThrow("result hook failed");
-    await sibling.releasing.promise;
-    const [request] = built.requests;
-    expect(abortKindOf(request === undefined ? undefined : signalOf(request)?.reason)).toBe(
-      "stream",
-    );
-    sibling.hold.resolve();
-    await built.spanEnded();
-    expect(at(log, "later released")).toBeLessThan(at(log, "end graphql Failing"));
-    expect(stops).toEqual(["internal"]);
-  });
+        },
+        {
+          after: [
+            {
+              onResult: (payload) => {
+                if ("incremental" in payload) {
+                  throw new Error("result hook failed");
+                }
+                return undefined;
+              },
+            },
+          ],
+        },
+      );
+      const response = await built.server.handle(
+        post(
+          { query: "query Failing { item { ... @defer { value } ... @defer { later } } }" },
+          { accept },
+        ),
+      );
+      await expect(response.text()).rejects.toThrow("result hook failed");
+      await sibling.releasing.promise;
+      const [request] = built.requests;
+      expect(abortKindOf(request === undefined ? undefined : signalOf(request)?.reason)).toBe(
+        "stream",
+      );
+      sibling.hold.resolve();
+      await built.spanEnded();
+      expect(at(log, "later released")).toBeLessThan(at(log, "end graphql Failing"));
+      expect(stops).toEqual(["internal"]);
+    },
+  );
 
   it("interrupts an orphaned sibling with the internal annotation when a streamed result is never sent", async () => {
     const log: Array<string> = [];
@@ -911,46 +923,49 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
     expect(stops).toEqual(["client"]);
   });
 
-  it("keeps ClientAbort for a client that leaves after the initial payload (incremental executor)", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    const sibling = held(log, "later");
-    const built = build(log, incrementalPlugins(), {
-      Item: {
-        later: () =>
-          recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
-      },
-    });
-    const controller = new AbortController();
-    const response = await built.server.handle(
-      post(
-        { query: "query Left { item { value ... @defer { later } } }" },
-        { accept: "multipart/mixed", signal: controller.signal },
-      ),
-    );
-    // An incremental response: the default executor would have answered with one JSON body.
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toMatch(/^multipart\/mixed/);
-    if (response.body === null) {
-      throw new Error("no body");
-    }
-    const { text, reader } = await readUntil(
-      response.body,
-      (read) => readApolloMultipart(read).parts.length > 0,
-    );
-    expect(readApolloMultipart(text).parts).toMatchObject([
-      { data: { item: { value: "i" } }, hasNext: true },
-    ]);
-    // The deferred work runs on the next pull; the client leaves once its resolver has started.
-    const rest = reader.read();
-    await sibling.started.promise;
-    controller.abort();
-    await sibling.releasing.promise;
-    sibling.hold.resolve();
-    expect((await rest).done).toBe(true);
-    await until(() => stops.length === 1);
-    expect(stops).toEqual(["client"]);
-  });
+  it.each(INCREMENTAL_ACCEPTS)(
+    "keeps ClientAbort for a client that leaves after the initial payload (incremental executor) ($format)",
+    async ({ accept }) => {
+      const log: Array<string> = [];
+      const stops: Array<Stop> = [];
+      const sibling = held(log, "later");
+      const built = build(log, incrementalPlugins(), {
+        Item: {
+          later: () =>
+            recording(log, "later", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
+        },
+      });
+      const controller = new AbortController();
+      const response = await built.server.handle(
+        post(
+          { query: "query Left { item { value ... @defer { later } } }" },
+          { accept, signal: controller.signal },
+        ),
+      );
+      // An incremental response: the default executor would have answered with one JSON body.
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toMatch(/^multipart\/mixed/);
+      if (response.body === null) {
+        throw new Error("no body");
+      }
+      const { text, reader } = await readUntil(
+        response.body,
+        (read) => readApolloMultipart(read).parts.length > 0,
+      );
+      expect(readApolloMultipart(text).parts).toMatchObject([
+        { data: { item: { value: "i" } }, hasNext: true },
+      ]);
+      // The deferred work runs on the next pull; the client leaves once its resolver has started.
+      const rest = reader.read();
+      await sibling.started.promise;
+      controller.abort();
+      await sibling.releasing.promise;
+      sibling.hold.resolve();
+      expect((await rest).done).toBe(true);
+      await until(() => stops.length === 1);
+      expect(stops).toEqual(["client"]);
+    },
+  );
 
   it("keeps ClientAbort for a client that leaves with a reason the core made for another request", async () => {
     const log: Array<string> = [];

@@ -2,7 +2,11 @@
 // per-request AbortController, signalOf/startOf/mutationOf, the one synchronous gate step before
 // the executor, control.drain({ warnAfterMs }), 503 SERVER_DRAINING, and aborts.
 import { execute } from "graphql";
-import type { ExecutionResult, GraphQLResolveInfo } from "graphql";
+import type {
+  ExecutionResult,
+  GraphQLResolveInfo,
+  LegacyExperimentalIncrementalExecutionResults,
+} from "graphql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -1234,7 +1238,10 @@ describe("control.drain", () => {
     let calls = 0;
     let entries = 0;
     /** An incremental result with one deferred payload, sent after `delay` ms. */
-    const incrementalOf = (hello: string, delay: number): ExecutorResult => ({
+    const incrementalOf = (
+      hello: string,
+      delay: number,
+    ): LegacyExperimentalIncrementalExecutionResults => ({
       initialResult: { data: { hello }, hasNext: true },
       subsequentResults: {
         next: async () => {
@@ -1333,7 +1340,7 @@ describe("control.drain", () => {
           },
           {
             // An incremental result whose close fails.
-            onExecute: () => () => ({
+            onExecute: () => (): LegacyExperimentalIncrementalExecutionResults => ({
               initialResult: { data: { hello: "abandoned" }, hasNext: true },
               subsequentResults: {
                 next: () => Promise.resolve({ done: true, value: undefined }),

@@ -1,11 +1,22 @@
-// What the core knows about @defer and @stream (docs/plan.html M4b). A schema that declares
-// either directive runs queries through `legacyExecuteIncrementally` (plain `execute()` throws on
+// What the core knows about @defer and @stream (docs/plan.html M4b, D2). A schema that declares
+// either directive runs queries through the incremental executor of the negotiated format
+// (`legacyExecuteIncrementally` or `experimentalExecuteIncrementally`; plain `execute()` throws on
 // such a schema), and every document validated against it must pass `NoIncrementalMutationsRule`,
 // whether or not `incremental()` is installed: graphql 17.1 would return the initial result of a
 // deferred mutation while its deferred work is still pending, and a `return()` would skip that
 // work, so a write could outlive the shutdown drain or be dropped.
-import { GraphQLDeferDirective, GraphQLError, GraphQLStreamDirective, visit } from "graphql";
+import {
+  experimentalExecuteIncrementally,
+  GraphQLDeferDirective,
+  GraphQLError,
+  GraphQLStreamDirective,
+  legacyExecuteIncrementally,
+  visit,
+} from "graphql";
 import type { DirectiveNode, GraphQLSchema, SelectionSetNode, ValidationRule } from "graphql";
+
+import { INCREMENTAL_SPEC_V02 } from "./http.ts";
+import type { IncrementalFormat } from "./http.ts";
 
 const DEFER = GraphQLDeferDirective.name;
 const STREAM = GraphQLStreamDirective.name;
@@ -17,6 +28,17 @@ export const isIncrementalDirective = (directive: DirectiveNode): boolean =>
 /** True when the schema declares @defer or @stream (incremental() adds them). */
 export const hasIncrementalDirectives = (schema: GraphQLSchema): boolean =>
   schema.getDirective(DEFER) !== undefined || schema.getDirective(STREAM) !== undefined;
+
+/**
+ * The incremental executor of a format: graphql 17's own (`experimentalExecuteIncrementally`) for
+ * incrementalSpec=v0.2, else the 2022 one (`legacyExecuteIncrementally`), also when the client
+ * negotiated no multipart type, so an operation whose @defer does not apply still runs (one that
+ * does defer gets the 406).
+ */
+export const incrementalExecutorOf = (
+  format: IncrementalFormat | undefined,
+): typeof legacyExecuteIncrementally | typeof experimentalExecuteIncrementally =>
+  format === INCREMENTAL_SPEC_V02 ? experimentalExecuteIncrementally : legacyExecuteIncrementally;
 
 /**
  * Rejects @defer and @stream on mutation operations, in the operation itself or in any fragment

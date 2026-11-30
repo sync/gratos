@@ -1,15 +1,14 @@
 // The server core (docs/plan.html M4a): `createServer({ schema, context, plugins })` returns a
 // Web-standard `handle(Request): Promise<Response>` that runs five phases (read, document cache,
 // context, execute, encode) around the plugin hooks, plus `control` (replaceSchema, drain). The
-// encode phase sends a single result as JSON, incremental results as multipart/mixed and
-// subscription events as GraphQL-over-SSE (M4b).
+// encode phase sends a single result as JSON, incremental results as multipart/mixed in the
+// negotiated format (M4b, D2) and subscription events as GraphQL-over-SSE (M4b).
 import {
   AbortedGraphQLExecutionError,
   assertValidSchema,
   execute,
   getOperationAST,
   GraphQLError,
-  legacyExecuteIncrementally,
   parse,
   specifiedRules,
   validate,
@@ -30,8 +29,10 @@ import type { DocumentEntry } from "./documents.ts";
 import { asGraphQLError, serverDraining } from "./errors.ts";
 import {
   APPLICATION_JSON,
+  DEFER_SPEC_2022,
   errorResult,
   GRAPHQL_RESPONSE_JSON,
+  INCREMENTAL_SPEC_V02,
   isJsonContentType,
   jsonResponse,
   MULTIPART_MIXED,
@@ -40,8 +41,12 @@ import {
   statusOf,
   TEXT_EVENT_STREAM,
 } from "./http.ts";
-import type { Accepted, MediaType } from "./http.ts";
-import { hasIncrementalDirectives, NoIncrementalMutationsRule } from "./incremental.ts";
+import type { Accepted, IncrementalFormat, MediaType } from "./http.ts";
+import {
+  hasIncrementalDirectives,
+  incrementalExecutorOf,
+  NoIncrementalMutationsRule,
+} from "./incremental.ts";
 import {
   beginHandling,
   bindOperation,
@@ -159,11 +164,19 @@ const unexpected = (originalError: unknown): GraphQLError =>
   });
 
 /**
+ * Whether an incremental result's initial payload has the shape of `format`: graphql 17's always
+ * carries `pending` (the work still to come), the 2022 one never does. Only the first payload is
+ * checked: the guard is against an executor written for the other format, not a hostile one.
+ */
+const hasShapeOf = (initial: ExecutionResult, format: IncrementalFormat): boolean =>
+  ("pending" in initial && Array.isArray(initial.pending)) === (format === INCREMENTAL_SPEC_V02);
+
+/**
  * The executor that runs when no plugin claims the operation. Subscriptions always go through
  * graphql-js's subscription pipeline, with the core holding the source's iterator (see
- * subscribe.ts). Queries and mutations go through `execute()`, or through
- * `legacyExecuteIncrementally()` when the schema declares @defer or @stream: `execute()` throws
- * on such a schema, even for an operation that uses neither.
+ * subscribe.ts). Queries and mutations go through `execute()`, or, when the schema declares
+ * @defer or @stream (`execute()` throws on such a schema, even for an operation that uses
+ * neither), through the incremental executor of the negotiated format (incrementalExecutorOf).
  */
 const defaultExecutor = (
   operation: OperationDefinitionNode,
@@ -171,6 +184,7 @@ const defaultExecutor = (
   signal: AbortSignal | undefined,
   enter: Enter,
   logger: Logger,
+  format: IncrementalFormat | undefined,
 ): PromiseOrValue<ExecutorResult> => {
   if (operation.operation === "subscription") {
     // A throwing wrapper still closes the source (directly).
@@ -180,7 +194,7 @@ const defaultExecutor = (
   }
   // The signal of the entry it runs in (see startExecution): the core's, or a claim's next()'s.
   const run = signal === args.abortSignal ? args : { ...args, abortSignal: signal };
-  return hasIncrementalDirectives(run.schema) ? legacyExecuteIncrementally(run) : execute(run);
+  return hasIncrementalDirectives(run.schema) ? incrementalExecutorOf(format)(run) : execute(run);
 };
 
 /** A rejected pull (a failed subscription source) as the GraphQL error the client gets. */
@@ -890,7 +904,7 @@ const serve = <Ctx>(
           // runs in the wrappers.
           const executed =
             claim === undefined
-              ? defaultExecutor(input.operation, args, own, enter, logger)
+              ? defaultExecutor(input.operation, args, own, enter, logger, input.incrementalFormat)
               : claim(() => enterExecutor(index + 1, own), own);
           ran = { result: executed };
           return executed;
@@ -1111,7 +1125,8 @@ const serve = <Ctx>(
       return sseResponse(streamOptions(run, ctx, undefined, subscriptionSource(result)));
     }
     if ("initialResult" in result) {
-      if (!run.accepted.multipart) {
+      const format = run.accepted.multipart;
+      if (format === undefined) {
         await closeUnsent(run, result);
         return transportError(
           run,
@@ -1120,6 +1135,16 @@ const serve = <Ctx>(
         );
       }
       const { initialResult, subsequentResults } = result;
+      if (!hasShapeOf(initialResult, format)) {
+        // An executor written for the other format (one that runs legacyExecuteIncrementally
+        // whatever was negotiated, say): nothing is sent in a format the client did not ask for.
+        // The result is closed as any unsent one, and the request fails.
+        logger.error(
+          `gratos-server: an executor returned incremental results in another format than the negotiated ${format}.`,
+        );
+        await closeUnsent(run, result);
+        return respond(run, errorResult([unexpected(undefined)]), 500);
+      }
       let first: StreamPayload;
       try {
         first = { result: processPayload(run, ctx, initialResult), hasNext: true };
@@ -1130,6 +1155,7 @@ const serve = <Ctx>(
       }
       return multipartResponse(
         streamOptions(run, ctx, first, incrementalSource(subsequentResults, run.enter, logger)),
+        format,
       );
     }
     const payload = processPayload(run, ctx, result);
@@ -1139,7 +1165,9 @@ const serve = <Ctx>(
       return respond(run, payload);
     }
     const single = streamOptions(run, ctx, { result: payload, hasNext: false }, undefined);
-    return run.accepted.eventStream ? sseResponse(single) : multipartResponse(single);
+    return run.accepted.eventStream
+      ? sseResponse(single)
+      : multipartResponse(single, run.accepted.multipart ?? DEFER_SPEC_2022);
   };
 
   const process = async (run: Run): Promise<Response> => {
@@ -1215,6 +1243,7 @@ const serve = <Ctx>(
       operationName: params.operationName,
       operationKey: operationEntry(entry, operation),
       request,
+      incrementalFormat: run.accepted.multipart,
       phase: (name, start, end) => {
         reportPhase(request, name, start, end);
       },
@@ -1269,7 +1298,7 @@ const serve = <Ctx>(
       schema,
       generation,
       mediaType: GRAPHQL_RESPONSE_JSON,
-      accepted: { json: GRAPHQL_RESPONSE_JSON, multipart: false, eventStream: false },
+      accepted: { json: GRAPHQL_RESPONSE_JSON, multipart: undefined, eventStream: false },
       errorsAsEvents: false,
       ctx: undefined,
       mutation: undefined,

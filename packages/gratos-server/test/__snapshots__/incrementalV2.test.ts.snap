@@ -1,0 +1,53 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer inside @stream response is graphql 17.1's own output, framed 1`] = `
+[
+  "",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"data":{"items":[]},"pending":[{"id":"0","path":["items"],"label":"items"}],"hasNext":true}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":false,"pending":[{"id":"1","path":["items",0],"label":"name"},{"id":"2","path":["items",1],"label":"name"}],"incremental":[{"id":"0","items":[{"id":"1"},{"id":"2"}]},{"id":"1","data":{"name":"one"}},{"id":"2","data":{"name":"two"}}],"completed":[{"id":"0"},{"id":"1"},{"id":"2"}]}",
+  "-----",
+  "",
+]
+`;
+
+exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer response is graphql 17.1's own output, framed 1`] = `
+[
+  "",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"data":{"hello":"world"},"pending":[{"id":"0","path":[],"label":"later"}],"hasNext":true}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":false,"incremental":[{"id":"0","data":{"items":[{"id":"1","name":"one"},{"id":"2","name":"two"}]}}],"completed":[{"id":"0"}]}",
+  "-----",
+  "",
+]
+`;
+
+exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @stream response is graphql 17.1's own output, framed 1`] = `
+[
+  "",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"data":{"list":[1]},"pending":[{"id":"0","path":["list"],"label":"rest"}],"hasNext":true}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":true,"incremental":[{"id":"0","items":[2]}]}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":false,"incremental":[{"id":"0","items":[3]}],"completed":[{"id":"0"}]}",
+  "-----",
+  "",
+]
+`;

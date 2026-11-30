@@ -9,9 +9,11 @@ export {
   APPLICATION_JSON,
   DEFER_SPEC,
   GRAPHQL_RESPONSE_JSON,
+  INCREMENTAL_SPEC,
   MULTIPART_MIXED,
   TEXT_EVENT_STREAM,
 } from "./core/http.ts";
+export type { IncrementalFormat } from "./core/http.ts";
 export { isIncrementalPayload, mapPayloadErrors, payloadErrors } from "./core/payload.ts";
 export type { IncrementalPayload, MappedPayload } from "./core/payload.ts";
 export type {
