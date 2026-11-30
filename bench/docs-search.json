@@ -1,0 +1,22 @@
+{
+  "runner": {
+    "platform": "darwin-arm64",
+    "cpu": "Apple M1 Max",
+    "cores": 10,
+    "memoryGb": 32,
+    "node": "v26.13.0"
+  },
+  "measures": "subscribe (request sent) to first stage (first event: next read), over loopback HTTP",
+  "typists": 50,
+  "subscriptions": 1265,
+  "n": 1265,
+  "replacedBeforeFirstStage": 0,
+  "ms": {
+    "p50": 1.6,
+    "p95": 4.6,
+    "p99": 7.8,
+    "max": 14.2
+  },
+  "boundMs": 50,
+  "withinBound": true
+}
