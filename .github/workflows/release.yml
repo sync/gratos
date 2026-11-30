@@ -80,8 +80,8 @@ jobs:
       # No `cache: pnpm`, and no turbo cache, in any job, on purpose: the Actions cache is
       # writable from lower-privileged runs, and these jobs build, test and publish with
       # provenance. They install from the registry, checked against the lockfile, and run from
-      # scratch. setup-node v5 and later also cache on their own when package.json's
-      # packageManager names npm (`package-manager-cache`); it names pnpm, so they would not, but
+      # scratch. setup-node v7 also caches on its own when package.json's packageManager names
+      # npm (`package-manager-cache`); it names pnpm, so it would not, but
       # every job here turns that off by name, so a change to packageManager cannot turn it on.
       #
       # Unlike shadcn-ui/cn's release workflow, there is no npm 11 pin and no `registry-url`:
