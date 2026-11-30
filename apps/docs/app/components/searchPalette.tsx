@@ -182,6 +182,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
   const [recent, setRecent] = useState<ReadonlyArray<string>>(() => readRecent());
   const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
   const session = useRef<SearchSession | undefined>(undefined);
+  const field = useRef<HTMLInputElement>(null);
 
   const sessionFor = useCallback((): SearchSession => {
     session.current ??= createSearchSession(startOver(environment), setState);
@@ -279,6 +280,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
         <div className="search-field">
           <SearchIcon size={18} />
           <input
+            ref={field}
             // The dialog opens on this field.
             autoFocus
             type="text"
@@ -324,6 +326,8 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
                 onClick={() => {
                   clearRecent();
                   setRecent([]);
+                  // The button goes with the list: the focus goes back to the field.
+                  field.current?.focus();
                 }}
               >
                 Clear
