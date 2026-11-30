@@ -1,7 +1,8 @@
 // Every page in the sidebar renders through SSR (docs/plan.html D3, "Done when"), through the
 // production server build: the home page, every docs page the sidebar lists, and the changelog.
 // Each one's HTML is complete (no Suspense fallback is left in it), and the test follows every
-// internal link of every page: each target renders, and each #anchor is an element id there.
+// same-origin link of every page, resolved against the page's URL (relative ones too): each target
+// renders, and each #anchor is an element id there.
 // The footer carries Grats' MIT notice, word for word (packages/gratos/LICENSE).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -89,19 +90,18 @@ describe("every page in the sidebar", () => {
     for (const path of SITE) {
       const { html } = await documentOf(path);
       for (const href of linksOf(html)) {
-        if (!href.startsWith("/") && !href.startsWith("#")) {
+        // Resolved against the page, as the browser does: `./effect#return-types` from
+        // /docs/relay is /docs/effect#return-types. Every same-origin link is checked.
+        const url = new URL(href, `${served.origin}${path}`);
+        if (url.origin !== served.origin) {
           continue;
         }
-        if (href.startsWith("//")) {
-          continue;
-        }
-        const [target = "", anchor] = href.startsWith("#")
-          ? [path, href.slice(1)]
-          : href.split("#");
+        const target = `${url.pathname}${url.search}`;
+        const anchor = decodeURIComponent(url.hash.slice(1));
         const linked = await documentOf(target);
         if (linked.status !== 200) {
           broken.push(`${path} → ${href} (${linked.status})`);
-        } else if (anchor !== undefined && anchor !== "" && !idsOf(linked.html).has(anchor)) {
+        } else if (anchor !== "" && !idsOf(linked.html).has(anchor)) {
           broken.push(`${path} → ${href} (no #${anchor})`);
         }
       }
