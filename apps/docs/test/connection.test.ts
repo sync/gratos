@@ -43,4 +43,16 @@ describe("the connection spec guide's users sample", () => {
     const page = connectionFromArray(["a", "b", "c"], { after: "1", before: "0" });
     expect(page.edges.map((edge) => edge.cursor)).toEqual(["2"]);
   });
+
+  it("with last, has a previous page when more edges than last lie between the cursors", async () => {
+    const { connectionFromArray } = await import("../content/samples/connection-spec/users.ts");
+    const data = ["a", "b", "c", "d", "e"];
+    // `first` applies after the spec's HasPreviousPage counts the cursor-bounded edges.
+    const both = connectionFromArray(data, { first: 2, last: 3 });
+    expect(both.edges.map((edge) => edge.cursor)).toEqual(["0", "1"]);
+    expect(both.pageInfo.hasPreviousPage).toBe(true);
+    expect(connectionFromArray(data, { last: 5 }).pageInfo.hasPreviousPage).toBe(false);
+    expect(connectionFromArray(data, { last: 2 }).pageInfo.hasPreviousPage).toBe(true);
+    expect(connectionFromArray(data, { after: "1", last: 3 }).pageInfo.hasPreviousPage).toBe(false);
+  });
 });

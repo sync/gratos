@@ -118,7 +118,8 @@ export function connectionFromArray<T>(
       startCursor: edges[0]?.cursor ?? null,
       endCursor: edges.at(-1)?.cursor ?? null,
       hasNextPage: end < upper,
-      hasPreviousPage: start > lower,
+      // As the spec says: with `last`, more edges between the cursors than `last`, before `first`.
+      hasPreviousPage: args.last != null && upper - lower > args.last,
     },
   };
 }
