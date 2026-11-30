@@ -501,6 +501,8 @@ kbd {
   border-right: 1px solid var(--rule);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A control focused or scrolled to stops below the sticky header, its focus ring in view. */
+  scroll-padding-block-start: calc(var(--header-height) + 0.5rem);
   background: var(--paper);
   color: var(--ink);
   box-shadow: var(--shadow);

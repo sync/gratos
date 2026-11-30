@@ -461,6 +461,31 @@ test.describe("the mobile drawer", () => {
     await expect(page).toHaveURL(/\/docs\/types$/);
   });
 
+  test("a control focused backwards is never under its sticky header", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 440 });
+    await page.goto("/docs/getting-started");
+    await hydrated(page);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const drawer = page.getByRole("dialog", { name: "Menu" });
+    await expect(drawer).toBeVisible();
+    // The gap between the focused control's top and the header's bottom; the header's own
+    // controls count as clear.
+    const clearance = () =>
+      page.evaluate(() => {
+        const focused = document.activeElement;
+        const header = document.querySelector(".drawer-header");
+        if (focused === null || header === null || header.contains(focused)) {
+          return 0;
+        }
+        return focused.getBoundingClientRect().top - header.getBoundingClientRect().bottom;
+      });
+    const controls = await drawer.locator("a[href], button, summary").count();
+    for (let step = 0; step < controls + 2; step += 1) {
+      await page.keyboard.press("Shift+Tab");
+      expect(await clearance()).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   test("its close button closes it", async ({ page }) => {
     await page.goto("/");
     await hydrated(page);
