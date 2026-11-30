@@ -208,10 +208,12 @@ test("each keystroke aborts the previous subscription: one search at a time, non
   await page.goto("/docs/getting-started");
   await hydrated(page);
   const requests = graphqlRequests(page);
-  const failed: Array<string> = [];
+  // The queries of the /graphql requests the browser cut short.
+  const failed = new Set<string>();
   page.on("requestfailed", (request) => {
+    const body: unknown = request.postDataJSON();
     if (new URL(request.url()).pathname === "/graphql") {
-      failed.push(request.failure()?.errorText ?? "failed");
+      failed.add(JSON.stringify(body));
     }
   });
   const word = fresh("q");
@@ -250,8 +252,12 @@ test("each keystroke aborts the previous subscription: one search at a time, non
     expect(body).toMatchObject({ documentId: expect.any(String) });
     expect(body).not.toHaveProperty("query");
   }
-  // Every replaced subscription's request was aborted by the browser.
-  await expect.poll(() => failed.length).toBe(typed.length - 1);
+  // Every replaced subscription's request was aborted by the browser. (The last one may be
+  // reported too: once it has read `complete`, the subscribe function cancels the rest of its
+  // body, which the server had already finished, as its probe end, success, shows.)
+  const aborted = (query: string) =>
+    [...failed].some((body) => body.includes(JSON.stringify({ query })));
+  await expect.poll(() => typed.slice(0, -1).filter(aborted)).toEqual(typed.slice(0, -1));
 });
 
 test("closing the palette aborts its search", async ({ page }) => {
