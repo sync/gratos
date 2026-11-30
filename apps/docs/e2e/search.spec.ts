@@ -191,8 +191,12 @@ const consoleMessages = (page: Page) => {
   return messages;
 };
 
+/** The header's Search control: a link to /search, which opens the palette once hydrated. */
+const searchLink = (page: Page) =>
+  page.getByRole("banner").getByRole("link", { name: "Search", exact: true });
+
 const openPalette = async (page: Page) => {
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await searchLink(page).click();
   await expect(field(page)).toBeFocused();
 };
 
@@ -338,7 +342,8 @@ test("the stages render in order, and the ranked results are the search page's",
 test("the palette works from the keyboard", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
-  const button = page.getByRole("button", { name: "Search", exact: true });
+  const button = searchLink(page);
+  await expect(button).toHaveAttribute("href", "/search");
   await expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K /");
   // The hint names the platform's shortcut.
   const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform));
@@ -400,6 +405,73 @@ test("the palette works from the keyboard", async ({ page }) => {
   await expect(palette(page)).toBeHidden();
 });
 
+test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await openPalette(page);
+  await field(page).fill("relay");
+  await showsStage(page, "relay", "RANKED");
+  const options = listbox(page).getByRole("option");
+  const first = await options.first().getAttribute("id");
+  const composing = (key: string) =>
+    field(page).evaluate((input, pressed) => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: pressed,
+          bubbles: true,
+          cancelable: true,
+          isComposing: true,
+        }),
+      );
+    }, key);
+  for (const key of ["ArrowDown", "End", "ArrowUp", "Home"]) {
+    await composing(key);
+    await expect(field(page)).toHaveAttribute("aria-activedescendant", first ?? "");
+  }
+  // Enter confirms the composition: it opens nothing.
+  await composing("Enter");
+  await composing("Escape");
+  await expect(palette(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  // Once the composition is over, Enter opens the active hit.
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+});
+
+test("the header's Search is a link to /search without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  try {
+    await page.goto("/docs/getting-started");
+    await searchLink(page).click();
+    await expect(page).toHaveURL(/\/search$/);
+    await expect(page.getByTestId("title")).toHaveText("Search the docs");
+  } finally {
+    await context.close();
+  }
+});
+
+test("with JavaScript, the Search link opens the palette, and a modified click keeps the link", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await searchLink(page).click();
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  // A modified click is the browser's: /search in a new tab, the palette closed.
+  const opened = context.waitForEvent("page");
+  await searchLink(page).click({ modifiers: ["ControlOrMeta"] });
+  const tab = await opened;
+  await tab.waitForLoadState();
+  expect(new URL(tab.url()).pathname).toBe("/search");
+  await tab.close();
+  await expect(palette(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+});
+
 test("recent searches are kept, shown for an empty query, and cleared", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
@@ -424,7 +496,11 @@ test("recent searches are kept, shown for an empty query, and cleared", async ({
   await expect(field(page)).toHaveValue("defer");
   await showsStage(page, "defer", "RANKED");
   await field(page).fill("");
-  await palette(page).getByRole("button", { name: "Clear the recent searches" }).click();
+  // Cleared from the keyboard, the focus goes back to the field, not to the page.
+  const clear = palette(page).getByRole("button", { name: "Clear the recent searches" });
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toBeFocused();
   await expect(recent).toBeHidden();
   await expect(palette(page).getByText("Titles first, then full text")).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem("gratos-recent-searches"))).toBeNull();

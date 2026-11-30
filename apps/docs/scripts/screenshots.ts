@@ -81,7 +81,7 @@ const references: ReadonlyArray<Shot> = [
 /** Opens our palette from its button. */
 const openPalette = async (page: Page) => {
   await page.locator("html[data-hydrated=true]").waitFor({ state: "attached" });
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Search", exact: true }).click();
   await page.getByRole("combobox", { name: "Search the documentation" }).waitFor();
   // The opening animation.
   await page.waitForTimeout(300);

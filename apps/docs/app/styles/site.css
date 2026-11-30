@@ -577,8 +577,8 @@ kbd {
 
 /* ---------------------------------------------------------------- Search */
 
-/* The header's search button: a field-shaped control with its shortcut (⌘K or Ctrl K, picked
-   by the root's data-platform before the first paint). */
+/* The header's search: a field-shaped link to /search with its shortcut (⌘K or Ctrl K, picked
+   by the root's data-platform before the first paint); hydrated, it opens the palette. */
 .search-button {
   display: inline-flex;
   align-items: center;
@@ -593,6 +593,7 @@ kbd {
   color: var(--muted);
   font: inherit;
   font-size: var(--step-0);
+  text-decoration: none;
   cursor: pointer;
   transition: border-color 120ms;
 }

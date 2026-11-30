@@ -1,4 +1,4 @@
-// The ⌘K palette (docs/plan.html D6), in the header's search slot: a button with its shortcut
+// The ⌘K palette (docs/plan.html D6), in the header's search slot: a link to /search with its shortcut
 // (⌘K on macOS, Ctrl K elsewhere; the inline platform script in root.tsx picks which one shows),
 // opened by ⌘K, Ctrl K or `/`, and a modal dialog that searches as you type over
 // Subscription.search.
@@ -435,7 +435,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
   );
 }
 
-/** The header's search: the button, the shortcuts, and the dialog. */
+/** The header's search: the link, the shortcuts, and the dialog. */
 export function SearchPalette() {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -483,19 +483,33 @@ export function SearchPalette() {
 
   return (
     <>
-      <button
-        type="button"
+      {/* A link to /search, so it works without JavaScript; hydrated, an ordinary activation (a
+          primary click or Enter, with no modifier) opens the palette instead, and a modified
+          click is left to the browser (/search in a new tab or window). */}
+      <a
+        href="/search"
         className="search-button"
         aria-haspopup="dialog"
         aria-keyshortcuts="Meta+K Control+K /"
-        onClick={() => {
+        onClick={(event) => {
+          if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+          ) {
+            return;
+          }
+          event.preventDefault();
           setOpen(true);
         }}
       >
         <SearchIcon />
         <span className="search-button-label">Search</span>
         <ShortcutHint />
-      </button>
+      </a>
       <dialog
         ref={dialog}
         className="search-dialog"
