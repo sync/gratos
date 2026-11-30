@@ -6,9 +6,10 @@
 //   page shows beside it: `gratos --check` on the sample passes (the committed schema is what the
 //   CLI writes), and the code sample the page shows (src/generated/content.json's CodeSample) is
 //   the whole sample file beside the whole schema.
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
@@ -28,11 +29,14 @@ interface Block {
   readonly line: number;
 }
 
-/** A tagged block, also inside a list item: its fences share an indentation. */
-const FENCE = /^( *)```(\w+) file=(\S+)\n([\s\S]*?)\n\1```$/gm;
+/**
+ * A tagged block, also inside a list item: its fences share an indentation and a length (four
+ * backticks when the code holds a fence of its own, as a schema whose descriptions quote GraphQL).
+ */
+const FENCE = /^( *)(`{3,})(\w+) file=(\S+)\n([\s\S]*?)\n\1\2$/gm;
 
-/** Every opening fence, tagged or not. */
-const ANY_FENCE = /^ *```/gm;
+/** A fence line. */
+const ANY_FENCE = /^ *```/m;
 
 const read = (path: string) => readFileSync(join(repoRoot, path), "utf8");
 
@@ -75,9 +79,9 @@ const blocksOf = (page: string): Array<Block> => {
   const text = readFileSync(join(contentDir, page), "utf8");
   return [...text.matchAll(FENCE)].map((match) => ({
     page,
-    lang: match[2] ?? "",
-    file: match[3] ?? "",
-    code: match[4] ?? "",
+    lang: match[3] ?? "",
+    file: match[4] ?? "",
+    code: match[5] ?? "",
     line: text.slice(0, match.index).split("\n").length,
   }));
 };
@@ -85,6 +89,8 @@ const blocksOf = (page: string): Array<Block> => {
 const blocks = pages.flatMap(blocksOf);
 
 const SAMPLES = "apps/docs/content/samples/";
+
+const run = promisify(execFile);
 
 describe("the docs' code blocks", () => {
   it("are on every page that the navigation lists", () => {
@@ -94,8 +100,8 @@ describe("the docs' code blocks", () => {
 
   it.each(pages)("%s: every block names the file it quotes", (page) => {
     const text = readFileSync(join(contentDir, page), "utf8");
-    // Each tagged block has two fences, its opening and its closing one.
-    expect([...text.matchAll(ANY_FENCE)].length).toBe(blocksOf(page).length * 2);
+    // Without its tagged blocks, the page has no fence left.
+    expect(text.replaceAll(FENCE, "")).not.toMatch(ANY_FENCE);
   });
 
   it.each(blocks.map((block) => [`${block.page}:${block.line} ${block.file}`, block] as const))(
@@ -120,21 +126,25 @@ describe("the model samples", () => {
     expect([...shown].toSorted((a, b) => a.localeCompare(b))).toEqual(names);
   });
 
-  it.each(names)("%s compiles with the gratos CLI to the schema its page shows", (name) => {
-    // The CLI's own check: it compiles the sample and fails when the committed schema (and
-    // schema.ts) differ from what it would write.
-    execFileSync(
-      join(appDir, "node_modules/.bin/gratos"),
-      ["--check", "--tsconfig", join(contentDir, "samples", name, "tsconfig.json")],
-      { cwd: appDir, stdio: "pipe" },
-    );
-    // A page shows it as a code sample (a TypeScript block, then the schema block): the whole
-    // sample beside the whole schema it compiles to, not an excerpt. The index holds it so.
-    const sdlFile = `${SAMPLES}${name}/generated/schema.graphql`;
-    const indexed = readIndex().samples.find((sample) => sample.id === name);
-    expect(indexed?.sdlFile).toBe(sdlFile);
-    expect(indexed?.sdl).toBe(read(sdlFile).trimEnd());
-    expect(indexed?.file.startsWith(`${SAMPLES}${name}/`)).toBe(true);
-    expect(indexed?.typescript).toBe(read(indexed?.file ?? "").trimEnd());
-  });
+  // One CLI process per sample, a few at a time.
+  it.concurrent.each(names)(
+    "%s compiles with the gratos CLI to the schema its page shows",
+    async (name) => {
+      // The CLI's own check: it compiles the sample and fails when the committed schema (and
+      // schema.ts) differ from what it would write.
+      await run(
+        join(appDir, "node_modules/.bin/gratos"),
+        ["--check", "--tsconfig", join(contentDir, "samples", name, "tsconfig.json")],
+        { cwd: appDir },
+      );
+      // A page shows it as a code sample (a TypeScript block, then the schema block): the whole
+      // sample beside the whole schema it compiles to, not an excerpt. The index holds it so.
+      const sdlFile = `${SAMPLES}${name}/generated/schema.graphql`;
+      const indexed = readIndex().samples.find((sample) => sample.id === name);
+      expect(indexed?.sdlFile).toBe(sdlFile);
+      expect(indexed?.sdl).toBe(read(sdlFile).trimEnd());
+      expect(indexed?.file.startsWith(`${SAMPLES}${name}/`)).toBe(true);
+      expect(indexed?.typescript).toBe(read(indexed?.file ?? "").trimEnd());
+    },
+  );
 });
