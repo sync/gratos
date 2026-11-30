@@ -1,0 +1,11 @@
+"""A registered user of the system."""
+type User {
+  """
+  A friendly greeting for the user, intended for
+  their first visit.
+  """
+  hello(
+    """The salutation to use"""
+    greeting: String!
+  ): String
+}

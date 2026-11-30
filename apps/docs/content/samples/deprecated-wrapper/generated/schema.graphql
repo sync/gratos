@@ -1,0 +1,3 @@
+type User {
+  name: String @deprecated(reason: "Not supported externally any more")
+}

@@ -1,0 +1,4 @@
+type User {
+  newField: String
+  oldField: String @deprecated(reason: "Please use myNewField instead.")
+}
