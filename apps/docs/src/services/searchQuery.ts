@@ -11,8 +11,14 @@ export const MAX_QUERY_LENGTH = 200;
 /** The most terms read from a query; the rest are ignored. */
 export const MAX_TERMS = 8;
 
-/** `query`, cut to MAX_QUERY_LENGTH characters. */
-export const capQuery = (query: string): string => query.slice(0, MAX_QUERY_LENGTH);
+/**
+ * `query`, cut to MAX_QUERY_LENGTH characters (UTF-16 code units), never inside a surrogate pair:
+ * a cut that would split one (an emoji at the limit) drops its first half too.
+ */
+export const capQuery = (query: string): string => {
+  const capped = query.slice(0, MAX_QUERY_LENGTH);
+  return /[\uD800-\uDBFF]$/u.test(capped) ? capped.slice(0, -1) : capped;
+};
 
 /** A query, normalized: lower case, whitespace collapsed, cut to MAX_QUERY_LENGTH. */
 export const normalizeQuery = (query: string): string =>

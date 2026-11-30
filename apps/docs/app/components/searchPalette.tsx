@@ -62,9 +62,9 @@ const STAGE_NAMES: Readonly<Record<Stage, string>> = {
 const isStage = (value: unknown): value is Stage =>
   typeof value === "string" && (STAGES as ReadonlyArray<string>).includes(value);
 
-/** The URL of the search page for `query`. */
+/** The URL of the search page for `query` (a lone surrogate in it is read as U+FFFD). */
 export const searchHref = (query: string): string =>
-  `/search?q=${encodeURIComponent(capQuery(query.trim()).trim())}`;
+  `/search?q=${encodeURIComponent(capQuery(query.trim()).trim().toWellFormed())}`;
 
 /** Subscription.search over `environment`'s network: the palette's StartSearch. */
 const startOver =

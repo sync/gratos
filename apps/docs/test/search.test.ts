@@ -306,6 +306,24 @@ describe("Subscription.search", () => {
     expect(resultsOf(await response.text()).query).toBe(capped);
   });
 
+  it("echoes 199 characters and an emoji as the 199 characters, never half the emoji", async () => {
+    const typed = `${"a".repeat(199)}😀`;
+    const capped = "a".repeat(199);
+    const { stages, completed } = await allStages(typed);
+    expect(completed).toBe(true);
+    expect(stages.map((stage) => stage.query)).toEqual([capped, capped, capped]);
+    const response = await fetch(`${served.origin}/graphql`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        documentId: QUERY.id,
+        operationName: QUERY.name,
+        variables: { query: typed },
+      }),
+    });
+    expect(resultsOf(await response.text()).query).toBe(capped);
+  });
+
   it("records how each search ended", async () => {
     await allStages("probe me");
     expect(served.probe.ends().filter((end) => end.detail === "probe me")).toEqual([

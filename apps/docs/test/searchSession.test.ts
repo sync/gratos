@@ -13,8 +13,9 @@ import {
   readRecent,
   RECENT_KEY,
 } from "../app/search/recent.ts";
+import { searchHref } from "../app/components/searchPalette.tsx";
 import { createSearchSession, hitPath } from "../app/search/session.ts";
-import { MAX_QUERY_LENGTH } from "../src/services/searchQuery.ts";
+import { capQuery, MAX_QUERY_LENGTH } from "../src/services/searchQuery.ts";
 import type { SearchObserver, SearchState, StageResult } from "../app/search/session.ts";
 
 /** A stage of `query`, with one hit. */
@@ -183,6 +184,24 @@ describe("the search session", () => {
     transport.deliver(sent, "TITLES");
     expect(state?.query).toBe(long);
     expect(state?.results).toMatchObject({ query: sent, stage: "TITLES" });
+  });
+
+  it("never cuts an emoji in half: 199 characters and an emoji send 199, and link to them", () => {
+    const transport = fakeTransport();
+    let state: SearchState | undefined;
+    const session = createSearchSession(transport.start, (next) => {
+      state = next;
+    });
+    const typed = `${"a".repeat(199)}😀`;
+    session.search(typed);
+    expect(transport.log).toEqual([`start ${"a".repeat(199)}`]);
+    expect(capQuery(typed)).toBe("a".repeat(199));
+    expect(capQuery(`${"a".repeat(198)}😀`)).toBe(`${"a".repeat(198)}😀`);
+    expect(state?.status).toBe("searching");
+    // Enter before the first stage opens /search with the query the palette sent.
+    expect(searchHref(typed)).toBe(`/search?q=${"a".repeat(199)}`);
+    // A lone surrogate anywhere in the query never makes the link throw.
+    expect(searchHref("a\uD83Db")).toBe(`/search?q=a${encodeURIComponent("\uFFFD")}b`);
   });
 
   it("stops its search on dispose, and ignores what comes after", () => {
