@@ -2,16 +2,17 @@
 // snippets, following the SSR contract (app/relay/preloaded.ts). Its form is a plain GET form, so
 // the page works without JavaScript: the server loader runs the query in process and the HTML is
 // complete. With JavaScript, submitting the form navigates on the client, and the clientLoader
-// loads the query over /graphql. The palette's "See all results" opens it.
+// loads the query over /graphql. The palette's "See all results" opens it. A failed search (its
+// payload has errors, or no search) answers a 500 from either loader, never "No page matches".
 import { graphql, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
-import { Form, Link, useLoaderData } from "react-router";
+import { data, Form, Link, useLoaderData } from "react-router";
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import type { searchQuery } from "../../src/generated/relay/searchQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
-import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
+import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import { hitPath } from "../search/session.ts";
 import { capQuery } from "../../src/services/searchQuery.ts";
 import type { QueryData } from "../relay/preloaded.ts";
@@ -36,17 +37,34 @@ const query = graphql`
 const queryOf = (url: string): string =>
   capQuery((new URL(url).searchParams.get("q") ?? "").trim()).trim();
 
-export const loader = ({ request, context }: LoaderFunctionArgs) =>
-  preload<searchQuery>(context, request, query, { query: queryOf(request.url) });
+/**
+ * The loaded query, or a 500: both loaders check the same way. Query.search always answers (an
+ * empty list when nothing matches), so a null search is a failed one, never "No page matches".
+ */
+const searched = <D extends QueryData<searchQuery>>(loaded: D): D => {
+  if (failed(loaded) || !found(loaded, "search")) {
+    if ("ref" in loaded) {
+      loaded.ref.dispose();
+    }
+    // oxlint-disable-next-line typescript/only-throw-error -- a loader answers a status this way.
+    throw data("The search failed.", { status: 500 });
+  }
+  return loaded;
+};
 
-export const clientLoader = ({
+export const loader = async ({ request, context }: LoaderFunctionArgs) =>
+  searched(await preload<searchQuery>(context, request, query, { query: queryOf(request.url) }));
+
+export const clientLoader = async ({
   request,
 }: ClientLoaderFunctionArgs): Promise<QueryData<searchQuery>> =>
-  loadInitial<searchQuery>(
-    clientEnvironment(),
-    query,
-    { query: queryOf(request.url) },
-    request.signal,
+  searched(
+    await loadInitial<searchQuery>(
+      clientEnvironment(),
+      query,
+      { query: queryOf(request.url) },
+      request.signal,
+    ),
   );
 
 function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuery> }) {
