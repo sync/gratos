@@ -68,7 +68,7 @@ jobs:
       pack-artifact-id: ${{ steps.upload.outputs.artifact-id }}
       plan-sha256: ${{ steps.packed.outputs.plan-sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           # The version sub-action commits and pushes through the GitHub API, so the token is
@@ -151,7 +151,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
@@ -189,7 +189,7 @@ jobs:
       contents: write # the release tags and GitHub releases, through the API
       id-token: write # npm trusted publishing and provenance
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4

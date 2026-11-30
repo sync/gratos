@@ -51,7 +51,7 @@ jobs:
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
     # Node setup or the package install.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
