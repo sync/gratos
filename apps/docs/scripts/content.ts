@@ -439,6 +439,58 @@ const compareVersions = (a: string, b: string): number => {
   return 0;
 };
 
+/**
+ * The credit Changesets opens an entry with: `[#26](<pull>) [\`f8df936\`](<commit>) Thanks
+ * [@sync](<user>)! - `, each part optional but the dash.
+ */
+const CREDIT =
+  /^- (?:\[#(\d+)\]\((\S+?)\) )?(?:\[`([0-9a-f]+)`\]\((\S+?)\) )?(?:Thanks [^!\n]*! )?- /;
+
+/**
+ * A release's entries starting with what changed: each entry's credit is dropped, and its pull
+ * request and commit links move to a muted line at the end of the entry (class changelog-meta).
+ * An entry is a top-level item (`- ` at the start of a line), up to the next line that starts
+ * at the margin.
+ */
+const withoutCredits = (body: string): string => {
+  const lines = body.split("\n");
+  const out: Array<string> = [];
+  let meta: string | undefined;
+  const close = () => {
+    if (meta === undefined) {
+      return;
+    }
+    // The entry's trailing blank lines stay after its meta line.
+    const blanks: Array<string> = [];
+    while (out.at(-1) === "") {
+      blanks.push(out.pop() ?? "");
+    }
+    out.push("", `  ${meta}`, ...blanks);
+    meta = undefined;
+  };
+  for (const line of lines) {
+    if (/^\S/.test(line)) {
+      close();
+    }
+    const credit = CREDIT.exec(line);
+    if (credit === null) {
+      out.push(line);
+      continue;
+    }
+    const [, pull, pullHref, commit, commitHref] = credit;
+    const links = [
+      pull === undefined ? "" : `<a href="${escapeHtml(pullHref ?? "")}">#${pull}</a>`,
+      commit === undefined
+        ? ""
+        : `<a href="${escapeHtml(commitHref ?? "")}"><code>${commit}</code></a>`,
+    ].filter((link) => link !== "");
+    meta = links.length === 0 ? undefined : `<p class="changelog-meta">${links.join(" · ")}</p>`;
+    out.push(`- ${line.slice(credit[0].length)}`);
+  }
+  close();
+  return out.join("\n");
+};
+
 /** The releases in a package's CHANGELOG.md: each `## <version>` section, rendered. */
 const releasesOf = (name: string): Array<ChangelogRow> => {
   const text = read(new URL(`packages/${name}/CHANGELOG.md`, repoRoot));
@@ -457,7 +509,7 @@ const releasesOf = (name: string): Array<ChangelogRow> => {
   return headings.map((heading, index) => {
     const start = (heading.index ?? 0) + heading[0].length;
     const end = headings[index + 1]?.index ?? text.length;
-    const body = text.slice(start, end).trim();
+    const body = withoutCredits(text.slice(start, end).trim());
     return {
       package: name,
       version: heading[1] ?? "",
