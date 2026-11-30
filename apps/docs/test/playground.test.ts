@@ -13,7 +13,8 @@
 // - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
 // - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
-//   deadline, and a client that stops reading a large answer has its slot freed by then;
+//   deadline, with its connection closed once that is sent, and a client that stops reading a
+//   large answer has its slot freed by then;
 // - a ninth concurrent operation gets a 429, whatever the transports of the eight, and a slot is
 //   released on every end: completion, abort, error and deadline;
 // - while the playground is saturated, a docs page renders within its normal time.
@@ -678,6 +679,70 @@ describe("the deadline covers the whole request", () => {
     expect(answer.at).toBeGreaterThanOrEqual(PLAYGROUND_LIMITS.deadlineMs - 50);
     expect(answer.at).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 600);
     expect(await freeSlots(served, started)).toBe(PLAYGROUND_LIMITS.maxConcurrent);
+  }, 20_000);
+
+  it("closes the connection of a body still trickling in at the deadline, once the 504 is sent", async () => {
+    const served = await open();
+    const { port } = new URL(served.origin);
+    const head = JSON.stringify({ query: "{ __typename }" });
+    const spaces = 100;
+    const socket = connect(Number(port), "127.0.0.1");
+    sockets.push(socket);
+    socket.on("error", () => {});
+    let received = "";
+    let ended = false;
+    socket.on("data", (data: Buffer) => {
+      received += data.toString("latin1");
+    });
+    socket.on("close", () => {
+      ended = true;
+    });
+    socket.write(
+      [
+        `POST ${PLAYGROUND_PATH} HTTP/1.1`,
+        `host: 127.0.0.1:${port}`,
+        "content-type: application/json",
+        "accept: application/graphql-response+json",
+        `content-length: ${String(head.length + spaces)}`,
+        "",
+        head,
+      ].join("\r\n"),
+    );
+    let sent = 0;
+    const timer = setInterval(() => {
+      if (sent < spaces && !socket.destroyed) {
+        sent += 1;
+        socket.write(" ");
+      }
+    }, 100);
+    try {
+      await until(() => (received.includes("\r\n\r\n") ? true : undefined), {
+        timeoutMs: PLAYGROUND_LIMITS.deadlineMs + 2000,
+      });
+    } finally {
+      clearInterval(timer);
+    }
+    expect(received).toMatch(/^HTTP\/1\.1 504 /);
+    expect(received.toLowerCase()).toContain("connection: close");
+    // The rest of the body, then a second request on the same connection: never answered.
+    const next = JSON.stringify({ query: "{ __typename }" });
+    socket.write(
+      [
+        " ".repeat(spaces - sent),
+        `POST ${PLAYGROUND_PATH} HTTP/1.1`,
+        `host: 127.0.0.1:${port}`,
+        "content-type: application/json",
+        "accept: application/graphql-response+json",
+        `content-length: ${String(next.length)}`,
+        "",
+        next,
+      ].join("\r\n"),
+    );
+    await until(() => (ended ? true : undefined), {
+      timeoutMs: 2000,
+      message: "the connection was left open after the 504",
+    });
+    expect(received.match(/HTTP\/1\.1 \d{3}/g)).toEqual(["HTTP/1.1 504"]);
   }, 20_000);
 
   it("frees the slot of a client that stops reading a large answer, by the deadline", async () => {

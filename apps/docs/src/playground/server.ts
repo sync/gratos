@@ -23,6 +23,8 @@
 //   the stream without its closing delimiter. A transport still writing DEADLINE_GRACE_MS after
 //   the deadline (a client that stopped reading: the writer waits for the socket to drain) is
 //   interrupted, which destroys the response, so the request's Scope closes and its slot is free.
+//   The 504 has `Connection: close`: Node closes the connection once it is written, so a body
+//   still trickling in holds no keep-alive socket, and no later request is read from it.
 // - At most 8 operations at once, over every transport (JSON, multipart/mixed, SSE): a ninth gets
 //   a 429 with Retry-After: 1 (TOO_MANY_OPERATIONS). A slot is taken before the core reads the
 //   request, and released by a finalizer on the request's Scope, which closes once the transport
@@ -483,11 +485,15 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
   const route = effectRoute(server);
   const limiter = options.limiter ?? makeLimiter(PLAYGROUND_LIMITS.maxConcurrent);
   const deadlineMs = options.deadlineMs ?? PLAYGROUND_LIMITS.deadlineMs;
+  // `Connection: close`: a body may still be coming in (the deadline cut its read short), and the
+  // connection must not wait for it to serve another request. Node closes the socket once the
+  // answer is written.
   const deadlineAnswer = () =>
     errorAnswer(
       504,
       `The operation ran past the playground's ${String(deadlineMs / 1000)} s deadline.`,
       "DEADLINE_EXCEEDED",
+      { connection: "close" },
     );
   return (
     req: HttpServerRequest.HttpServerRequest,
