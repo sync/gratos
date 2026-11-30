@@ -1,0 +1,1 @@
+directive @myDirective(someArg: String @deprecated(reason: "Unused!")) on FIELD_DEFINITION

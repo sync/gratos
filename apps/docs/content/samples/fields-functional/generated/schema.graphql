@@ -1,0 +1,5 @@
+type User {
+  firstName: String
+  fullName: String
+  lastName: String
+}

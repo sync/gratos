@@ -1,0 +1,5 @@
+enum MyEnum {
+  ERROR
+  OK
+  OKAY @deprecated(reason: "Please use OK instead.")
+}

@@ -1,6 +1,5 @@
-// The document: a slim header, the route, and the footer, which carries Grats' MIT notice
-// (packages/gratos/LICENSE, read at build time): Gratos is based on Grats, and its docs adapt
-// Grats' own (docs/plan.html, "Content": Credit). The stylesheet is plain until D5's design.
+// The document: a slim header, the route, and the footer, which credits Grats in one line and
+// links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content": Credit). The stylesheet is plain until D5's design.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import {
@@ -15,7 +14,6 @@ import {
 } from "react-router";
 import type { LinksFunction } from "react-router";
 
-import gratsLicense from "../../../packages/gratos/LICENSE?raw";
 import stylesheet from "./styles/site.css?url";
 
 export const links: LinksFunction = () => [{ rel: "stylesheet", href: stylesheet }];
@@ -41,12 +39,9 @@ function Footer() {
   return (
     <footer className="site-footer">
       <p>
-        Gratos is based on <a href="https://github.com/captbaritone/grats">Grats</a>, by Jordan
-        Eldredge, and its documentation adapts Grats&apos; own. Grats is used under the MIT License:
+        Based on <a href="https://github.com/captbaritone/grats">Grats</a> by Jordan Eldredge ·{" "}
+        <Link to="/license">MIT License</Link>
       </p>
-      <pre className="license" data-testid="grats-license">
-        {gratsLicense}
-      </pre>
     </footer>
   );
 }

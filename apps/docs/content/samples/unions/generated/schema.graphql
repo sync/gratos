@@ -1,0 +1,11 @@
+"""A description of my union."""
+union MyUnion = Post | User
+
+type Post {
+  author: User
+  content: String
+}
+
+type User {
+  name: String
+}

@@ -1,0 +1,20 @@
+union MyOtherValueResult = MyError | MyOtherValue
+
+union MyValueResult = MyError | MyValue
+
+type MyError {
+  message: String
+}
+
+type MyOtherValue {
+  value: String
+}
+
+type MyValue {
+  value: String
+}
+
+type Query {
+  myOtherValue: MyOtherValueResult
+  myValue: MyValueResult
+}

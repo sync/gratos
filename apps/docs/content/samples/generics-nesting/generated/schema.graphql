@@ -1,0 +1,26 @@
+type PageInfo {
+  hasNextPage: Boolean
+}
+
+type Review {
+  body: String
+}
+
+type ReviewConnection {
+  edges: [ReviewEdge!]
+  pageInfo: PageInfo
+}
+
+type ReviewConnectionCounted {
+  items: ReviewConnection
+  total: Int
+}
+
+type ReviewEdge {
+  cursor: String
+  node: Review
+}
+
+type User {
+  reviews: ReviewConnectionCounted
+}

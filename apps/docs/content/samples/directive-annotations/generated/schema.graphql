@@ -1,0 +1,5 @@
+directive @myDirective on FIELD_DEFINITION
+
+type Query {
+  greet: String @myDirective
+}

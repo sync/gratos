@@ -1,0 +1,4 @@
+input UserBy @oneOf {
+  email: String
+  username: String
+}

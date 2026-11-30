@@ -1,0 +1,3 @@
+input MyInput {
+  name: String!
+}

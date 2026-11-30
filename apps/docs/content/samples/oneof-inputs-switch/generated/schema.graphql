@@ -1,0 +1,13 @@
+input UserBy @oneOf {
+  email: String
+  username: String
+}
+
+type Query {
+  getUser(by: UserBy!): User
+}
+
+type User {
+  email: String
+  username: String
+}

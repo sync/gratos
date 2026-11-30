@@ -1,0 +1,1 @@
+directive @cost(credits: Int!) on FIELD_DEFINITION

@@ -114,6 +114,10 @@ pre {
   font-size: 0.85rem;
 }
 
+.license-page {
+  padding: 2rem 1.5rem;
+}
+
 .license {
   white-space: pre-wrap;
   max-width: 80ch;

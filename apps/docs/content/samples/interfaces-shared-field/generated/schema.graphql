@@ -1,0 +1,14 @@
+interface Greetable {
+  greeting: String
+  name: String
+}
+
+type Pet implements Greetable {
+  greeting: String
+  name: String
+}
+
+type User implements Greetable {
+  greeting: String
+  name: String
+}

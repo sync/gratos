@@ -27,3 +27,32 @@ describe("connectionOf", () => {
     expect(Effect.runSync(books(0)).edges).toEqual([]);
   });
 });
+
+describe("the connection spec guide's users sample", () => {
+  it("refuses a negative count, and ignores a cursor that names no edge", async () => {
+    const { users } = await import("../content/samples/connection-spec/users.ts");
+    expect(() => users({ first: -1 })).toThrow("must not be negative");
+    expect(() => users({ last: -1 })).toThrow("must not be negative");
+    const page = users({ first: 1, after: "bogus" });
+    expect(page.edges.map((edge) => edge.cursor)).toEqual(["0"]);
+    expect(page.pageInfo.hasPreviousPage).toBe(false);
+  });
+
+  it("looks for before among the edges after left, as the spec's algorithm does", async () => {
+    const { connectionFromArray } = await import("../content/samples/connection-spec/users.ts");
+    const page = connectionFromArray(["a", "b", "c"], { after: "1", before: "0" });
+    expect(page.edges.map((edge) => edge.cursor)).toEqual(["2"]);
+  });
+
+  it("with last, has a previous page when more edges than last lie between the cursors", async () => {
+    const { connectionFromArray } = await import("../content/samples/connection-spec/users.ts");
+    const data = ["a", "b", "c", "d", "e"];
+    // `first` applies after the spec's HasPreviousPage counts the cursor-bounded edges.
+    const both = connectionFromArray(data, { first: 2, last: 3 });
+    expect(both.edges.map((edge) => edge.cursor)).toEqual(["0", "1"]);
+    expect(both.pageInfo.hasPreviousPage).toBe(true);
+    expect(connectionFromArray(data, { last: 5 }).pageInfo.hasPreviousPage).toBe(false);
+    expect(connectionFromArray(data, { last: 2 }).pageInfo.hasPreviousPage).toBe(true);
+    expect(connectionFromArray(data, { after: "1", last: 3 }).pageInfo.hasPreviousPage).toBe(false);
+  });
+});

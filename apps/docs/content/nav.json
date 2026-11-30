@@ -1,6 +1,62 @@
 {
   "sections": [
-    { "title": "Getting started", "pages": ["getting-started", "differences"] },
+    {
+      "title": "Getting started",
+      "pages": ["getting-started", "cli", "configuration", "comment-syntax", "differences"]
+    },
+    {
+      "title": "Resolvers",
+      "pages": ["resolvers", "descriptions", "renaming", "deprecated", "nullability", "generics"]
+    },
+    {
+      "title": "Docblock tags",
+      "pages": [
+        "docblock-tags",
+        "types",
+        "fields",
+        "root-fields",
+        "arguments",
+        "context",
+        "info",
+        "interfaces",
+        "unions",
+        "enums",
+        "scalars",
+        "inputs",
+        "oneof-inputs",
+        "directive-definitions",
+        "directive-annotations"
+      ]
+    },
+    {
+      "title": "Guides",
+      "pages": [
+        "workflows",
+        "incremental-migration",
+        "schema-merging",
+        "gradual-annotation",
+        "subscriptions",
+        "strict-semantic-nullability",
+        "dataloader",
+        "stream",
+        "generics-guide",
+        "connection-spec",
+        "permissions",
+        "performance-profiling"
+      ]
+    },
+    {
+      "title": "FAQ",
+      "pages": [
+        "limitations",
+        "why-use-comments",
+        "how-gratos-works",
+        "structural-vs-nominal-typing",
+        "why-prohibit-root-values",
+        "design-principles",
+        "testing-strategy"
+      ]
+    },
     { "title": "Effect", "pages": ["effect", "effect-layer"] },
     { "title": "Server", "pages": ["server", "server-http", "server-plugins"] },
     { "title": "Relay", "pages": ["relay", "relay-converter", "relay-ssr", "relay-persisted"] }

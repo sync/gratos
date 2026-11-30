@@ -1,0 +1,7 @@
+interface Person {
+  name: String
+}
+
+type User implements Person {
+  name: String
+}

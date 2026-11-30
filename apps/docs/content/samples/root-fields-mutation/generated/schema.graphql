@@ -1,0 +1,7 @@
+type Mutation {
+  deleteUser(id: String!): Boolean
+}
+
+type User {
+  name: String
+}

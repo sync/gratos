@@ -3,7 +3,8 @@
 // Each one's HTML is complete (no Suspense fallback is left in it), and the test follows every
 // same-origin link of every page, resolved against the page's URL (relative ones too): each target
 // renders, and each #anchor is an element id there.
-// The footer carries Grats' MIT notice, word for word (packages/gratos/LICENSE).
+// Every page's footer credits Grats and links to /license, which quotes Grats' MIT notice word for
+// word (packages/gratos/LICENSE).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -62,7 +63,7 @@ const idsOf = (html: string): Set<string> =>
 
 const index = readIndex();
 const docsPaths = index.pages.map((page) => `/docs/${page.slug}`);
-const SITE = ["/", ...docsPaths, "/changelog"];
+const SITE = ["/", ...docsPaths, "/changelog", "/license"];
 
 describe("every page in the sidebar", () => {
   it("is every page of the index, then the changelog", async () => {
@@ -135,12 +136,16 @@ describe("every page in the sidebar", () => {
     }
   });
 
-  it("carries Grats' MIT notice in the footer, word for word", async () => {
-    const license = readFileSync(join(repoRoot, "packages/gratos/LICENSE"), "utf8");
+  it("credits Grats in every footer, linking to /license, which quotes the MIT notice word for word", async () => {
     for (const path of SITE) {
       const { html } = await documentOf(path);
-      const footer = /<pre class="license"[^>]*>([\s\S]*?)<\/pre>/.exec(html)?.[1];
-      expect(decode(footer ?? "")).toBe(license);
+      const footer = /<footer class="site-footer"[^>]*>([\s\S]*?)<\/footer>/.exec(html)?.[1] ?? "";
+      expect(footer).toContain("https://github.com/captbaritone/grats");
+      expect(footer).toContain('href="/license"');
     }
+    const license = readFileSync(join(repoRoot, "packages/gratos/LICENSE"), "utf8");
+    const { html } = await documentOf("/license");
+    const quoted = /<pre class="license"[^>]*>([\s\S]*?)<\/pre>/.exec(html)?.[1];
+    expect(decode(quoted ?? "")).toBe(license);
   });
 });

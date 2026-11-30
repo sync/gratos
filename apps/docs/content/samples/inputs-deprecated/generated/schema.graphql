@@ -1,0 +1,4 @@
+input MyInput {
+  age: Int @deprecated(reason: "Don't ask for age any more")
+  name: String!
+}

@@ -26,6 +26,38 @@ export default defineConfig({
   ],
   overrides: [
     {
+      // The docs' code samples are Grats' reference examples, adapted (docs/plan.html D4): each one
+      // reads as a page shows it, in upstream's plain style, so a declaration may stand alone
+      // (unused), a sketch may use `any` or `T[]`, and a counterexample is wrong on purpose. These
+      // rules are off for them only; the docs' own samples and the rest of the app stay fully linted.
+      files: [
+        "apps/docs/content/samples/**",
+        "apps/docs/content/snippets/**",
+        "apps/docs/content/counterexamples/**",
+      ],
+      rules: {
+        "eslint/no-unused-vars": "off",
+        "eslint/eqeqeq": "off",
+        "eslint/no-promise-executor-return": "off",
+        "@nkzw/no-instanceof": "off",
+        "quality/no-known-value-widening": "off",
+        "quality/no-unknown-type-aliases": "off",
+        "typescript/array-type": "off",
+        "typescript/no-empty-object-type": "off",
+        "typescript/no-explicit-any": "off",
+        "typescript/no-non-null-assertion": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/no-unsafe-argument": "off",
+        "typescript/no-unsafe-assignment": "off",
+        "typescript/no-unsafe-call": "off",
+        "typescript/no-unsafe-member-access": "off",
+        "typescript/no-unsafe-return": "off",
+        "typescript/no-unsafe-type-assertion": "off",
+        "typescript/use-unknown-in-catch-callback-variable": "off",
+        "unicorn/catch-error-name": "off",
+      },
+    },
+    {
       // The TypeScript facade implements TypeScript 5's API over TypeScript 7 nodes. Node fields
       // that exist on one version only (jsDoc, postfixToken, name, initializer…) are read by name,
       // and a few TypeScript 7 factory parameters are typed narrower than the nodes accept. These

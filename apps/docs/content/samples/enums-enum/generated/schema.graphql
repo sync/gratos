@@ -1,0 +1,7 @@
+"""A description of my enum."""
+enum MyEnum {
+  """A description of my other variant"""
+  ERROR
+  """A description of my variant"""
+  OK
+}

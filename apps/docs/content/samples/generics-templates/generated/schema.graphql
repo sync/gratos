@@ -1,0 +1,19 @@
+union UploadResult = GqlError | Upload
+
+type GqlError {
+  message: String
+}
+
+type Query {
+  firstUpload: UploadEdge
+  lastUpload: UploadResult
+}
+
+type Upload {
+  url: String
+}
+
+type UploadEdge {
+  cursor: String
+  node: Upload
+}

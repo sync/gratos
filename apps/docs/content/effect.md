@@ -90,9 +90,19 @@ export function countdown(from: Int): Stream.Stream<Int> {
     Stream.schedule(Schedule.spaced("1 second")),
   );
 }
+
+// graphql-js serves no schema without a query type, so this one has a query field too.
+/** @gqlQueryField */
+export function ping(): string {
+  return "pong";
+}
 ```
 
 ```graphql file=apps/docs/content/samples/subscription/generated/schema.graphql
+type Query {
+  ping: String
+}
+
 type Subscription {
   """
   Counts down from `from` to 0, one number a second: each number is one event, and the
