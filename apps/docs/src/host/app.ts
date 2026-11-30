@@ -1,5 +1,6 @@
 // The host's routes, shared by production and development (src/host.ts): /graphql is the GraphQL
-// route (effectRouteLayer, with its drain finalizer); every other path is React Router's handler,
+// route (effectRouteLayer, with its drain finalizer), which runs only the documents relay-compiler
+// persisted (trustedDocuments(): a request sends a documentId); every other path is React Router's handler,
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
 // ends when the probe is on (the browser tests). The caller provides the services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
@@ -15,6 +16,7 @@ import type { Services } from "../graphql.ts";
 import { Pages } from "../services/Pages.ts";
 import { Probe } from "../services/Probe.ts";
 import { documentRoute } from "./documents.ts";
+import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
 
 export interface HostOptions {
@@ -27,6 +29,11 @@ export interface HostOptions {
   readonly probe?: boolean | undefined;
   /** Receives every GraphQL error, unmasked. Default: the Effect logger. */
   readonly report?: ((error: GraphQLError) => void) | undefined;
+  /**
+   * The documents /graphql runs, id to text. Default: relay-compiler's persisted map
+   * (src/host/persisted.ts).
+   */
+  readonly documents?: Readonly<Record<string, string>> | undefined;
 }
 
 /**
@@ -41,7 +48,10 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const services = yield* Effect.context<Services>();
-      const server = makeServer(schema, services, { report: options.report });
+      const server = makeServer(schema, services, {
+        documents: options.documents ?? persistedDocuments(),
+        report: options.report,
+      });
       const documents = documentRoute(server, options.load, options.mode);
       const files =
         options.staticRoot === undefined

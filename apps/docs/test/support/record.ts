@@ -1,5 +1,7 @@
 // The queries whose payloads the converter tests are built from, and how they are recorded: each
-// one POSTed to the served /graphql (test/support/serve.ts), its multipart body read part by part.
+// one POSTed to the served /graphql (test/support/serve.ts) by its id, its multipart body read
+// part by part. The server runs trusted documents only, so the test serves these as documents of
+// its own (RECORDED, beside the app's persisted ones).
 // The FAILING ones go to a server of failingSchema() (test/support/failing.ts) instead.
 // `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts` writes test/fixtures/payloads.json
 // (then `pnpm fmt`).
@@ -59,12 +61,17 @@ export const QUERIES: Record<QueryName, string> = {
 /** The queries recorded against failingSchema() (test/support/failing.ts), not the docs schema. */
 export const FAILING: ReadonlySet<QueryName> = new Set(["deferredError", "streamedError"]);
 
-/** The parts of the response to `query`, parsed. */
-export const record = async (origin: string, query: string): Promise<Array<JsonValue>> => {
+/** The recorded queries as trusted documents, under the id `recorded:<name>`. */
+export const RECORDED: Readonly<Record<string, string>> = Object.fromEntries(
+  NAMES.map((name) => [`recorded:${name}`, QUERIES[name]]),
+);
+
+/** The parts of the response to the query `name`, sent by its id, parsed. */
+export const record = async (origin: string, name: QueryName): Promise<Array<JsonValue>> => {
   const response = await fetch(`${origin}/graphql`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: ACCEPT },
-    body: JSON.stringify({ query }),
+    body: JSON.stringify({ documentId: `recorded:${name}` }),
   });
   const parts: Array<JsonValue> = [];
   for await (const text of readParts(response)) {

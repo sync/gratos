@@ -40,6 +40,8 @@ export interface ServeOptions {
   readonly services?: Layer.Layer<Services> | undefined;
   /** The schema to serve. Default: the generated one. */
   readonly schema?: GraphQLSchema | undefined;
+  /** The documents /graphql runs. Default: relay-compiler's persisted map, as the host's. */
+  readonly documents?: Readonly<Record<string, string>> | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -65,6 +67,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
       mode: "production",
       load: loadBuild,
       staticRoot: new URL("build/client", appDir).pathname,
+      documents: options.documents,
       report: (error) => {
         reported.push(error);
       },

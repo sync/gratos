@@ -18,9 +18,18 @@ import { readParts } from "./multipart.ts";
 export const ACCEPT =
   "multipart/mixed; deferSpec=20220824, application/graphql-response+json, application/json";
 
-/** The JSON body of a request for `params` with `variables`. */
-export const requestBody = (params: RequestParameters, variables: Variables): string =>
-  JSON.stringify({ query: params.text, operationName: params.name, variables });
+/**
+ * The JSON body of a request for `params` with `variables`: the operation's persisted id as
+ * `documentId`, never its text. relay-compiler persists every operation (persistConfig), so its
+ * artifact has an id and no text, and the server runs only the documents of that map
+ * (trustedDocuments()). An operation without an id was not persisted: that throws.
+ */
+export const requestBody = (params: RequestParameters, variables: Variables): string => {
+  if (params.id === null) {
+    throw new Error(`${params.name} has no persisted id: run \`pnpm codegen\`.`);
+  }
+  return JSON.stringify({ documentId: params.id, operationName: params.name, variables });
+};
 
 /** The key of an operation in a response cache. */
 export const cacheKeyOf = (params: RequestParameters): string => params.id ?? params.cacheID;

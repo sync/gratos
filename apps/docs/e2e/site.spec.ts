@@ -3,7 +3,9 @@
 // request, which renders completely, and whose deferred and streamed parts each render after the
 // one before (the response is held back and let through one part at a time); the subscription's
 // events render, and leaving the route closes the SSE connection and interrupts the resolver's
-// Stream at once (read from /__probe, served when the container runs with DOCS_PROBE=1).
+// Stream at once, with the abort kind `client` (read from /__probe, served when the container runs
+// with DOCS_PROBE=1). Every /graphql request sends a persisted documentId, never a query's text
+// (docs/plan.html D1).
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -12,6 +14,21 @@ import type { Page, Request } from "@playwright/test";
 
 import { isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
+
+/**
+ * Whether a /graphql request sends a persisted document by its id and no query text (D1: the
+ * server runs trusted documents only).
+ */
+const sendsDocumentId = (request: Request): boolean => {
+  const body: unknown = request.postDataJSON();
+  return (
+    typeof body === "object" &&
+    body !== null &&
+    "documentId" in body &&
+    typeof body.documentId === "string" &&
+    !("query" in body)
+  );
+};
 
 /** Every /graphql request the page makes, from now on. */
 const graphqlRequests = (page: Page) => {
@@ -249,6 +266,7 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   await expect(page.getByTestId("section")).toHaveCount(3);
   await expect(page.getByTestId("section-detail")).toHaveCount(3);
   expect(requests).toHaveLength(1);
+  expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
   expect(response?.headers()["content-type"]).toContain("multipart/mixed");
 });
@@ -305,6 +323,7 @@ test("the subscription's events render; leaving the route closes the SSE connect
   await page.getByRole("link", { name: "Live" }).first().click();
   await expect(page.getByTestId("tick")).toHaveCount(3, { timeout: 10_000 });
   expect(requests).toHaveLength(1);
+  expect(requests.every(sendsDocumentId)).toBe(true);
   expect(await requests[0]?.headerValue("accept")).toBe("text/event-stream");
 
   // Leave the route: the subscription is disposed, its request aborted.
@@ -317,15 +336,9 @@ test("the subscription's events render; leaving the route closes the SSE connect
     .poll(async () => (await ends(page)).filter((end) => end.field === "Subscription.tick"))
     .toHaveLength(before + 1);
   const latest = (await ends(page)).filter((end) => end.field === "Subscription.tick").at(-1);
-  // D0 finding, for D1 (docs/plan.html, "D0 findings"): the Effect layer closes a Stream source
-  // through its async iterator's return(), and Stream.toAsyncIterableWith interrupts the Stream
-  // without an annotation, so the Stream sees a bare interrupt where a field resolver sees
-  // ClientAbort. When D1 annotates it, this becomes "client".
-  test.info().annotations.push({
-    type: "D0 finding",
-    description: "a subscription Stream sees a bare interrupt, not ClientAbort (moves to D1)",
-  });
-  expect(latest?.end).toBe("interrupt");
+  // The Stream sees the client leave as a field resolver does (the D0 finding, fixed in D1: the
+  // Effect layer closes a Stream source with the request's stop annotation, ClientAbort here).
+  expect(latest?.end).toBe("client");
   await expect(page.getByTestId("tick")).toHaveCount(0);
 });
 

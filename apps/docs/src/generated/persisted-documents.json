@@ -1,0 +1,4 @@
+{
+  "025f00e7e1873f74575f2c66bf5898605a182ecc0fc147e87d0a5af58475a56f": "subscription liveTickSubscription(\n  $count: Int!\n  $everyMs: Int!\n) {\n  tick(count: $count, everyMs: $everyMs) {\n    n\n    of\n  }\n}\n",
+  "5c517eeaebd552245f3cc006c2932b89a7c237d48ddfc4a24a97299ea05cc629": "query pageQuery(\n  $slug: String!\n) {\n  page(slug: $slug) {\n    id\n    title\n    body\n    ...page_readingTime @defer(label: \"pageQuery$defer$page_readingTime\")\n    sections @stream(label: \"pageQuery$stream$sections\", initialCount: 0) {\n      heading\n      text\n      ...page_sectionDetail @defer(label: \"pageQuery$defer$page_sectionDetail\")\n    }\n  }\n}\n\nfragment page_readingTime on Page {\n  readingTime\n}\n\nfragment page_sectionDetail on Section {\n  detail\n}\n"
+}

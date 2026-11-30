@@ -15,7 +15,8 @@ import { createFetch } from "../app/relay/fetchGraphQL.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
 import { failingSchema } from "./support/failing.ts";
-import { FAILING, NAMES, QUERIES, record } from "./support/record.ts";
+import { persistedDocuments } from "../src/host/persisted.ts";
+import { FAILING, NAMES, RECORDED, record } from "./support/record.ts";
 import type { QueryName } from "./support/record.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -78,12 +79,13 @@ let failing: Served;
 const originOf = (name: QueryName) => (FAILING.has(name) ? failing : served).origin;
 
 beforeAll(async () => {
-  served = await serve();
-  failing = await serve({ schema: failingSchema() });
+  const documents = { ...persistedDocuments(), ...RECORDED };
+  served = await serve({ documents });
+  failing = await serve({ schema: failingSchema(), documents });
   if (recording) {
     const fixtures: Record<string, Array<JsonValue>> = {};
     for (const name of NAMES) {
-      fixtures[name] = await record(originOf(name), QUERIES[name]);
+      fixtures[name] = await record(originOf(name), name);
     }
     writeFileSync(fixturesFile, `${JSON.stringify(fixtures, null, 2)}\n`);
   }
@@ -96,7 +98,7 @@ afterAll(async () => {
 
 describe("the recorded payloads", () => {
   it.each(NAMES)("are what the server sends now: %s", async (name) => {
-    const live = await record(originOf(name), QUERIES[name]);
+    const live = await record(originOf(name), name);
     // Timing may group payloads into parts differently; the payloads themselves may not differ.
     expect(sortedPayloads(live)).toEqual(sortedPayloads(readFixtures()[name]));
   });
