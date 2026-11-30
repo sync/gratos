@@ -465,12 +465,15 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await openPalette(page);
   const keys = palette(page).locator(".search-keys");
   const count = palette(page).locator(".search-progress-count");
-  const searching = palette(page).getByText("Searching…");
+  // The visible line (the status says it too, for a screen reader).
+  const searching = palette(page).locator(".search-pending");
   // Its titles match nothing, and its full text is held: still searching.
   const query = fresh("zzqq");
   await field(page).fill(query);
   await showsStage(page, query, "TITLES");
   await expect(searching).toBeVisible();
+  // A screen reader hears it too.
+  await expect(palette(page).getByRole("status")).toHaveText("Searching…");
   await expect(count).toHaveCount(0);
   await expect(keys).toHaveCount(0);
   await expect(palette(page).getByText(/^No page matches/)).toHaveCount(0);
@@ -479,6 +482,7 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await showsStage(page, query, "RANKED");
   await expect(palette(page).getByText(`No page matches ${query}.`)).toBeVisible();
   await expect(count).toHaveText("0 results");
+  await expect(palette(page).getByRole("status")).toHaveText(`0 results for ${query}`);
   await expect(searching).toHaveCount(0);
   await expect(keys).toHaveCount(0);
   // With options, the key hints.

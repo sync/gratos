@@ -372,15 +372,19 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
     }
   };
 
+  const hitCount = state.results?.hits.length ?? 0;
+  // What a screen reader hears: what the palette says in words (Searching…, the count, the
+  // failure), not each stage's hits as they arrive.
   const status =
     trimmed === ""
       ? ""
       : state.status === "done"
-        ? `${resultCount(state.results?.hits.length ?? 0)} for ${trimmed}`
+        ? `${resultCount(hitCount)} for ${trimmed}`
         : state.status === "failed"
           ? "The search failed."
-          : "";
-  const hitCount = state.results?.hits.length ?? 0;
+          : hitCount === 0
+            ? "Searching…"
+            : "";
   // "See all results" sits in the footer, always in view, and stays the listbox's last option
   // (aria-owns): the arrows and End reach it.
   const allIndex = options.findIndex((option) => option.kind === "all");
