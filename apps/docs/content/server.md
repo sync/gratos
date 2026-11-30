@@ -44,7 +44,7 @@ readonly handle: (request: Request) => Promise<Response>;
 readonly control: ServerControl;
 ```
 
-`control` has `schema()`, `generation()`, `replaceSchema(schema)`, `drain({ warnAfterMs })` and `draining()`. `replaceSchema` starts a new generation: requests in flight finish on the schema they started with. Per request, a plugin reads `signalOf(request)` (the core's abort signal), `startOf(request)` (when `handle()` received it) and `mutationOf(request)` (a mutation's `started`, `settled` and `status`).
+`control` has `schema()`, `generation()`, `replaceSchema(schema)`, `drain({ warnAfterMs })`, `draining()`, `closeStreams()` and `closingStreams()` (see [GraphQL over HTTP](/docs/server-http#streams)). `replaceSchema` starts a new generation: requests in flight finish on the schema they started with. Per request, a plugin reads `signalOf(request)` (the core's abort signal), `startOf(request)` (when `handle()` received it) and `mutationOf(request)` (a mutation's `started`, `settled` and `status`).
 
 One Request object, one `handle()` call. Every per-request state is keyed by the Request, so never pass it to `handle()` again while an earlier call on it is in flight, a streamed body included. Parallel calls need distinct Request objects.
 

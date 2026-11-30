@@ -1,10 +1,11 @@
 // Every path but /graphql: React Router's request handler, with the GraphQL route run in process
 // for its loaders (docs/plan.html, "The SSR contract", "In process means through the route").
 //
-// A document request is converted to a Web Request whose signal aborts when the client leaves
+// Each runs in its own span, `ssr.render`, below the HTTP span. A document request is converted
+// to a Web Request whose signal aborts when the client leaves
 // (NodeHttpServer interrupts the route fiber; Effect.promise's signal follows it). Its load context
 // carries an InProcessGraphQL bound to this request's Effect context: the route fiber's context,
-// without its Scope, so the HTTP span is the parent of the query's spans and the app's services
+// without its Scope, so the render's span is the parent of the query's spans and the app's services
 // and tracer are the route's. execute(request, read) builds an HttpServerRequest from the
 // loader's Web Request (fromWeb) and runs effectRoute(server) on it, Effect.scoped, with the
 // scope open until `read` has read the response (HttpServerResponse.toWeb) to its end. The run
@@ -78,31 +79,34 @@ export const documentRoute = (
   return (
     req: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError.RequestError> =>
-    Effect.withFiber((fiber) => {
-      const context = Context.omit(Scope.Scope)(fiber.context);
-      const controller = new AbortController();
-      return HttpServerRequest.toWeb(req, { signal: controller.signal }).pipe(
-        Effect.flatMap((request) =>
-          Effect.promise(async (signal) => {
-            signal.addEventListener(
-              "abort",
-              () => {
-                controller.abort(signal.reason);
-              },
-              { once: true },
-            );
-            const build = await load();
-            let handler = handlers.get(build);
-            if (handler === undefined) {
-              handler = createRequestHandler(build, mode);
-              handlers.set(build, handler);
-            }
-            const loadContext = new RouterContextProvider();
-            loadContext.set(contextKeyOf(build), inProcess(server, context));
-            return handler(request, loadContext);
-          }),
-        ),
-        Effect.map((response) => HttpServerResponse.fromWeb(response)),
-      );
-    });
+    // The render's own span, below the HTTP one: the loaders' in-process queries hang below it.
+    Effect.withSpan("ssr.render", { attributes: { "http.request.method": req.method } })(
+      Effect.withFiber((fiber) => {
+        const context = Context.omit(Scope.Scope)(fiber.context);
+        const controller = new AbortController();
+        return HttpServerRequest.toWeb(req, { signal: controller.signal }).pipe(
+          Effect.flatMap((request) =>
+            Effect.promise(async (signal) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  controller.abort(signal.reason);
+                },
+                { once: true },
+              );
+              const build = await load();
+              let handler = handlers.get(build);
+              if (handler === undefined) {
+                handler = createRequestHandler(build, mode);
+                handlers.set(build, handler);
+              }
+              const loadContext = new RouterContextProvider();
+              loadContext.set(contextKeyOf(build), inProcess(server, context));
+              return handler(request, loadContext);
+            }),
+          ),
+          Effect.map((response) => HttpServerResponse.fromWeb(response)),
+        );
+      }),
+    );
 };
