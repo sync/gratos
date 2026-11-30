@@ -88,7 +88,11 @@ const stageOf = (
  * @gqlQueryField
  */
 export function search(query: string): Effect.Effect<SearchResults, never, SearchIndex> {
-  return stageOf(capQuery(query), "RANKED");
+  return Effect.gen(function* () {
+    const capped = capQuery(query);
+    const index = yield* SearchIndex;
+    return new SearchResults(capped, "RANKED", yield* index.answer(capped));
+  });
 }
 
 /**

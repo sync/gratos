@@ -1,0 +1,503 @@
+// The playground's server (docs/plan.html D7, "Done when"), served with the host's routes over the
+// production build: /graphql/playground takes queries as text, within its limits, and /graphql
+// still takes persisted documents only.
+//
+// - a mutation gets the schema's validation error (400); a subscription is refused (400,
+//   QUERIES_ONLY), for a JSON client and an SSE-only one; a query over the depth, token or body
+//   limit gets its documented error;
+// - a query that asks for more than 50 items gets 50;
+// - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
+//   gets a 504, a multipart one a body that ends;
+// - a ninth concurrent operation gets a 429, whatever the transports of the eight, and a slot is
+//   released on every end: completion, abort, error and deadline;
+// - while the playground is saturated, a docs page renders within its normal time.
+import { readFileSync } from "node:fs";
+
+import { Predicate } from "effect";
+import { buildSchema, parse } from "graphql";
+import type { GraphQLResolveInfo } from "graphql";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
+import { readParts } from "../app/relay/multipart.ts";
+import {
+  DEPTH_MARGIN,
+  makeLimiter,
+  PLAYGROUND_LIMITS,
+  PLAYGROUND_PATH,
+  playgroundProblems,
+} from "../src/playground.ts";
+import { persistedDocuments } from "../src/host/persisted.ts";
+import { readIndex } from "../src/services/Content.ts";
+import { selectionDepth } from "gratos-server";
+import { heldSchema } from "./support/held.ts";
+import { serve, until } from "./support/serve.ts";
+import type { Served } from "./support/serve.ts";
+
+const opened: Array<Served> = [];
+const clients: Array<AbortController> = [];
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) {
+    client.abort();
+  }
+  for (const served of opened.splice(0)) {
+    await served.close();
+  }
+});
+
+const open = async (options: Parameters<typeof serve>[0] = {}) => {
+  const served = await serve(options);
+  opened.push(served);
+  return served;
+};
+
+interface Post {
+  readonly accept?: string | undefined;
+  readonly signal?: AbortSignal | null | undefined;
+  readonly path?: string | undefined;
+}
+
+/** POSTs `body` (an object, sent as JSON, or a string as it is) to the playground. */
+const post = (served: Served, body: unknown, options: Post = {}) =>
+  fetch(`${served.origin}${options.path ?? PLAYGROUND_PATH}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: options.accept ?? "application/graphql-response+json, application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    signal: options.signal ?? null,
+  });
+
+interface ErrorBody {
+  readonly errors?: ReadonlyArray<{
+    readonly message: string;
+    readonly extensions?: { readonly code?: string };
+  }>;
+  readonly data?: unknown;
+}
+
+const isErrorBody = (value: unknown): value is ErrorBody =>
+  typeof value === "object" && value !== null;
+
+const jsonOf = async (response: Response): Promise<ErrorBody> => {
+  const body: unknown = await response.json();
+  if (!isErrorBody(body)) {
+    throw new Error(`not a GraphQL body: ${JSON.stringify(body)}`);
+  }
+  return body;
+};
+
+const codesOf = (body: ErrorBody) => (body.errors ?? []).map((error) => error.extensions?.code);
+
+/** `{`, then `aN: __typename` (3 tokens) `count` times, then `}`: 3 * count + 2 tokens. */
+const fields = (count: number) =>
+  `{ ${Array.from({ length: count }, (_, n) => `a${String(n)}: __typename`).join(" ")} }`;
+
+/** A JSON body of exactly `bytes` bytes, padded in a variable. */
+const body = (bytes: number) => {
+  const shell = JSON.stringify({ query: "{ __typename }", variables: { pad: "" } });
+  return JSON.stringify({
+    query: "{ __typename }",
+    variables: { pad: "x".repeat(bytes - shell.length) },
+  });
+};
+
+/** The edges of a `{ pages { edges … } }` answer. */
+const edgesOf = (value: unknown): ReadonlyArray<unknown> => {
+  const data = Predicate.hasProperty(value, "data") ? value.data : undefined;
+  const pages = Predicate.hasProperty(data, "pages") ? data.pages : undefined;
+  const edges = Predicate.hasProperty(pages, "edges") ? pages.edges : undefined;
+  return Array.isArray(edges) ? edges : [];
+};
+
+const median = (values: ReadonlyArray<number>) =>
+  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
+/** A query `levels` fields deep: page, then `levels - 2` nexts, then title. */
+const deepQuery = (levels: number) =>
+  `{ page(slug: "relay") { ${"next { ".repeat(levels - 2)}title${" }".repeat(levels - 2)} } }`;
+
+describe("the playground's limits", () => {
+  it("answers a query sent as text, over JSON", async () => {
+    const served = await open();
+    const response = await post(served, { query: `{ page(slug: "relay") { title } }` });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { page: { title: "Relay" } } });
+  });
+
+  it("gives a mutation the schema's validation error (400)", async () => {
+    const served = await open();
+    const response = await post(served, { query: "mutation { anything }" });
+    expect(response.status).toBe(400);
+    const body = await jsonOf(response);
+    expect(body.data).toBeUndefined();
+    expect(body.errors?.[0]?.message).toBe(
+      "The mutation operation is not supported by the schema.",
+    );
+  });
+
+  it("refuses a subscription (400, QUERIES_ONLY) for a JSON client and an SSE-only one, and never starts it", async () => {
+    const served = await open();
+    const subscription = { query: `subscription { search(query: "relay") { stage } }` };
+    const json = await post(served, subscription);
+    expect(json.status).toBe(400);
+    const body = await jsonOf(json);
+    expect(codesOf(body)).toEqual(["QUERIES_ONLY"]);
+    expect(body.errors?.[0]?.message).toBe("The playground runs queries only, not a subscription.");
+    // An SSE-only client gets every GraphQL request error as one event (server.md).
+    const sse = await post(served, subscription, { accept: "text/event-stream" });
+    expect(sse.status).toBe(200);
+    expect(sse.headers.get("content-type")).toMatch(/^text\/event-stream/);
+    const events = await sse.text();
+    expect(events).toContain('"code":"QUERIES_ONLY"');
+    expect(events).toContain("event: complete");
+    // The search's Stream never ran (it records its end in the probe).
+    expect(served.probe.ends().filter((end) => end.field === "Subscription.search")).toEqual([]);
+  });
+
+  it(`refuses a query deeper than ${String(PLAYGROUND_LIMITS.maxDepth)} (400, MAX_DEPTH_EXCEEDED)`, async () => {
+    const served = await open();
+    const deepest = await post(served, { query: deepQuery(PLAYGROUND_LIMITS.maxDepth) });
+    expect(deepest.status).toBe(200);
+    expect((await jsonOf(deepest)).errors).toBeUndefined();
+    const deeper = await post(served, { query: deepQuery(PLAYGROUND_LIMITS.maxDepth + 1) });
+    expect(deeper.status).toBe(400);
+    const body = await jsonOf(deeper);
+    expect(codesOf(body)).toEqual(["MAX_DEPTH_EXCEEDED"]);
+    expect(body.errors?.[0]?.message).toBe(
+      `The operation is nested ${String(PLAYGROUND_LIMITS.maxDepth + 1)} levels deep; the limit is ${String(PLAYGROUND_LIMITS.maxDepth)}.`,
+    );
+  });
+
+  it(`refuses a document of more than ${String(PLAYGROUND_LIMITS.maxTokens)} tokens (400)`, async () => {
+    const served = await open();
+    const within = await post(served, { query: fields(332) }); // 998 tokens
+    expect(within.status).toBe(200);
+    const over = await post(served, { query: fields(333) }); // 1001 tokens
+    expect(over.status).toBe(400);
+    expect((await jsonOf(over)).errors?.[0]?.message).toBe(
+      `Syntax Error: Document contains more than ${String(PLAYGROUND_LIMITS.maxTokens)} tokens. Parsing aborted.`,
+    );
+  });
+
+  it(`refuses a body over ${String(PLAYGROUND_LIMITS.maxBodyBytes / 1024)} KiB (413)`, async () => {
+    const served = await open();
+    expect(body(PLAYGROUND_LIMITS.maxBodyBytes)).toHaveLength(PLAYGROUND_LIMITS.maxBodyBytes);
+    expect((await post(served, body(PLAYGROUND_LIMITS.maxBodyBytes))).status).toBe(200);
+    expect((await post(served, body(PLAYGROUND_LIMITS.maxBodyBytes + 1))).status).toBe(413);
+  });
+
+  it("gives 50 items to a query that asks for more, or for no number", async () => {
+    const served = await open();
+    expect(readIndex().pages.length).toBeGreaterThan(50);
+    for (const args of ["(first: 500)", "(first: 51)", ""]) {
+      const response = await post(served, {
+        query: `{ pages${args} { edges { node { slug } } pageInfo { hasNextPage } } }`,
+      });
+      const body: unknown = await response.json();
+      expect(body, args).toMatchObject({ data: { pages: { pageInfo: { hasNextPage: true } } } });
+      expect(edgesOf(body), args).toHaveLength(50);
+    }
+  });
+
+  it("leaves /graphql as it was: a text query is refused (PERSISTED_DOCUMENT_REQUIRED)", async () => {
+    const served = await open();
+    const response = await post(
+      served,
+      { query: `{ page(slug: "relay") { title } }` },
+      { path: "/graphql" },
+    );
+    expect(response.status).toBe(400);
+    expect(codesOf(await jsonOf(response))).toEqual(["PERSISTED_DOCUMENT_REQUIRED"]);
+  });
+});
+
+describe("the depth limit", () => {
+  it(`is the deepest of the docs' own operations plus ${String(DEPTH_MARGIN)}`, () => {
+    const depths = Object.values(persistedDocuments()).flatMap((text) => {
+      const document = parse(text);
+      return document.definitions.flatMap((definition) =>
+        definition.kind === "OperationDefinition"
+          ? [selectionDepth(document, definition.selectionSet)]
+          : [],
+      );
+    });
+    expect(Math.max(...depths) + DEPTH_MARGIN).toBe(PLAYGROUND_LIMITS.maxDepth);
+  });
+
+  it("playgroundProblems says what the server would refuse, and nothing for a query it runs", () => {
+    const schema = buildSchema(
+      readFileSync(new URL("../src/generated/schema.graphql", import.meta.url), "utf8"),
+    );
+    expect(
+      playgroundProblems(schema, `{ page(slug: "relay") { title ... @defer { html } } }`),
+    ).toEqual([]);
+    expect(playgroundProblems(schema, deepQuery(PLAYGROUND_LIMITS.maxDepth))).toEqual([]);
+    expect(playgroundProblems(schema, deepQuery(PLAYGROUND_LIMITS.maxDepth + 1))).toEqual([
+      `nested ${String(PLAYGROUND_LIMITS.maxDepth + 1)} levels deep; the limit is ${String(PLAYGROUND_LIMITS.maxDepth)}`,
+    ]);
+    expect(playgroundProblems(schema, `subscription { search(query: "a") { stage } }`)).toEqual([
+      "The playground runs queries only, not a subscription.",
+    ]);
+    expect(playgroundProblems(schema, "{ viewer { feed { id } } }")).toEqual([
+      'Cannot query field "viewer" on type "Query".',
+    ]);
+    expect(playgroundProblems(schema, `{ ${"__typename ".repeat(1000)}}`)).toHaveLength(1);
+  });
+});
+
+describe("makeLimiter", () => {
+  it("refuses one slot more than its maximum, and a release counts once", () => {
+    const limiter = makeLimiter(2);
+    const first = limiter.tryAcquire();
+    const second = limiter.tryAcquire();
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    expect(limiter.tryAcquire()).toBeUndefined();
+    first?.();
+    first?.();
+    expect(limiter.active()).toBe(1);
+    expect(limiter.tryAcquire()).toBeDefined();
+    expect(limiter.tryAcquire()).toBeUndefined();
+  });
+});
+
+/** Operations named Held hold Page.related until they are aborted; the test counts their starts. */
+const holding = () => {
+  let started = 0;
+  const schema = heldSchema("Page", "related", (info: GraphQLResolveInfo) => {
+    if (info.operation.name?.value !== "Held") {
+      return false;
+    }
+    started += 1;
+    return true;
+  });
+  return { schema, started: () => started };
+};
+
+const HELD = `query Held { page(slug: "relay") { related(first: 1) { edges { node { slug } } } } }`;
+const HELD_DEFERRED = `query Held { page(slug: "relay") { title ... @defer { related(first: 1) { edges { node { slug } } } } } }`;
+
+/**
+ * Starts a held operation: "held" once its resolver has started (it holds a slot), or the status
+ * the playground answered at once (a 429).
+ */
+const startHeld = async (
+  served: Served,
+  started: () => number,
+  options: { readonly query?: string; readonly accept?: string } = {},
+): Promise<{ readonly outcome: "held" | number; readonly client: AbortController }> => {
+  const client = new AbortController();
+  clients.push(client);
+  const before = started();
+  const answered = post(
+    served,
+    { query: options.query ?? HELD },
+    { accept: options.accept, signal: client.signal },
+  ).then(
+    (response) => response,
+    () => undefined,
+  );
+  const outcome = await Promise.race([
+    answered.then((response) =>
+      response === undefined || response.status === 200 ? undefined : response.status,
+    ),
+    until(() => (started() > before ? ("held" as const) : undefined), { timeoutMs: 5000 }),
+  ]);
+  if (outcome === undefined) {
+    // A multipart answer comes with its initial payload, before the deferred resolver holds.
+    return {
+      outcome: await until(() => (started() > before ? ("held" as const) : undefined)),
+      client,
+    };
+  }
+  return { outcome, client };
+};
+
+/** How many held resolvers have ended (the probe records each). */
+const heldEnds = (served: Served) =>
+  served.probe.ends().filter((end) => end.field === "Page.related").length;
+
+/** Waits until `count` held resolvers have ended. */
+const endsReach = (served: Served, count: number) =>
+  until(() => (heldEnds(served) >= count ? true : undefined), {
+    message: `fewer than ${String(count)} held resolvers ended`,
+  });
+
+/**
+ * How many slots are free: held operations until one gets the 429, then all aborted, and their
+ * resolvers ended.
+ */
+const freeSlots = async (served: Served, started: () => number): Promise<number> => {
+  const before = heldEnds(served);
+  const held: Array<AbortController> = [];
+  try {
+    for (;;) {
+      const { outcome, client } = await startHeld(served, started);
+      if (outcome !== "held") {
+        expect(outcome).toBe(429);
+        return held.length;
+      }
+      held.push(client);
+    }
+  } finally {
+    for (const client of held) {
+      client.abort();
+    }
+    await endsReach(served, before + held.length);
+  }
+};
+
+/** Waits until `count` slots are free (a slot is released once its response has ended). */
+const freeReach = (served: Served, started: () => number, count: number) =>
+  until(async () => ((await freeSlots(served, started)) === count ? true : undefined), {
+    message: `the playground never had ${String(count)} free slots`,
+  });
+
+describe("the playground's concurrency limit", () => {
+  it("answers a ninth operation, whatever the transports of the eight, with a 429 and a Retry-After", async () => {
+    const { schema, started } = holding();
+    const served = await open({ schema });
+    // Three JSON clients, three multipart ones (their deferred part held), two SSE-only ones.
+    const transports = [
+      ...Array.from({ length: 3 }, () => ({})),
+      ...Array.from({ length: 3 }, () => ({ query: HELD_DEFERRED, accept: ACCEPT })),
+      ...Array.from({ length: 2 }, () => ({ accept: "text/event-stream" })),
+    ];
+    for (const options of transports) {
+      expect((await startHeld(served, started, options)).outcome).toBe("held");
+    }
+    for (const options of [{}, { accept: ACCEPT }, { accept: "text/event-stream" }]) {
+      const ninth = await post(served, { query: `{ __typename }` }, options);
+      expect(ninth.status).toBe(429);
+      expect(ninth.headers.get("retry-after")).toBe(String(PLAYGROUND_LIMITS.retryAfterSeconds));
+      expect(codesOf(await jsonOf(ninth))).toEqual(["TOO_MANY_OPERATIONS"]);
+    }
+  });
+
+  it("releases a slot on completion, on an abort and on an error", async () => {
+    const { schema, started } = holding();
+    const served = await open({ schema });
+    expect(await freeSlots(served, started)).toBe(PLAYGROUND_LIMITS.maxConcurrent);
+    // Seven held: one slot left, which every request below takes and gives back.
+    for (let index = 0; index < PLAYGROUND_LIMITS.maxConcurrent - 1; index += 1) {
+      expect((await startHeld(served, started)).outcome).toBe("held");
+    }
+    // Completion, one request after the other: JSON, multipart and SSE. Each finds the slot free
+    // as soon as it has read the previous answer to its end.
+    for (let index = 0; index < 5; index += 1) {
+      expect((await post(served, { query: "{ __typename }" })).status).toBe(200);
+      const multipart = await post(
+        served,
+        { query: `{ page(slug: "relay") { title ... @defer { html } } }` },
+        { accept: ACCEPT },
+      );
+      expect(multipart.headers.get("content-type")).toMatch(/^multipart\/mixed/);
+      await multipart.text();
+      const sse = await post(served, { query: "{ __typename }" }, { accept: "text/event-stream" });
+      expect(sse.status).toBe(200);
+      await sse.text();
+    }
+    // Errors: a validation error, a syntax error, a body too large, a body that is not JSON.
+    for (let index = 0; index < 5; index += 1) {
+      expect((await post(served, { query: "{ nope }" })).status).toBe(400);
+      expect((await post(served, { query: "{" })).status).toBe(400);
+      expect((await post(served, "x".repeat(PLAYGROUND_LIMITS.maxBodyBytes + 1))).status).toBe(413);
+      expect((await post(served, "not json")).status).toBe(400);
+    }
+    expect(await freeSlots(served, started)).toBe(1);
+    // An abort: a client that leaves before the answer, and one that leaves mid-stream.
+    for (let index = 0; index < 3; index += 1) {
+      const before = heldEnds(served);
+      const { outcome, client } = await startHeld(served, started);
+      expect(outcome).toBe("held");
+      client.abort();
+      await endsReach(served, before + 1);
+      await freeReach(served, started, 1);
+      // A multipart client has its initial payload when its deferred resolver holds.
+      const streaming = await startHeld(served, started, { query: HELD_DEFERRED, accept: ACCEPT });
+      expect(streaming.outcome).toBe("held");
+      streaming.client.abort();
+      await endsReach(served, before + 2);
+      await freeReach(served, started, 1);
+    }
+  });
+});
+
+describe("the playground's deadline", () => {
+  it("aborts an operation held past 5 s: the resolver sees client, and its slot is released", async () => {
+    const { schema, started } = holding();
+    const served = await open({ schema });
+    const t0 = performance.now();
+    // A JSON client and a multipart one, at once.
+    const json = post(served, { query: HELD });
+    const multipart = await post(served, { query: HELD_DEFERRED }, { accept: ACCEPT });
+    expect(multipart.status).toBe(200);
+    const parts: Array<{ readonly at: number; readonly text: string }> = [];
+    const read = (async () => {
+      for await (const text of readParts(multipart)) {
+        parts.push({ at: performance.now() - t0, text });
+      }
+    })();
+    const answered = await json;
+    const elapsed = performance.now() - t0;
+    expect(answered.status).toBe(504);
+    expect(codesOf(await jsonOf(answered))).toEqual(["DEADLINE_EXCEEDED"]);
+    expect(elapsed).toBeGreaterThanOrEqual(PLAYGROUND_LIMITS.deadlineMs - 50);
+    expect(elapsed).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 2000);
+    await read;
+    // The initial payload came at once; the body ended at the deadline, with nothing after it.
+    expect(parts).toHaveLength(1);
+    expect(parts[0]?.at).toBeLessThan(1000);
+    expect(JSON.parse(parts[0]?.text ?? "{}")).toMatchObject({
+      data: { page: { title: "Relay" } },
+      hasNext: true,
+    });
+    const ends = await until(() => {
+      const held = served.probe.ends().filter((end) => end.field === "Page.related");
+      return held.length === 2 ? held : undefined;
+    });
+    expect(ends.map((end) => end.end)).toEqual(["client", "client"]);
+    expect(started()).toBe(2);
+    // Both slots are free again.
+    await freeReach(served, started, PLAYGROUND_LIMITS.maxConcurrent);
+    // Nothing was reported: an aborted operation is not an error.
+    expect(served.reported).toEqual([]);
+  }, 20_000);
+});
+
+describe("a saturated playground", () => {
+  it("leaves the docs pages their normal time", async () => {
+    const { schema, started } = holding();
+    const served = await open({ schema });
+    const render = async () => {
+      const t0 = performance.now();
+      const response = await fetch(`${served.origin}/docs/relay`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain("Relay");
+      return performance.now() - t0;
+    };
+    // Warm up, then the normal time.
+    await render();
+    const normal: Array<number> = [];
+    for (let index = 0; index < 5; index += 1) {
+      normal.push(await render());
+    }
+    for (let index = 0; index < PLAYGROUND_LIMITS.maxConcurrent; index += 1) {
+      expect((await startHeld(served, started)).outcome).toBe("held");
+    }
+    expect((await post(served, { query: "{ __typename }" })).status).toBe(429);
+    const saturated: Array<number> = [];
+    for (let index = 0; index < 5; index += 1) {
+      saturated.push(await render());
+    }
+    expect(median(saturated)).toBeLessThan(median(normal) * 2 + 50);
+    // Still saturated: every operation was held the whole time.
+    expect((await post(served, { query: "{ __typename }" })).status).toBe(429);
+    process.stdout.write(
+      `docs page /docs/relay: normal median ${median(normal).toFixed(1)} ms, saturated median ${median(saturated).toFixed(1)} ms\n`,
+    );
+  });
+});
