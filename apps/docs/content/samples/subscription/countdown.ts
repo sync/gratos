@@ -12,3 +12,9 @@ export function countdown(from: Int): Stream.Stream<Int> {
     Stream.schedule(Schedule.spaced("1 second")),
   );
 }
+
+// graphql-js serves no schema without a query type, so this one has a query field too.
+/** @gqlQueryField */
+export function ping(): string {
+  return "pong";
+}

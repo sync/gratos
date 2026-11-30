@@ -1,3 +1,7 @@
+type Query {
+  ping: String
+}
+
 type Subscription {
   """
   Counts down from `from` to 0, one number a second: each number is one event, and the
