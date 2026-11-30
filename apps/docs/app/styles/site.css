@@ -88,6 +88,32 @@ pre {
   font-size: 0.9em;
 }
 
+/* A pending navigation: fixed over the top edge, so it shifts nothing. D5 designs it. */
+.navigation-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--link), transparent) 0 0 / 40% 100% no-repeat;
+  animation: navigation-progress 1.2s ease-in-out infinite;
+}
+
+@keyframes navigation-progress {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navigation-progress {
+    animation: none;
+    background: var(--link);
+  }
+}
+
 .site-header {
   display: flex;
   gap: 2rem;

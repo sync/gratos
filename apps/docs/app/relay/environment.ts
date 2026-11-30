@@ -65,21 +65,32 @@ export const createServerEnvironment = (): Environment =>
     return Network.create(fetchFn);
   });
 
-let browser: Environment | undefined;
-
-/** The browser's one environment, over /graphql. */
-export const clientEnvironment = (): Environment =>
-  (browser ??= make(false, (cache) =>
+/**
+ * A browser environment over `url`: what clientEnvironment makes, and what a test makes over the
+ * served /graphql, with its own `fetch`.
+ */
+export const createBrowserEnvironment = (options: {
+  readonly url: string;
+  readonly fetch?: typeof fetch | undefined;
+}): Environment =>
+  make(false, (cache) =>
     Network.create(
       createFetch({
-        url: "/graphql",
+        url: options.url,
         cache,
+        fetch: options.fetch,
         // A failed fragment is a field error the component reads; this logs a failed stream too.
         onFailure: (failure) => {
           // oxlint-disable-next-line no-console -- the browser's console is where it is seen.
           console.error(`@${failure.label} at ${failure.path.join(".")} failed`, failure.errors);
         },
       }),
-      createSubscribe({ url: "/graphql" }),
+      createSubscribe({ url: options.url }),
     ),
-  ));
+  );
+
+let browser: Environment | undefined;
+
+/** The browser's one environment, over /graphql. */
+export const clientEnvironment = (): Environment =>
+  (browser ??= createBrowserEnvironment({ url: "/graphql" }));

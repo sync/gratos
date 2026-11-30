@@ -6,7 +6,9 @@
 // events render, and leaving the route closes the SSE connection and interrupts the resolver's
 // Stream at once, with the abort kind `client` (read from /__probe, served when the container runs
 // with DOCS_PROBE=1). Every /graphql request sends a persisted documentId, never a query's text
-// (docs/plan.html D1), and asks for graphql 17's incremental format (D2).
+// (docs/plan.html D1), and asks for graphql 17's incremental format (D2). While a navigation is
+// pending, the current page stays on screen with a progress bar, never a full-page fallback, and
+// going back to a page still in Relay's store fetches nothing.
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -55,6 +57,33 @@ const consoleMessages = (page: Page) => {
 };
 
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
+
+/**
+ * Counts the DOM changes after which a full-page fallback (`page-pending`) is on the page, from
+ * the first byte on: React commits a fallback, and the content that replaces it, in separate
+ * tasks, so the observer sees one that shows only for a moment too.
+ */
+const watchPagePending = (page: Page) =>
+  page.addInitScript(() => {
+    const seen = { count: 0 };
+    Object.assign(window, { pagePendingSeen: seen });
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="page-pending"]') !== null) {
+        seen.count += 1;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+
+/** How many full-page fallbacks watchPagePending saw. */
+const pagePendingSeen = (page: Page) =>
+  page.evaluate(() =>
+    "pagePendingSeen" in window &&
+    typeof window.pagePendingSeen === "object" &&
+    window.pagePendingSeen !== null &&
+    "count" in window.pagePendingSeen
+      ? window.pagePendingSeen.count
+      : undefined,
+  );
 
 interface Ended {
   readonly field: string;
@@ -304,8 +333,10 @@ test("a client navigation renders each deferred and streamed part after the one 
   const gate = await gateGraphql(page);
   try {
     await page.getByRole("link", { name: "Demo" }).first().click();
-    // Nothing of the page renders before its initial payload is released.
-    await expect(page.getByTestId("page-pending")).toBeVisible();
+    // Nothing of the page renders before its initial payload is released: the home page stays,
+    // with the progress bar.
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Gratos", exact: true })).toBeVisible();
     await expect(page.getByTestId("title")).toHaveCount(0);
 
     const shown = { readingTime: false, sections: 0, details: 0 };
@@ -452,6 +483,107 @@ test("a client navigation to a docs page renders the page first, then its deferr
   } finally {
     await gate.close();
   }
+});
+
+test("a pending navigation keeps the current page, with a progress bar, until the next page's initial payload", async ({
+  page,
+}) => {
+  await watchPagePending(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const gate = await gateGraphql(page);
+  try {
+    await page
+      .getByRole("navigation", { name: "Documentation" })
+      .locator('a[href="/docs/relay"]')
+      .click();
+    // Pending: the response is held back. Once the page shows the navigation has started, it
+    // is the bar over the current page, never a full-page fallback.
+    await expect(page.getByRole("progressbar").or(page.getByTestId("page-pending"))).toBeVisible();
+    await expect(page.getByTestId("page-pending")).toHaveCount(0);
+    await expect(page.getByTestId("title")).toHaveText("Getting started");
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect(page).toHaveURL(/\/docs\/getting-started$/);
+    // The initial payload: the new page renders, its panels still pending, and the bar is gone.
+    expect(await gate.next()).toMatchObject({ pending: [{}, {}] });
+    await expect(page).toHaveURL(/\/docs\/relay$/);
+    await expect(page.getByTestId("title")).toHaveText("Relay");
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await expect(page.getByTestId("related-pending")).toBeVisible();
+    await expect(page.getByTestId("resolver-pending")).toBeVisible();
+    // The rest: the deferred panels arrive after the page.
+    while ((await gate.next()) !== undefined) {
+      // Let each part through; the page is checked once the response is over.
+    }
+    await expect(page.getByTestId("related")).toBeVisible();
+    await expect(page.getByTestId("resolver")).toBeVisible();
+    expect(gate.requests()).toBe(1);
+    // No full-page fallback ever showed.
+    expect(await pagePendingSeen(page)).toBe(0);
+  } finally {
+    await gate.close();
+  }
+});
+
+test("a pending navigation to another route keeps the current page too", async ({ page }) => {
+  await watchPagePending(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const gate = await gateGraphql(page);
+  try {
+    // The header's link: a new route component, whose page has never been on screen.
+    await page
+      .getByRole("navigation", { name: "Site" })
+      .getByRole("link", { name: "Changelog" })
+      .click();
+    await expect(page.getByRole("progressbar").or(page.getByTestId("page-pending"))).toBeVisible();
+    await expect(page.getByTestId("page-pending")).toHaveCount(0);
+    await expect(page.getByTestId("title")).toHaveText("Getting started");
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    // The initial payload: the changelog renders, with its first entry, and the bar is gone.
+    await gate.next();
+    await expect(page.getByTestId("title")).toHaveText("Changelog");
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
+    while ((await gate.next()) !== undefined) {
+      // Let the streamed entries through.
+    }
+    expect(gate.requests()).toBe(1);
+    expect(await pagePendingSeen(page)).toBe(0);
+  } finally {
+    await gate.close();
+  }
+});
+
+test("going back and forward to pages in the store makes no /graphql request", async ({ page }) => {
+  await watchPagePending(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const requests = graphqlRequests(page);
+  await page
+    .getByRole("navigation", { name: "Documentation" })
+    .locator('a[href="/docs/relay"]')
+    .click();
+  await expect(page.getByTestId("title")).toHaveText("Relay");
+  await expect(page.getByTestId("resolver")).toBeVisible();
+  expect(requests).toHaveLength(1);
+  // The whole response is in the store before leaving the page.
+  await (await requests[0]?.response())?.finished();
+  // Back to the hydrated page, then forward to the client-loaded one: both from the store, whole.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(page.getByTestId("title")).toHaveText("Getting started");
+  await expect(page.getByTestId("related")).toBeVisible();
+  await expect(page.getByTestId("resolver")).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await expect(page.getByTestId("title")).toHaveText("Relay");
+  await expect(page.getByTestId("related")).toBeVisible();
+  await expect(page.getByTestId("resolver")).toBeVisible();
+  // Give a late request the time to show up.
+  await page.waitForTimeout(500);
+  expect(requests).toHaveLength(1);
+  expect(await pagePendingSeen(page)).toBe(0);
 });
 
 test("a link in a page's body navigates on the client, and a fragment link stays native", async ({

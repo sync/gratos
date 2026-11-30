@@ -1,17 +1,16 @@
 // The changelog: every release of both packages, newest first, following the SSR contract
 // (app/relay/preloaded.ts). Its entries (app/components/changelogEntries.tsx) are a connection
 // read with @stream_connection, so on client navigation each entry renders as it arrives.
-import { Suspense } from "react";
-import { graphql, loadQuery, usePreloadedQuery } from "react-relay";
+import { graphql, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
 import { useLoaderData } from "react-router";
-import type { LoaderFunctionArgs } from "react-router";
+import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import type { changelogQuery } from "../../src/generated/relay/changelogQuery.graphql.ts";
 import { ChangelogEntries, PAGE_SIZE } from "../components/changelogEntries.tsx";
 import { DocsLayout } from "../components/docsLayout.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
-import { preload, usePreloaded } from "../relay/preloaded.ts";
+import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -24,14 +23,10 @@ const query = graphql`
 export const loader = ({ request, context }: LoaderFunctionArgs) =>
   preload<changelogQuery>(context, request, query, { first: PAGE_SIZE });
 
-export const clientLoader = (): QueryData<changelogQuery> => ({
-  ref: loadQuery<changelogQuery>(
-    clientEnvironment(),
-    query,
-    { first: PAGE_SIZE },
-    { fetchPolicy: "network-only" },
-  ),
-});
+export const clientLoader = ({
+  request,
+}: ClientLoaderFunctionArgs): Promise<QueryData<changelogQuery>> =>
+  loadInitial<changelogQuery>(clientEnvironment(), query, { first: PAGE_SIZE }, request.signal);
 
 function ChangelogView({ queryRef }: { readonly queryRef: PreloadedQuery<changelogQuery> }) {
   const response = usePreloadedQuery<changelogQuery>(query, queryRef);
@@ -52,9 +47,5 @@ function ChangelogView({ queryRef }: { readonly queryRef: PreloadedQuery<changel
 export default function ChangelogRoute() {
   const loaderData = useLoaderData<QueryData<changelogQuery>>();
   const queryRef = usePreloaded(query, loaderData);
-  return (
-    <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
-      <ChangelogView queryRef={queryRef} />
-    </Suspense>
-  );
+  return <ChangelogView queryRef={queryRef} />;
 }

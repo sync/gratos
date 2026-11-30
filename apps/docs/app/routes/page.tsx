@@ -4,7 +4,7 @@
 // pages, and the resolver behind the page (its TypeScript and its schema), so on client navigation
 // the page renders first and they arrive after it.
 import { Suspense } from "react";
-import { graphql, loadQuery, useFragment, usePreloadedQuery } from "react-relay";
+import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
 import { data, Link, useLoaderData } from "react-router";
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -15,7 +15,7 @@ import type { pageQuery } from "../../src/generated/relay/pageQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
 import { Html, Prose } from "../components/html.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
-import { failed, found, preload, usePreloaded } from "../relay/preloaded.ts";
+import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -48,28 +48,33 @@ const query = graphql`
   }
 `;
 
-export const loader = async ({ request, params, context }: LoaderFunctionArgs) => {
-  const preloaded = await preload<pageQuery>(context, request, query, {
-    slug: params["slug"] ?? "",
-  });
-  if (!found(preloaded, "page")) {
+/** The loaded query, or the status a missing page answers: both loaders check the same way. */
+const pageFound = <D extends QueryData<pageQuery>>(loaded: D): D => {
+  if (!found(loaded, "page")) {
+    if ("ref" in loaded) {
+      loaded.ref.dispose();
+    }
     // A null page with errors is a failed lookup (the server's fault); without, an absent page.
     // oxlint-disable-next-line typescript/only-throw-error -- a loader answers a status this way.
-    throw failed(preloaded)
+    throw failed(loaded)
       ? data("The page could not be loaded.", { status: 500 })
       : data("No such page.", { status: 404 });
   }
-  return preloaded;
+  return loaded;
 };
 
-export const clientLoader = ({ params }: ClientLoaderFunctionArgs): QueryData<pageQuery> => ({
-  ref: loadQuery<pageQuery>(
-    clientEnvironment(),
-    query,
-    { slug: params["slug"] ?? "" },
-    { fetchPolicy: "network-only" },
-  ),
-});
+export const loader = async ({ request, params, context }: LoaderFunctionArgs) =>
+  pageFound(await preload<pageQuery>(context, request, query, { slug: params["slug"] ?? "" }));
+
+export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs) =>
+  pageFound(
+    await loadInitial<pageQuery>(
+      clientEnvironment(),
+      query,
+      { slug: params["slug"] ?? "" },
+      request.signal,
+    ),
+  );
 
 function Related({ page }: { readonly page: page_related$key }) {
   const data = useFragment(
@@ -188,9 +193,15 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           </Link>
         )}
       </nav>
+      {/* Each panel's boundary is keyed by its page: a navigation is a transition, and in one React
+          keeps the previous page on screen rather than hide a boundary already showing content,
+          so a new page mounts new boundaries, which show their fallbacks. */}
       <section className="panel" aria-labelledby="related-title">
         <h2 id="related-title">Related pages</h2>
-        <Suspense fallback={<p data-testid="related-pending">Loading related pages…</p>}>
+        <Suspense
+          key={page.id}
+          fallback={<p data-testid="related-pending">Loading related pages…</p>}
+        >
           <Related page={page} />
         </Suspense>
       </section>
@@ -200,7 +211,10 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           This page came from <code>Query.page</code>, an Effect resolver over the content index.
           Here is its source, and the schema Gratos generates from it.
         </p>
-        <Suspense fallback={<p data-testid="resolver-pending">Loading the resolver…</p>}>
+        <Suspense
+          key={page.id}
+          fallback={<p data-testid="resolver-pending">Loading the resolver…</p>}
+        >
           <Resolver page={page} />
         </Suspense>
       </section>
@@ -211,9 +225,5 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
 export default function PageRoute() {
   const loaderData = useLoaderData<QueryData<pageQuery>>();
   const queryRef = usePreloaded(query, loaderData);
-  return (
-    <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
-      <PageView queryRef={queryRef} />
-    </Suspense>
-  );
+  return <PageView queryRef={queryRef} />;
 }

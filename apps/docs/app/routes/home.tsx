@@ -1,14 +1,13 @@
 // The home page, following the SSR contract (app/relay/preloaded.ts): what Gratos is, the
 // documentation's sections with their pages, and the latest release.
-import { Suspense } from "react";
-import { graphql, loadQuery, usePreloadedQuery } from "react-relay";
+import { graphql, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
 import { Link, useLoaderData } from "react-router";
-import type { LoaderFunctionArgs } from "react-router";
+import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 
 import type { homeQuery } from "../../src/generated/relay/homeQuery.graphql.ts";
 import { clientEnvironment } from "../relay/environment.ts";
-import { preload, usePreloaded } from "../relay/preloaded.ts";
+import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -41,9 +40,10 @@ const query = graphql`
 export const loader = ({ request, context }: LoaderFunctionArgs) =>
   preload<homeQuery>(context, request, query, {});
 
-export const clientLoader = (): QueryData<homeQuery> => ({
-  ref: loadQuery<homeQuery>(clientEnvironment(), query, {}, { fetchPolicy: "network-only" }),
-});
+export const clientLoader = ({
+  request,
+}: ClientLoaderFunctionArgs): Promise<QueryData<homeQuery>> =>
+  loadInitial<homeQuery>(clientEnvironment(), query, {}, request.signal);
 
 function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }) {
   const { navigation, changelog } = usePreloadedQuery<homeQuery>(query, queryRef);
@@ -97,9 +97,5 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
 export default function Home() {
   const loaderData = useLoaderData<QueryData<homeQuery>>();
   const queryRef = usePreloaded(query, loaderData);
-  return (
-    <Suspense fallback={<p data-testid="page-pending">Loading…</p>}>
-      <HomeView queryRef={queryRef} />
-    </Suspense>
-  );
+  return <HomeView queryRef={queryRef} />;
 }
