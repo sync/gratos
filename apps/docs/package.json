@@ -11,6 +11,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:lighthouse": "node scripts/lighthouse.ts",
+    "test:axe": "playwright test e2e/design.spec.ts --grep axe",
+    "deploy:check": "node scripts/deploy-check.ts",
     "screenshots": "node scripts/screenshots.ts",
     "bench:search": "node bench/search.ts",
     "codegen": "gratos --tsconfig src/schema/tsconfig.json && node scripts/samples.ts",

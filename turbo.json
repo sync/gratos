@@ -89,7 +89,7 @@
     "test:e2e": {
       "cache": false,
       "dependsOn": ["^transit"],
-      "passThroughEnv": ["DOCS_URL", "CI"]
+      "passThroughEnv": ["DOCS_URL", "DOCS_URL_B", "CI"]
     },
     "test:lighthouse": {
       "cache": false,

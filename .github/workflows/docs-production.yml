@@ -1,0 +1,105 @@
+name: docs-production
+
+# Deploys apps/docs to production (docs/plan.html D8): Railway project `gratos`, environment
+# `production`, service `docs`, at https://gratos.dev. It runs once the `ci` workflow has passed on
+# a push to main, and deploys that commit, never a pull request's. It applies .railway/railway.ts
+# (the service's healthcheck, deploy timings, PORT and the gratos.dev domain, all idempotent),
+# uploads the commit with `railway up` (Railway builds the root Dockerfile, checks /healthz, and
+# shifts traffic), then checks the site answers at gratos.dev. A manual run (workflow_dispatch)
+# deploys main's head, the same way.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# One production: deploys queue, and none is cancelled halfway.
+concurrency:
+  group: docs-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RAILWAY_CLI_VERSION: 5.74.1
+  SITE_URL: https://gratos.dev
+
+jobs:
+  deploy:
+    # A successful ci run of a push to this repository's main (a fork's branch named main runs ci
+    # as a pull request, and never matches), or a manual run on main.
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
+    # Node setup or the package install.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 1
+      # ci runs of two pushes can finish out of order: only main's head is deployed, so an older
+      # commit never replaces a newer one.
+      - name: Check that the commit is main's head
+        id: head
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" != "$COMMIT" ]; then
+            echo "main is at $head now; $COMMIT is not deployed (the run for main's head deploys)."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v6
+        if: steps.head.outputs.deploy == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.head.outputs.deploy == 'true'
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # The root's devDependencies hold the `railway` SDK, which evaluates .railway/railway.ts.
+      - if: steps.head.outputs.deploy == 'true'
+        run: pnpm install --frozen-lockfile --filter gratos-workspace
+      - name: Install the Railway CLI
+        if: steps.head.outputs.deploy == 'true'
+        run: npm i -g "@railway/cli@${RAILWAY_CLI_VERSION}"
+      # Creates the docs service and attaches gratos.dev on the first run, and keeps both in line
+      # with the file after that. It refuses a plan that would delete anything.
+      - name: Apply .railway/railway.ts (the service, its deploy timings and gratos.dev)
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+        run: |
+          railway config plan
+          railway config apply --yes
+      # CI mode streams the build log, and exits with the deployment's verdict: 0 once it is
+      # SUCCESS (/healthz answered), 1 if it failed.
+      - name: Deploy
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+          COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: railway up --service docs --ci --message "main at ${COMMIT}"
+      - name: Check that gratos.dev serves the site
+        if: steps.head.outputs.deploy == 'true'
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS -o /dev/null "$SITE_URL/healthz" && curl -fsS -o /dev/null "$SITE_URL/docs/relay"; then
+              echo "Production answers: $SITE_URL"
+              echo "### Docs production: $SITE_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "$SITE_URL never answered (on the first deploy: is the domain's DNS set? .railway/README.md)" >&2
+          exit 1

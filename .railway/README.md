@@ -1,14 +1,24 @@
 # Railway
 
 `railway.ts` is the Railway project `gratos` as [Infrastructure as Code](https://docs.railway.com/infrastructure-as-code):
-one service, `docs` (the documentation site, `apps/docs`), built from the root `Dockerfile`.
-Railway does not read this directory during a deploy; the Railway CLI applies it.
+one service, `docs` (the documentation site, `apps/docs`), built from the root `Dockerfile`, in
+two environments, `preview` and `production`. Railway does not read this directory during a
+deploy; the Railway CLI applies it, with the token of the environment it applies to, and
+`ctx.isEnvironment("production")` gives production its own settings.
+
+| Setting           | Both environments                                                              | Production only                                                                                                |
+| ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Healthcheck       | `/healthz` (the server build loads), 60 s                                      |                                                                                                                |
+| `overlapSeconds`  | 20: the new instance serves, the old one keeps serving 20 s, then gets SIGTERM |                                                                                                                |
+| `drainingSeconds` | 30: SIGTERM to SIGKILL; the host exits well before (15 s at most)              |                                                                                                                |
+| Domain            | the generated `*.up.railway.app` one (preview, by `railway domain`)            | `gratos.dev`, routed to port 8080                                                                              |
+| Variables         | none declared                                                                  | `PORT=8080`; `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` kept as set by hand (`preserve()`) |
 
 ## How it is applied
 
-The preview workflow (`.github/workflows/docs-preview.yml`) applies it on every run, before it
-deploys, with the repository secret `RAILWAY_TOKEN_PREVIEW` (a project token for the `preview`
-environment) as `RAILWAY_TOKEN`:
+**Preview.** `.github/workflows/docs-preview.yml` runs on every push to `main` and every pull
+request from this repository that touches the site, with the secret `RAILWAY_TOKEN_PREVIEW` (a
+project token for `preview`) as `RAILWAY_TOKEN`:
 
 1. `railway config apply --yes` creates the `docs` service on the first run and keeps its
    settings in line with this file after that. It refuses a plan that would delete anything
@@ -18,8 +28,42 @@ environment) as `RAILWAY_TOKEN`:
    the first run, and prints the existing one after that. Generated domains are not part of
    Railway's IaC.
 
-By hand, from the repository root, with the same token or after `railway login` and
-`railway link` (project `gratos`, environment `preview`):
+**Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
+a push to `main` (a `workflow_run`), never for a pull request, one deploy at a time (the
+`docs-production` concurrency group), and only for `main`'s head, so a late ci run never deploys
+an older commit. A manual run (`gh workflow run docs-production.yml`) deploys `main`'s head too.
+It uses the secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+
+1. `railway config apply --yes`, as above. In production the file also declares the custom
+   domain `gratos.dev` (`domains: [{ domain: "gratos.dev", port: 8080 }]`) and `PORT=8080`, so
+   the app listens on the port the domain routes to. Applying it again changes nothing: the
+   domain is attached once, idempotently. A plan that would delete something (a variable set on
+   the service by hand and not declared here, say) is refused, and the run fails before it
+   deploys.
+2. `railway up --service docs --ci` uploads the commit; Railway builds it, waits for `/healthz`,
+   moves traffic to it, and stops the old instance (SIGTERM after `overlapSeconds`).
+3. The run checks that `https://gratos.dev/healthz` and `/docs/relay` answer.
+
+**The domain and its DNS.** `gratos.dev` was bought through Railway, whose DNS for the domains it
+sells is managed by Railway: attaching the domain to the service (the apply above) is the whole
+setup, with no record to add by hand, and Railway issues the TLS certificate. Two things to check
+once, in the dashboard, before the first production run:
+
+- whether the purchase already attached `gratos.dev` to a service. If it is attached to the
+  `docs` service in `production`, the apply finds it in place. If it is attached anywhere else
+  (the preview's `docs` service, or another project), detach it there first: a domain is
+  attached to one service only, and the preview's apply must never see it as something to
+  delete;
+- that the domain shows its certificate as issued after the first deploy (it can take a few
+  minutes; the run's last step retries for 5).
+
+The traces' variables are set on the production `docs` service by hand, never in this file or in
+GitHub: `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io` and
+`OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<key>`. Set them before the first production apply:
+the file keeps them as they are (`preserve()`). Without them the site exports nothing.
+
+By hand, from the repository root, with an environment's token or after `railway login` and
+`railway link` (project `gratos`, environment `preview` or `production`):
 
 ```sh
 pnpm install --frozen-lockfile   # the `railway` SDK, which evaluates railway.ts
@@ -27,5 +71,21 @@ railway config plan              # read-only: what apply would change
 railway config apply             # asks before it changes anything
 ```
 
-The CLI is pinned in the workflow (`@railway/cli`), and the SDK in the catalog (`railway`).
-Production (its environment, domain and deploys from `main`) is D8's (`docs/plan.html`).
+The CLI is pinned in both workflows (`@railway/cli`), and the SDK in the catalog (`railway`).
+
+## Checking production
+
+From `apps/docs`, against the live site:
+
+```sh
+DOCS_URL=https://gratos.dev pnpm test:lighthouse    # Lighthouse, as in docs-e2e (90+, median of 3)
+DOCS_URL=https://gratos.dev pnpm test:axe           # axe on every route, light and dark, 390 and 1440 px
+DOCS_URL=https://gratos.dev pnpm deploy:check       # during a deploy: pages and subscriptions, 10 min
+```
+
+`deploy:check` (`scripts/deploy-check.ts`) loads a page every 500 ms and runs search
+subscriptions back to back while a deploy happens, prints each change of build, and fails on a
+page that does not load or a subscription that fails. A subscription that ends without
+`event: complete`, or gets a 503 `SERVER_SHUTTING_DOWN`, is what a deploy is meant to cause: it
+is counted, and the client subscribes again. Run it from a checkout of the commit being deployed
+(its persisted documentIds must be the deployed build's).

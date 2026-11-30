@@ -162,10 +162,32 @@ jobs:
           done
           docker logs docs
           exit 1
+      # The deploy test (e2e/deploy.spec.ts): the next build of the image's own build, with its
+      # route chunks renamed and every documentId changed (apps/docs/scripts/next-build.ts),
+      # served by a second container of the same image on port 3001.
+      - name: Start a container of the next build
+        run: |
+          docker cp docs:/repo/apps/docs/build apps/docs/build
+          node apps/docs/scripts/next-build.ts apps/docs/build \
+            apps/docs/src/generated/persisted-documents.json apps/docs/build-next
+          chmod -R a+rX apps/docs/build-next
+          docker run --detach --name docs-next --publish 3001:3000 \
+            --env DOCS_PROBE=1 \
+            --env DOCS_BUILD_DIR=/repo/apps/docs/build-next/build \
+            --env DOCS_PERSISTED_DOCUMENTS=/repo/apps/docs/build-next/persisted-documents.json \
+            --volume "$PWD/apps/docs/build-next:/repo/apps/docs/build-next:ro" \
+            gratos-docs:ci
+          for attempt in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3001/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs docs-next
+          exit 1
       - name: Browser tests
         run: pnpm test:e2e
         env:
           DOCS_URL: http://127.0.0.1:3000
+          DOCS_URL_B: http://127.0.0.1:3001
       # Mobile, simulated throttling, the median of 3 runs: 90 or more for performance and
       # accessibility on the home page and the longest page (apps/docs/scripts/lighthouse.ts).
       - name: Lighthouse
@@ -174,7 +196,9 @@ jobs:
           DOCS_URL: http://127.0.0.1:3000
       - name: Container logs
         if: ${{ !cancelled() }}
-        run: docker logs docs
+        run: |
+          docker logs docs
+          docker logs docs-next || true
       - name: Upload the Playwright report
         if: failure()
         uses: actions/upload-artifact@v7

@@ -3,6 +3,7 @@
 **/.turbo
 **/dist
 **/build
+**/build-next
 **/coverage
 **/test-results
 **/playwright-report
