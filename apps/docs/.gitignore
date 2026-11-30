@@ -1,4 +1,6 @@
 build/
+# The deploy test's next build (scripts/next-build.ts).
+build-next/
 .react-router/
 test-results/
 playwright-report/

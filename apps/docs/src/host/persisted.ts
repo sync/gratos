@@ -12,6 +12,6 @@ const decode = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
 );
 
-/** The persisted documents, id to text. */
-export const persistedDocuments = (): Readonly<Record<string, string>> =>
-  decode(readFileSync(file, "utf8"));
+/** The persisted documents, id to text: the generated map, or the one at `path`. */
+export const persistedDocuments = (path?: string): Readonly<Record<string, string>> =>
+  decode(readFileSync(path ?? file, "utf8"));

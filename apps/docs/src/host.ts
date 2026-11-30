@@ -10,6 +10,8 @@
 // Vite on each request. Vite is imported only then, so a production start never loads it.
 //
 // The app listens on PORT (default 3000) and HOST (default 127.0.0.1; 0.0.0.0 in the container).
+// DOCS_BUILD_DIR and DOCS_PERSISTED_DOCUMENTS serve another build and its documents (the deploy
+// test's next build, scripts/next-build.ts); by default, apps/docs/build and the generated map.
 //
 // Traces go over OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set (src/tracing.ts), else nowhere.
 //
@@ -27,6 +29,7 @@
 // 3. the routes' drain (no mutation on this site), then the services and the tracer's last
 //    export.
 import { createServer as createHttpServer } from "node:http";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
 
 import { NodeHttpPlatform, NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -38,6 +41,7 @@ import type { ServerBuild } from "react-router";
 import { getSchema } from "./generated/schema.ts";
 import { defaultServices, routesLayer } from "./host/app.ts";
 import { asServerBuild } from "./host/documents.ts";
+import { persistedDocuments } from "./host/persisted.ts";
 import { tracingLayer } from "./tracing.ts";
 
 const appRoot = new URL("../", import.meta.url);
@@ -82,14 +86,19 @@ const listenConfig = Effect.gen(function* () {
 const production = Layer.unwrap(
   Effect.gen(function* () {
     const { port, host } = yield* listenConfig;
-    const buildUrl = new URL("build/server/index.js", appRoot).href;
+    const buildDir = pathToFileURL(
+      `${process.env["DOCS_BUILD_DIR"] ?? new URL("build", appRoot).pathname}/`,
+    );
+    const documentsFile = process.env["DOCS_PERSISTED_DOCUMENTS"];
+    const buildUrl = new URL("server/index.js", buildDir).href;
     let build: Promise<ServerBuild> | undefined;
     const servers: Array<Server> = [];
     let closing = false;
     const routes = routesLayer(getSchema(), {
       mode: "production",
       load: () => (build ??= import(buildUrl).then(asServerBuild)),
-      staticRoot: new URL("build/client", appRoot).pathname,
+      staticRoot: fileURLToPath(new URL("client", buildDir)),
+      documents: documentsFile === undefined ? undefined : persistedDocuments(documentsFile),
       probe,
       onServer: (server) => {
         servers.push(server);
