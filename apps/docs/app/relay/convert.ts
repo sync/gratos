@@ -19,8 +19,14 @@
 //
 // A deferred fragment that failed (a non-null field's error reached the fragment) comes as an
 // entry whose data is null. Relay rejects a payload that has errors and no data, which would end
-// the operation, so it becomes a payload for the fragment's label and path whose data nulls the
-// field each error names: Relay keeps those errors as field errors (failurePayload).
+// the operation, so it becomes a payload for the fragment's label and path whose data nulls only
+// the field each error names, inside the objects above it: Relay keeps those errors as field
+// errors (failurePayload). This converter keeps nothing across parts, so it cannot give those
+// objects their ids: Relay links each one it makes to a record of its own. And an entry whose
+// data nulls an object above the field that failed (a non-null field's error stops at the
+// nearest nullable one) is passed on as it is. Either way the object is unlinked from what a
+// sibling fragment stored in it (docs/plan.html D2 findings); graphql 17's converter has no such
+// limit, since it keeps the data so far.
 import type { GraphQLSingularResponse, PayloadError } from "relay-runtime";
 
 /** A JSON value, as `JSON.parse` returns it. */
@@ -128,29 +134,54 @@ export const rebased = (
 };
 
 /**
+ * `tree` with null at `path`, copying each object and list on the way (the data given to Relay
+ * already, or kept for later parts, never changes), and making each object the way lacks: a null
+ * on the way becomes an object too, since an error below it is what nulled it. A list index the
+ * tree lacks ends the way there: the list's field is null instead.
+ */
+const nulledAt = (tree: JsonValue | undefined, path: ReadonlyArray<string | number>): JsonValue => {
+  const [key, ...rest] = path;
+  if (key === undefined) {
+    return null;
+  }
+  if (typeof key === "number") {
+    const item = isJsonList(tree) ? tree[key] : undefined;
+    return isJsonList(tree) && item !== undefined ? tree.with(key, nulledAt(item, rest)) : null;
+  }
+  const object = isJsonObject(tree) ? tree : {};
+  return { ...object, [key]: nulledAt(object[key], rest) };
+};
+
+/**
  * The Relay payload of a deferred fragment that failed, at its `label` and `path`. Relay rejects a
  * payload that has errors and no data (it ends the operation, before it applies the rest of the
  * response), so the payload has data: what arrived of the fragment (`data`, when it is an object),
- * with the field each error names (its first key below `path`) set to null. Relay then keeps each
- * error, rebased onto `path`, as a field error on that field (an error under a null field belongs
- * to it), which a component reads with @catch or @throwOnFieldError.
+ * with the field each error names (its path below `path`) set to null, and each object above it
+ * kept, or made when it is missing or null. Relay then keeps each error, rebased onto `path`, as a
+ * field error on that field, which a component reads with @catch or @throwOnFieldError. Nulling
+ * an object above it instead would unlink the object from its parent in Relay's store, and with
+ * it what a sibling fragment stored there.
  */
 export const failurePayload = (
   at: { readonly label: string; readonly path: ReadonlyArray<string | number> },
   data: JsonValue | undefined,
   errors: ReadonlyArray<PayloadError>,
+  extensions?: JsonObject,
 ): GraphQLSingularResponse => {
-  const nulled: Record<string, JsonValue> = isJsonObject(data) ? { ...data } : {};
+  let nulled: JsonObject = isJsonObject(data) ? data : {};
   for (const error of errors) {
-    const key = error.path === undefined ? undefined : below(error.path, at.path)?.[0];
-    if (typeof key === "string") {
-      nulled[key] = null;
+    const relative = error.path === undefined ? undefined : below(error.path, at.path);
+    if (typeof relative?.[0] === "string") {
+      const next = nulledAt(nulled, relative);
+      if (isJsonObject(next)) {
+        nulled = next;
+      }
     }
   }
   return payloadOf(
     nulled,
     errors.map((error) => rebased(error, at.path)),
-    undefined,
+    extensions,
     { label: at.label, path: [...at.path] },
   );
 };

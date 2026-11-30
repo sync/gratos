@@ -21,10 +21,13 @@ import type { JsonValue } from "../app/relay/convert.ts";
 import { createConverter } from "../app/relay/convertV02.ts";
 import { ACCEPT, converterFor } from "../app/relay/fetchGraphQL.ts";
 import page_sectionDetail from "../src/generated/relay/page_sectionDetail.graphql.ts";
+import siblingsQuery from "../src/generated/relay-test/siblingsQuery.graphql.ts";
+import siblings_body from "../src/generated/relay-test/siblings_body.graphql.ts";
+import siblings_readingTime from "../src/generated/relay-test/siblings_readingTime.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
 import { NAMES, readFixtures, record, recordAll, startRecorders } from "./support/record.ts";
 import type { Recorders } from "./support/record.ts";
-import { feedPageQuery, fieldErrorsOf, runPageQuery } from "./support/relay.ts";
+import { feedQuery, fieldErrorsOf, runPageQuery } from "./support/relay.ts";
 
 const FORMAT = "incrementalSpec=v0.2";
 const recording = process.env["RECORD_PAYLOADS"] === "1";
@@ -441,7 +444,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
     );
     expect(index).toBeGreaterThan(0);
-    const fed = feedPageQuery();
+    const fed = feedQuery();
     const convert = createConverter();
     const feed = (part: JsonValue | undefined) => {
       for (const payload of convert(part ?? null).payloads) {
@@ -476,9 +479,37 @@ describe("a real Relay environment, on graphql 17's format", () => {
     });
   });
 
+  it("fed a recorded fragment that fails at a leaf of an object a sibling filled first: the sibling's field stays, and the failure is on the failing field", () => {
+    // siblingsQuery (test/relay/siblings.ts) defers two fragments at the root that both read the
+    // page: siblings_body arrives first, then siblings_readingTime fails at page.readingTime.
+    const fed = feedQuery(siblingsQuery, {});
+    const convert = createConverter();
+    for (const part of fixtures().failedSibling) {
+      for (const payload of convert(part).payloads) {
+        fed.next(payload);
+      }
+    }
+    fed.complete();
+    expect(fed.events.filter((event) => event !== "next")).toEqual(["complete"]);
+    const page = toGlobalId("Page", "relay");
+    const source = fed.environment.getStore().getSource();
+    // The failure kept the page linked: the sibling's field is still there.
+    expect(source.get("client:root")?.['page(slug:"relay")']).toEqual({ __ref: page });
+    expect(fed.read(siblings_body, "client:root")).toEqual({
+      page: { body: expect.stringContaining("Relay") },
+    });
+    // And the failure is on the field that failed, which the component reads under @catch.
+    expect(fieldErrorsOf(source, page)).toEqual({
+      readingTime: [expect.objectContaining({ message: "Unexpected error." })],
+    });
+    expect(fed.read(siblings_readingTime, "client:root")).toEqual({
+      page: { readingTime: { ok: false, errors: [{}] } },
+    });
+  });
+
   it("would end the operation on the failure given as errors with no data (why the converter gives it data)", () => {
     const parts = fixtures().failedDetail;
-    const fed = feedPageQuery();
+    const fed = feedQuery();
     const convert = createConverter();
     for (const payload of convert(parts[0] ?? null).payloads) {
       fed.next(payload);

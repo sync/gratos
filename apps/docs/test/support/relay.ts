@@ -1,6 +1,7 @@
 // Real Relay environments for the converter tests, configured as the app's are
 // (app/relay/environment.ts: deferDeduplicatedFields): one over the app's fetch function, run to
-// its end, and one whose network the test feeds by hand, one converted payload at a time.
+// its end, and one whose network the test feeds by hand, one converted payload at a time (pageQuery
+// by default, or any other operation, such as test/relay/siblings.ts's).
 import {
   createOperationDescriptor,
   createReaderSelector,
@@ -13,11 +14,13 @@ import {
   Store,
 } from "relay-runtime";
 import type {
+  ConcreteRequest,
   GraphQLResponse,
   OperationDescriptor,
   INetwork,
   PayloadError,
   ReaderFragment,
+  Variables,
 } from "relay-runtime";
 
 import type { RelayConfig } from "../../app/relay/environment.ts";
@@ -59,7 +62,7 @@ export const fieldErrorsOf = (
     : undefined;
 };
 
-/** A pageQuery operation on a real environment whose network the test feeds by hand. */
+/** An operation (pageQuery by default) on a real environment whose network the test feeds by hand. */
 export interface Fed {
   readonly environment: Environment;
   readonly operation: OperationDescriptor;
@@ -77,7 +80,10 @@ export interface Fed {
   ) => ReturnType<Environment["lookup"]>["data"];
 }
 
-export const feedPageQuery = (): Fed => {
+export const feedQuery = (
+  query: ConcreteRequest = pageQuery,
+  variables: Variables = { slug: "relay" },
+): Fed => {
   /** The network's sink, once Relay has called the network. */
   let sink:
     | { readonly next: (payload: GraphQLResponse) => void; readonly complete: () => void }
@@ -96,7 +102,7 @@ export const feedPageQuery = (): Fed => {
       }),
     ),
   );
-  const operation = createOperationDescriptor(getRequest(pageQuery), { slug: "relay" });
+  const operation = createOperationDescriptor(getRequest(query), variables);
   const events: Array<string> = [];
   environment.execute({ operation }).subscribe({
     next: () => {

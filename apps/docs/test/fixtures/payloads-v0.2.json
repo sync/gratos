@@ -603,5 +603,68 @@
         }
       ]
     }
+  ],
+  "failedSibling": [
+    {
+      "data": {},
+      "pending": [
+        {
+          "id": "0",
+          "path": [],
+          "label": "siblingsQuery$defer$siblings_readingTime"
+        },
+        {
+          "id": "1",
+          "path": [],
+          "label": "siblingsQuery$defer$siblings_body"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "id": "1",
+          "data": {
+            "page": {
+              "id": "UGFnZTpyZWxheQ"
+            }
+          }
+        },
+        {
+          "id": "1",
+          "data": {
+            "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server."
+          },
+          "subPath": ["page"]
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "completed": [
+        {
+          "id": "0",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "locations": [
+                {
+                  "line": 15,
+                  "column": 5
+                }
+              ],
+              "path": ["page", "readingTime"]
+            }
+          ]
+        }
+      ]
+    }
   ]
 }

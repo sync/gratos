@@ -1,0 +1,9 @@
+{
+  "src": "./test/relay",
+  "schema": "./src/generated/relay-schema.graphql",
+  "artifactDirectory": "./src/generated/relay-test",
+  "language": "typescript",
+  "eagerEsModules": true,
+  "excludes": ["**/node_modules/**", "**/generated/**"],
+  "useImportTypeSyntax": true
+}

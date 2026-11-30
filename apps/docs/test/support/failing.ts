@@ -3,6 +3,8 @@
 // only, each a field error (the docs schema's fields are nullable on the wire: @semanticNonNull).
 // failedFragmentSchema(): Page.readingTime made truly non-null, and failing, so its deferred
 // fragment fails as a whole (graphql 17's completed[].errors; the 2022 format's data: null).
+// lateFailureSchema(): the same, failing only after a while, so that a sibling fragment's data
+// comes first.
 // Every other field resolves as usual, through the same server and plugins.
 import { GraphQLNonNull, isNullableType, isObjectType } from "graphql";
 import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
@@ -61,6 +63,31 @@ export const failedFragmentSchema = (): GraphQLSchema => {
   replace(schema, "Page", "readingTime", () => () => {
     throw new Error(FAILURE);
   });
+  nonNull(schema, "Page", "readingTime");
+  return schema;
+};
+
+/** How long lateFailureSchema()'s Page.readingTime takes to fail. */
+const LATE_MS = 200;
+
+/**
+ * A new docs schema whose Page.readingTime is non-null (String!) and fails after LATE_MS: a
+ * sibling deferred fragment that reads the same page without it (siblingsQuery,
+ * test/relay/siblings.ts) arrives first, then the fragment that reads it fails.
+ */
+export const lateFailureSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  replace(
+    schema,
+    "Page",
+    "readingTime",
+    () => () =>
+      new Promise((_resolve, reject) => {
+        setTimeout(() => {
+          reject(new Error(FAILURE));
+        }, LATE_MS);
+      }),
+  );
   nonNull(schema, "Page", "readingTime");
   return schema;
 };
