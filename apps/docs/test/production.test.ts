@@ -58,8 +58,8 @@ const productionModules = async (): Promise<Array<string>> => {
           () => undefined,
         );
         const html = await response?.text().catch(() => undefined);
-        // The Relay guide, with its deferred resolver panel rendered.
-        return response?.status === 200 && html?.includes('data-testid="resolver"') === true
+        // The Relay guide, with its deferred related-pages panel rendered.
+        return response?.status === 200 && html?.includes('data-testid="related"') === true
           ? true
           : undefined;
       },

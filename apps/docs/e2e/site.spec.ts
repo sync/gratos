@@ -416,7 +416,7 @@ test("new subscription inputs start from no ticks, not the previous subscription
 
 // The docs' own pages (docs/plan.html D3).
 
-test("a docs page hydrates with its deferred panels in place, and fetches nothing", async ({
+test("a docs page hydrates with its deferred panel in place, and fetches nothing", async ({
   page,
 }) => {
   const requests = graphqlRequests(page);
@@ -441,7 +441,6 @@ test("a docs page hydrates with its deferred panels in place, and fetches nothin
   await hydrated(page);
   await expect(page.getByTestId("title")).toHaveText("Relay");
   await expect(page.getByTestId("related").getByRole("listitem")).toHaveCount(3);
-  await expect(page.getByTestId("resolver")).toContainText("export function page(slug: string)");
   await page.waitForTimeout(500);
   expect(requests.map((request) => request.url())).toEqual([]);
   expect(
@@ -457,7 +456,7 @@ test("a docs page hydrates with its deferred panels in place, and fetches nothin
   expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
 });
 
-test("a client navigation to a docs page renders the page first, then its deferred panels", async ({
+test("a client navigation to a docs page renders the page first, then its deferred panel", async ({
   page,
 }) => {
   await page.goto("/");
@@ -465,20 +464,17 @@ test("a client navigation to a docs page renders the page first, then its deferr
   const gate = await gateGraphql(page);
   try {
     await page.getByRole("link", { name: "Get started" }).click();
-    // The initial payload: the page, its headings and the sidebar; both panels still pending.
-    expect(await gate.next()).toMatchObject({ pending: [{}, {}] });
+    // The initial payload: the page, its headings and the sidebar; the panel still pending.
+    expect(await gate.next()).toMatchObject({ pending: [{}] });
     await expect(page.getByTestId("title")).toHaveText("Getting started");
     await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
     await expect(page.getByTestId("related-pending")).toBeVisible();
-    await expect(page.getByTestId("resolver-pending")).toBeVisible();
-    // The rest: each panel replaces its fallback as its part arrives.
+    // The rest: the panel replaces its fallback as its part arrives.
     while ((await gate.next()) !== undefined) {
       // Let each part through; the page is checked once the response is over.
     }
     await expect(page.getByTestId("related")).toBeVisible();
-    await expect(page.getByTestId("resolver")).toBeVisible();
     await expect(page.getByTestId("related-pending")).toHaveCount(0);
-    await expect(page.getByTestId("resolver-pending")).toHaveCount(0);
     expect(gate.requests()).toBe(1);
   } finally {
     await gate.close();
@@ -504,19 +500,17 @@ test("a pending navigation keeps the current page, with a progress bar, until th
     await expect(page.getByTestId("title")).toHaveText("Getting started");
     await expect(page.getByRole("progressbar")).toBeVisible();
     await expect(page).toHaveURL(/\/docs\/getting-started$/);
-    // The initial payload: the new page renders, its panels still pending, and the bar is gone.
-    expect(await gate.next()).toMatchObject({ pending: [{}, {}] });
+    // The initial payload: the new page renders, its panel still pending, and the bar is gone.
+    expect(await gate.next()).toMatchObject({ pending: [{}] });
     await expect(page).toHaveURL(/\/docs\/relay$/);
     await expect(page.getByTestId("title")).toHaveText("Relay");
     await expect(page.getByRole("progressbar")).toHaveCount(0);
     await expect(page.getByTestId("related-pending")).toBeVisible();
-    await expect(page.getByTestId("resolver-pending")).toBeVisible();
-    // The rest: the deferred panels arrive after the page.
+    // The rest: the deferred panel arrives after the page.
     while ((await gate.next()) !== undefined) {
       // Let each part through; the page is checked once the response is over.
     }
     await expect(page.getByTestId("related")).toBeVisible();
-    await expect(page.getByTestId("resolver")).toBeVisible();
     expect(gate.requests()).toBe(1);
     // No full-page fallback ever showed.
     expect(await pagePendingSeen(page)).toBe(0);
@@ -565,7 +559,7 @@ test("going back and forward to pages in the store makes no /graphql request", a
     .locator('a[href="/docs/relay"]')
     .click();
   await expect(page.getByTestId("title")).toHaveText("Relay");
-  await expect(page.getByTestId("resolver")).toBeVisible();
+  await expect(page.getByTestId("related")).toBeVisible();
   expect(requests).toHaveLength(1);
   // The whole response is in the store before leaving the page.
   await (await requests[0]?.response())?.finished();
@@ -574,12 +568,10 @@ test("going back and forward to pages in the store makes no /graphql request", a
   await expect(page).toHaveURL(/\/docs\/getting-started$/);
   await expect(page.getByTestId("title")).toHaveText("Getting started");
   await expect(page.getByTestId("related")).toBeVisible();
-  await expect(page.getByTestId("resolver")).toBeVisible();
   await page.goForward();
   await expect(page).toHaveURL(/\/docs\/relay$/);
   await expect(page.getByTestId("title")).toHaveText("Relay");
   await expect(page.getByTestId("related")).toBeVisible();
-  await expect(page.getByTestId("resolver")).toBeVisible();
   // Give a late request the time to show up.
   await page.waitForTimeout(500);
   expect(requests).toHaveLength(1);

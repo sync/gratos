@@ -83,7 +83,6 @@ describe("every page in the sidebar", () => {
     expect(html).not.toContain("-pending");
     if (path.startsWith("/docs/")) {
       expect(html).toContain('data-testid="related"');
-      expect(html).toContain('data-testid="resolver"');
     }
   });
 

@@ -20,8 +20,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
-import { parse, print } from "graphql";
-import type { DefinitionNode } from "graphql";
 import { Marked } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
@@ -44,15 +42,6 @@ const target = new URL("src/generated/content.json", appRoot);
 
 /** The packages whose CHANGELOG.md the changelog reads, in the order an entry lists them. */
 const PACKAGES = ["gratos", "gratos-server"] as const;
-
-/** The file of the resolver behind every page (Query.page), and the schema types it defines. */
-const RESOLVER = {
-  id: "resolver:Query.page",
-  file: "apps/docs/src/schema/Page.ts",
-  sdlFile: "apps/docs/src/generated/schema.graphql",
-  types: ["Page"],
-  queryFields: ["page", "pages"],
-} as const;
 
 const SAMPLES_DIR = "apps/docs/content/samples/";
 
@@ -336,34 +325,6 @@ const pages: Array<PageRow> = order.map(({ slug, section }, index) => {
   };
 });
 
-// The resolver behind every page: its file, and the part of the generated schema it defines.
-const schemaText = read(new URL(RESOLVER.sdlFile, repoRoot));
-const resolverSdl = parse(schemaText)
-  .definitions.flatMap((definition): Array<DefinitionNode> => {
-    if (definition.kind !== "ObjectTypeDefinition") {
-      return [];
-    }
-    if (definition.name.value === "Query") {
-      const fields = (definition.fields ?? []).filter((field) =>
-        RESOLVER.queryFields.some((name) => name === field.name.value),
-      );
-      return [{ ...definition, description: undefined, fields }];
-    }
-    return RESOLVER.types.some((name) => name === definition.name.value) ? [definition] : [];
-  })
-  .map((definition) => print(definition))
-  .join("\n\n");
-const resolverSource = read(new URL(RESOLVER.file, repoRoot));
-samples.set(RESOLVER.id, {
-  id: RESOLVER.id,
-  file: RESOLVER.file,
-  typescript: resolverSource,
-  typescriptHtml: highlight(resolverSource, "ts"),
-  sdlFile: RESOLVER.sdlFile,
-  sdl: resolverSdl,
-  sdlHtml: highlight(resolverSdl, "graphql"),
-});
-
 /** -1, 0 or 1 as version `a` is older than, the same as, or newer than `b` (x.y.z). */
 const versionParts = (version: string): Array<number> => version.split(/[.-]/).map(Number);
 
@@ -418,7 +379,6 @@ const index = Schema.decodeUnknownSync(ContentIndex)({
   sections,
   samples: [...samples.values()],
   changelog,
-  resolver: RESOLVER.id,
 });
 const expected = `${JSON.stringify(index, null, 2)}\n`;
 const current = existsSync(target) ? read(target) : undefined;

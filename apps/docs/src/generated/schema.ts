@@ -419,19 +419,6 @@ export function getSchema(): GraphQLSchema {
                         return source.related(args.first, args.after);
                     }
                 },
-                resolver: {
-                    description: "The resolver that serves this page (Query.page, in this file), and its schema.",
-                    name: "resolver",
-                    type: CodeSampleType,
-                    extensions: {
-                        gratos: {
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve(source) {
-                        return source.resolver();
-                    }
-                },
                 samples: {
                     description: "The code samples it shows, in order.",
                     name: "samples",

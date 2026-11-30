@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<ccf1678e2194fa26caeb102905fd0cf0>>
- * @relayHash 6c28e2af78423c13d12847da7e2795fd
+ * @generated SignedSource<<5d2f219436e70b5137eb7a258addd2a7>>
+ * @relayHash a11fcbc1b39970324cdbfb78869a3ca2
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 3a8e96f25e960895f94a52d4aa17b0164b6ea63a9d52f69081a422b9cff59202
+// @relayRequestID 40a3be369ed2fa480ef5344efc0a0f211a4e36c0f6fa5e3904cda389b5a3c071
 
 import type { ConcreteRequest } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
@@ -37,7 +37,7 @@ export type pageQuery$data = {
       readonly title: string | null | undefined;
     } | null | undefined;
     readonly title: string | null | undefined;
-    readonly " $fragmentSpreads": FragmentRefs<"page_related" | "page_resolver">;
+    readonly " $fragmentSpreads": FragmentRefs<"page_related">;
   } | null | undefined;
   readonly " $fragmentSpreads": FragmentRefs<"sidebar_navigation">;
 };
@@ -191,16 +191,6 @@ return {
                 "name": "page_related"
               }
             ]
-          },
-          {
-            "kind": "Defer",
-            "selections": [
-              {
-                "args": null,
-                "kind": "FragmentSpread",
-                "name": "page_resolver"
-              }
-            ]
           }
         ],
         "storageKey": null
@@ -320,53 +310,6 @@ return {
                 "storageKey": "related(first:3)"
               }
             ]
-          },
-          {
-            "if": null,
-            "kind": "Defer",
-            "label": "pageQuery$defer$page_resolver",
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "CodeSample",
-                "kind": "LinkedField",
-                "name": "resolver",
-                "plural": false,
-                "selections": [
-                  (v2/*:: as any*/),
-                  {
-                    "alias": null,
-                    "args": null,
-                    "kind": "ScalarField",
-                    "name": "file",
-                    "storageKey": null
-                  },
-                  {
-                    "alias": null,
-                    "args": null,
-                    "kind": "ScalarField",
-                    "name": "typescriptHtml",
-                    "storageKey": null
-                  },
-                  {
-                    "alias": null,
-                    "args": null,
-                    "kind": "ScalarField",
-                    "name": "sdlFile",
-                    "storageKey": null
-                  },
-                  {
-                    "alias": null,
-                    "args": null,
-                    "kind": "ScalarField",
-                    "name": "sdlHtml",
-                    "storageKey": null
-                  }
-                ],
-                "storageKey": null
-              }
-            ]
           }
         ],
         "storageKey": null
@@ -429,7 +372,7 @@ return {
     ]
   },
   "params": {
-    "id": "3a8e96f25e960895f94a52d4aa17b0164b6ea63a9d52f69081a422b9cff59202",
+    "id": "40a3be369ed2fa480ef5344efc0a0f211a4e36c0f6fa5e3904cda389b5a3c071",
     "metadata": {},
     "name": "pageQuery",
     "operationKind": "query",
@@ -438,6 +381,6 @@ return {
 };
 })();
 
-(node as any).hash = "95c01d86f69e726963482160f9e3af24";
+(node as any).hash = "c140b812271db41b30da3fcc47853ccc";
 
 export default node;
