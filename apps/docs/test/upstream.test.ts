@@ -85,6 +85,7 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
     why: "the default header of the generated files",
   },
   { pattern: /\bGRATS_DEV\b/g, why: "the example app's environment variable" },
+  { pattern: /`printGratsSDL`/g, why: "the compiler's SDL printer, vendored under its own name" },
   {
     pattern: /Gratos keeps the design principles of Grats, which its author set out for it\./g,
     why: "quoted history: whose principles these are",
