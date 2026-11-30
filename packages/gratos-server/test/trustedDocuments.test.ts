@@ -81,11 +81,13 @@ describe("trustedDocuments(): a known documentId", () => {
     expect(sse.payloads).toEqual([{ data: { ticks: 1 } }, { data: { ticks: 2 } }]);
   });
 
-  it("takes a Map, and an id that names an Object.prototype member is only an id", async () => {
+  it("treats an id that names an Object.prototype member as only an id", async () => {
     const { schema } = schemaOf();
+    // JSON.parse makes "__proto__" an own key, as reading relay-compiler's map does.
+    const documents: Record<string, string> = JSON.parse('{"__proto__": "{ hello }"}');
     const server = createServer({
       schema,
-      plugins: [trustedDocuments({ documents: new Map([["__proto__", "{ hello }"]]) })],
+      plugins: [trustedDocuments({ documents })],
     });
     expect((await send(server, post({ documentId: "__proto__" }))).body).toEqual({
       data: { hello: "hello" },

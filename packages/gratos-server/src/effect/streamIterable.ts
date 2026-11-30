@@ -11,7 +11,8 @@
 // Everything else is upstream's, re-entrancy included: a pull forks its fiber before it records
 // it, so tracked() (schema.ts) still gates a close made during a pull's synchronous start (the
 // "upstream facts" test in test/effect/spanOrder.test.ts checks the behaviour this copy keeps).
-import { Cause, Effect, Exit, Fiber, Pull, Scope, Stream } from "effect";
+import { Cause, Channel, Effect, Exit, Fiber, Pull, Scope } from "effect";
+import type { Stream } from "effect";
 import type { Context } from "effect";
 
 export const toAsyncIterable = <A, E, R>(
@@ -76,7 +77,7 @@ export const toAsyncIterable = <A, E, R>(
         const fiber = runFork(
           pull ??
             Effect.flatMap(
-              Scope.provide(Stream.toPull(stream), scope),
+              Channel.toPullScoped(stream.channel, scope),
               (nextPull: Pull.Pull<ReadonlyArray<A>, E, void, R>) => {
                 pull = nextPull;
                 return nextPull;

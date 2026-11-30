@@ -254,7 +254,7 @@ documents only has no use for `apq()`); `incremental()` before `jit()` (graphql-
 
 `trustedDocuments({ documents })` makes the server run only the documents the app's compiler
 produced. `documents` is a map of id to document text, the shape relay-compiler's persist step
-writes (`persistConfig.file`), as an object or a `Map`:
+writes (`persistConfig.file`):
 
 - In `onReady` it validates every entry against the schema the server is about to serve, with the
   server's rules, so a stale map refuses the schema: `createServer()` throws (or the async startup
