@@ -257,8 +257,11 @@ function StageBar({ state }: { readonly state: SearchState }) {
           </li>
         ))}
       </ol>
-      {/* "0 results" only once the search is done: until then, it is still searching. */}
-      {state.results === null || (count === 0 && state.status !== "done") ? null : (
+      {/* "0 results" only once the search is done: until then, it is still searching. A failed
+          search counts nothing: its earlier stages' hits are partial. */}
+      {state.results === null ||
+      state.status === "failed" ||
+      (count === 0 && state.status !== "done") ? null : (
         <span className="search-progress-count">{shownCount(count)}</span>
       )}
     </div>

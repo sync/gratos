@@ -565,6 +565,8 @@ test("a search that fails after a stage with hits shows only the failure", async
   await expect(listbox(page).getByRole("option")).toHaveCount(0);
   await expect(palette(page).locator(".search-footer")).toHaveCount(0);
   await expect(palette(page).getByText(/See all/)).toHaveCount(0);
+  // Nor does the stage bar count the earlier stage's hits.
+  await expect(palette(page).locator(".search-progress-count")).toHaveCount(0);
 });
 
 test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
