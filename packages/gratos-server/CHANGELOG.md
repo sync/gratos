@@ -1,5 +1,39 @@
 # gratos-server
 
+## 0.2.0
+
+### Minor Changes
+
+- [#26](https://github.com/sync/gratos/pull/26) [`f8df936`](https://github.com/sync/gratos/commit/f8df936b8868cf9913edf32b5c42c162d4188683) Thanks [@sync](https://github.com/sync)! - Incremental delivery speaks graphql 17's own format beside the 2022 one. A client that sends
+  `Accept: multipart/mixed; incrementalSpec=v0.2` gets `pending`, `incremental` (with `id`) and
+  `completed`, from `experimentalExecuteIncrementally`, which runs a field selected both deferred and
+  not once. `deferSpec=20220824`, a bare `multipart/mixed`, a wildcard or no Accept header still get
+  the 2022 format, and only a range that names `incrementalSpec=v0.2` selects the new one; quality
+  values decide when both are listed, and the Content-Type names the format sent.
+
+  - `ExecuteInput.incrementalFormat` is the negotiated format (`undefined` when the client accepts
+    no multipart type). `incremental()` and the default executor run the matching graphql function.
+    An executor of your own that returns incremental results in the other format gets a 500, its
+    result closed unsent. `IncrementalResults` now covers both formats: annotate an object literal
+    you build as one of them (`LegacyExperimentalIncrementalExecutionResults`, say) if TypeScript
+    cannot tell which.
+  - `payloadErrors()` and `mapPayloadErrors()` read `completed[].errors` too (a failed deferred
+    fragment or stream), so `maskErrors()`, `reportErrors()` and the Effect layer's error count cover
+    them.
+  - An `onResult` replacement of graphql 17's initial payload keeps the `pending` it leaves out, so
+    a hook that rebuilds the initial payload from its data, errors and extensions no longer drops the
+    work it announces. Every other member is the hook's to keep or leave out.
+  - New exports: `INCREMENTAL_SPEC` (`"v0.2"`) and the `IncrementalFormat` type.
+
+- [#24](https://github.com/sync/gratos/pull/24) [`5edd2e6`](https://github.com/sync/gratos/commit/5edd2e6fa38bd1d6a2beb12849e9f84085130364) Thanks [@sync](https://github.com/sync)! - Trusted documents and an SSE heartbeat.
+
+  - The core reads a top-level `documentId` (the GraphQL over HTTP persisted documents proposal). A `documentId` that is not a string, or one sent with a `query`, is a 400.
+  - A new plugin hook, `onReady({ schema, validationRules })`, checks every schema before the server serves it, and throws to refuse it: once at startup, after every `onServer` hook (a refusal throws from `createServer`, or fails an async startup), and on every later `control.replaceSchema`, which then keeps the current schema and rethrows.
+  - `trustedDocuments({ documents })` runs only the documents of a map of id to text, the shape relay-compiler's persisted queries write. It validates every entry in `onReady`, serves a known `documentId` over JSON, `multipart/mixed` and SSE, and refuses an unknown id (`PERSISTED_DOCUMENT_NOT_FOUND`) or a query sent as text (`PERSISTED_DOCUMENT_REQUIRED`) before anything executes.
+  - GraphQL-over-SSE streams send a `:` comment line after 30 seconds without an event, while the client reads, so proxies that close idle responses keep them open. `createServer({ sseHeartbeatMs })` sets the interval, and `false` turns it off.
+  - A failed async startup is logged once, not again for every request.
+  - `gratos-server/effect`: a subscription's Stream now sees why it stopped. When the client leaves, the Stream (its `Stream.onExit`, the finalizers of its scope) is interrupted with `HttpServerError.ClientAbort`, as a field resolver is, instead of a bare interrupt.
+
 ## 0.1.0
 
 ### Minor Changes
