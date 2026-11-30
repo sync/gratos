@@ -23,3 +23,12 @@ export const editHref = (slug: string): string =>
  */
 export const firstSentence = (text: string): string =>
   /^.*?[.!?](?=\s|$)/s.exec(text.trim())?.[0] ?? text.trim();
+
+/**
+ * A pager card's description: the target page's first sentence, or nothing when that sentence
+ * only introduces a list ("… directly before a:"), which reads as cut off on a card.
+ */
+export const cardDescription = (text: string | null | undefined): string | undefined => {
+  const sentence = firstSentence(text ?? "");
+  return sentence === "" || sentence.endsWith(":") ? undefined : sentence;
+};

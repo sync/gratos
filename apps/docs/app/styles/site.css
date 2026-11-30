@@ -1252,6 +1252,14 @@ pre.shiki code {
   line-clamp: 2;
 }
 
+/* On a phone a first sentence needs a third line more often than not. */
+@media (max-width: 36rem) {
+  .pager-description {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
+
 .pager-card:hover .pager-title {
   color: var(--cobalt);
 }

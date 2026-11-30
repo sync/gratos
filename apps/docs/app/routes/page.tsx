@@ -21,7 +21,7 @@ import { Toc, TocDetails } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
-import { editHref, firstSentence, markdownHref } from "../site.ts";
+import { cardDescription, editHref, markdownHref } from "../site.ts";
 
 const query = graphql`
   query pageQuery($slug: String!) {
@@ -211,16 +211,14 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           >
             <span className="pager-label">Previous</span>
             <span className="pager-title">{page.previous.title}</span>
-            <span className="pager-description">
-              {firstSentence(page.previous.description ?? "")}
-            </span>
+            <PagerDescription text={page.previous.description} />
           </Link>
         )}
         {page.next === null || page.next === undefined ? null : (
           <Link className="pager-card pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
             <span className="pager-label">Next</span>
             <span className="pager-title">{page.next.title}</span>
-            <span className="pager-description">{firstSentence(page.next.description ?? "")}</span>
+            <PagerDescription text={page.next.description} />
           </Link>
         )}
       </nav>
@@ -243,6 +241,14 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
         </Suspense>
       </section>
     </DocsLayout>
+  );
+}
+
+/** A pager card's description, when the target page has one that reads whole on a card. */
+function PagerDescription({ text }: { readonly text: string | null | undefined }) {
+  const description = cardDescription(text);
+  return description === undefined ? null : (
+    <span className="pager-description">{description}</span>
   );
 }
 

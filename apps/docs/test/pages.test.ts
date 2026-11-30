@@ -85,6 +85,14 @@ describe("every page in the sidebar", () => {
     );
   });
 
+  it("shows no description for a next page whose first sentence only introduces a list", async () => {
+    // Types opens with "To define a GraphQL type, put a @gqlType docblock directly before a:".
+    const { html } = await documentOf("/docs/docblock-tags");
+    const next = /<a[^>]*class="pager-card pager-next"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1] ?? "";
+    expect(next).toContain("Types");
+    expect(next).not.toContain("pager-description");
+  });
+
   it("labels a group's first page \"Overview\" when it has the group's title", async () => {
     const { html } = await documentOf("/docs/docblock-tags");
     const sidebar = /<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
