@@ -609,7 +609,7 @@ kbd {
 }
 
 .search-shortcut kbd,
-.search-footer kbd,
+.search-keys kbd,
 .search-close-esc {
   display: inline-grid;
   place-items: center;
@@ -631,8 +631,15 @@ kbd {
   display: none;
 }
 
-/* The palette: a modal dialog near the top, full-screen on a phone. */
+/* The palette: a modal dialog near the top, full-screen on a phone. Its surface is the paper in
+   light and the panel in dark, with a deeper shadow and backdrop there, so it floats over the
+   page; the active row's fill lifts with it. */
 .search-dialog {
+  --search-surface: var(--paper);
+  --search-active: var(--cobalt-soft);
+  --search-shadow: 0 2px 4px rgb(20 26 46 / 8%), 0 18px 48px rgb(20 26 46 / 16%);
+  --search-backdrop: rgb(13 17 32 / 50%);
+
   width: min(40rem, calc(100vw - 2rem));
   max-width: none;
   max-height: min(36rem, calc(100dvh - 8rem));
@@ -641,9 +648,25 @@ kbd {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   overflow: hidden;
-  background: var(--paper);
+  background: var(--search-surface);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  box-shadow: var(--search-shadow);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .search-dialog {
+    --search-surface: var(--panel);
+    --search-active: #232d62;
+    --search-shadow: 0 2px 6px rgb(0 0 0 / 45%), 0 28px 80px rgb(0 0 0 / 60%);
+    --search-backdrop: rgb(3 5 12 / 72%);
+  }
+}
+
+:root[data-theme="dark"] .search-dialog {
+  --search-surface: var(--panel);
+  --search-active: #232d62;
+  --search-shadow: 0 2px 6px rgb(0 0 0 / 45%), 0 28px 80px rgb(0 0 0 / 60%);
+  --search-backdrop: rgb(3 5 12 / 72%);
 }
 
 .search-dialog[open] {
@@ -652,7 +675,7 @@ kbd {
 }
 
 .search-dialog::backdrop {
-  background: rgb(13 17 32 / 50%);
+  background: var(--search-backdrop);
   backdrop-filter: blur(2px);
 }
 
@@ -678,14 +701,14 @@ kbd {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-block: 7rem 3rem;
+  scroll-padding-block: 7rem 4rem;
 }
 
 .search-head {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--paper);
+  background: var(--search-surface);
 }
 
 .search-field {
@@ -695,6 +718,17 @@ kbd {
   padding: 0 0.75rem 0 1.125rem;
   border-bottom: 1px solid var(--rule);
   color: var(--faint);
+  transition:
+    border-color 120ms,
+    box-shadow 120ms,
+    color 120ms;
+}
+
+/* The field's focus: its rule turns into a 2 px cobalt line, and the icon turns cobalt. */
+.search-field:focus-within {
+  border-bottom-color: var(--cobalt);
+  box-shadow: inset 0 -1px 0 var(--cobalt);
+  color: var(--cobalt);
 }
 
 .search-field input {
@@ -714,13 +748,15 @@ kbd {
   color: var(--faint);
 }
 
-/* The field is the dialog's focus: its focus is the caret, not a ring around the whole bar. */
+/* The field is the dialog's focus: its focus is the caret and the cobalt rule, not a ring. */
 .search-field input:focus-visible {
   outline: none;
 }
 
+.search-reset,
 .search-close {
   display: grid;
+  flex: none;
   place-items: center;
   min-width: 2.5rem;
   height: 2.5rem;
@@ -735,6 +771,11 @@ kbd {
   cursor: pointer;
 }
 
+.search-reset {
+  margin-right: -0.5rem;
+}
+
+.search-reset:hover,
 .search-close:hover {
   color: var(--ink);
 }
@@ -743,7 +784,8 @@ kbd {
   display: none;
 }
 
-/* The stages: three steps, each marked done as its event arrives. */
+/* The stages, as progress: three steps joined by 1 px connectors. A step that arrived is a filled
+   dot, the one awaited a hollow dot that pulses; once all three are in, the labels fade. */
 .search-progress {
   display: flex;
   align-items: center;
@@ -758,7 +800,7 @@ kbd {
 
 .search-stages {
   display: flex;
-  gap: 1rem;
+  gap: 1.75rem;
   margin: 0;
   padding: 0;
   color: var(--faint);
@@ -769,17 +811,31 @@ kbd {
 }
 
 .search-stages li {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  transition: color 300ms;
 }
 
 .search-stages li::before {
   content: "";
+  flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border: 1.5px solid currentcolor;
   border-radius: 999px;
+}
+
+/* The connector, from the previous step's label to this step's dot. */
+.search-stages li + li::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 0.25rem);
+  width: 1.25rem;
+  height: 1px;
+  background: var(--rule);
 }
 
 .search-stages li[data-state="done"] {
@@ -791,14 +847,23 @@ kbd {
   background: var(--cobalt);
 }
 
+.search-stages li[data-state="done"] + li[data-state="done"]::after {
+  background: var(--cobalt);
+}
+
 .search-stages li[data-state="current"]::before {
   border-color: var(--cobalt);
+  background: transparent;
   animation: search-pulse 900ms ease-in-out infinite alternate;
+}
+
+.search-stages[data-complete="true"] li {
+  color: var(--faint);
 }
 
 @keyframes search-pulse {
   to {
-    background: var(--cobalt-soft);
+    box-shadow: 0 0 0 3px var(--cobalt-soft);
   }
 }
 
@@ -824,7 +889,7 @@ kbd {
   margin: 0;
   color: var(--faint);
   font-family: var(--font-body);
-  font-size: var(--step--1);
+  font-size: var(--step--2);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -844,7 +909,7 @@ kbd {
 }
 
 .search-clear:hover {
-  background: var(--panel);
+  background: var(--panel-strong);
 }
 
 .search-hint,
@@ -855,6 +920,10 @@ kbd {
   color: var(--muted);
   font-size: var(--step-0);
   text-align: center;
+}
+
+.search-failed {
+  color: var(--crimson);
 }
 
 /* Shown only when the first stage takes long enough to notice. */
@@ -876,18 +945,54 @@ kbd {
   list-style: none;
 }
 
+/* A row: a glyph in a fixed left gutter (a page, "#" for a section, a clock for a recent
+   search), then its text. */
 .search-option {
+  position: relative;
   display: grid;
-  gap: 0.125rem;
-  padding: 0.625rem 0.75rem;
+  grid-template-columns: 1rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.625rem;
+  padding: 0.5rem 0.75rem;
   border-radius: var(--radius-small);
   cursor: pointer;
   scroll-margin: 0.5rem;
 }
 
 .search-option[aria-selected="true"] {
-  background: var(--cobalt-soft);
-  box-shadow: inset 3px 0 0 var(--cobalt);
+  background: var(--search-active);
+}
+
+/* The active row's bar: inset from the top and the bottom, rounded, so the row's radius never
+   bends it. */
+.search-option[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  top: 0.375rem;
+  bottom: 0.375rem;
+  left: 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--cobalt);
+}
+
+.search-hit-glyph {
+  margin-top: 0.125rem;
+  color: var(--faint);
+}
+
+.search-option-recent {
+  align-items: center;
+}
+
+.search-option-recent .search-hit-glyph {
+  margin-top: 0;
+}
+
+.search-hit-text {
+  display: grid;
+  gap: 0.0625rem;
+  min-width: 0;
 }
 
 .search-hit-path {
@@ -896,9 +1001,15 @@ kbd {
   font-weight: 500;
 }
 
+.search-option[aria-selected="true"] .search-hit-path,
+.search-option[aria-selected="true"] .search-hit-glyph {
+  color: var(--muted);
+}
+
 .search-hit-title {
   color: var(--ink);
   font-weight: 600;
+  line-height: 1.35;
 }
 
 .search-hit-snippet {
@@ -907,63 +1018,98 @@ kbd {
   line-height: 1.5;
 }
 
+/* In the palette, a snippet is one line (two on a phone); /search keeps two. */
+.search-option .search-hit-snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+/* A match: cobalt and bold, with no padding, so nothing opens a gap inside a word. */
 .search-option mark,
 .search-hit-snippet mark,
 .search-result mark {
-  padding: 0 1px;
-  border-radius: 2px;
+  padding: 0;
+  border-radius: 0;
   background: none;
   color: var(--cobalt);
   font-weight: 600;
 }
 
-.search-option[aria-selected="true"] mark {
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.15em;
-}
-
-.search-recent,
-.search-all {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
+.search-recent {
   color: var(--ink);
   font-weight: 500;
 }
 
-.search-recent svg {
-  color: var(--faint);
-}
-
-.search-all {
-  color: var(--cobalt);
-}
-
-.search-all-query {
-  color: var(--muted);
-  font-weight: 400;
-}
-
+/* The footer: the key hints, and "See all N results →" on the right, in view whatever the list's
+   scroll. Above it, the list fades into the surface. */
 .search-footer {
   position: sticky;
   bottom: 0;
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 1.25rem;
-  padding: 0.625rem 1.125rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem 0 1.125rem;
   border-top: 1px solid var(--rule);
-  background: var(--panel);
+  background: var(--search-surface);
   color: var(--faint);
   font-size: var(--step--2);
 }
 
-.search-footer span {
+.search-footer::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 1px);
+  left: 0;
+  height: 1.5rem;
+  background: linear-gradient(to top, var(--search-surface), transparent);
+  pointer-events: none;
+}
+
+.search-keys {
+  display: flex;
+  gap: 1.25rem;
+}
+
+/* Every key the same box and glyph size. */
+.search-keys kbd {
+  width: 1.375rem;
+  padding: 0;
+  font-family: var(--font-body);
+  font-size: var(--step--1);
+}
+
+.search-keys > span {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
 }
 
-/* The search page (/search). */
+.search-option-all {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  margin-left: auto;
+  padding: 0 0.75rem;
+  color: var(--cobalt);
+  font-size: var(--step--1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The search page (/search): the heading and the form read as one unit, and the results are a
+   ruled list, each one link, with a cobalt rule on hover and focus. */
+.search-page .page-header {
+  margin-bottom: 1rem;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .search-form {
   display: flex;
   gap: 0.5rem;
@@ -988,52 +1134,60 @@ kbd {
 }
 
 .search-form .button {
-  background: var(--paper);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
 .search-count {
-  margin: 0 0 1rem;
+  margin: 0 0 0.5rem;
   color: var(--muted);
   font-size: var(--step-0);
 }
 
 .search-results {
-  display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 0;
+  border-top: 1px solid var(--rule);
   list-style: none;
 }
 
 .search-result {
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  transition: border-color 120ms;
-}
-
-.search-result:hover {
-  border-color: var(--cobalt);
+  border-bottom: 1px solid var(--rule);
 }
 
 .search-result-link {
   display: grid;
   gap: 0.125rem;
+  padding: 1rem 1rem 1rem 1.125rem;
+  color: inherit;
   text-decoration: none;
+  box-shadow: inset 2px 0 0 transparent;
+  transition:
+    box-shadow 120ms,
+    background-color 120ms;
+}
+
+.search-result-link:hover,
+.search-result-link:focus-visible {
+  background: var(--panel);
+  box-shadow: inset 2px 0 0 var(--cobalt);
+}
+
+.search-result-link:focus-visible {
+  outline-offset: -2px;
 }
 
 .search-result-title {
-  color: var(--cobalt);
+  color: var(--ink);
   font-family: var(--font-display);
   font-size: var(--step-3);
   font-weight: 600;
+  line-height: 1.25;
 }
 
 .search-result .search-hit-snippet {
-  margin: 0.375rem 0 0;
+  margin: 0.25rem 0 0;
   font-size: var(--step-0);
 }
 
@@ -2533,9 +2687,22 @@ pre.shiki code {
     padding: 0 0.5rem 0 1rem;
   }
 
+  /* The footer stays, with "See all results" alone (a 44 px target); the key hints go. */
   .search-close-esc,
-  .search-footer {
+  .search-keys {
     display: none;
+  }
+
+  .search-footer {
+    padding: 0 0.5rem;
+  }
+
+  .search-footer:not([data-all]) {
+    display: none;
+  }
+
+  .search-option-all {
+    min-height: 2.75rem;
   }
 
   .search-close-cancel {
@@ -2548,6 +2715,33 @@ pre.shiki code {
   .search-option {
     min-height: 2.75rem;
     align-content: center;
+  }
+
+  /* The title first, the breadcrumb right beneath it, then two lines of snippet. */
+  .search-option .search-hit-title {
+    order: -1;
+  }
+
+  .search-option .search-hit-snippet {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .search-clear {
+    min-height: 2.5rem;
+  }
+
+  .search-progress {
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+  }
+
+  .search-stages {
+    gap: 1.25rem;
+  }
+
+  .search-stages li + li::after {
+    width: 0.75rem;
   }
 
   .search-form .button {

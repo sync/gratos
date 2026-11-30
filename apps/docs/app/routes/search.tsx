@@ -11,6 +11,7 @@ import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router"
 
 import type { searchQuery } from "../../src/generated/relay/searchQuery.graphql.ts";
 import { DocsLayout } from "../components/docsLayout.tsx";
+import { Marked } from "../components/marked.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import { hitPath } from "../search/session.ts";
@@ -98,7 +99,7 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
             autoComplete="off"
             enterKeyHint="search"
           />
-          <button type="submit" className="button">
+          <button type="submit" className="button button-primary">
             Search
           </button>
         </Form>
@@ -112,27 +113,31 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
           </p>
         )}
         <ol className="search-results" data-testid="search-results">
-          {hits.map((hit) => (
-            <li key={hit.url} className="search-result">
-              <Link to={hit.url} className="search-result-link">
-                <span className="search-hit-path">
-                  {hitPath({
-                    ...hit,
-                    pageTitle: hit.pageTitle ?? hit.title,
-                    section: hit.section ?? "",
-                  })}
-                </span>
-                <span className="search-result-title">{hit.title}</span>
-              </Link>
-              {hit.snippet === null || hit.snippet === undefined ? null : (
-                <p
-                  className="search-hit-snippet"
-                  // Escaped by the server (SearchIndex's snippetOf): text and <mark> only.
-                  dangerouslySetInnerHTML={{ __html: hit.snippet }}
-                />
-              )}
-            </li>
-          ))}
+          {hits.map((hit) => {
+            const path = hitPath({
+              ...hit,
+              pageTitle: hit.pageTitle ?? hit.title,
+              section: hit.section ?? "",
+            });
+            return (
+              <li key={hit.url} className="search-result">
+                {/* One link: the title and its snippet. */}
+                <Link to={hit.url} className="search-result-link">
+                  {path === hit.title ? null : <span className="search-hit-path">{path}</span>}
+                  <span className="search-result-title">
+                    <Marked text={hit.title} query={asked} />
+                  </span>
+                  {hit.snippet === null || hit.snippet === undefined ? null : (
+                    <span
+                      className="search-hit-snippet"
+                      // Escaped by the server (SearchIndex's snippetOf): text and <mark> only.
+                      dangerouslySetInnerHTML={{ __html: hit.snippet }}
+                    />
+                  )}
+                </Link>
+              </li>
+            );
+          })}
         </ol>
       </article>
     </DocsLayout>

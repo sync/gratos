@@ -331,7 +331,7 @@ test("the stages render in order, and the ranked results are the search page's",
 
   // "See all results" opens the search page, whose results begin with the same hits.
   await palette(page)
-    .getByRole("option", { name: /See all results/ })
+    .getByRole("option", { name: /^See all \d+\+? results for “effect layer”$/ })
     .click();
   await expect(page).toHaveURL(/\/search\?q=effect%20layer$/);
   await expect(page.getByTestId("title")).toHaveText("Results for “effect layer”");
@@ -366,7 +366,8 @@ test("the palette works from the keyboard", async ({ page }) => {
   await page.keyboard.press("/");
   await page.keyboard.type("relay");
   await showsStage(page, "relay", "RANKED");
-  const options = listbox(page).getByRole("option");
+  // The listbox's options, "See all results" (in the footer, owned by the listbox) last.
+  const options = palette(page).getByRole("option");
   const count = await options.count();
   expect(count).toBeGreaterThan(2);
   const activeIs = async (index: number) => {
@@ -385,7 +386,7 @@ test("the palette works from the keyboard", async ({ page }) => {
   await activeIs(0);
   await page.keyboard.press("End");
   await activeIs(count - 1);
-  await expect(options.nth(count - 1)).toContainText("See all results");
+  await expect(options.nth(count - 1)).toContainText(/See all \d+\+? results/);
   await page.keyboard.press("Home");
   // Enter opens the active hit, on the client.
   const requests = graphqlRequests(page);
@@ -403,6 +404,74 @@ test("the palette works from the keyboard", async ({ page }) => {
   await page.keyboard.type("a/b");
   await expect(pageField).toHaveValue("a/b");
   await expect(palette(page)).toBeHidden();
+});
+
+test("the field's clear button empties the query and keeps the focus in the field", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await openPalette(page);
+  const clear = palette(page).getByRole("button", { name: "Clear search" });
+  await expect(clear).toBeHidden();
+  await field(page).fill("relay");
+  await showsStage(page, "relay", "RANKED");
+  await expect(clear).toBeVisible();
+  // A 40 px target, once the palette's opening animation (a slight scale) is over.
+  await expect
+    .poll(async () => {
+      const box = await clear.boundingBox();
+      return Math.min(box?.width ?? 0, box?.height ?? 0);
+    })
+    .toBeGreaterThanOrEqual(40);
+  await clear.click();
+  await expect(field(page)).toHaveValue("");
+  await expect(field(page)).toBeFocused();
+  await expect(clear).toBeHidden();
+});
+
+test("the stage bar counts what the palette shows, and no match offers no See all", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await openPalette(page);
+  const count = palette(page).locator(".search-progress-count");
+  const seeAll = palette(page).getByRole("option", { name: /^See all/ });
+  // Many matches: 8 listed of all of them, and "See all N results" in the footer.
+  await field(page).fill("e");
+  await showsStage(page, "e", "RANKED");
+  await expect(count).toHaveText(/^8 of \d+\+?$/);
+  await expect(seeAll).toHaveText(/^See all \d+\+? results for “e” →$/);
+  await expect(seeAll).toBeInViewport();
+  await expect(listbox(page)).toHaveAttribute("aria-owns", (await seeAll.getAttribute("id")) ?? "");
+  // A few: their number.
+  await field(page).fill("trusted documents");
+  await showsStage(page, "trusted documents", "RANKED");
+  await expect(count).toHaveText(/^\d results?$/);
+  // None: the message, and nothing to see all of.
+  await field(page).fill("zzqqxx");
+  await showsStage(page, "zzqqxx", "RANKED");
+  await expect(palette(page).getByText("No page matches zzqqxx.")).toBeVisible();
+  await expect(seeAll).toHaveCount(0);
+});
+
+test("a failed search says so in the palette, not only to a screen reader", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await page.route("**/graphql", async (route) => {
+    if (route.request().headers()["accept"] === "text/event-stream") {
+      await route.fulfill({ status: 500, body: "" });
+    } else {
+      await route.continue();
+    }
+  });
+  await openPalette(page);
+  await field(page).fill("relay");
+  await expect(
+    palette(page).getByText("The search failed. Edit the query to try again."),
+  ).toBeVisible();
+  await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
 });
 
 test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
