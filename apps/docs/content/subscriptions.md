@@ -1,6 +1,6 @@
 # Subscriptions
 
-graphql-js expects a subscription field to return an `AsyncIterable`, so Gratos requires subscription fields to return an `AsyncIterable<T>`. Beyond that, there is nothing special about subscriptions.
+graphql-js expects a subscription field to return an `AsyncIterable`, so Gratos requires subscription fields to return an `AsyncIterable<T>`, or an Effect `Stream.Stream<A, E, R>`, which the server's Effect layer runs ([below](#effect-streams)). Beyond that, there is nothing special about subscriptions.
 
 ## Example
 
