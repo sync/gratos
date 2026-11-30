@@ -119,19 +119,14 @@ export const preload = async <T extends OperationType>(
   return { preloaded: { key: cacheKeyOf(params), variables, payloads } };
 };
 
-const isSingular = (response: GraphQLResponse): response is GraphQLSingularResponse =>
-  !Array.isArray(response);
-
-/** The data and errors of a response's first payload: Relay's network may hand it a batch. */
-const initialOf = (response: GraphQLResponse | undefined): Initial => {
-  const first = response === undefined || isSingular(response) ? response : response[0];
-  return first === undefined
+/** The data and errors of a query's first payload (the app's network never sends a batch). */
+const initialOf = (payload: GraphQLResponse | undefined): Initial =>
+  payload === undefined
     ? {}
     : {
-        data: "data" in first ? first.data : undefined,
-        errors: "errors" in first ? first.errors : undefined,
+        data: "data" in payload ? payload.data : undefined,
+        errors: "errors" in payload ? payload.errors : undefined,
       };
-};
 
 /** How long a clientLoader waits for its query's initial payload: then it rejects. */
 export const FIRST_PAYLOAD_TIMEOUT_MS = 30_000;
