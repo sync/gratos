@@ -1,0 +1,5 @@
+directive @myDirective(someArg: String!) on FIELD_DEFINITION
+
+type Query {
+  greet: String @myDirective(someArg: "Some String")
+}

@@ -1,0 +1,4 @@
+type Calculator {
+  id: ID
+  round(float: Float!): Int
+}

@@ -1,0 +1,6 @@
+input UserBy @oneOf {
+  """Fetch the user by email"""
+  email: String
+  """Fetch the user by username"""
+  username: String
+}

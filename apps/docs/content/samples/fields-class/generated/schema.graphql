@@ -1,0 +1,5 @@
+type User {
+  myField: String
+  """A description of some field."""
+  someField: String
+}

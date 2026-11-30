@@ -1,0 +1,7 @@
+type Query {
+  userById(id: String!): User
+}
+
+type User {
+  name: String
+}

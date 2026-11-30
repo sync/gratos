@@ -1,0 +1,1 @@
+directive @myDirective(greeting: String! = "Hello") on FIELD_DEFINITION

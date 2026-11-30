@@ -1,0 +1,1 @@
+directive @myDirective(someArg: String!) on FIELD_DEFINITION

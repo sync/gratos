@@ -1,0 +1,7 @@
+type Query {
+  """
+  A field which reads a derived context. Gratos will invoke the above `getDb`
+  function and pass it to this resolver function.
+  """
+  me: String
+}
