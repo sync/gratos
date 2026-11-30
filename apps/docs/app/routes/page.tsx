@@ -1,7 +1,9 @@
 // One documentation page, following the SSR contract (app/relay/preloaded.ts): the server
 // loader preloads its query in process, the clientLoader loads it over /graphql. The reading
 // time is deferred, the sections are streamed, and each section's detail is deferred inside the
-// stream.
+// stream. The deferred fields are read with @catch: when a deferred fragment fails, the converter
+// (app/relay/convertV02.ts) gives Relay its errors as field errors, and the component shows the
+// failure instead of an empty value.
 import { Suspense } from "react";
 import { graphql, loadQuery, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
@@ -47,24 +49,30 @@ function ReadingTime({ page }: { readonly page: page_readingTime$key }) {
   const data = useFragment(
     graphql`
       fragment page_readingTime on Page {
-        readingTime
+        readingTime @catch(to: RESULT)
       }
     `,
     page,
   );
-  return <span data-testid="reading-time">{data.readingTime}</span>;
+  if (!data.readingTime.ok) {
+    return <span data-testid="reading-time-failed">Reading time unavailable</span>;
+  }
+  return <span data-testid="reading-time">{data.readingTime.value}</span>;
 }
 
 function SectionDetail({ section }: { readonly section: page_sectionDetail$key }) {
   const data = useFragment(
     graphql`
       fragment page_sectionDetail on Section {
-        detail
+        detail @catch(to: RESULT)
       }
     `,
     section,
   );
-  return <small data-testid="section-detail">{data.detail}</small>;
+  if (!data.detail.ok) {
+    return <small data-testid="section-detail-failed">Detail unavailable</small>;
+  }
+  return <small data-testid="section-detail">{data.detail.value}</small>;
 }
 
 function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }) {

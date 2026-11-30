@@ -1,7 +1,10 @@
-// The docs schema with two fields made to fail, for the recordings of errors below the root of
-// an incremental payload: Page.readingTime always, and Section.text for the second section of a
-// list only. Every other field resolves as usual, through the same server and plugins.
-import { isObjectType } from "graphql";
+// The docs schema with fields made to fail, for the recordings of errors in incremental payloads.
+// failingSchema(): Page.readingTime always, and Section.text for the second section of a list
+// only, each a field error (the docs schema's fields are nullable on the wire: @semanticNonNull).
+// failedFragmentSchema(): Page.readingTime made truly non-null, and failing, so its deferred
+// fragment fails as a whole (graphql 17's completed[].errors; the 2022 format's data: null).
+// Every other field resolves as usual, through the same server and plugins.
+import { GraphQLNonNull, isNullableType, isObjectType } from "graphql";
 import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
 
 import { getSchema } from "../../src/generated/schema.ts";
@@ -36,5 +39,47 @@ export const failingSchema = (): GraphQLSchema => {
     }
     return resolve(source, args, context, info);
   });
+  return schema;
+};
+
+/** Makes `typeName.fieldName` truly non-null, so its error nulls the deferred fragment it is in. */
+const nonNull = (schema: GraphQLSchema, typeName: string, fieldName: string): void => {
+  const type = schema.getType(typeName);
+  const field = isObjectType(type) ? type.getFields()[fieldName] : undefined;
+  if (field === undefined || !isNullableType(field.type)) {
+    throw new Error(`The docs schema has no nullable ${typeName}.${fieldName}`);
+  }
+  field.type = new GraphQLNonNull(field.type);
+};
+
+/**
+ * A new docs schema whose Page.readingTime is non-null (String!) and always fails: the deferred
+ * fragment that reads it fails as a whole, in a part of its own.
+ */
+export const failedFragmentSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  replace(schema, "Page", "readingTime", () => () => {
+    throw new Error(FAILURE);
+  });
+  nonNull(schema, "Page", "readingTime");
+  return schema;
+};
+
+/**
+ * A new docs schema whose Section.detail is non-null (String!) and fails for the first section of
+ * a list: the detail fragment deferred inside that streamed item fails, in the same part as the
+ * item itself (graphql-js runs the item's deferred work as it completes the item), and the other
+ * items and their details still come.
+ */
+export const failedDetailSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  replace(schema, "Section", "detail", (resolve) => (source, args, context, info) => {
+    // info.path: ... > sections > index > detail.
+    if (info.path.prev?.key === 0) {
+      throw new Error(FAILURE);
+    }
+    return resolve(source, args, context, info);
+  });
+  nonNull(schema, "Section", "detail");
   return schema;
 };

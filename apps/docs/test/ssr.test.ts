@@ -37,7 +37,11 @@ const sentFor = async (slug: string) => {
     headers: { "content-type": "application/json", accept: ACCEPT },
     body: requestBody(getRequest(pageQuery).params, { slug }),
   });
-  expect(response.headers.get("content-type")).toContain("multipart/mixed");
+  // graphql 17's format (D2), which the loader's in-process query asks for too: the serialized
+  // payloads equal these only when both are converted from the same format.
+  expect(response.headers.get("content-type")).toBe(
+    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+  );
   const payloads: Array<GraphQLSingularResponse> = [];
   await readResponse(response, (payload) => {
     payloads.push(payload);

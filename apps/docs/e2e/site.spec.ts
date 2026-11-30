@@ -5,14 +5,14 @@
 // events render, and leaving the route closes the SSE connection and interrupts the resolver's
 // Stream at once, with the abort kind `client` (read from /__probe, served when the container runs
 // with DOCS_PROBE=1). Every /graphql request sends a persisted documentId, never a query's text
-// (docs/plan.html D1).
+// (docs/plan.html D1), and asks for graphql 17's incremental format (D2).
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 
-import { isJsonObject, parseJson } from "../app/relay/convert.ts";
+import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
 
 /**
@@ -83,23 +83,43 @@ interface Shown {
   details: number;
 }
 
-/** Adds what one part of pageQuery's response holds to `shown`. */
-const countPart = (part: JsonValue, shown: Shown) => {
-  const incremental = isJsonObject(part) ? part["incremental"] : undefined;
-  for (const entry of Array.isArray(incremental) ? incremental : []) {
-    if (!isJsonObject(entry)) {
-      continue;
+/**
+ * Counts what each part of pageQuery's response, in graphql 17's format (incrementalSpec=v0.2),
+ * adds to the page: a streamed section at once, and a deferred fragment once it is completed (the
+ * reading time is announced at ["page"], each section's detail at ["page", "sections", i]).
+ */
+const partCounter = () => {
+  const paths = new Map<string, ReadonlyArray<JsonValue>>();
+  return (part: JsonValue, shown: Shown) => {
+    if (!isJsonObject(part)) {
+      return;
     }
-    const items = entry["items"];
-    const data = entry["data"];
-    if (Array.isArray(items)) {
-      shown.sections += items.length;
-    } else if (isJsonObject(data) && "readingTime" in data) {
-      shown.readingTime = true;
-    } else if (isJsonObject(data) && "detail" in data) {
-      shown.details += 1;
+    const listOf = (key: string): ReadonlyArray<JsonValue> => {
+      const value = part[key];
+      return isJsonList(value) ? value : [];
+    };
+    for (const entry of listOf("pending")) {
+      const path = isJsonObject(entry) ? entry["path"] : undefined;
+      if (isJsonObject(entry) && typeof entry["id"] === "string" && Array.isArray(path)) {
+        paths.set(entry["id"], path);
+      }
     }
-  }
+    for (const entry of listOf("incremental")) {
+      const items = isJsonObject(entry) ? entry["items"] : undefined;
+      if (Array.isArray(items)) {
+        shown.sections += items.length;
+      }
+    }
+    for (const entry of listOf("completed")) {
+      const path =
+        isJsonObject(entry) && typeof entry["id"] === "string" ? paths.get(entry["id"]) : undefined;
+      if (path?.length === 1) {
+        shown.readingTime = true;
+      } else if (path?.length === 3) {
+        shown.details += 1;
+      }
+    }
+  };
 };
 
 /** The response being forwarded: the bytes read so far, and how far they were let through. */
@@ -268,7 +288,11 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   expect(requests).toHaveLength(1);
   expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
-  expect(response?.headers()["content-type"]).toContain("multipart/mixed");
+  // graphql 17's format, which the app asks for (D2).
+  expect(response?.headers()["content-type"]).toBe(
+    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+  );
+  expect(await requests[0]?.headerValue("accept")).toContain("incrementalSpec=v0.2");
 });
 
 test("a client navigation renders each deferred and streamed part after the one before", async ({
@@ -285,6 +309,7 @@ test("a client navigation renders each deferred and streamed part after the one 
 
     const shown = { readingTime: false, sections: 0, details: 0 };
     const released: Array<typeof shown> = [];
+    const countPart = partCounter();
     for (let part = await gate.next(); part !== undefined; part = await gate.next()) {
       countPart(part, shown);
       released.push({ ...shown });

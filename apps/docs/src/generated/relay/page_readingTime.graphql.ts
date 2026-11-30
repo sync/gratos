@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<99de64e499f3499ee9a457caf6ef3365>>
+ * @generated SignedSource<<61f28cf063898b9c9fdc5b2339660271>>
  * @lightSyntaxTransform
  */
 
@@ -8,9 +8,9 @@
 // @ts-nocheck
 
 import type { ReaderFragment } from 'relay-runtime';
-import type { FragmentRefs } from "relay-runtime";
+import type { FragmentRefs, Result } from "relay-runtime";
 export type page_readingTime$data = {
-  readonly readingTime: string | null | undefined;
+  readonly readingTime: Result<string, unknown>;
   readonly " $fragmentType": "page_readingTime";
 };
 export type page_readingTime$key = {
@@ -25,17 +25,21 @@ const node: ReaderFragment = {
   "name": "page_readingTime",
   "selections": [
     {
-      "alias": null,
-      "args": null,
-      "kind": "ScalarField",
-      "name": "readingTime",
-      "storageKey": null
+      "kind": "CatchField",
+      "field": {
+        "alias": null,
+        "args": null,
+        "kind": "ScalarField",
+        "name": "readingTime",
+        "storageKey": null
+      },
+      "to": "RESULT"
     }
   ],
   "type": "Page",
   "abstractKey": null
 };
 
-(node as any).hash = "24247a510b2edc9704f6dd5b6585d33c";
+(node as any).hash = "ebf9d907a4928d201c29fcc515924003";
 
 export default node;

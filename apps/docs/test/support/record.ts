@@ -1,14 +1,28 @@
-// The queries whose payloads the converter tests are built from, and how they are recorded: each
-// one POSTed to the served /graphql (test/support/serve.ts) by its id, its multipart body read
-// part by part. The server runs trusted documents only, so the test serves these as documents of
-// its own (RECORDED, beside the app's persisted ones).
-// The FAILING ones go to a server of failingSchema() (test/support/failing.ts) instead.
-// `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts` writes test/fixtures/payloads.json
-// (then `pnpm fmt`).
-import { parseJson } from "../../app/relay/convert.ts";
+// The responses the converter tests are built from, and how they are recorded, in both incremental
+// formats: graphql 17's (incrementalSpec=v0.2, what the app asks for: test/fixtures/payloads-v0.2.json,
+// read by app/relay/convertV02.ts) and the 2022 one (deferSpec=20220824, the fallback:
+// test/fixtures/payloads.json, read by app/relay/convert.ts). Each query is POSTed to a served
+// /graphql (test/support/serve.ts) by its id, and its multipart body read part by part.
+// - The RECORDED queries are the test's own: the server runs trusted documents only, so the test
+//   serves them as documents of its own (`recorded:<name>`, beside the app's persisted ones).
+// - The PAGE ones are the app's own pageQuery, by its persisted id, on a schema made to fail
+//   (test/support/failing.ts), so a real Relay environment can read them.
+// Each name is served by the schema SCHEMAS gives it (the docs schema by default).
+// `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts test/convertV02.test.ts` writes
+// both files (then `pnpm fmt`).
+import { readFileSync, writeFileSync } from "node:fs";
+
+import type { GraphQLSchema } from "graphql";
+import { getRequest } from "relay-runtime";
+
+import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
 import type { JsonValue } from "../../app/relay/convert.ts";
-import { ACCEPT } from "../../app/relay/fetchGraphQL.ts";
+import { ACCEPT, ACCEPT_2022, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
+import pageQuery from "../../src/generated/relay/pageQuery.graphql.ts";
+import { persistedDocuments } from "../../src/host/persisted.ts";
+import { failedDetailSchema, failedFragmentSchema, failingSchema } from "./failing.ts";
+import { serve } from "./serve.ts";
 
 export const NAMES = [
   "deferred",
@@ -17,11 +31,14 @@ export const NAMES = [
   "failing",
   "deferredError",
   "streamedError",
+  "failedFragment",
+  "failedDetail",
 ] as const;
 
 export type QueryName = (typeof NAMES)[number];
 
-export const QUERIES: Record<QueryName, string> = {
+/** The test's own queries, served as trusted documents (`recorded:<name>`). */
+const QUERIES: Partial<Record<QueryName, string>> = {
   deferred: `query Deferred {
     page(slug: "relay") {
       title
@@ -58,24 +75,123 @@ export const QUERIES: Record<QueryName, string> = {
   }`,
 };
 
-/** The queries recorded against failingSchema() (test/support/failing.ts), not the docs schema. */
-export const FAILING: ReadonlySet<QueryName> = new Set(["deferredError", "streamedError"]);
+/** The schema each name is recorded against, when it is not the docs schema. */
+export const SCHEMAS: Partial<Record<QueryName, () => GraphQLSchema>> = {
+  deferredError: failingSchema,
+  streamedError: failingSchema,
+  failedFragment: failedFragmentSchema,
+  failedDetail: failedDetailSchema,
+};
 
 /** The recorded queries as trusted documents, under the id `recorded:<name>`. */
 export const RECORDED: Readonly<Record<string, string>> = Object.fromEntries(
-  NAMES.map((name) => [`recorded:${name}`, QUERIES[name]]),
+  Object.entries(QUERIES).map(([name, query]) => [`recorded:${name}`, query]),
 );
 
-/** The parts of the response to the query `name`, sent by its id, parsed. */
-export const record = async (origin: string, name: QueryName): Promise<Array<JsonValue>> => {
+/** The body that asks for `name`: a recorded query's id, else pageQuery's, for the Relay page. */
+const bodyOf = (name: QueryName): string => {
+  if (QUERIES[name] !== undefined) {
+    return JSON.stringify({ documentId: `recorded:${name}` });
+  }
+  return requestBody(getRequest(pageQuery).params, { slug: "relay" });
+};
+
+/** The two incremental formats, each with the Accept that asks for it and its fixtures file. */
+export const FORMATS = {
+  "incrementalSpec=v0.2": {
+    accept: ACCEPT,
+    file: new URL("../fixtures/payloads-v0.2.json", import.meta.url),
+  },
+  "deferSpec=20220824": {
+    accept: ACCEPT_2022,
+    file: new URL("../fixtures/payloads.json", import.meta.url),
+  },
+} as const;
+
+export type Format = keyof typeof FORMATS;
+
+export type Fixtures = Record<QueryName, Array<JsonValue>>;
+
+/** The recorded parts of every name, in `format`. */
+export const readFixtures = (format: Format): Fixtures => {
+  const parsed = parseJson(readFileSync(FORMATS[format].file, "utf8"));
+  if (!isJsonObject(parsed)) {
+    throw new Error(`${FORMATS[format].file.pathname} is not an object`);
+  }
+  const partsOf = (name: QueryName): Array<JsonValue> => {
+    const parts = parsed[name];
+    if (!Array.isArray(parts)) {
+      throw new Error(`${FORMATS[format].file.pathname} has no ${name}`);
+    }
+    return parts.map((part: JsonValue) => part);
+  };
+  return {
+    deferred: partsOf("deferred"),
+    streamed: partsOf("streamed"),
+    nested: partsOf("nested"),
+    failing: partsOf("failing"),
+    deferredError: partsOf("deferredError"),
+    streamedError: partsOf("streamedError"),
+    failedFragment: partsOf("failedFragment"),
+    failedDetail: partsOf("failedDetail"),
+  };
+};
+
+/** The parts of the response to `name`, in `format`, sent by its id, parsed. */
+export const record = async (
+  origin: string,
+  name: QueryName,
+  format: Format,
+): Promise<Array<JsonValue>> => {
   const response = await fetch(`${origin}/graphql`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: ACCEPT },
-    body: JSON.stringify({ documentId: `recorded:${name}` }),
+    headers: { "content-type": "application/json", accept: FORMATS[format].accept },
+    body: bodyOf(name),
   });
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes(format)) {
+    throw new Error(`${name} came as ${contentType}, not ${format}`);
+  }
   const parts: Array<JsonValue> = [];
   for await (const text of readParts(response)) {
     parts.push(parseJson(text));
   }
   return parts;
+};
+
+/** One served /graphql per schema the names need, each with the app's and the test's documents. */
+export interface Recorders {
+  /** The origin `name` is recorded from. */
+  readonly originOf: (name: QueryName) => string;
+  readonly close: () => Promise<void>;
+}
+
+export const startRecorders = async (): Promise<Recorders> => {
+  const documents = { ...persistedDocuments(), ...RECORDED };
+  const docs = await serve({ documents });
+  const served = new Map<() => GraphQLSchema, Awaited<ReturnType<typeof serve>>>();
+  for (const schema of new Set(Object.values(SCHEMAS))) {
+    served.set(schema, await serve({ schema: schema(), documents }));
+  }
+  return {
+    originOf: (name) => {
+      const schema = SCHEMAS[name];
+      return (schema === undefined ? docs : (served.get(schema) ?? docs)).origin;
+    },
+    close: async () => {
+      await docs.close();
+      for (const server of served.values()) {
+        await server.close();
+      }
+    },
+  };
+};
+
+/** Records every name in `format` and writes its fixtures file. */
+export const recordAll = async (recorders: Recorders, format: Format): Promise<void> => {
+  const fixtures: Record<string, Array<JsonValue>> = {};
+  for (const name of NAMES) {
+    fixtures[name] = await record(recorders.originOf(name), name, format);
+  }
+  writeFileSync(FORMATS[format].file, `${JSON.stringify(fixtures, null, 2)}\n`);
 };
