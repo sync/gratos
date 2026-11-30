@@ -1,14 +1,15 @@
 // The browser half of D5's "Done when" (docs/plan.html), against a running site (DOCS_URL; the
 // production container in CI):
 //
-// - axe reports no serious or critical violation on the home page, a docs page with samples and
-//   callouts (Docblock tags › Types), the changelog and /license, in light and dark, at 1440 and
-//   390 px;
+// - axe reports no serious or critical violation on any route (the home page, every page in
+//   content/nav.json, the changelog and /license), in light and dark, at 1440 and 390 px;
 // - the keyboard works: the theme control, a sample's tabs (and, on a phone, the file each shows),
 //   the copy buttons, the sidebar's collapsible groups, "On this page" (the column and the row),
 //   the mobile drawer (open, focus trap, Escape, close on navigation) and the skip link;
 // - no flash: with dark stored, no frame before or after the first paint is light, and the
 //   hydration warns about nothing.
+import { readFileSync } from "node:fs";
+
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
@@ -44,8 +45,32 @@ const isFrame = (value: unknown): value is Frame =>
 
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 
-const AXE_PAGES = ["/", "/docs/types", "/changelog", "/license"] as const;
+/** Every route: the home page, each page content/nav.json lists, the changelog and /license. */
+const nav: unknown = JSON.parse(
+  readFileSync(new URL("../content/nav.json", import.meta.url), "utf8"),
+);
+const navPages = (value: unknown): ReadonlyArray<string> =>
+  typeof value === "object" &&
+  value !== null &&
+  "sections" in value &&
+  Array.isArray(value.sections)
+    ? value.sections.flatMap((section: unknown) =>
+        typeof section === "object" &&
+        section !== null &&
+        "pages" in section &&
+        Array.isArray(section.pages)
+          ? section.pages.filter((slug: unknown) => typeof slug === "string")
+          : [],
+      )
+    : [];
+const AXE_PAGES = ["/", ...navPages(nav).map((slug) => `/docs/${slug}`), "/changelog", "/license"];
 const WIDTHS = [1440, 390] as const;
+
+test("the axe routes are every page in content/nav.json, and the site's own", () => {
+  expect(AXE_PAGES.length).toBeGreaterThan(50);
+  expect(AXE_PAGES).toContain("/docs/effect");
+  expect(AXE_PAGES).toContain("/docs/server-http");
+});
 
 test.describe("axe: no serious or critical violation", () => {
   for (const path of AXE_PAGES) {

@@ -16,6 +16,9 @@
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
 //   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
 // - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
+// - A table is wrapped in a region that scrolls sideways when the table is wider than the column,
+//   named by its columns and in the tab order, so a keyboard can scroll it (axe's
+//   scrollable-region-focusable).
 // - A blockquote that starts with **NOTE:**, **INFO:**, **TIP:**, **CAUTION:**, **WARNING:** or
 //   **DANGER:** is a callout.
 // - Related pages are ranked by the words their titles, descriptions and headings share.
@@ -24,7 +27,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
 import type { ShikiTransformer } from "shiki";
@@ -318,6 +321,10 @@ const renderPage = (slug: string, markdown: string): Parsed => {
       },
       blockquote(token) {
         return calloutOf(this.parser.parse(token.tokens));
+      },
+      table(token) {
+        const columns = token.header.map((cell) => plain(cell.tokens)).join(", ");
+        return `<div class="table-scroll" tabindex="0" role="region" aria-label="${escapeHtml(`Table: ${columns}`)}">${Renderer.prototype.table.call(this, token)}</div>\n`;
       },
     },
   });

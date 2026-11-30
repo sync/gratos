@@ -883,7 +883,7 @@ kbd {
 .prose p,
 .prose ul,
 .prose ol,
-.prose table {
+.prose .table-scroll {
   margin: 0 0 1.25rem;
 }
 
@@ -948,10 +948,12 @@ kbd {
   font-weight: 650;
 }
 
-.prose table {
-  display: block;
-  width: 100%;
+/* A table scrolls sideways in its region (scripts/content.ts), which the keyboard can focus. */
+.prose .table-scroll {
   overflow-x: auto;
+}
+
+.prose table {
   border-collapse: collapse;
   font-size: var(--step-0);
 }
