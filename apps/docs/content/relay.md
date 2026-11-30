@@ -179,7 +179,7 @@ export function books(first: Int, after?: string | null): Effect.Effect<Connecti
         startCursor: edges[0]?.cursor ?? null,
         endCursor: edges.at(-1)?.cursor ?? null,
         hasNextPage: start + first < BOOKS.length,
-        hasPreviousPage: start > 0,
+        hasPreviousPage: start > 1,
       },
     };
   });
@@ -245,7 +245,7 @@ export const connectionOf = <A, T>(
         startCursor: edges[0]?.cursor ?? null,
         endCursor: edges.at(-1)?.cursor ?? null,
         hasNextPage: end < items.length,
-        hasPreviousPage: start > 0,
+        hasPreviousPage: start > 1,
       },
     };
   });

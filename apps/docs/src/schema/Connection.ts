@@ -93,7 +93,7 @@ export const connectionOf = <A, T>(
         startCursor: edges[0]?.cursor ?? null,
         endCursor: edges.at(-1)?.cursor ?? null,
         hasNextPage: end < items.length,
-        hasPreviousPage: start > 0,
+        hasPreviousPage: start > 1,
       },
     };
   });
