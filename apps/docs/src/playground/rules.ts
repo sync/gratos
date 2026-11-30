@@ -68,8 +68,9 @@ const encoder = new TextEncoder();
 /**
  * Why a link to the playground must not open `text`, or nothing: it is not an operation (a
  * schema), it holds other than exactly one operation (a link's Run sends no operationName, so the
- * server would refuse several), the JSON body Run sends for it (`{ "query": text }`, a link has no
- * variables) is over maxBodyBytes, or playgroundProblems.
+ * server would refuse several), a variable of it is non-null with no default (a link's Run sends
+ * no variables, so GraphQL would refuse it), the JSON body Run sends for it (`{ "query": text }`)
+ * is over maxBodyBytes, or playgroundProblems.
  */
 export const playgroundLinkProblems = (
   schema: GraphQLSchema,
@@ -92,11 +93,21 @@ export const playgroundLinkProblems = (
   }
   const operations = definitions.filter(
     (definition) => definition.kind === Kind.OPERATION_DEFINITION,
-  ).length;
-  if (operations !== 1) {
+  );
+  const [operation] = operations;
+  if (operations.length !== 1 || operation === undefined) {
     return [
-      `it has ${String(operations)} operations; a link runs its only one, and sends no operationName`,
+      `it has ${String(operations.length)} operations; a link runs its only one, and sends no operationName`,
     ];
+  }
+  const required = (operation.variableDefinitions ?? []).filter(
+    (variable) => variable.type.kind === Kind.NON_NULL_TYPE && variable.defaultValue === undefined,
+  );
+  if (required.length > 0) {
+    return required.map(
+      (variable) =>
+        `its variable $${variable.variable.name.value} is required and has no default; a link sends no variables`,
+    );
   }
   const bytes = encoder.encode(JSON.stringify({ query: text })).byteLength;
   if (bytes > PLAYGROUND_LIMITS.maxBodyBytes) {

@@ -1,10 +1,10 @@
 // "Open in playground" links (docs/plan.html D7): the content pipeline links a GraphQL block to
 // /playground?query=… only when the block is an operation the playground runs against the docs
 // schema, so no link opens a query the playground refuses. Every link here is checked twice: its
-// query passes playgroundLinkProblems (one operation, a request body within the limit, and
-// playgroundProblems), and it runs on /graphql/playground, every payload without an error. A
-// GraphQL block that is a schema, several operations, or an operation for another schema, has no
-// link.
+// query passes playgroundLinkProblems (one operation, no required variable without a default, a
+// request body within the limit, and playgroundProblems), and it runs on /graphql/playground,
+// every payload without an error. A GraphQL block that is a schema, several operations, an
+// operation that needs a variable, or an operation for another schema, has no link.
 import { readFileSync } from "node:fs";
 
 import { buildSchema } from "graphql";
@@ -110,6 +110,22 @@ describe("Open in playground", () => {
       "it has 0 operations; a link runs its only one, and sends no operationName",
     ]);
     expect(playgroundLinkProblems(schema, `{ page(slug: "relay") { title } }`)).toEqual([]);
+  });
+
+  it("links no operation with a required variable that has no default (Run sends no variables)", () => {
+    const required = `query Page($slug: String!) { page(slug: $slug) { title } }`;
+    // The server would run it, given the variable; a link's Run sends none, and is refused.
+    expect(playgroundProblems(schema, required)).toEqual([]);
+    expect(playgroundLinkProblems(schema, required)).toEqual([
+      "its variable $slug is required and has no default; a link sends no variables",
+    ]);
+    // A nullable variable, or a required one with a default, needs nothing from the link.
+    for (const text of [
+      `query Pages($first: Int) { pages(first: $first) { edges { cursor } } }`,
+      `query Page($slug: String! = "relay") { page(slug: $slug) { title } }`,
+    ]) {
+      expect(playgroundLinkProblems(schema, text), text).toEqual([]);
+    }
   });
 
   describe("each linked query runs on the playground", () => {
