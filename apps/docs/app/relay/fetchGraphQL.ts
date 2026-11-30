@@ -26,7 +26,9 @@ export const ACCEPT =
  */
 export const requestBody = (params: RequestParameters, variables: Variables): string => {
   if (params.id === null) {
-    throw new Error(`${params.name} has no persisted id: run \`pnpm codegen\`.`);
+    throw new Error(
+      `${params.name} has no persisted id: run \`pnpm codegen\` at the repo root, or \`pnpm relay\` in apps/docs.`,
+    );
   }
   return JSON.stringify({ documentId: params.id, operationName: params.name, variables });
 };

@@ -19,7 +19,9 @@ const target = new URL("src/generated/persisted-documents.json", root);
 const artifacts = new URL("src/generated/relay/", root);
 
 const fail = (message: string): never => {
-  process.stderr.write(`${target.pathname}: ${message} Run \`pnpm codegen\`.\n`);
+  process.stderr.write(
+    `${target.pathname}: ${message} Run \`pnpm codegen\` at the repo root, or \`pnpm relay\` in apps/docs.\n`,
+  );
   process.exit(1);
 };
 
