@@ -8,4 +8,8 @@ interface Person {
 export class User implements Person {
   /** @gqlField */
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }

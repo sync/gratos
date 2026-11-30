@@ -23,7 +23,8 @@ export function myValue(): MyValueResult {
   try {
     return getMyValue();
   } catch (e) {
-    return { message: e.message, __typename: "MyError" };
+    const message = e instanceof Error ? e.message : String(e);
+    return { message, __typename: "MyError" };
   }
 }
 
@@ -73,7 +74,8 @@ export function myValue(): Result<MyValue> {
   try {
     return getMyValue();
   } catch (e) {
-    return { message: e.message, __typename: "MyError" };
+    const message = e instanceof Error ? e.message : String(e);
+    return { message, __typename: "MyError" };
   }
 }
 
@@ -82,7 +84,8 @@ export function myOtherValue(): Result<MyOtherValue> {
   try {
     return getMyOtherValue();
   } catch (e) {
-    return { message: e.message, __typename: "MyError" };
+    const message = e instanceof Error ? e.message : String(e);
+    return { message, __typename: "MyError" };
   }
 }
 

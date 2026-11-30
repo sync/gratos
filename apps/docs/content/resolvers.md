@@ -42,6 +42,10 @@ Gratos passes the info object to any parameter typed with the `GqlInfo` type you
 /** @gqlType */
 class User {
   _bestFriendID: number;
+
+  constructor(_bestFriendID: number) {
+    this._bestFriendID = _bestFriendID;
+  }
   /** @gqlField */
   bestFriend(order: string, context: GqlContext): User {
     return context.db.getSortedFriends(this._bestFriendID, order);

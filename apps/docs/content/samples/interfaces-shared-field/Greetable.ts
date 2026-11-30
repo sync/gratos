@@ -11,14 +11,22 @@ export function greeting(thing: Greetable): string {
 
 /** @gqlType */
 class User implements Greetable {
-  __typename: "User";
+  __typename = "User" as const;
   /** @gqlField */
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }
 
 /** @gqlType */
 class Pet implements Greetable {
-  __typename: "Pet";
+  __typename = "Pet" as const;
   /** @gqlField */
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }

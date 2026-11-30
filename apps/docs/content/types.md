@@ -13,6 +13,10 @@ If you model your GraphQL resolvers with classes, put a `@gqlType` docblock befo
 class MyClass {
   /** @gqlField */
   someField: string;
+
+  constructor(someField: string) {
+    this.someField = someField;
+  }
 }
 ```
 
@@ -63,6 +67,10 @@ To give your type a different name in GraphQL than in your code, write the name 
 class UserModel {
   /** @gqlField */
   someField: string;
+
+  constructor(someField: string) {
+    this.someField = someField;
+  }
 }
 ```
 
@@ -128,6 +136,10 @@ interface Person {
 export class User implements Person {
   /** @gqlField */
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }
 ```
 
@@ -178,6 +190,6 @@ A type declared with a type alias _may not_ implement a GraphQL interface. Model
 > See [Interfaces](/docs/interfaces) for more about defining interfaces.
 
 > **NOTE:**
-> Gratos must be able to determine the typename of every type that implements an interface. So it checks that every implementor either defines a `__typename: "MyType"` property typed as a string literal, or is an exported class. It uses either one to determine the typename at runtime.
+> Gratos must be able to determine the typename of every type that implements an interface. So it checks that every implementor either defines a `__typename` property, typed as a string literal (`__typename: "MyType"`) or set to one (`__typename = "MyType" as const`), or is an exported class. It uses either one to determine the typename at runtime.
 
 Adapted from Grats' [Types](https://grats.capt.dev/docs/docblock-tags/types) page (MIT).

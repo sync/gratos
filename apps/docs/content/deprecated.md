@@ -17,6 +17,11 @@ class User {
 
   /** @gqlField */
   newField: string;
+
+  constructor(oldField: string, newField: string) {
+    this.oldField = oldField;
+    this.newField = newField;
+  }
 }
 ```
 
@@ -36,6 +41,10 @@ TypeScript also treats a construct whose docblock has `@deprecated` specially: t
 class User {
   // Not deprecated!
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 
   /**
    * @gqlField name

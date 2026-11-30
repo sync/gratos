@@ -13,6 +13,10 @@ Here the TypeScript class for our user is called `UserModel`, but the schema cal
 export class UserModel {
   /** @gqlField */
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 }
 ```
 
@@ -28,6 +32,10 @@ And here the `getGreeting()` method is exposed as a field named `greeting`:
 /** @gqlType */
 export class User {
   name: string;
+
+  constructor(name: string) {
+    this.name = name;
+  }
 
   /** @gqlField greeting */
   getGreeting(): string {

@@ -6,7 +6,8 @@ export function myValue(): MyValueResult {
   try {
     return getMyValue();
   } catch (e) {
-    return { message: e.message, __typename: "MyError" };
+    const message = e instanceof Error ? e.message : String(e);
+    return { message, __typename: "MyError" };
   }
 }
 

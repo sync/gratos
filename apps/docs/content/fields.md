@@ -27,6 +27,10 @@ class User {
    */
   someField: string;
 
+  constructor(someField: string) {
+    this.someField = someField;
+  }
+
   /** @gqlField */
   myField(): string {
     return "Hello World";

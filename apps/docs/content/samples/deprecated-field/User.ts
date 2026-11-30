@@ -8,4 +8,9 @@ class User {
 
   /** @gqlField */
   newField: string;
+
+  constructor(oldField: string, newField: string) {
+    this.oldField = oldField;
+    this.newField = newField;
+  }
 }
