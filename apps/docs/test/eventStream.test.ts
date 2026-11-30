@@ -1,5 +1,6 @@
 // The subscribe function (app/relay/eventStream.ts): it resubscribes only when a stream ends
-// without `event: complete`, never after one that completes, and stops when unsubscribed.
+// without `event: complete` or its connection drops, never after one that completes or sends a
+// payload it cannot read, and stops when unsubscribed.
 import type { GraphQLResponse, RequestParameters } from "relay-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -9,8 +10,21 @@ import { until } from "./support/serve.ts";
 
 const { params } = liveTickSubscription;
 
+/** A body that sends `text`, then fails as a dropped connection does (undici's "terminated"). */
+const dropped = (text: string) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      if (text !== "") {
+        controller.enqueue(new TextEncoder().encode(text));
+      }
+      setTimeout(() => {
+        controller.error(new TypeError("terminated"));
+      }, 5);
+    },
+  });
+
 /** A fetch that answers each call with the next of `bodies`, as an event stream. */
-const fakeFetch = (bodies: ReadonlyArray<string>) => {
+const fakeFetch = (bodies: ReadonlyArray<string | ReadableStream<Uint8Array>>) => {
   const calls: Array<RequestInit | undefined> = [];
   const fetch = (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     calls.push(init);
@@ -72,6 +86,35 @@ describe("the subscribe function", () => {
     await until(() => state.error);
     // The first attempt, then five reconnects.
     expect(fake.calls).toHaveLength(6);
+  });
+
+  it("resubscribes after the connection drops once the stream is established", async () => {
+    const fake = fakeFetch([dropped(next(1)), `${next(2)}${complete}`]);
+    const { received, state } = run(fake.fetch);
+    await until(() => (state.completed || state.error !== undefined ? true : undefined));
+    expect(state.error).toBeUndefined();
+    expect(fake.calls).toHaveLength(2);
+    expect(received).toEqual([
+      { data: { tick: { n: 1, of: 3 } } },
+      { data: { tick: { n: 2, of: 3 } } },
+    ]);
+  });
+
+  it("fails once connections keep dropping without a single event, as streams that end do", async () => {
+    const fake = fakeFetch(Array.from({ length: 7 }, () => dropped("")));
+    const { state } = run(fake.fetch);
+    await until(() => state.error);
+    // The first attempt, then five reconnects.
+    expect(fake.calls).toHaveLength(6);
+  });
+
+  it("fails, and never resubscribes, on a payload it cannot parse", async () => {
+    const fake = fakeFetch(["event: next\ndata: {not json\n\n", `${next(1)}${complete}`]);
+    const { received, state } = run(fake.fetch);
+    await until(() => state.error);
+    expect(state.error).toBeInstanceOf(SyntaxError);
+    expect(received).toEqual([]);
+    expect(fake.calls).toHaveLength(1);
   });
 
   it("aborts the request when unsubscribed, and never resubscribes", async () => {
