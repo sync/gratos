@@ -90,8 +90,8 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<demoQuery> }
       </p>
       <p>{page.body}</p>
       <ol>
-        {(page.sections ?? []).map((section) => (
-          <li key={section.heading} data-testid="section">
+        {(page.sections ?? []).map((section, index) => (
+          <li key={section.heading} id={`section-${index + 1}`} data-testid="section">
             <strong>{section.heading}</strong>: {section.text}{" "}
             <Suspense fallback={<small data-testid="section-detail-pending">…</small>}>
               <SectionDetail section={section} />
