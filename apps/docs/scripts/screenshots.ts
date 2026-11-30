@@ -5,8 +5,9 @@
 // repo; apps/docs/screenshots/ is gitignored). Not part of `pnpm check`.
 //
 // `--search` shoots search instead (docs/plan.html D6): the ⌘K palette open with a typed query and
-// every stage in, and empty with recent searches, as the window shows them; the /search page,
-// whole; and, into reference/, both reference sites' search dialogs with a typed query.
+// every stage in, waiting for its first stage ("Searching…", its request held), with no match,
+// and empty with recent searches, as the window shows them; the /search page, whole; and, into
+// reference/, both reference sites' search dialogs with a typed query.
 //
 //   node scripts/screenshots.ts <dir> [--search] [--no-reference] [--only=<name>]
 import { mkdirSync } from "node:fs";
@@ -100,6 +101,42 @@ const oursSearch: ReadonlyArray<Shot> = [
         .getByRole("combobox", { name: "Search the documentation" })
         .pressSequentially("relay", { delay: 60 });
       await page.locator('.search-options[data-query="relay"][data-stage="RANKED"]').waitFor();
+      await page.waitForTimeout(200);
+    },
+  },
+  {
+    name: "search-searching",
+    url: `${base}/docs/getting-started`,
+    themeKey: "gratos-theme",
+    fullPage: false,
+    act: async (page) => {
+      // The search's request never answers: the palette waits for its first stage.
+      await page.route("**/graphql", async (route) => {
+        if (route.request().headers()["accept"] !== "text/event-stream") {
+          await route.continue();
+        }
+      });
+      await openPalette(page);
+      await page
+        .getByRole("combobox", { name: "Search the documentation" })
+        .pressSequentially("relay", { delay: 60 });
+      await page.locator(".search-pending").waitFor();
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    name: "search-empty",
+    url: `${base}/docs/getting-started`,
+    themeKey: "gratos-theme",
+    fullPage: false,
+    act: async (page) => {
+      await openPalette(page);
+      await page
+        .getByRole("combobox", { name: "Search the documentation" })
+        .pressSequentially("zzqqxx", { delay: 60 });
+      await page.locator('.search-options[data-query="zzqqxx"][data-stage="RANKED"]').waitFor({
+        state: "attached",
+      });
       await page.waitForTimeout(200);
     },
   },
