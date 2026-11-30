@@ -348,21 +348,36 @@ export const hydrate = <T extends OperationType>(
   return loadQuery<T>(environment, query, variables, { fetchPolicy: "network-only" });
 };
 
+/**
+ * The query a route renders: hydrated from its server loader's payloads, or the clientLoader's.
+ * A clientLoader's query released before its route rendered (it waited past UNCLAIMED_RELEASE_MS,
+ * say behind a slow route chunk) is loaded again, from the network, rather than read disposed.
+ */
+export const queryFor = <T extends OperationType>(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  data: QueryData<T>,
+): PreloadedQuery<T> => {
+  if ("preloaded" in data) {
+    return hydrate<T>(environment, query, data.preloaded);
+  }
+  return data.ref.isDisposed
+    ? loadQuery<T>(environment, query, data.ref.variables, { fetchPolicy: "network-only" })
+    : data.ref;
+};
+
 /** The route's query: loaded from its server loader's payloads, or the clientLoader's. */
 export const usePreloaded = <T extends OperationType>(
   query: GraphQLTaggedNode,
   data: QueryData<T>,
 ): PreloadedQuery<T> => {
   const environment = useRelayEnvironment();
-  const ref = useMemo(
-    () => ("ref" in data ? data.ref : hydrate<T>(environment, query, data.preloaded)),
-    [environment, query, data],
-  );
+  const ref = useMemo(() => queryFor(environment, query, data), [environment, query, data]);
   useEffect(() => {
     if ("preloaded" in data) {
       // Hydrated: a later navigation back to this page never reads these payloads again.
       cacheOf(environment).clear();
-    } else {
+    } else if (ref === data.ref) {
       data.claim();
     }
     return () => {

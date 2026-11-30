@@ -26,6 +26,7 @@ import {
   found,
   hydrate,
   loadInitial,
+  queryFor,
   UNCLAIMED_RELEASE_MS,
 } from "../app/relay/preloaded.ts";
 import demoQuery from "../src/generated/relay/demoQuery.graphql.ts";
@@ -453,6 +454,39 @@ describe("a loaded query its route has not taken", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("a query released before its route rendered", () => {
+  it("is loaded again when the route renders, not read disposed", async () => {
+    const { environment, requests } = environmentOver();
+    const loaded = await loadInitial<HomeQuery>(
+      environment,
+      homeQuery,
+      {},
+      new AbortController().signal,
+    );
+    await completion(loaded.ref);
+    // The route's chunk took longer than UNCLAIMED_RELEASE_MS: the query was released.
+    loaded.ref.dispose();
+    const before = requests.count;
+    const ref = queryFor<HomeQuery>(environment, homeQuery, loaded);
+    expect(ref).not.toBe(loaded.ref);
+    expect(ref.isDisposed).toBe(false);
+    expect(requests.count).toBe(before + 1);
+    ref.dispose();
+  });
+
+  it("is the clientLoader's own query while it is held", async () => {
+    const { environment } = environmentOver();
+    const loaded = await loadInitial<HomeQuery>(
+      environment,
+      homeQuery,
+      {},
+      new AbortController().signal,
+    );
+    expect(queryFor<HomeQuery>(environment, homeQuery, loaded)).toBe(loaded.ref);
+    loaded.ref.dispose();
   });
 });
 
