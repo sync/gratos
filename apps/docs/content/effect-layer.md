@@ -16,7 +16,7 @@ Its options:
 
 - **`failure`** (required): the mapper from your typed failure to a GraphQL error. Build it with `Match.tagsExhaustive`, so that a new error tag fails the type check until it is mapped.
 - **`isFailure`** (required): a guard, `(error: unknown) => error is E`, for your typed failure. The schema erases each resolver's error type, so a value that reaches the wrapper may be anything; the mapper only ever sees a value the guard accepts. Any other failure is a masked `ResolverDefect`. With `Schema.TaggedError` classes, `Schema.is(Schema.Union([...]))` is the guard.
-- **`onTimeout`**: the error a guard's timeout becomes (default `gqlError("Request timeout", 504)`).
+- **`onTimeout`**: the error a guard's timeout becomes (default `gqlError("Request timeout", 504, { code: "REQUEST_TIMEOUT" })`).
 - **`onDefect`**: receives the defect of a cause that also holds a typed failure.
 
 The mapper of this site, with `gqlError(message, status, extensions)` from `gratos-server`:
@@ -96,7 +96,7 @@ export const endOf = (exit: Exit.Exit<unknown, unknown>): End => {
 };
 ```
 
-The `graphql <operation>` span always ends after the resolver spans it parents: once the body ends, it waits for the tracked resolver work and the opened streams to settle. Resolvers fork without the request's `Scope`, so one that needs a scope uses `Effect.scoped`. Build long-lived resources (pools, intervals) in Layers, never lazily inside a resolver.
+For a query or a subscription, the `graphql <operation>` span always ends after the resolver spans it parents: once the body ends, it waits for the tracked resolver work and the opened streams to settle. A mutation is the exception, because it is never interrupted: its span still ends before the drain releases the services, but a nested resolver that a sibling's non-null failure left running may end after it. Resolvers fork without the request's `Scope`, so one that needs a scope uses `Effect.scoped`. Build long-lived resources (pools, intervals) in Layers, never lazily inside a resolver.
 
 ## runInRequest
 
@@ -134,7 +134,7 @@ export interface Guard<E> {
 ```
 
 - **`guard({ scopes, flag, effect })`** checks the scopes (all of them, through `authorize`) and the flag, then runs `effect`. A refusal is `Effect.fail(refuse(…))`, your own error, as an `Exit`: no fiber and no span.
-- **The timeout** (60 s by default) applies to queries only; a mutation is never interrupted. A timeout is a defect, `GuardTimeout`, not a typed failure, so your resolvers keep their own error type and your exhaustive mapper never sees it. It becomes a 504 (`onTimeout`).
+- **The timeout** (60 s by default) applies to queries only; a mutation is never interrupted. A timeout is a defect, `GuardTimeout`, not a typed failure, so your resolvers keep their own error type and your exhaustive mapper never sees it. It becomes the field's error through `onTimeout`, by default "Request timeout" with `extensions.code: "REQUEST_TIMEOUT"` and `extensions.http.status: 504`. That status is the response's only when the result has no data, as the [HTTP status rules](/docs/server-http#the-http-matrix) say: a nullable field that times out is null, with the error beside it, and the response stays a 200 with its `data`.
 - **`guardStream({ scopes, flag, stream, setupTimeout })`** guards a subscription source. A refusal is a Stream that fails on its first pull, so the subscription answers with one error event, then completes. Pass the setup Effect that returns the Stream to have the setup bounded by `setupTimeout`; a Stream passed as it is, even one built with `Stream.unwrap`, gets no timeout at all.
 
 `OperationType` is the `Context.Reference` the guard reads: `effect()` sets it per request, and an Effect run outside the server (a unit test) defaults to `"query"`.
