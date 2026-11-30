@@ -11,12 +11,16 @@
 //   MAX_DEPTH_EXCEEDED). The docs' own operations are 5 fields deep at most (the sidebar's
 //   navigation.pages.edges.node.id, Page.related's edges); 8 leaves a margin of 3, and a test
 //   checks every persisted operation against it.
-// - A 5 s deadline per operation. The route builds the Request the core gets with a signal that
-//   aborts at the deadline (or when the route is interrupted: the client left). The core takes an
-//   abort of the Request's signal for the client leaving, so a deadline has the abort kind
-//   `client`: the resolvers' fibers are interrupted with ClientAbort, and reportErrors() reports
-//   nothing. A deadline before the answer gets a 504 (DEADLINE_EXCEEDED) instead of the core's
-//   499; one after the first byte ends the stream without its closing delimiter.
+// - A 5 s deadline per request, from reading its body to writing its answer. The route builds the
+//   Request the core gets with a signal that aborts at the deadline (or when the route is
+//   interrupted: the client left), and with a body of its own that errors then, so a read of a
+//   body still trickling in ends. The core takes an abort of the Request's signal for the client
+//   leaving, so a deadline has the abort kind `client`: the resolvers' fibers are interrupted with
+//   ClientAbort, and reportErrors() reports nothing. A deadline before the answer gets a 504
+//   (DEADLINE_EXCEEDED) at once, whatever the core is waiting for; one after the first byte ends
+//   the stream without its closing delimiter. A transport still writing DEADLINE_GRACE_MS after
+//   the deadline (a client that stopped reading: the writer waits for the socket to drain) is
+//   interrupted, which destroys the response, so the request's Scope closes and its slot is free.
 // - At most 8 operations at once, over every transport (JSON, multipart/mixed, SSE): a ninth gets
 //   a 429 with Retry-After: 1 (TOO_MANY_OPERATIONS). A slot is taken before the core reads the
 //   request, and released by a finalizer on the request's Scope, which closes once the transport
@@ -42,8 +46,7 @@ import type { Plugin, Server } from "gratos-server";
 import { effect, effectRoute, effectSchema } from "gratos-server/effect";
 import { Effect } from "effect";
 import type { Context, Scope } from "effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { HttpServerError } from "effect/http";
+import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { failure } from "../graphql.ts";
@@ -146,6 +149,56 @@ const errorAnswer = (
     { status, headers, contentType: "application/graphql-response+json; charset=utf-8" },
   );
 
+/**
+ * How long a transport still writing at the deadline gets to end the response the core ended
+ * then, before the route destroys it.
+ */
+export const DEADLINE_GRACE_MS = 250;
+
+/**
+ * `body`, read through a stream of the route's own that errors when `signal` aborts: a pending
+ * read rejects then, instead of waiting for a body that trickles in. The source is left as it is
+ * (cancelling it could close the connection before the 504), and the transport discards its rest.
+ */
+const bodyUntil = (
+  body: ReadableStream<Uint8Array> | null,
+  signal: AbortSignal,
+): ReadableStream<Uint8Array> | null => {
+  if (body === null) {
+    return null;
+  }
+  const reader = body.getReader();
+  let stopped = false;
+  return new ReadableStream<Uint8Array>(
+    {
+      start: (controller) => {
+        const stop = () => {
+          stopped = true;
+          controller.error(signal.reason);
+        };
+        if (signal.aborted) {
+          stop();
+        } else {
+          signal.addEventListener("abort", stop, { once: true });
+        }
+      },
+      pull: async (controller) => {
+        const read = await reader.read();
+        if (stopped) {
+          return;
+        }
+        if (read.done) {
+          controller.close();
+        } else {
+          controller.enqueue(read.value);
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
+};
+
 export interface PlaygroundRouteOptions {
   readonly limiter?: Limiter | undefined;
   /** Default PLAYGROUND_LIMITS.deadlineMs. */
@@ -153,13 +206,20 @@ export interface PlaygroundRouteOptions {
 }
 
 /**
- * The route handler: a slot of the limiter (else the 429), the deadline on the Request's signal,
- * then effectRoute(server). A method other than POST goes to the core as it is, for its 405.
+ * The route handler: a slot of the limiter (else the 429), the deadline on the whole request (its
+ * body, the operation, and the transport's writing of the answer), then effectRoute(server). A
+ * method other than POST goes to the core as it is, for its 405.
  */
 export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions = {}) => {
   const route = effectRoute(server);
   const limiter = options.limiter ?? makeLimiter(PLAYGROUND_LIMITS.maxConcurrent);
   const deadlineMs = options.deadlineMs ?? PLAYGROUND_LIMITS.deadlineMs;
+  const deadlineAnswer = () =>
+    errorAnswer(
+      504,
+      `The operation ran past the playground's ${String(deadlineMs / 1000)} s deadline.`,
+      "DEADLINE_EXCEEDED",
+    );
   return (
     req: HttpServerRequest.HttpServerRequest,
   ): Effect.Effect<
@@ -167,39 +227,71 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
     HttpServerError.RequestError,
     Scope.Scope
   > =>
-    Effect.gen(function* () {
-      if (req.method !== "POST") {
-        return yield* route(req);
-      }
-      const release = limiter.tryAcquire();
-      if (release === undefined) {
-        return errorAnswer(
-          429,
-          `The playground runs ${String(limiter.active())} operations at once: try again in a moment.`,
-          "TOO_MANY_OPERATIONS",
-          { "retry-after": String(PLAYGROUND_LIMITS.retryAfterSeconds) },
+    Effect.withFiber((fiber) =>
+      Effect.gen(function* () {
+        if (req.method !== "POST") {
+          return yield* route(req);
+        }
+        const release = limiter.tryAcquire();
+        if (release === undefined) {
+          return errorAnswer(
+            429,
+            `The playground runs ${String(limiter.active())} operations at once: try again in a moment.`,
+            "TOO_MANY_OPERATIONS",
+            { "retry-after": String(PLAYGROUND_LIMITS.retryAfterSeconds) },
+          );
+        }
+        const deadline = new AbortController();
+        let grace: ReturnType<typeof setTimeout> | undefined;
+        const timer = setTimeout(() => {
+          deadline.abort(new DOMException("The playground's deadline passed.", "TimeoutError"));
+          // The abort ends the core's work and its body; a transport still writing after the
+          // grace waits on a client that stopped reading. Interrupting the request fiber (this
+          // one: the route runs on it, and so does the transport's write) destroys the response.
+          grace = setTimeout(() => {
+            fiber.interruptUnsafe(fiber.id, HttpServerError.ClientAbort.annotation);
+          }, DEADLINE_GRACE_MS);
+        }, deadlineMs);
+        // The request Scope closes once the transport is done with the response, however it ends.
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            clearTimeout(timer);
+            clearTimeout(grace);
+            release();
+          }),
         );
-      }
-      const deadline = new AbortController();
-      const timer = setTimeout(() => {
-        deadline.abort(new DOMException("The playground's deadline passed.", "TimeoutError"));
-      }, deadlineMs);
-      // The request Scope closes once the transport is done with the response, however it ends.
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          clearTimeout(timer);
-          release();
-        }),
-      );
-      const request = yield* HttpServerRequest.toWeb(req, { signal: deadline.signal });
-      const response = yield* route(HttpServerRequest.fromWeb(request));
-      if (deadline.signal.aborted && response.status === 499) {
-        return errorAnswer(
-          504,
-          `The operation ran past the playground's ${String(deadlineMs / 1000)} s deadline.`,
-          "DEADLINE_EXCEEDED",
+        const source = yield* HttpServerRequest.toWeb(req);
+        const init: RequestInit & { duplex?: "half" } = {
+          method: source.method,
+          headers: source.headers,
+          signal: deadline.signal,
+        };
+        const body = bodyUntil(source.body, deadline.signal);
+        if (body !== null) {
+          init.body = body;
+          init.duplex = "half";
+        }
+        const request = new Request(source.url, init);
+        // The deadline answers at once, whatever the route waits for (a body, the operation).
+        const expired = Effect.callback<HttpServerResponse.HttpServerResponse>((resume) => {
+          const answer = () => {
+            resume(Effect.sync(deadlineAnswer));
+          };
+          if (deadline.signal.aborted) {
+            answer();
+            return;
+          }
+          deadline.signal.addEventListener("abort", answer, { once: true });
+          return Effect.sync(() => {
+            deadline.signal.removeEventListener("abort", answer);
+          });
+        });
+        const response = yield* Effect.raceFirst(
+          route(HttpServerRequest.fromWeb(request)),
+          expired,
         );
-      }
-      return response;
-    });
+        // The core took the deadline's abort for the client leaving.
+        return deadline.signal.aborted && response.status === 499 ? deadlineAnswer() : response;
+      }),
+    );
 };

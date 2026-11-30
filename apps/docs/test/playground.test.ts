@@ -8,13 +8,18 @@
 // - a query that asks for more than 50 items gets 50;
 // - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
+// - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
+//   deadline, and a client that stops reading a large answer has its slot freed by then;
 // - a ninth concurrent operation gets a 429, whatever the transports of the eight, and a slot is
 //   released on every end: completion, abort, error and deadline;
 // - while the playground is saturated, a docs page renders within its normal time.
 import { readFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
+import type { Socket } from "node:net";
 
 import { Predicate } from "effect";
-import { buildSchema, parse } from "graphql";
+import { buildSchema, defaultFieldResolver, isObjectType, parse } from "graphql";
 import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -32,10 +37,14 @@ import type { Served } from "./support/serve.ts";
 
 const opened: Array<Served> = [];
 const clients: Array<AbortController> = [];
+const sockets: Array<{ readonly destroy: () => void }> = [];
 
 afterEach(async () => {
   for (const client of clients.splice(0)) {
     client.abort();
+  }
+  for (const socket of sockets.splice(0)) {
+    socket.destroy();
   }
   for (const served of opened.splice(0)) {
     await served.close();
@@ -461,6 +470,122 @@ describe("the playground's deadline", () => {
     await freeReach(served, started, PLAYGROUND_LIMITS.maxConcurrent);
     // Nothing was reported: an aborted operation is not an error.
     expect(served.reported).toEqual([]);
+  }, 20_000);
+});
+
+/**
+ * POSTs a JSON body that trickles in: its first bytes at once, then one space every `everyMs`
+ * until `totalMs` (a declared Content-Length, so the server waits for the rest). Resolves with
+ * the status and when it came, from the start.
+ */
+const trickle = (
+  served: Served,
+  { everyMs, totalMs }: { readonly everyMs: number; readonly totalMs: number },
+): Promise<{ readonly status: number; readonly at: number }> => {
+  const head = JSON.stringify({ query: "{ __typename }" });
+  const spaces = Math.floor(totalMs / everyMs);
+  const t0 = performance.now();
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(`${served.origin}${PLAYGROUND_PATH}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/graphql-response+json",
+        "content-length": String(head.length + spaces),
+      },
+    });
+    sockets.push(request);
+    let sent = 0;
+    const timer = setInterval(() => {
+      if (sent >= spaces || request.destroyed) {
+        clearInterval(timer);
+        return;
+      }
+      sent += 1;
+      request.write(" ");
+    }, everyMs);
+    request.on("response", (response) => {
+      clearInterval(timer);
+      resolve({ status: response.statusCode ?? 0, at: performance.now() - t0 });
+      response.resume();
+      request.destroy();
+    });
+    request.on("error", (error) => {
+      clearInterval(timer);
+      reject(error);
+    });
+    request.write(head);
+  });
+};
+
+/**
+ * Sends `query` over a raw socket that never reads its answer: the server's writes back up once
+ * the socket buffers are full.
+ */
+const stalledReader = (served: Served, query: string): Socket => {
+  const { port } = new URL(served.origin);
+  const body = JSON.stringify({ query });
+  const socket = connect(Number(port), "127.0.0.1");
+  sockets.push(socket);
+  socket.pause();
+  socket.write(
+    [
+      `POST ${PLAYGROUND_PATH} HTTP/1.1`,
+      `host: 127.0.0.1:${port}`,
+      "content-type: application/json",
+      "accept: application/graphql-response+json",
+      `content-length: ${String(Buffer.byteLength(body))}`,
+      "",
+      body,
+    ].join("\r\n"),
+  );
+  return socket;
+};
+
+describe("the deadline covers the whole request", () => {
+  it("answers a body that trickles in past the deadline with a 504 at the deadline, and frees its slot", async () => {
+    const { schema, started } = holding();
+    const served = await open({ schema });
+    const answer = await trickle(served, {
+      everyMs: 100,
+      totalMs: PLAYGROUND_LIMITS.deadlineMs + 2000,
+    });
+    expect(answer.status).toBe(504);
+    expect(answer.at).toBeGreaterThanOrEqual(PLAYGROUND_LIMITS.deadlineMs - 50);
+    expect(answer.at).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 600);
+    expect(await freeSlots(served, started)).toBe(PLAYGROUND_LIMITS.maxConcurrent);
+  }, 20_000);
+
+  it("frees the slot of a client that stops reading a large answer, by the deadline", async () => {
+    const { schema, started } = holding();
+    // Page.description is 16 MiB in an operation named Big: more than the socket buffers hold
+    // (loopback's grow to a few MiB), so the server's writes back up.
+    const big = "x".repeat(16 * 1024 * 1024);
+    const page = schema.getType("Page");
+    const description = isObjectType(page) ? page.getFields()["description"] : undefined;
+    if (description === undefined) {
+      throw new Error("The docs schema has no Page.description");
+    }
+    const resolve = description.resolve ?? defaultFieldResolver;
+    description.resolve = (source, args, context, info) =>
+      info.operation.name?.value === "Big" ? big : resolve(source, args, context, info);
+    const served = await open({ schema });
+    const t0 = performance.now();
+    stalledReader(served, `query Big { page(slug: "relay") { description } }`);
+    // The answer is being written: its slot is taken.
+    await until(async () =>
+      (await freeSlots(served, started)) === PLAYGROUND_LIMITS.maxConcurrent - 1 ? true : undefined,
+    );
+    expect(performance.now() - t0).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs - 1000);
+    await until(
+      async () =>
+        (await freeSlots(served, started)) === PLAYGROUND_LIMITS.maxConcurrent ? true : undefined,
+      {
+        timeoutMs: PLAYGROUND_LIMITS.deadlineMs + 3000,
+        message: "the stalled reader's slot was never freed",
+      },
+    );
+    expect(performance.now() - t0).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 1500);
   }, 20_000);
 });
 
