@@ -13,14 +13,15 @@ import {
   parse,
 } from "graphql";
 import type { ExecutionArgs } from "graphql";
-import type { GraphQLSingularResponse } from "relay-runtime";
+import type { ConcreteRequest, GraphQLSingularResponse, Variables } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { isJsonObject, parseJson } from "../app/relay/convert.ts";
-import type { JsonValue } from "../app/relay/convert.ts";
+import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
+import type { JsonObject, JsonValue } from "../app/relay/convert.ts";
 import { createConverter } from "../app/relay/convertV02.ts";
 import { ACCEPT, converterFor } from "../app/relay/fetchGraphQL.ts";
 import page_sectionDetail from "../src/generated/relay/page_sectionDetail.graphql.ts";
+import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
 import abstract_readingTime from "../src/generated/relay-test/abstract_readingTime.graphql.ts";
 import abstractQuery from "../src/generated/relay-test/abstractQuery.graphql.ts";
@@ -30,7 +31,7 @@ import siblings_body from "../src/generated/relay-test/siblings_body.graphql.ts"
 import siblings_readingTime from "../src/generated/relay-test/siblings_readingTime.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
 import { NAMES, readFixtures, record, recordAll, startRecorders } from "./support/record.ts";
-import type { Recorders } from "./support/record.ts";
+import type { QueryName, Recorders } from "./support/record.ts";
 import { feedQuery, fieldErrorsOf, runPageQuery, sectionsOf } from "./support/relay.ts";
 
 const FORMAT = "incrementalSpec=v0.2";
@@ -97,11 +98,79 @@ const ownParts = async (
   return parts;
 };
 
+/**
+ * The Relay operations the app-shaped recordings are of. The others are the test's own queries,
+ * which Relay never compiled.
+ */
+const OPERATIONS: Partial<Record<QueryName, readonly [ConcreteRequest, Variables]>> = {
+  failedFragment: [pageQuery, { slug: "relay" }],
+  failedDetail: [pageQuery, { slug: "relay" }],
+  failedSibling: [siblingsQuery, {}],
+  failedAbstract: [abstractQuery, {}],
+  nullItem: [nullItemQuery, {}],
+};
+
+/** What Relay stores once it is fed every converted payload of `parts`, for `operation`. */
+const storedBy = (
+  [query, variables]: readonly [ConcreteRequest, Variables],
+  parts: ReadonlyArray<JsonValue>,
+) => {
+  const fed = feedQuery(query, variables);
+  const convert = createConverter();
+  for (const part of parts) {
+    for (const payload of convert(part).payloads) {
+      fed.next(payload);
+    }
+  }
+  fed.complete();
+  return fed.environment.getStore().getSource().toJSON();
+};
+
+/** The list at `key` of a part, or none. */
+const listOf = (part: JsonObject, key: string): ReadonlyArray<JsonValue> => {
+  const list = part[key];
+  return isJsonList(list) ? list : [];
+};
+
+/** `parts` with the part at `index` and the next one sent as one part, as a server may group them. */
+const grouped = (parts: ReadonlyArray<JsonValue>, index: number): Array<JsonValue> => {
+  const [first, second] = [parts[index], parts[index + 1]];
+  if (!isJsonObject(first) || !isJsonObject(second)) {
+    throw new Error(`No parts at ${index} and ${index + 1}`);
+  }
+  const lists = ["pending", "incremental", "completed"].flatMap(
+    (key): Array<[string, JsonValue]> => {
+      const list = [...listOf(first, key), ...listOf(second, key)];
+      return list.length === 0 ? [] : [[key, list]];
+    },
+  );
+  const one: JsonValue = Object.fromEntries([["hasNext", second["hasNext"] ?? false], ...lists]);
+  return [...parts.slice(0, index), one, ...parts.slice(index + 2)];
+};
+
 describe("the recorded payloads", () => {
   it.each(NAMES)("are what the server sends now: %s", async (name) => {
     const live = await record(recorders.originOf(name), name, FORMAT);
-    // Timing may group payloads into parts differently; the payloads themselves may not differ.
-    expect(sortedPayloads(live)).toEqual(sortedPayloads(fixtures()[name]));
+    // Timing may group the entries into parts differently. For the test's own queries the
+    // payloads do not depend on it. In an app-shaped operation a fragment's payload holds the data
+    // at its path so far, which includes the items its part streamed (see the next test), so
+    // what Relay stores is compared instead.
+    const operation = OPERATIONS[name];
+    const view = (parts: ReadonlyArray<JsonValue>) =>
+      operation === undefined ? sortedPayloads(parts) : storedBy(operation, parts);
+    expect(view(live)).toEqual(view(fixtures()[name]));
+  });
+
+  it("give Relay the same store, not the same payloads, when the server groups the entries into fewer parts", () => {
+    const parts = fixtures().failedDetail;
+    // The page's readingTime fragment completes in one part, the second section in the next.
+    expect(parts[2]).toMatchObject({ completed: [{ id: "0" }] });
+    expect(parts[3]).toMatchObject({ incremental: [{ id: "1", items: [{ heading: "Defer" }] }] });
+    const together = grouped(parts, 2);
+    // Sent together, the fragment's payload (the data at ["page"] so far) holds that section.
+    expect(sortedPayloads(together)).not.toEqual(sortedPayloads(parts));
+    const operation: readonly [ConcreteRequest, Variables] = [pageQuery, { slug: "relay" }];
+    expect(storedBy(operation, together)).toEqual(storedBy(operation, parts));
   });
 
   it.each(NAMES)("are in graphql 17's format: %s", (name) => {
