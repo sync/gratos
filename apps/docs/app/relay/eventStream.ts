@@ -1,11 +1,15 @@
 // The app's subscribe function: its own fetch and event-stream reader for gratos-server's
 // GraphQL over SSE ("distinct connections": one request per subscription, `event: next` per
-// payload, then `event: complete`). A stream that ends without `event: complete`, or whose
-// connection fails while it is read (a deploy, a dropped connection), is resubscribed; one that
-// completes, cannot be opened, sends a payload that does not parse, or is unsubscribed is not.
+// payload, then `event: complete`). A stream that ends without `event: complete`, whose
+// connection fails while it is read (a deploy, a dropped connection), or that a server shutting
+// down refuses (a 503 SERVER_SHUTTING_DOWN: it reached the old instance during a deploy) is
+// resubscribed; one that completes, cannot be opened otherwise, sends a payload that does not
+// parse, or is unsubscribed is not. A documentId the server no longer trusts (a page from before
+// a deploy) reloads the page once, through `onStaleDocument`.
 import { Observable } from "relay-runtime";
 import type { GraphQLResponse, RequestParameters, Variables } from "relay-runtime";
 
+import { isStaleDocument } from "../reload.ts";
 import { parseJson, toRelayPayloads } from "./convert.ts";
 import { requestBody } from "./fetchGraphQL.ts";
 
@@ -19,7 +23,37 @@ export interface EventStreamOptions {
   readonly maxReconnects?: number;
   /** The wait before the n-th reconnect is n times this. Default 500 ms. */
   readonly reconnectDelayMs?: number;
+  /**
+   * Called when the server no longer trusts the subscription's documentId: true when it reloads
+   * the page (app/reload.ts), and the subscription then never settles. Default: none.
+   */
+  readonly onStaleDocument?: (() => boolean) | undefined;
 }
+
+/** The code of a subscription refused by a server that is shutting down (closeStreams()). */
+export const SHUTTING_DOWN = "SERVER_SHUTTING_DOWN";
+
+/** Whether a response is gratos-server's 503 SERVER_SHUTTING_DOWN: subscribe again. */
+const isShuttingDown = async (response: Response): Promise<boolean> => {
+  if (response.status !== 503) {
+    return false;
+  }
+  const body: unknown = await response.json().catch(() => undefined);
+  const errors = typeof body === "object" && body !== null && "errors" in body ? body.errors : [];
+  return (
+    Array.isArray(errors) &&
+    errors.some(
+      (error: unknown) =>
+        typeof error === "object" &&
+        error !== null &&
+        "extensions" in error &&
+        typeof error.extensions === "object" &&
+        error.extensions !== null &&
+        "code" in error.extensions &&
+        error.extensions.code === SHUTTING_DOWN,
+    )
+  );
+};
 
 interface SseEvent {
   readonly event: string;
@@ -106,13 +140,16 @@ export const createSubscribe =
             body: requestBody(params, variables),
             signal: controller.signal,
           });
-          if (!response.ok || response.body === null) {
-            throw new Error(`The subscription failed: HTTP ${response.status}`);
-          }
           let received = false;
           // Why the last stream ended: undefined when its body ended, else the read's failure.
           let dropped: unknown;
-          const events = readEvents(response.body);
+          if (!response.ok || response.body === null) {
+            if (!(await isShuttingDown(response))) {
+              throw new Error(`The subscription failed: HTTP ${response.status}`);
+            }
+            // The old instance of a deploy: the same as a stream that ended, subscribe again.
+          }
+          const events = readEvents(response.body ?? new ReadableStream());
           try {
             for (;;) {
               let step: IteratorResult<SseEvent>;
@@ -134,7 +171,12 @@ export const createSubscribe =
               if (event.event === "next") {
                 received = true;
                 // A payload that does not parse throws out of run(): the subscription fails.
-                for (const payload of toRelayPayloads(parseJson(event.data)).payloads) {
+                const parsed = parseJson(event.data);
+                if (isStaleDocument(parsed) && options.onStaleDocument?.() === true) {
+                  // The page is reloading: nothing more reaches Relay.
+                  return;
+                }
+                for (const payload of toRelayPayloads(parsed).payloads) {
                   sink.next(payload);
                 }
               }

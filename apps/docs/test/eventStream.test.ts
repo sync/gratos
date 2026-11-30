@@ -1,6 +1,8 @@
 // The subscribe function (app/relay/eventStream.ts): it resubscribes only when a stream ends
-// without `event: complete` or its connection drops, never after one that completes or sends a
-// payload it cannot read, and stops when unsubscribed.
+// without `event: complete`, its connection drops, or a server shutting down refuses it (a 503
+// SERVER_SHUTTING_DOWN, docs/plan.html D8), never after one that completes, another refusal, or a
+// payload it cannot read, and stops when unsubscribed. A documentId the server no longer trusts
+// hands over to onStaleDocument (the browser reloads the page once).
 import type { GraphQLResponse, RequestParameters } from "relay-runtime";
 import { describe, expect, it } from "vitest";
 
@@ -57,10 +59,47 @@ const event = (n: 1 | 2 | 3) => ({ data: { search: { query: "relay", stage: STAG
 const next = (n: 1 | 2 | 3) => `event: next\ndata: ${JSON.stringify(event(n))}\n\n`;
 const complete = "event: complete\ndata:\n\n";
 
-const run = (fetch: typeof globalThis.fetch, request: RequestParameters = params) => {
+/** A fetch that answers each call with the next of `responses` (made fresh per call). */
+const answering = (responses: ReadonlyArray<() => Response>) => {
+  const calls: Array<RequestInit | undefined> = [];
+  const fetch = (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    calls.push(init);
+    const make = responses[calls.length - 1];
+    return Promise.resolve(make === undefined ? new Response("", { status: 200 }) : make());
+  };
+  return { fetch, calls };
+};
+
+/** gratos-server's answer to a subscription once closeStreams() was called. */
+const shuttingDown = () =>
+  new Response(
+    JSON.stringify({
+      errors: [
+        {
+          message: "The server is shutting down; subscribe again.",
+          extensions: { code: "SERVER_SHUTTING_DOWN", http: { status: 503 } },
+        },
+      ],
+    }),
+    { status: 503, headers: { "content-type": "application/graphql-response+json" } },
+  );
+
+const sse = (text: string) => () =>
+  new Response(text, { status: 200, headers: { "content-type": "text/event-stream" } });
+
+const run = (
+  fetch: typeof globalThis.fetch,
+  request: RequestParameters = params,
+  onStaleDocument?: () => boolean,
+) => {
   const received: Array<GraphQLResponse> = [];
   const state = { completed: false, error: undefined as Error | undefined };
-  const subscription = createSubscribe({ url: "/graphql", fetch, reconnectDelayMs: 1 })(request, {
+  const subscription = createSubscribe({
+    url: "/graphql",
+    fetch,
+    reconnectDelayMs: 1,
+    onStaleDocument,
+  })(request, {
     query: "relay",
   }).subscribe({
     next: (payload) => {
@@ -139,6 +178,68 @@ describe("the subscribe function", () => {
     expect(state.error).toBeInstanceOf(SyntaxError);
     expect(received).toEqual([]);
     expect(fake.calls).toHaveLength(1);
+  });
+
+  it("resubscribes after a 503 SERVER_SHUTTING_DOWN (the old instance of a deploy)", async () => {
+    const fake = answering([shuttingDown, sse(`${next(1)}${complete}`)]);
+    const { received, state } = run(fake.fetch);
+    await until(() => (state.completed || state.error !== undefined ? true : undefined));
+    expect(state.error).toBeUndefined();
+    expect(fake.calls).toHaveLength(2);
+    expect(received).toEqual([event(1)]);
+  });
+
+  it("resubscribes after a stream that a deploy ends mid-way, then a 503, then a new instance", async () => {
+    const fake = answering([sse(next(1)), shuttingDown, sse(`${next(2)}${complete}`)]);
+    const { received, state } = run(fake.fetch);
+    await until(() => (state.completed || state.error !== undefined ? true : undefined));
+    expect(state.error).toBeUndefined();
+    expect(fake.calls).toHaveLength(3);
+    expect(received).toEqual([event(1), event(2)]);
+  });
+
+  it("fails, and never resubscribes, on any other refusal", async () => {
+    for (const refusal of [
+      () => new Response("{}", { status: 503 }),
+      () => new Response(JSON.stringify({ errors: [{ message: "no" }] }), { status: 400 }),
+    ]) {
+      const fake = answering([refusal, sse(`${next(1)}${complete}`)]);
+      const { state } = run(fake.fetch);
+      await until(() => state.error);
+      expect(state.error?.message).toMatch(/HTTP (503|400)/);
+      expect(fake.calls).toHaveLength(1);
+    }
+  });
+
+  it("hands a retired documentId to onStaleDocument, and stops when it reloads", async () => {
+    const stale = `event: next\ndata: ${JSON.stringify({
+      errors: [
+        {
+          message: "Unknown documentId.",
+          extensions: { code: "PERSISTED_DOCUMENT_NOT_FOUND" },
+        },
+      ],
+    })}\n\n${complete}`;
+    let reloads = 0;
+    const fake = answering([sse(stale), sse(`${next(1)}${complete}`)]);
+    const { received, state } = run(fake.fetch, params, () => {
+      reloads += 1;
+      return true;
+    });
+    await until(() => (reloads > 0 ? true : undefined));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    // The page is reloading: nothing reaches Relay, and the subscription never settles.
+    expect(received).toEqual([]);
+    expect(state).toEqual({ completed: false, error: undefined });
+    expect(fake.calls).toHaveLength(1);
+
+    // When the guard forbids a reload, the error reaches Relay as any payload.
+    const again = answering([sse(stale)]);
+    const forbidden = run(again.fetch, params, () => false);
+    await until(() => (forbidden.state.completed ? true : undefined));
+    expect(forbidden.received).toHaveLength(1);
   });
 
   it("aborts the request when unsubscribed, and never resubscribes", async () => {
