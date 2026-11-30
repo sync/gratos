@@ -1,0 +1,10 @@
+query Changelog {
+  changelog(first: 3) {
+    edges @stream(initialCount: 1) {
+      node {
+        package
+        version
+      }
+    }
+  }
+}

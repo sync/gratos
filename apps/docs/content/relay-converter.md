@@ -38,6 +38,42 @@ export const readResponse = async (
 };
 ```
 
+## What the server sends
+
+The playground shows a response before any conversion: each payload as `gratos-server` sent it, in graphql 17's format, numbered, with the time it arrived. This query defers a page's related pages, with a `@defer` that has no label. Relay needs one (relay-compiler adds it), and graphql-js supplies none, so the playground reads the body itself and never runs this converter:
+
+```graphql file=apps/docs/content/snippets/RelatedPagesQuery.graphql
+query RelatedPages {
+  page(slug: "relay-converter") {
+    title
+    ... @defer {
+      related(first: 3) {
+        edges {
+          node {
+            title
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The first payload holds the title and announces the deferred fragment in `pending`; the next one sends its data by that fragment's `id`, in `incremental`, and closes it in `completed`, with `hasNext: false`. A streamed list sends its first `initialCount` items in the first payload, and the rest in `incremental[].items`, here one payload per item:
+
+```graphql file=apps/docs/content/snippets/ChangelogStreamQuery.graphql
+query Changelog {
+  changelog(first: 3) {
+    edges @stream(initialCount: 1) {
+      node {
+        package
+        version
+      }
+    }
+  }
+}
+```
+
 ## The converter
 
 graphql 17's format announces each deferred fragment and each stream once, in `pending: [{ id, path, label }]`, sends their data by id (`incremental: [{ id, data, subPath? }]`, or `incremental: [{ id, items }]` for a stream), and says when each one is done, in `completed: [{ id, errors? }]`. A field selected both deferred and not is sent once, where the initial payload has it.
