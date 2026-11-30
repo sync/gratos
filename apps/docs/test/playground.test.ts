@@ -6,8 +6,10 @@
 //   QUERIES_ONLY), for a JSON client and an SSE-only one; a query over the depth, token or body
 //   limit gets its documented error;
 // - a query that asks for more than 50 items gets 50;
-// - an invalid cursor or id is echoed at most 64 characters long, and not reported; a
-//   MissingRecord (broken content) is reported;
+// - an invalid cursor or id is echoed at most 64 characters long, and not reported; every error
+//   message is cut at 300 characters (a variable that does not coerce, an unknown operation name,
+//   a syntax or validation error), with its code and path kept, and no request error is
+//   reported; a MissingRecord (broken content) is reported;
 // - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
 // - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
@@ -21,7 +23,7 @@ import { connect } from "node:net";
 import type { Socket } from "node:net";
 
 import { Predicate } from "effect";
-import { buildSchema, defaultFieldResolver, isObjectType, parse } from "graphql";
+import { buildSchema, defaultFieldResolver, GraphQLError, isObjectType, parse } from "graphql";
 import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -29,7 +31,7 @@ import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { DEPTH_MARGIN, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
 import { playgroundProblems } from "../src/playground/rules.ts";
-import { makeLimiter } from "../src/playground/server.ts";
+import { boundErrors, makeLimiter } from "../src/playground/server.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { echoed } from "../src/services/errors.ts";
@@ -234,6 +236,70 @@ describe("the playground's limits", () => {
     }
     // Expected input errors: the error logger hears nothing of them.
     expect(served.reported).toEqual([]);
+  });
+
+  it(`bounds every error message at ${String(PLAYGROUND_LIMITS.maxMessageLength)} characters, and reports no request error`, async () => {
+    const served = await open();
+    const long = "7".repeat(30 * 1024);
+    const limit = PLAYGROUND_LIMITS.maxMessageLength;
+    for (const [body, accept, start] of [
+      // A variable that does not coerce (executed: the result hooks see it).
+      [
+        {
+          query: `query Q($n: Int) { pages(first: $n) { edges { cursor } } }`,
+          variables: { n: long },
+        },
+        undefined,
+        `Variable "$n" has invalid value: Int cannot represent non-integer value: "777`,
+      ],
+      // An unknown operation name, a syntax error and a validation error (answered before
+      // execution), for a JSON client and an SSE-only one.
+      [{ query: "{ __typename }", operationName: long }, undefined, `Unknown operation named "777`],
+      [
+        { query: "{ __typename }", operationName: long },
+        "text/event-stream",
+        `Unknown operation named "777`,
+      ],
+      [{ query: `{ "${long}" }` }, undefined, `Syntax Error: Expected Name, found String "777`],
+      [
+        { query: `{ pages(first: "${long}") { edges { cursor } } }` },
+        "text/event-stream",
+        `Int cannot represent non-integer value: "777`,
+      ],
+    ] as const) {
+      const response = await post(served, body, { accept });
+      const text = await response.text();
+      const json = accept === undefined ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "");
+      const answer: unknown = JSON.parse(json);
+      if (!isErrorBody(answer)) {
+        throw new Error(`not a GraphQL body: ${json}`);
+      }
+      const [error] = answer.errors ?? [];
+      expect(answer.errors, start).toHaveLength(1);
+      expect(error?.message.startsWith(start), error?.message.slice(0, 120)).toBe(true);
+      expect(error?.message.endsWith("…")).toBe(true);
+      expect(Array.from(error?.message ?? "")).toHaveLength(limit + 1);
+      expect(text.length).toBeLessThan(1024);
+    }
+    // Request errors: the error logger hears nothing of them.
+    expect(served.reported).toEqual([]);
+  });
+
+  it("keeps a bounded error's path, locations and code", () => {
+    const plugin = boundErrors(PLAYGROUND_LIMITS.maxMessageLength);
+    const error = new GraphQLError("x".repeat(1000), {
+      path: ["page", "title"],
+      extensions: { code: "SOMETHING" },
+    });
+    const replaced = plugin.onResult?.(
+      { data: null, errors: [error] },
+      {},
+      new Request("http://docs.test/"),
+    );
+    const [bounded] = replaced?.errors ?? [];
+    expect(bounded?.message).toBe(`${"x".repeat(PLAYGROUND_LIMITS.maxMessageLength)}…`);
+    expect(bounded?.path).toEqual(["page", "title"]);
+    expect(bounded?.extensions).toEqual({ code: "SOMETHING" });
   });
 
   it("reports a MissingRecord (broken content, not the caller's input)", async () => {

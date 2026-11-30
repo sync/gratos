@@ -28,11 +28,12 @@ export const isAppError: (error: unknown) => error is AppError = Schema.is(
 export const ECHO_LIMIT = 64;
 
 /**
- * `value` as an error message repeats it: its first ECHO_LIMIT characters (code points, so no
- * surrogate pair is split), then "…" when it was longer. A caller's id or cursor may be 30 KiB.
+ * `value` as an error message repeats it: its first `limit` characters (code points, so no
+ * surrogate pair is split; default ECHO_LIMIT), then "…" when it was longer. A caller's id or
+ * cursor may be 30 KiB.
  */
-export const echoed = (value: string): string => {
-  // ECHO_LIMIT code points take at most twice as many code units: one more tells a longer value.
-  const characters = Array.from(value.slice(0, ECHO_LIMIT * 2 + 1));
-  return characters.length > ECHO_LIMIT ? `${characters.slice(0, ECHO_LIMIT).join("")}…` : value;
+export const echoed = (value: string, limit: number = ECHO_LIMIT): string => {
+  // `limit` code points take at most twice as many code units: one more tells a longer value.
+  const characters = Array.from(value.slice(0, limit * 2 + 1));
+  return characters.length > limit ? `${characters.slice(0, limit).join("")}…` : value;
 };

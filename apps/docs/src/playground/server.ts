@@ -40,10 +40,13 @@
 //   PLAYGROUND_LIMITS.maxResponseBytes, with that error (RESPONSE_TOO_LARGE): a multipart part or
 //   an SSE event, or, for JSON (one chunk, so nothing has been sent yet), the error as the whole
 //   answer. The answer, its last error included, is never over the cap.
-// - maskErrors(), with reportErrors() before it, as /graphql has; reportErrors() skips the app's
-//   input failures (an invalid id or cursor, InvalidPage: answers to the caller's input, not
-//   defects) but reports a MissingRecord (broken content), and every message repeats a caller's
-//   value at most 64 characters long (src/services/errors.ts).
+// - maskErrors(), with reportErrors() before it, as /graphql has. reportErrors() reports internal
+//   errors only (isReported: a defect, or a MissingRecord, which is broken content), never a
+//   request error (syntax, validation, variables, an unknown operation, a limit) or an input
+//   failure (an invalid id or cursor, InvalidPage). The app's messages repeat a caller's value at
+//   most 64 characters long (src/services/errors.ts), and boundErrors() cuts every message sent
+//   at PLAYGROUND_LIMITS.maxMessageLength (300) characters, then "…", keeping its code and path:
+//   graphql's own may quote the caller's input whole.
 //
 // Every connection holds at most 50 items, on every route, in the resolvers
 // (src/schema/Connection.ts, MAX_PAGE_SIZE). The limits are src/playground/limits.ts, and the
@@ -52,21 +55,25 @@ import {
   createServer,
   gqlError,
   incremental,
+  isUnexpectedError,
+  mapPayloadErrors,
   maskErrors,
   maxDepth,
+  payloadErrors,
   readOnly,
   reportErrors,
 } from "gratos-server";
 import type { Plugin, Server } from "gratos-server";
 import { effect, effectRoute, effectSchema } from "gratos-server/effect";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { Context, Scope } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import { GraphQLError } from "graphql";
+import type { GraphQLSchema } from "graphql";
 
 import { failure, isInputFailure } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
-import { isAppError } from "../services/errors.ts";
+import { echoed, isAppError } from "../services/errors.ts";
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
 import { MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
@@ -201,6 +208,132 @@ export const maxResponseBytes = (limit: number): Plugin => ({
   },
 });
 
+/** `error` with its message cut at `limit` characters (`echoed`), its path, locations and code kept. */
+const boundError = (error: GraphQLError, limit: number): GraphQLError => {
+  const message = echoed(error.message, limit);
+  if (message === error.message) {
+    return error;
+  }
+  const bounded = new GraphQLError(message, {
+    nodes: error.nodes,
+    source: error.source,
+    positions: error.positions,
+    path: error.path,
+    originalError: error.originalError,
+    extensions: error.extensions,
+  });
+  return bounded.locations === undefined && error.locations !== undefined
+    ? Object.assign(bounded, { locations: error.locations })
+    : bounded;
+};
+
+/** A JSON answer (`text`) with each of its errors' messages cut at `limit` characters. */
+const boundAnswer = (text: string, limit: number): string => {
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!Predicate.hasProperty(answer, "errors") || !Array.isArray(answer.errors)) {
+    return text;
+  }
+  const errors: ReadonlyArray<unknown> = answer.errors;
+  return JSON.stringify({
+    ...answer,
+    errors: errors.map((error) =>
+      Predicate.hasProperty(error, "message") && typeof error.message === "string"
+        ? { ...error, message: echoed(error.message, limit) }
+        : error,
+    ),
+  });
+};
+
+/**
+ * Cuts every error message the playground sends at `limit` characters, then "…", keeping its
+ * code, path and locations: a request error may quote the caller's input whole (a variable that
+ * does not coerce, an unknown operation name, a string in a syntax or validation error).
+ *
+ * - `onResult` bounds every payload's errors: a result, each incremental payload.
+ * - `onResponse` bounds the answers that never reach the result hooks: the request errors the
+ *   core answers before execution (syntax, validation, an unknown operation name, a refusal), as
+ *   JSON or, for an SSE-only client, as one `next` event. Such an answer is small and ends at
+ *   once, so it is read whole and rewritten. An answer whose request reached the result hooks is
+ *   left as it is: they ran first, on every transport.
+ */
+export const boundErrors = (limit: number): Plugin => {
+  const executed = new WeakSet<Request>();
+  return {
+    name: "boundErrors",
+    onResult: (payload, _ctx, request) => {
+      executed.add(request);
+      if (payloadErrors(payload).every((error) => error.message.length <= limit)) {
+        return undefined;
+      }
+      return mapPayloadErrors(payload, (error) => boundError(error, limit));
+    },
+    onResponse: (response, request) => {
+      const { body } = response;
+      if (body === null || executed.has(request)) {
+        return undefined;
+      }
+      const contentType = response.headers.get("content-type") ?? "";
+      const events = contentType.startsWith("text/event-stream");
+      if (!events && !/^application\/(?:graphql-response\+)?json/.test(contentType)) {
+        return undefined;
+      }
+      const reader = body.getReader();
+      const decoder = new TextDecoder();
+      const rewritten = new ReadableStream<Uint8Array>(
+        {
+          pull: async (controller) => {
+            let text = "";
+            try {
+              for (;;) {
+                const read = await reader.read();
+                if (read.done) {
+                  break;
+                }
+                text += decoder.decode(read.value, { stream: true });
+              }
+            } catch (error) {
+              controller.error(error);
+              return;
+            }
+            text += decoder.decode();
+            const bounded = events
+              ? text.replaceAll(
+                  /^data: (.+)$/gm,
+                  (_line, json: string) => `data: ${boundAnswer(json, limit)}`,
+                )
+              : boundAnswer(text, limit);
+            controller.enqueue(encoder.encode(bounded));
+            controller.close();
+          },
+          cancel: (reason) => reader.cancel(reason),
+        },
+        { highWaterMark: 0 },
+      );
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return new Response(rewritten, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    },
+  };
+};
+
+/**
+ * Whether the playground reports `error`: an internal one only. An unexpected error (a defect a
+ * resolver threw), or a field error that is not an input failure (a MissingRecord: broken
+ * content). Never a request error (syntax, validation, a variable that does not coerce, an unknown
+ * operation, a limit), nor an invalid id or cursor: answers to the caller's input.
+ */
+export const isReported = (error: GraphQLError): boolean =>
+  isUnexpectedError(error) || (error.path !== undefined && !isInputFailure(error));
+
 export interface PlaygroundServerOptions {
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
   readonly report?: ((error: GraphQLError) => void) | undefined;
@@ -231,15 +364,15 @@ export const makePlaygroundServer = (
       maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),
       effect({ context: services }),
-      // An input failure (an invalid id or cursor, InvalidPage) answers a caller's input: the
-      // client gets it, and the error logger does not. A MissingRecord (broken content) is
-      // reported.
+      // Internal errors only (isReported): a MissingRecord (broken content) or a defect, never a
+      // request error or an invalid id or cursor. The report's message is bounded too.
       reportErrors((error) => {
-        if (!isInputFailure(error)) {
-          report(error);
+        if (isReported(error)) {
+          report(boundError(error, PLAYGROUND_LIMITS.maxMessageLength));
         }
       }),
       maskErrors(),
+      boundErrors(PLAYGROUND_LIMITS.maxMessageLength),
       maxResponseBytes(options.maxResponseBytes ?? PLAYGROUND_LIMITS.maxResponseBytes),
     ],
   });

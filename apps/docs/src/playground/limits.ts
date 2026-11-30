@@ -41,6 +41,12 @@ export const PLAYGROUND_LIMITS = {
    * would grow past it, with a last error (RESPONSE_TOO_LARGE) where the format has room for one.
    */
   maxResponseBytes: 1024 * 1024,
+  /**
+   * The longest error message the playground sends, in characters (code points): a longer one is
+   * cut there, then "…". A request error (syntax, validation, variables, an unknown operation
+   * name) may quote the caller's input whole.
+   */
+  maxMessageLength: 300,
 } as const;
 
 /**
