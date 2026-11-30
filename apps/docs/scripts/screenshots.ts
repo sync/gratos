@@ -1,0 +1,123 @@
+// Screenshots for the design council (docs/plan.html, "Design"): full-page shots of a fixed set
+// of pages, at 1440 and 390 px wide, in light and dark, against a running site (DOCS_URL, default
+// http://127.0.0.1:3000). It also shoots the same kinds of page on the two reference sites into
+// <dir>/reference/: those are for the review only, and are never committed (keep <dir> outside the
+// repo; apps/docs/screenshots/ is gitignored). Not part of `pnpm check`.
+//
+//   node scripts/screenshots.ts <dir> [--no-reference] [--only=<name>]
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+import { chromium } from "@playwright/test";
+import type { Browser } from "@playwright/test";
+
+const args = process.argv.slice(2);
+const dir = args.find((arg) => !arg.startsWith("--"));
+if (dir === undefined) {
+  process.stderr.write(
+    "usage: node scripts/screenshots.ts <dir> [--no-reference] [--only=<name>]\n",
+  );
+  process.exit(1);
+}
+const out = resolve(dir);
+const only = args.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
+const base = process.env["DOCS_URL"] ?? "http://127.0.0.1:3000";
+
+interface Shot {
+  /** The file name's stem. */
+  readonly name: string;
+  readonly url: string;
+  /** Under reference/: shot without setting the site's own theme storage. */
+  readonly reference: boolean;
+}
+
+/** Ours: the home page, Getting started, a long page with samples and callouts, the changelog. */
+const ours: ReadonlyArray<Shot> = [
+  { name: "home", url: `${base}/`, reference: false },
+  { name: "getting-started", url: `${base}/docs/getting-started`, reference: false },
+  // Docblock tags › Types: seven samples and three callouts.
+  { name: "long-types", url: `${base}/docs/types`, reference: false },
+  { name: "changelog", url: `${base}/changelog`, reference: false },
+];
+
+/** The same kinds of page on both reference sites: their home, a docs page with code, a long page. */
+const references: ReadonlyArray<Shot> = [
+  { name: "reactrouter-home", url: "https://reactrouter.com/home", reference: true },
+  {
+    name: "reactrouter-docs",
+    url: "https://reactrouter.com/start/framework/routing",
+    reference: true,
+  },
+  {
+    name: "reactrouter-long",
+    url: "https://reactrouter.com/start/framework/data-loading",
+    reference: true,
+  },
+  { name: "grats-home", url: "https://grats.capt.dev/", reference: true },
+  {
+    name: "grats-docs",
+    url: "https://grats.capt.dev/docs/getting-started/quick-start/",
+    reference: true,
+  },
+  { name: "grats-long", url: "https://grats.capt.dev/docs/docblock-tags/types/", reference: true },
+];
+
+const WIDTHS = [1440, 390] as const;
+const THEMES = ["light", "dark"] as const;
+
+const shoot = async (browser: Browser, shot: Shot, target: string) => {
+  for (const width of WIDTHS) {
+    for (const theme of THEMES) {
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        deviceScaleFactor: width === 390 ? 2 : 1,
+        colorScheme: theme,
+        isMobile: width === 390,
+        hasTouch: width === 390,
+      });
+      if (!shot.reference) {
+        // Our theme control's stored choice; System would follow colorScheme anyway.
+        await context.addInitScript((value) => {
+          try {
+            localStorage.setItem("gratos-theme", value);
+          } catch {
+            // Storage is optional.
+          }
+        }, theme);
+      }
+      const page = await context.newPage();
+      try {
+        await page.goto(shot.url, { waitUntil: "networkidle", timeout: 60_000 });
+        await page.evaluate(() => document.fonts.ready);
+        const file = join(target, `${shot.name}-${width}-${theme}.png`);
+        await page.screenshot({ path: file, fullPage: true });
+        process.stdout.write(`${file}\n`);
+      } catch (error) {
+        process.stderr.write(`${shot.url} (${width}, ${theme}): ${String(error)}\n`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+};
+
+const browser = await chromium.launch();
+try {
+  mkdirSync(out, { recursive: true });
+  for (const shot of ours) {
+    if (only === undefined || shot.name === only) {
+      await shoot(browser, shot, out);
+    }
+  }
+  if (!args.includes("--no-reference")) {
+    const target = join(out, "reference");
+    mkdirSync(target, { recursive: true });
+    for (const shot of references) {
+      if (only === undefined || shot.name === only) {
+        await shoot(browser, shot, target);
+      }
+    }
+  }
+} finally {
+  await browser.close();
+}
