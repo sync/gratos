@@ -851,6 +851,10 @@ kbd {
   background: var(--cobalt);
 }
 
+.search-stages li[data-state="current"] {
+  color: var(--ink);
+}
+
 .search-stages li[data-state="current"]::before {
   border-color: var(--cobalt);
   background: transparent;

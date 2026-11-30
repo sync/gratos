@@ -456,6 +456,37 @@ test("the stage bar counts what the palette shows, and no match offers no See al
   await expect(seeAll).toHaveCount(0);
 });
 
+test("a search with no hits yet says Searching… until it completes, with no key hints", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await gate.hold(page);
+  await openPalette(page);
+  const keys = palette(page).locator(".search-keys");
+  const count = palette(page).locator(".search-progress-count");
+  const searching = palette(page).getByText("Searching…");
+  // Its titles match nothing, and its full text is held: still searching.
+  const query = fresh("zzqq");
+  await field(page).fill(query);
+  await showsStage(page, query, "TITLES");
+  await expect(searching).toBeVisible();
+  await expect(count).toHaveCount(0);
+  await expect(keys).toHaveCount(0);
+  await expect(palette(page).getByText(/^No page matches/)).toHaveCount(0);
+  // Once it completes: no match, and 0 results.
+  await gate.release(page);
+  await showsStage(page, query, "RANKED");
+  await expect(palette(page).getByText(`No page matches ${query}.`)).toBeVisible();
+  await expect(count).toHaveText("0 results");
+  await expect(searching).toHaveCount(0);
+  await expect(keys).toHaveCount(0);
+  // With options, the key hints.
+  await field(page).fill("relay");
+  await showsStage(page, "relay", "RANKED");
+  await expect(keys).toBeVisible();
+});
+
 test("a failed search says so in the palette, not only to a screen reader", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
@@ -472,6 +503,7 @@ test("a failed search says so in the palette, not only to a screen reader", asyn
     palette(page).getByText("The search failed. Edit the query to try again."),
   ).toBeVisible();
   await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
+  await expect(palette(page).locator(".search-keys")).toHaveCount(0);
 });
 
 test("an execution error says the search failed, not 0 results", async ({ page }) => {

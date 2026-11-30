@@ -257,7 +257,8 @@ function StageBar({ state }: { readonly state: SearchState }) {
           </li>
         ))}
       </ol>
-      {state.results === null ? null : (
+      {/* "0 results" only once the search is done: until then, it is still searching. */}
+      {state.results === null || (count === 0 && state.status !== "done") ? null : (
         <span className="search-progress-count">{shownCount(count)}</span>
       )}
     </div>
@@ -502,7 +503,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
             No page matches <strong>{trimmed}</strong>.
           </p>
         ) : null}
-        {trimmed !== "" && state.results === null && state.status === "searching" ? (
+        {trimmed !== "" && hitCount === 0 && state.status === "searching" ? (
           <p className="search-pending">Searching…</p>
         ) : null}
         <ul
@@ -576,24 +577,28 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
       <p className="visually-hidden" role="status" aria-live="polite">
         {status}
       </p>
-      <footer className="search-footer" data-all={all === undefined ? undefined : "true"}>
-        <span className="search-keys" aria-hidden="true">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> to move
+      {/* The key hints only with options to move through: not while searching, with no match, or
+          after a failure. */}
+      {options.length === 0 ? null : (
+        <footer className="search-footer" data-all={all === undefined ? undefined : "true"}>
+          <span className="search-keys" aria-hidden="true">
+            <span>
+              <kbd>↑</kbd>
+              <kbd>↓</kbd> to move
+            </span>
+            <span>
+              <kbd>↵</kbd> to select
+            </span>
           </span>
-          <span>
-            <kbd>↵</kbd> to select
-          </span>
-        </span>
-        {all === undefined ? null : (
-          <div {...optionProps(all, allIndex)} className="search-option search-option-all">
-            See all {resultCount(hitCount)}
-            <span className="visually-hidden"> for “{trimmed}”</span>
-            <span aria-hidden="true"> →</span>
-          </div>
-        )}
-      </footer>
+          {all === undefined ? null : (
+            <div {...optionProps(all, allIndex)} className="search-option search-option-all">
+              See all {resultCount(hitCount)}
+              <span className="visually-hidden"> for “{trimmed}”</span>
+              <span aria-hidden="true"> →</span>
+            </div>
+          )}
+        </footer>
+      )}
     </div>
   );
 }
