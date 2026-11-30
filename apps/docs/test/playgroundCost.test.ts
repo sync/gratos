@@ -226,9 +226,9 @@ describe("the playground's cost budget", () => {
         answers.push(answerOf(part));
       }
       expect(answers.length, query).toBeGreaterThan(0);
-      const last = answers.at(-1);
-      if (last !== undefined && "hasNext" in last) {
-        expect(last.hasNext, query).toBe(false);
+      // An incremental answer (any payload with hasNext) ends with hasNext: false, said outright.
+      if (answers.some((answer) => "hasNext" in answer)) {
+        expect(answers.at(-1)?.hasNext, query).toBe(false);
       }
       expect(JSON.stringify(answers), query).not.toContain('"errors"');
     }
