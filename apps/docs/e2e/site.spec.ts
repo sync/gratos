@@ -15,8 +15,10 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 
+import { PAGE_SIZE } from "../app/components/changelogEntries.tsx";
 import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
+import { readIndex } from "../src/services/Content.ts";
 
 /**
  * Whether a /graphql request sends a persisted document by its id and no query text (D1: the
@@ -55,6 +57,21 @@ const consoleMessages = (page: Page) => {
   });
   return messages;
 };
+
+/**
+ * The changelog's first page (its first PAGE_SIZE releases, newest first) from the content index,
+ * each by its heading's id, `<package>-<version>` (app/components/changelogEntries.tsx).
+ */
+const FIRST_PAGE = readIndex()
+  .changelog.slice(0, PAGE_SIZE)
+  .map((release) => `${release.package}-${release.version}`);
+
+/** The ids of the changelog's releases on the page, in order. */
+const releaseIds = (page: Page) =>
+  page
+    .getByTestId("changelog-entry")
+    .getByRole("heading", { level: 2 })
+    .evaluateAll((headings) => headings.map((heading) => heading.id));
 
 /** The home page's title (app/routes/home.tsx). */
 const HOME_TITLE = "Your docblocks are the schema.";
@@ -260,13 +277,14 @@ test("the changelog hydrates with every streamed entry in place, and fetches not
   const messages = consoleMessages(page);
   await page.goto("/changelog");
   await hydrated(page);
-  // Hydrated with the streamed entries in place, from the server's payloads.
+  // Hydrated with the streamed entries in place, from the server's payloads: the whole first
+  // page, in order.
   await expect(page.getByTestId("title")).toHaveText("Changelog");
-  const entries = await page.getByTestId("changelog-entry").count();
-  expect(entries).toBeGreaterThan(1);
+  expect(FIRST_PAGE.length).toBeGreaterThan(1);
+  expect(await releaseIds(page)).toEqual(FIRST_PAGE);
   // Give a late request or warning the time to show up.
   await page.waitForTimeout(500);
-  await expect(page.getByTestId("changelog-entry")).toHaveCount(entries);
+  expect(await releaseIds(page)).toEqual(FIRST_PAGE);
   expect(requests.map((request) => request.url())).toEqual([]);
   expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
 });
@@ -312,15 +330,18 @@ test("a client navigation renders each streamed entry after the one before", asy
     for (let part = await gate.next(); part !== undefined; part = await gate.next()) {
       shown += countEntries(part);
       released.push(shown);
-      // The part just released, and every one before it, is on the page; nothing after it is.
+      // The part just released, and every one before it, is on the page; nothing after it is:
+      // the first page's releases up to it, in order.
       await expect(page.getByTestId("title")).toHaveText("Changelog");
-      await expect(page.getByTestId("changelog-entry")).toHaveCount(shown);
+      await expect.poll(() => releaseIds(page)).toEqual(FIRST_PAGE.slice(0, shown));
     }
     // The initial payload held the first entry (initial_count: 1); the rest came in later parts,
-    // all of them, and at least one part after the first added an entry.
+    // and at least one part after the first added an entry.
     expect(released[0]).toBe(1);
-    expect(released.at(-1)).toBeGreaterThan(1);
     expect(new Set(released).size).toBeGreaterThan(1);
+    // The whole first page, in order.
+    expect(FIRST_PAGE.length).toBeGreaterThan(1);
+    expect(await releaseIds(page)).toEqual(FIRST_PAGE);
     expect(gate.requests()).toBe(1);
   } finally {
     await gate.close();
