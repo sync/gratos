@@ -1,4 +1,5 @@
-// One subscription: a counter that ticks `count` times, `everyMs` apart. D6's search replaces it.
+// A subscription demo: a counter that ticks `count` times, `everyMs` apart (/live). It stays beside
+// Subscription.search (D6): its browser tests check that leaving a route closes its stream.
 import type { Int } from "gratos";
 import { Stream } from "effect";
 
