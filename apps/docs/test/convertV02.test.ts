@@ -321,6 +321,47 @@ describe("createConverter", () => {
     expect(failures.map((failure) => failure.label)).toEqual(["bad"]);
   });
 
+  it("rebases a sibling's field error once in a failed fragment's payload, and nulls the field it names (graphql 17.1's own output)", async () => {
+    // The fragments sit at ["page"]; the sibling's error is at ["page", "page", "status"], whose
+    // path below the fragment starts with the fragment's own key again.
+    const parts = await ownParts(
+      "type Inner { status: String } type Page { title: String page: Inner nn: String! } type Query { page: Page }",
+      {
+        page: {
+          title: "T",
+          page: {
+            status: () => {
+              throw new Error("status failed");
+            },
+          },
+          nn: () => {
+            throw new Error("nn failed");
+          },
+        },
+      },
+      '{ page { title ... @defer(label: "good") { page { status } } ... @defer(label: "bad") { nn } } }',
+    );
+    const { payloads } = convertAll(parts);
+    const bad = payloads.find((payload) => labelOf(payload) === "bad");
+    expect(bad).toEqual({
+      data: { title: "T", page: { status: null }, nn: null },
+      errors: [
+        { message: "nn failed", locations: [{ line: 1, column: 89 }], path: ["nn"] },
+        {
+          message: "status failed",
+          locations: [{ line: 1, column: 51 }],
+          path: ["page", "status"],
+        },
+      ],
+      label: "bad",
+      path: ["page"],
+    });
+    // The sibling's own payload has its error rebased once too.
+    expect(payloads.find((payload) => labelOf(payload) === "good")).toMatchObject({
+      errors: [{ message: "status failed", path: ["page", "status"] }],
+    });
+  });
+
   it("fills a fragment from a field selected both deferred and not, sent once, and from a subPath (graphql 17.1's own output)", async () => {
     const parts = await ownParts(
       "type Author { id: ID name: String } type Page { title: String author: Author } type Query { page: Page }",

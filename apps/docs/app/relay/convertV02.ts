@@ -145,12 +145,10 @@ export const createConverter = (): Converter => {
     }
   };
 
-  /** The field errors below `path`, rebased onto it. */
+  /** The field errors below `path`, with their absolute paths (each payload rebases them once). */
   const errorsBelow = (path: Path): Array<PayloadError> =>
-    fieldErrors.flatMap((error) =>
-      error.path !== undefined && below(error.path, path) !== undefined
-        ? [rebased(error, path)]
-        : [],
+    fieldErrors.filter(
+      (error) => error.path !== undefined && below(error.path, path) !== undefined,
     );
 
   /** Streamed items as payloads, one per item, each error on the item it belongs to. */
@@ -266,7 +264,7 @@ export const createConverter = (): Converter => {
         }
       } else if (isJsonObject(value)) {
         // A completed stream needs nothing more; a fragment whose parent is null has no data.
-        const own = errorsBelow(at.path);
+        const own = errorsBelow(at.path).map((error) => rebased(error, at.path));
         patches.push(
           payloadOf(value, own.length === 0 ? undefined : own, undefined, {
             label: at.label,
