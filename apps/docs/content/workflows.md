@@ -21,6 +21,8 @@ To regenerate the schema as you work, restart your app on every change with `nod
 "dev": "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
 ```
 
+`--watch-path` watches only the paths it lists, and turns off watching of the entry point and its imports. This script restarts on a change under `src/models` or `src/services`, but not on an edit of `src/server.ts`. To restart on that too, add the server's file to the watched paths: `--watch-path=src/server.ts`.
+
 ## Check in your schema
 
 Include the GraphQL and TypeScript schemas Gratos generates in your repository. This has several advantages:
