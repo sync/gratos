@@ -45,7 +45,10 @@ const isFrame = (value: unknown): value is Frame =>
 
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 
-/** Every route: the home page, each page content/nav.json lists, the changelog and /license. */
+/**
+ * Every route: the home page, each page content/nav.json lists, the changelog, /license and the
+ * search page (the palette has its own axe test, e2e/search.spec.ts).
+ */
 const nav: unknown = JSON.parse(
   readFileSync(new URL("../content/nav.json", import.meta.url), "utf8"),
 );
@@ -63,13 +66,20 @@ const navPages = (value: unknown): ReadonlyArray<string> =>
           : [],
       )
     : [];
-const AXE_PAGES = ["/", ...navPages(nav).map((slug) => `/docs/${slug}`), "/changelog", "/license"];
+const AXE_PAGES = [
+  "/",
+  ...navPages(nav).map((slug) => `/docs/${slug}`),
+  "/changelog",
+  "/license",
+  "/search?q=relay",
+];
 const WIDTHS = [1440, 390] as const;
 
 test("the axe routes are every page in content/nav.json, and the site's own", () => {
   expect(AXE_PAGES.length).toBeGreaterThan(50);
   expect(AXE_PAGES).toContain("/docs/effect");
   expect(AXE_PAGES).toContain("/docs/server-http");
+  expect(AXE_PAGES).toContain("/search?q=relay");
 });
 
 test.describe("axe: no serious or critical violation", () => {

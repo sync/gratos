@@ -1,0 +1,525 @@
+// Search in the browser (docs/plan.html D6, "Done when"), against the production container
+// started with DOCS_PROBE=1: its SearchIndex holds every search's second stage while the test
+// closes /__search-gate, so the next keystroke always arrives first, and /__probe has each
+// search resolver's end.
+//
+// - Each keystroke aborts the previous subscription: at most one search is active in the browser
+//   at a time, and none once the last one completes; the server sees every replaced
+//   subscription's abort (the abort kind `client`) within 1 s.
+// - A result of a replaced search never renders, even when it arrives after the next search's.
+// - The palette renders the stages in order, and its ranked results are the search page's.
+// - The palette works from the keyboard (⌘K, Ctrl K, `/`, arrows, Home, End, Enter, Escape), keeps
+//   recent searches (and works with storage blocked), and passes axe in both themes at 1440 and
+//   390 px, where it is full-screen.
+// - /search works without JavaScript, and hydrates without a request.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
+
+const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
+
+const palette = (page: Page) => page.getByRole("dialog", { name: "Search the documentation" });
+const field = (page: Page) => page.getByRole("combobox", { name: "Search the documentation" });
+const listbox = (page: Page) => palette(page).getByRole("listbox");
+
+/** Waits until the palette shows `stage` of the search for `query`. */
+const showsStage = async (page: Page, query: string, stage: string) => {
+  await expect(listbox(page)).toHaveAttribute("data-query", query);
+  await expect(listbox(page)).toHaveAttribute("data-stage", stage);
+};
+
+const gate = {
+  hold: async (page: Page) => {
+    expect((await page.request.post("/__search-gate/hold")).status()).toBe(204);
+  },
+  release: async (page: Page) => {
+    expect((await page.request.post("/__search-gate/release")).status()).toBe(204);
+  },
+  held: async (page: Page): Promise<number> => {
+    const body: unknown = await (await page.request.get("/__search-gate")).json();
+    return typeof body === "object" &&
+      body !== null &&
+      "held" in body &&
+      typeof body.held === "number"
+      ? body.held
+      : -1;
+  },
+};
+
+interface Ended {
+  readonly field: string;
+  readonly end: string;
+  readonly detail?: string;
+}
+
+const isEnded = (value: unknown): value is Ended =>
+  typeof value === "object" &&
+  value !== null &&
+  "field" in value &&
+  typeof value.field === "string" &&
+  "end" in value &&
+  typeof value.end === "string";
+
+/** How the search resolver of `query` ended, if it has: the last such end in /__probe. */
+const searchEnd = async (page: Page, query: string): Promise<string | undefined> => {
+  const response = await page.request.get("/__probe");
+  expect(response.status(), "the container runs with DOCS_PROBE=1").toBe(200);
+  const body: unknown = await response.json();
+  const ends = Array.isArray(body) ? body.filter(isEnded) : [];
+  return ends.findLast((end) => end.field === "Subscription.search" && end.detail === query)?.end;
+};
+
+/** A query no other test sends, so its probe entries are this test's alone. */
+const fresh = (prefix: string) => `${prefix}${Date.now().toString(36)}`;
+
+/**
+ * Counts the page's search subscriptions (its fetches that accept text/event-stream): one is
+ * active from its fetch until its signal aborts or its body ends. With `ignoreAbort`, the fetch
+ * is made without the signal, so an aborted subscription keeps receiving from the network, and
+ * the events that arrive after its abort are counted (`late`).
+ */
+const countSearches = (page: Page, options: { readonly ignoreAbort?: boolean } = {}) =>
+  page.addInitScript((ignoreAbort: boolean) => {
+    const counts = { active: 0, max: 0, started: 0, late: 0 };
+    Object.assign(window, { searchCounts: counts });
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (new Headers(init?.headers).get("accept") !== "text/event-stream") {
+        return original(input, init);
+      }
+      let active = true;
+      let aborted = false;
+      counts.active += 1;
+      counts.started += 1;
+      counts.max = Math.max(counts.max, counts.active);
+      const end = () => {
+        if (active) {
+          active = false;
+          counts.active -= 1;
+        }
+      };
+      init?.signal?.addEventListener(
+        "abort",
+        () => {
+          aborted = true;
+          end();
+        },
+        { once: true },
+      );
+      try {
+        const response = await original(input, ignoreAbort ? { ...init, signal: null } : init);
+        if (response.body === null) {
+          end();
+          return response;
+        }
+        const decoder = new TextDecoder();
+        const body = response.body.pipeThrough(
+          new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+              if (aborted) {
+                counts.late +=
+                  decoder.decode(chunk, { stream: true }).split("event: next").length - 1;
+              }
+              controller.enqueue(chunk);
+            },
+            flush: end,
+          }),
+        );
+        return new Response(body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers,
+        });
+      } catch (error) {
+        end();
+        throw error;
+      }
+    };
+  }, options.ignoreAbort === true);
+
+interface Counts {
+  readonly active: number;
+  readonly max: number;
+  readonly started: number;
+  readonly late: number;
+}
+
+const isCounts = (value: unknown): value is Counts =>
+  typeof value === "object" &&
+  value !== null &&
+  "active" in value &&
+  typeof value.active === "number" &&
+  "max" in value &&
+  typeof value.max === "number" &&
+  "started" in value &&
+  typeof value.started === "number" &&
+  "late" in value &&
+  typeof value.late === "number";
+
+/** What countSearches has counted so far. */
+const counts = async (page: Page): Promise<Counts> => {
+  const text = await page.evaluate(() =>
+    JSON.stringify("searchCounts" in window ? window.searchCounts : null),
+  );
+  const value: unknown = JSON.parse(text);
+  if (!isCounts(value)) {
+    throw new Error("countSearches was not set up on this page");
+  }
+  return value;
+};
+
+/** Every /graphql request the page makes, from now on. */
+const graphqlRequests = (page: Page) => {
+  const requests: Array<Request> = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/graphql") {
+      requests.push(request);
+    }
+  });
+  return requests;
+};
+
+/** Every console message and page error, from now on. */
+const consoleMessages = (page: Page) => {
+  const messages: Array<string> = [];
+  page.on("console", (message) => {
+    messages.push(`${message.type()}: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => {
+    messages.push(`pageerror: ${error.message}`);
+  });
+  return messages;
+};
+
+const openPalette = async (page: Page) => {
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(field(page)).toBeFocused();
+};
+
+test.afterEach(async ({ page }) => {
+  // A failed test must not leave the gate closed for the next.
+  await gate.release(page);
+});
+
+test("each keystroke aborts the previous subscription: one search at a time, none at the end", async ({
+  page,
+}) => {
+  await countSearches(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const requests = graphqlRequests(page);
+  const failed: Array<string> = [];
+  page.on("requestfailed", (request) => {
+    if (new URL(request.url()).pathname === "/graphql") {
+      failed.push(request.failure()?.errorText ?? "failed");
+    }
+  });
+  const word = fresh("q");
+  const typed = Array.from({ length: 5 }, (_, index) => word.slice(0, index + 1 + word.length - 5));
+  await gate.hold(page);
+  await openPalette(page);
+  let previous: string | undefined;
+  for (const query of typed) {
+    await field(page).fill(query);
+    // Its first stage renders; its second is held on the server.
+    await showsStage(page, query, "TITLES");
+    await expect.poll(() => gate.held(page)).toBe(1);
+    if (previous !== undefined) {
+      // The replaced search's resolver saw the client leave, within 1 s of the keystroke.
+      const replaced = previous;
+      await expect
+        .poll(() => searchEnd(page, replaced), { timeout: 1000, intervals: [25] })
+        .toBe("client");
+    }
+    expect((await counts(page)).active).toBe(1);
+    previous = query;
+  }
+  // The last search is never replaced: released, it completes, and nothing stays active.
+  await gate.release(page);
+  const last = typed.at(-1) ?? "";
+  await showsStage(page, last, "RANKED");
+  await expect.poll(() => searchEnd(page, last)).toBe("success");
+  await expect.poll(async () => (await counts(page)).active).toBe(0);
+  const seen = await counts(page);
+  expect(seen.started).toBe(typed.length);
+  expect(seen.max).toBe(1);
+  expect(requests).toHaveLength(typed.length);
+  for (const request of requests) {
+    expect(await request.headerValue("accept")).toBe("text/event-stream");
+    const body: unknown = request.postDataJSON();
+    expect(body).toMatchObject({ documentId: expect.any(String) });
+    expect(body).not.toHaveProperty("query");
+  }
+  // Every replaced subscription's request was aborted by the browser.
+  await expect.poll(() => failed.length).toBe(typed.length - 1);
+});
+
+test("closing the palette aborts its search", async ({ page }) => {
+  await countSearches(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const query = fresh("close");
+  await gate.hold(page);
+  await openPalette(page);
+  await field(page).fill(query);
+  await showsStage(page, query, "TITLES");
+  await page.keyboard.press("Escape");
+  await expect(palette(page)).toBeHidden();
+  await expect.poll(async () => (await counts(page)).active).toBe(0);
+  await expect
+    .poll(() => searchEnd(page, query), { timeout: 1000, intervals: [25] })
+    .toBe("client");
+});
+
+test("a replaced search's result never renders, even when it arrives after the next search's", async ({
+  page,
+}) => {
+  // The fault: the browser's fetch ignores the abort, so the replaced search's stream stays open
+  // and its held stages arrive after the next search's first one.
+  await countSearches(page, { ignoreAbort: true });
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await gate.hold(page);
+  await openPalette(page);
+  await field(page).fill("rel");
+  await showsStage(page, "rel", "TITLES");
+  await field(page).fill("relay");
+  await showsStage(page, "relay", "TITLES");
+  await expect.poll(() => gate.held(page)).toBe(2);
+  // Both held searches go on: the replaced one's last two stages reach the browser now.
+  await gate.release(page);
+  await expect.poll(async () => (await counts(page)).late).toBeGreaterThanOrEqual(2);
+  await showsStage(page, "relay", "RANKED");
+  // Every option on screen belongs to the current search.
+  const queries = await listbox(page)
+    .getByRole("option")
+    .evaluateAll((options) => options.map((option) => option.getAttribute("data-query")));
+  expect(queries.length).toBeGreaterThan(1);
+  expect(new Set(queries)).toEqual(new Set(["relay"]));
+});
+
+test("the stages render in order, and the ranked results are the search page's", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await gate.hold(page);
+  await openPalette(page);
+  await field(page).fill("effect layer");
+  await showsStage(page, "effect layer", "TITLES");
+  const stages = palette(page).locator(".search-stages li");
+  await expect(stages.nth(0)).toHaveAttribute("data-state", "done");
+  await expect(stages.nth(1)).toHaveAttribute("data-state", "current");
+  await expect(palette(page).locator(".search-hit-snippet")).toHaveCount(0);
+  await gate.release(page);
+  await showsStage(page, "effect layer", "RANKED");
+  await expect(stages.nth(2)).toHaveAttribute("data-state", "done");
+  await expect(palette(page).locator(".search-hit-snippet").first()).toBeVisible();
+  const ranked = await palette(page)
+    .locator(".search-option-hit .search-hit-title")
+    .allTextContents();
+
+  // "See all results" opens the search page, whose results begin with the same hits.
+  await palette(page)
+    .getByRole("option", { name: /See all results/ })
+    .click();
+  await expect(page).toHaveURL(/\/search\?q=effect%20layer$/);
+  await expect(page.getByTestId("title")).toHaveText("Results for “effect layer”");
+  const listed = await page.locator(".search-result-title").allTextContents();
+  expect(listed.slice(0, ranked.length)).toEqual(ranked);
+});
+
+test("the palette works from the keyboard", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const button = page.getByRole("button", { name: "Search", exact: true });
+  await expect(button).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K /");
+  // The hint names the platform's shortcut.
+  const mac = await page.evaluate(() => /Mac|iPhone|iPad|iPod/.test(navigator.platform));
+  await expect(button.locator("kbd:visible")).toHaveText(mac ? "⌘K" : "Ctrl K");
+
+  for (const shortcut of ["Control+k", "Meta+k", "/"]) {
+    await page.keyboard.press(shortcut);
+    await expect(palette(page)).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(palette(page)).toBeHidden();
+  }
+  // Opened from the button, Escape gives the focus back to it.
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press("/");
+  await page.keyboard.type("relay");
+  await showsStage(page, "relay", "RANKED");
+  const options = listbox(page).getByRole("option");
+  const count = await options.count();
+  expect(count).toBeGreaterThan(2);
+  const activeIs = async (index: number) => {
+    const id = await options.nth(index).getAttribute("id");
+    await expect(field(page)).toHaveAttribute("aria-activedescendant", id ?? "");
+    await expect(options.nth(index)).toHaveAttribute("aria-selected", "true");
+  };
+  await activeIs(0);
+  await page.keyboard.press("ArrowDown");
+  await activeIs(1);
+  await page.keyboard.press("ArrowUp");
+  await activeIs(0);
+  await page.keyboard.press("ArrowUp");
+  await activeIs(count - 1);
+  await page.keyboard.press("Home");
+  await activeIs(0);
+  await page.keyboard.press("End");
+  await activeIs(count - 1);
+  await expect(options.nth(count - 1)).toContainText("See all results");
+  await page.keyboard.press("Home");
+  // Enter opens the active hit, on the client.
+  const requests = graphqlRequests(page);
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toBeHidden();
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await expect(page.getByTestId("title")).toHaveText("Relay");
+  expect(requests).toHaveLength(1);
+
+  // `/` in a field is a character, not the shortcut.
+  await page.goto("/search");
+  await hydrated(page);
+  const pageField = page.getByRole("searchbox", { name: "Search the documentation" });
+  await pageField.click();
+  await page.keyboard.type("a/b");
+  await expect(pageField).toHaveValue("a/b");
+  await expect(palette(page)).toBeHidden();
+});
+
+test("recent searches are kept, shown for an empty query, and cleared", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await page.evaluate(() => {
+    localStorage.removeItem("gratos-recent-searches");
+  });
+  await openPalette(page);
+  await expect(palette(page).getByText("Titles first, then full text")).toBeVisible();
+  await field(page).fill("defer");
+  await showsStage(page, "defer", "RANKED");
+  await page.keyboard.press("Enter");
+  await expect(palette(page)).toBeHidden();
+
+  // Kept across a reload, newest first.
+  await page.reload();
+  await hydrated(page);
+  await openPalette(page);
+  const recent = palette(page).getByRole("listbox", { name: "Recent searches" });
+  await expect(recent.getByRole("option")).toHaveText(["defer"]);
+  // Choosing one searches it again.
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("defer");
+  await showsStage(page, "defer", "RANKED");
+  await field(page).fill("");
+  await palette(page).getByRole("button", { name: "Clear the recent searches" }).click();
+  await expect(recent).toBeHidden();
+  await expect(palette(page).getByText("Titles first, then full text")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("gratos-recent-searches"))).toBeNull();
+});
+
+test("the palette works with storage blocked, keeping nothing", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage is blocked.", "SecurityError");
+      },
+    });
+  });
+  const messages = consoleMessages(page);
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await openPalette(page);
+  await field(page).fill("relay");
+  await showsStage(page, "relay", "RANKED");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await openPalette(page);
+  await expect(palette(page).getByRole("listbox", { name: "Recent searches" })).toBeHidden();
+  expect(messages.filter((message) => message.startsWith("pageerror"))).toEqual([]);
+});
+
+test("/search works without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  try {
+    await page.goto("/search?q=relay");
+    await expect(page.getByTestId("title")).toHaveText("Results for “relay”");
+    await expect(page.locator(".search-result").first()).toContainText("Relay");
+    const box = page.getByRole("searchbox", { name: "Search the documentation" });
+    await box.fill("effect layer");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/\/search\?q=effect\+layer$/);
+    await expect(page.getByTestId("title")).toHaveText("Results for “effect layer”");
+    await expect(page.locator(".search-result mark").first()).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("/search hydrates without a request, and searches again on the client", async ({ page }) => {
+  const requests = graphqlRequests(page);
+  const messages = consoleMessages(page);
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  expect(requests).toEqual([]);
+  expect(messages.filter((message) => /hydrat|mismatch|error|warn/i.test(message))).toEqual([]);
+  const box = page.getByRole("searchbox", { name: "Search the documentation" });
+  await box.fill("subscriptions");
+  await box.press("Enter");
+  await expect(page.getByTestId("title")).toHaveText("Results for “subscriptions”");
+  expect(requests).toHaveLength(1);
+  await expect(box).toHaveValue("subscriptions");
+});
+
+test.describe("the palette passes axe, and is full-screen on a phone", () => {
+  for (const theme of ["light", "dark"] as const) {
+    for (const width of [1440, 390] as const) {
+      test(`${theme}, ${width} px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        await page.addInitScript((value) => {
+          try {
+            localStorage.setItem("gratos-theme", value);
+            localStorage.setItem("gratos-recent-searches", JSON.stringify(["relay", "defer"]));
+          } catch {
+            // Storage is optional.
+          }
+        }, theme);
+        await page.goto("/docs/getting-started");
+        await hydrated(page);
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await openPalette(page);
+        if (width === 390) {
+          // Once its opening animation is over.
+          await expect
+            .poll(() => palette(page).boundingBox())
+            .toEqual({ x: 0, y: 0, width: 390, height: 844 });
+        }
+        const check = async () => {
+          const results = await new AxeBuilder({ page }).analyze();
+          return results.violations
+            .filter(
+              (violation) => violation.impact === "serious" || violation.impact === "critical",
+            )
+            .map((violation) => ({
+              id: violation.id,
+              nodes: violation.nodes.map((node) => node.target.join(" ")).slice(0, 5),
+            }));
+        };
+        // Empty, with recent searches.
+        await expect(palette(page).getByRole("listbox", { name: "Recent searches" })).toBeVisible();
+        expect(await check()).toEqual([]);
+        // With results, every stage in.
+        await field(page).fill("relay");
+        await showsStage(page, "relay", "RANKED");
+        expect(await check()).toEqual([]);
+      });
+    }
+  }
+});
