@@ -48,7 +48,6 @@ import {
   incrementalExecutorOf,
   NoIncrementalMutationsRule,
 } from "./incremental.ts";
-import type { IncrementalPayload } from "./payload.ts";
 import {
   beginHandling,
   bindOperation,
@@ -173,39 +172,22 @@ const unexpected = (originalError: unknown): GraphQLError =>
 const hasShapeOf = (initial: ExecutionResult, format: IncrementalFormat): boolean =>
   ("pending" in initial && Array.isArray(initial.pending)) === (format === INCREMENTAL_SPEC_V02);
 
-/**
- * The members of an incremental payload that carry the protocol, not the result: `incremental`
- * (both formats), and graphql 17's `pending` and `completed`. (`hasNext` is the executor's
- * always: the framing writes it.)
- */
-const PROTOCOL_MEMBERS = ["pending", "incremental", "completed"] as const;
-
-type ProtocolMember = (typeof PROTOCOL_MEMBERS)[number];
-
-/** A payload, with the protocol members it may have (ExecutionResult declares none). */
-type Protocol = ExecutionResult & {
+/** graphql 17's initial payload, with the `pending` it has (ExecutionResult declares none). */
+type Announcing = ExecutionResult & {
   readonly pending?: InitialIncrementalExecutionResult["pending"];
-  readonly incremental?: IncrementalPayload["incremental"];
-  readonly completed?: IncrementalPayload["completed"];
 };
 
 /**
- * A result hook's `replacement` of `given`, with each protocol member that `given` has and the
- * replacement leaves out taken from `given`: a hook that rebuilds a payload from its data, errors
- * and extensions never drops the work it announces or sends.
+ * A result hook's `replacement` of `given`, keeping graphql 17's `pending` when `given` has it and
+ * the replacement leaves it out: `pending` only announces the work to come (ids, paths, labels),
+ * so a hook that rebuilds the initial payload from its data, errors and extensions never makes
+ * the response refer to ids it never announced. Every other member is the hook's: one that leaves
+ * out `incremental` or `completed` (to redact them, say) sends the payload without them.
  */
-const keepingProtocol = (given: Protocol, replacement: Protocol): ExecutionResult => {
-  const kept: { -readonly [Key in ProtocolMember]?: Protocol[Key] } = {};
-  const keep = <Key extends ProtocolMember>(key: Key): void => {
-    if (replacement[key] === undefined && given[key] !== undefined) {
-      kept[key] = given[key];
-    }
-  };
-  for (const key of PROTOCOL_MEMBERS) {
-    keep(key);
-  }
-  return Object.keys(kept).length === 0 ? replacement : { ...replacement, ...kept };
-};
+const keepingPending = (given: Announcing, replacement: Announcing): Announcing =>
+  replacement.pending === undefined && given.pending !== undefined
+    ? { ...replacement, pending: given.pending }
+    : replacement;
 
 /**
  * The executor that runs when no plugin claims the operation. Subscriptions always go through
@@ -1012,12 +994,12 @@ const serve = <Ctx>(
     }
   };
 
-  /** The result hooks (onResult), in list order, on one payload (see keepingProtocol). */
+  /** The result hooks (onResult), in list order, on one payload (see keepingPending). */
   const processPayload = (run: Run, ctx: Ctx, payload: ExecutionResult): ExecutionResult => {
     let processed = payload;
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
-      processed = replacement === undefined ? processed : keepingProtocol(processed, replacement);
+      processed = replacement === undefined ? processed : keepingPending(processed, replacement);
     }
     return processed;
   };

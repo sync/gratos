@@ -18,7 +18,7 @@ values decide when both are listed, and the Content-Type names the format sent.
 - `payloadErrors()` and `mapPayloadErrors()` read `completed[].errors` too (a failed deferred
   fragment or stream), so `maskErrors()`, `reportErrors()` and the Effect layer's error count cover
   them.
-- An `onResult` replacement keeps the `pending`, `incremental` and `completed` it leaves out, in
-  both formats: a hook that rebuilds a payload from its data, errors and extensions no longer drops
-  the deferred work it announces or sends.
+- An `onResult` replacement of graphql 17's initial payload keeps the `pending` it leaves out, so
+  a hook that rebuilds the initial payload from its data, errors and extensions no longer drops the
+  work it announces. Every other member is the hook's to keep or leave out.
 - New exports: `INCREMENTAL_SPEC` (`"v0.2"`) and the `IncrementalFormat` type.

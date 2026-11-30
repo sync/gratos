@@ -494,15 +494,20 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
     ["incrementalSpec=v0.2", V02, experimentalExecuteIncrementally],
     ["deferSpec=20220824", LEGACY, legacyExecuteIncrementally],
   ] as const)(
-    "a result hook that rebuilds each payload from its data, errors and extensions keeps the protocol members (%s)",
+    "a result hook that rebuilds the initial payload from its data, errors and extensions keeps graphql 17's pending (%s)",
     async (_name, accept, run) => {
       const query = '{ hello ... @defer(label: "later") { items { id name } } }';
+      let first = true;
       const { text, schema } = await sendDeferred(query, accept, [
         incremental(),
         {
-          // Rebuilds the payload with only the members every result has: pending, incremental
-          // and completed are left out.
+          // Rebuilds the initial payload with only the members every result has: pending is left
+          // out. Later payloads pass through.
           onResult: (payload) => {
+            if (!first) {
+              return undefined;
+            }
+            first = false;
             const rebuilt: ExecutionResult = {
               extensions: { ...payload.extensions, rebuilt: true },
             };
@@ -518,12 +523,32 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
       ]);
       const own = await ownOutput(run, schema, query);
       expect(own.some(hasPending)).toBe(accept === V02);
-      // graphql's own output, each payload with the hook's extensions.
+      // graphql's own output, the initial payload with the hook's extensions.
       expect(readMultipart(text)).toEqual(
-        own.map((payload) => ({ ...payload, extensions: { rebuilt: true } })),
+        own.map((payload, index) =>
+          index === 0 ? { ...payload, extensions: { rebuilt: true } } : payload,
+        ),
       );
     },
   );
+
+  it("a result hook that leaves out a later payload's incremental sends it without them", async () => {
+    const query = '{ hello ... @defer(label: "later") { items { id name } } }';
+    const { text } = await sendDeferred(query, V02, [
+      incremental(),
+      {
+        // Redacts the deferred data: the core must not put it back.
+        onResult: (payload) =>
+          "incremental" in payload ? { extensions: { redacted: true } } : undefined,
+      },
+    ]);
+    const parts = readMultipart(text);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const part of parts.slice(1)) {
+      expect(part).not.toHaveProperty("incremental");
+    }
+    expect(text).not.toContain('"items"');
+  });
 
   it("masks a failed deferred fragment's error in completed[].errors, and reports it once, unmasked", async () => {
     const reported: Array<GraphQLError> = [];
