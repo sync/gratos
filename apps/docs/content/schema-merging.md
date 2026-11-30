@@ -88,7 +88,7 @@ Once the migration's infrastructure is in place, a migration step looks like thi
 
 ## Completion
 
-Once the last field of the last type has been migrated, uninstall the legacy schema's library, and delete the script that merges the schemas: Gratos is the only source of truth.
+Once the last field of the last type has been migrated, set the `codegen` script back to `gratos`, so it no longer runs the merge script. Then delete that script, and uninstall the legacy schema's library: Gratos is the only source of truth.
 
 A concrete example of this strategy, migrating from Pothos, is Grats' [incremental migration example](https://github.com/captbaritone/grats/tree/main/examples/incremental-migration/).
 
