@@ -103,7 +103,27 @@ export const inProcess = (server: Server, context: Context.Context<never>): InPr
 
 ## Hydrating from the payloads
 
-The route component puts the loader's payloads into the environment's response cache, loads the query from it, and clears the cache once it has hydrated:
+The route component hydrates its query: `hydrate` puts the loader's payloads into the environment's response cache and loads the query from it. The server loader read every payload, so the query has completed cleanly when none of them carries errors, and a later navigation back may then read it from the store:
+
+```ts file=apps/docs/app/relay/preloaded.ts
+export const hydrate = <T extends OperationType>(
+  environment: Environment,
+  query: GraphQLTaggedNode,
+  { key, variables, payloads }: Preloaded<T>["preloaded"],
+): PreloadedQuery<T> => {
+  const complete = completeIn(environment);
+  const id = identifierOf(query, variables);
+  if (payloads.some(hasErrors)) {
+    complete.delete(id);
+  } else {
+    complete.add(id);
+  }
+  cacheOf(environment).set(key, variables, [...payloads]);
+  return loadQuery<T>(environment, query, variables, { fetchPolicy: "network-only" });
+};
+```
+
+`usePreloaded` clears the cache once the page has hydrated. It takes over a query its `clientLoader` loaded (`claim`): until then, an aborted navigation releases the query.
 
 ```ts file=apps/docs/app/relay/preloaded.ts
 export const usePreloaded = <T extends OperationType>(
@@ -111,18 +131,16 @@ export const usePreloaded = <T extends OperationType>(
   data: QueryData<T>,
 ): PreloadedQuery<T> => {
   const environment = useRelayEnvironment();
-  const ref = useMemo(() => {
-    if ("ref" in data) {
-      return data.ref;
-    }
-    const { key, variables, payloads } = data.preloaded;
-    cacheOf(environment).set(key, variables, [...payloads]);
-    return loadQuery<T>(environment, query, variables, { fetchPolicy: "network-only" });
-  }, [environment, query, data]);
+  const ref = useMemo(
+    () => ("ref" in data ? data.ref : hydrate<T>(environment, query, data.preloaded)),
+    [environment, query, data],
+  );
   useEffect(() => {
     if ("preloaded" in data) {
       // Hydrated: a later navigation back to this page never reads these payloads again.
       cacheOf(environment).clear();
+    } else {
+      data.claim();
     }
     return () => {
       ref.dispose();
