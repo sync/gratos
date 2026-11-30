@@ -1,6 +1,6 @@
 # Limitations
 
-Gratos has some known limitations. Some are innate, and some could be lifted with effort. In the interest of transparency, they are documented here. Each example below is a real file that `gratos` rejects, and a test checks that it still does.
+Gratos has some known limitations. Some are innate, and some could be lifted with effort. In the interest of transparency, they are documented here. The method wrapper and the inferred type below are real files that `gratos` rejects, and a test checks that it still does. The union enum compiles, and its schema shows what Gratos leaves out.
 
 ## Method wrappers
 
