@@ -239,20 +239,18 @@ const ACCEPT_ANY: Accepted = {
 
 /**
  * The incremental format multipart/mixed results go out in: the one with the higher quality,
- * the 2022 format on ties, and `undefined` when neither is acceptable. graphql 17's format is a
- * candidate only when a range that names `incrementalSpec=v0.2` accepts it: a bare
+ * the 2022 format on ties, and `undefined` when neither is acceptable. graphql 17's quality is
+ * that of the most specific range among those that name `incrementalSpec=v0.2`: a bare
  * multipart/mixed, multipart/* or star/star names neither format and selects the 2022 one only,
- * so with that one refused (`deferSpec=20220824;q=0`) nothing is negotiated.
+ * so with that one refused (`deferSpec=20220824;q=0`) nothing is negotiated, and it never raises
+ * graphql 17's quality above what a range naming it gave.
  */
 const multipartFormat = (ranges: ReadonlyArray<MediaRange>): IncrementalFormat | undefined => {
   const legacy = qualityOf(ranges, { multipart: DEFER_SPEC_2022 });
-  const v02Offered = ranges.some(
-    (range) =>
-      range.incrementalSpec !== undefined &&
-      range.quality > 0 &&
-      specificity(range, { multipart: INCREMENTAL_SPEC_V02 }) > 0,
+  const v02 = qualityOf(
+    ranges.filter((range) => range.incrementalSpec !== undefined),
+    { multipart: INCREMENTAL_SPEC_V02 },
   );
-  const v02 = v02Offered ? qualityOf(ranges, { multipart: INCREMENTAL_SPEC_V02 }) : 0;
   if (legacy <= 0 && v02 <= 0) {
     return undefined;
   }

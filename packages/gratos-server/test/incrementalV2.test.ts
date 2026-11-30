@@ -193,7 +193,13 @@ describe("negotiating the incremental format", () => {
       undefined,
     ],
     ["q=0 on the 2022 one, beside the new one", `${LEGACY};q=0, ${V02}`, "incrementalSpec=v0.2"],
-
+    // graphql 17's quality comes only from the ranges that name incrementalSpec=v0.2: a more
+    // specific bare range does not raise it above what the client gave it.
+    [
+      "the new one at a low quality as multipart/*, beside a bare range at a higher one",
+      "multipart/*;incrementalSpec=v0.2;q=0.2, multipart/mixed;deferSpec=20220824;q=0.5, multipart/mixed;q=0.8",
+      "deferSpec=20220824",
+    ],
     ["q=0 on the new one alone, with JSON", `${V02};q=0, application/json`, undefined],
     ["q=0 on both, beside a wildcard", `${LEGACY};q=0, ${V02};q=0, */*`, undefined],
     [
