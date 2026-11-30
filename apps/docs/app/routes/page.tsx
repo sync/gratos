@@ -193,9 +193,15 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           </Link>
         )}
       </nav>
+      {/* Each panel's boundary is keyed by its page: a navigation is a transition, and in one React
+          keeps the previous page on screen rather than hide a boundary already showing content,
+          so a new page mounts new boundaries, which show their fallbacks. */}
       <section className="panel" aria-labelledby="related-title">
         <h2 id="related-title">Related pages</h2>
-        <Suspense fallback={<p data-testid="related-pending">Loading related pages…</p>}>
+        <Suspense
+          key={page.id}
+          fallback={<p data-testid="related-pending">Loading related pages…</p>}
+        >
           <Related page={page} />
         </Suspense>
       </section>
@@ -205,7 +211,10 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
           This page came from <code>Query.page</code>, an Effect resolver over the content index.
           Here is its source, and the schema Gratos generates from it.
         </p>
-        <Suspense fallback={<p data-testid="resolver-pending">Loading the resolver…</p>}>
+        <Suspense
+          key={page.id}
+          fallback={<p data-testid="resolver-pending">Loading the resolver…</p>}
+        >
           <Resolver page={page} />
         </Suspense>
       </section>

@@ -85,15 +85,21 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<demoQuery> }
   return (
     <article>
       <h1 data-testid="title">{page.title}</h1>
+      {/* The deferred boundaries are keyed by their page (as in app/routes/page.tsx): a new page
+          mounts new ones, so a navigation shows their fallbacks instead of holding the old page. */}
       <p>
-        <Suspense fallback={<span data-testid="reading-time-pending">…</span>}>
+        <Suspense key={page.id} fallback={<span data-testid="reading-time-pending">…</span>}>
           <ReadingTime page={page} />
         </Suspense>
       </p>
       <p>{page.body}</p>
       <ol>
         {(page.sections ?? []).map((section, index) => (
-          <li key={section.heading} id={`section-${index + 1}`} data-testid="section">
+          <li
+            key={`${page.id}:${section.heading}`}
+            id={`section-${index + 1}`}
+            data-testid="section"
+          >
             <strong>{section.heading}</strong>: {section.text}{" "}
             <Suspense fallback={<small data-testid="section-detail-pending">…</small>}>
               <SectionDetail section={section} />
