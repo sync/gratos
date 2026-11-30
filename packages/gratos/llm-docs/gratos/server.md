@@ -79,7 +79,7 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                                                                    | no   |
 | `onExecute`     | Every hook, in list order, before anything executes. Returns an executor to claim the operation, or throws to refuse it                                                                             | yes  |
 | `wrapExecution` | Around each synchronous entry into the execution (the executor call, each source pull, each event…). Calls `run` once                                                                               | yes  |
-| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing                                                                                       | yes  |
+| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing. Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too)  | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport (also a streamed one). Not a "stream ended" hook                                                                          | no   |
 
 `jit()` reports its `jit` phase from inside its executor, after the request has entered
@@ -180,12 +180,14 @@ Beyond the matrix:
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An `onParams` hook throws                                                                                                                                            | 400, whatever status the error carries (its extensions are kept); an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                |
 | A subscription whose Accept does not allow `text/event-stream`                                                                                                       | 406, before its source starts                                                                                                                                                                                                                                                                                        |
-| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed`                                                      | 406                                                                                                                                                                                                                                                                                                                  |
+| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed` in either format                                    | 406                                                                                                                                                                                                                                                                                                                  |
+| An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec` or `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
 | The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
 | A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
-| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; deferSpec=20220824`. A query that defers nothing (`@defer(if: false)`) gets a single result as usual                                                                                                                                                                                          |
+| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual                                     |
+| An executor returns incremental results in the other format than the negotiated one                                                                                  | 500, a masked "Unexpected error."; the result is closed unsent (the core signal aborts, then its `return()`), before any byte is sent                                                                                                                                                                                |
 | `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
 | A subscription                                                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
 
@@ -202,10 +204,50 @@ client must accept depends on the operation:
 
 - **A single result** (a query or a mutation): a JSON type. A client that accepts no JSON type gets
   the result as one SSE event when it accepts `text/event-stream`, else as one multipart part.
-- **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, else 406.
+- **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, in one of
+  the two incremental formats below, else 406.
 - **A subscription**: `text/event-stream`, else 406.
 - **No `Accept` header** (or an empty one) allows every type: a single result uses
-  `application/graphql-response+json`, and a subscription gets SSE.
+  `application/graphql-response+json`, a subscription gets SSE, and an incremental result the
+  2022 format.
+
+### The incremental format
+
+`multipart/mixed` carries incremental results in one of two formats, and the Accept header picks
+one, once, in the core:
+
+| Format                                                  | Accept that selects it                                                                                      | Executor                           |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| The 2022 format (`deferSpec=20220824`), the default     | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or no Accept header  | `legacyExecuteIncrementally`       |
+| graphql 17's format (`incrementalSpec=v0.2`)            | `multipart/mixed; incrementalSpec=v0.2` (Apollo's incremental v0.2 media type, which that format follows)  | `experimentalExecuteIncrementally` |
+
+- **The 2022 format** is the one Apollo Client 3 and Apollo Client 4's `Defer20220824Handler`
+  read: each subsequent payload has `incremental: [{ data | items, path, label }]`.
+- **graphql 17's format** announces each deferred fragment or stream in `pending: [{ id, path,
+  label }]` and then sends `incremental: [{ id, data | items, subPath? }]` and
+  `completed: [{ id, errors? }]`. It runs a field that is selected both deferred and not once,
+  where the 2022 format runs it once per branch, and it reports a deferred fragment or stream that
+  failed in `completed[].errors`, possibly in a payload with no `incremental` at all.
+- **Both listed.** Quality values decide: `multipart/mixed;deferSpec=20220824;q=0.5,
+  multipart/mixed;incrementalSpec=v0.2` gets graphql 17's format. At equal quality the 2022
+  format wins, and `q=0` refuses one format only (`multipart/mixed;incrementalSpec=v0.2;q=0,
+  multipart/mixed` gets the 2022 one). A range with an unknown `incrementalSpec` or
+  `deferSpec`, or with both parameters, accepts neither format.
+- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`
+  or `multipart/mixed; boundary="-"; incrementalSpec=v0.2`, also for a single result sent as one
+  part to a client that accepts no JSON type. The framing is the same in both.
+- **Executors.** `ExecuteInput.incrementalFormat` is the negotiated format (`"deferSpec=20220824"`
+  or `"incrementalSpec=v0.2"`), or `undefined` when the client accepts no `multipart/mixed` type.
+  The default executor and `incremental()` run the matching graphql function, and the 2022 one
+  when it is `undefined`, so a query whose `@defer` does not apply still runs (one that does defer
+  gets the 406). An executor of your own that returns incremental results returns them in that
+  format: before it sends a byte, the core checks that the first payload has the negotiated shape
+  (graphql 17's initial payload always has `pending`, the 2022 one never does), and answers a 500
+  when it does not. A result with nothing deferred is the same in both formats and is not checked.
+- **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a
+  payload's own errors, each `incremental[].errors` and each `completed[].errors`, so
+  `maskErrors()`, `reportErrors()` and the Effect layer's error count cover both formats.
+- **Not over SSE.** Incremental delivery is multipart only; an SSE-only client gets the 406.
 
 Streams. A GraphQL-over-SSE stream that has sent nothing for `sseHeartbeatMs` (default 30000)
 gets a comment line (`:`), which clients ignore and which keeps a proxy that closes idle
@@ -223,7 +265,7 @@ that only an app using `jit()` installs.
 | Plugin                            | What it does                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation. Never claims an operation                      |
-| `incremental()`                   | Adds `@defer` and `@stream` to the schema and claims the queries that use them; rejects them on mutations                               |
+| `incremental()`                   | Adds `@defer` and `@stream` to the schema and claims the queries that use them, in the negotiated format; rejects them on mutations     |
 | `jit({ after, isSafe })`          | graphql-jit from the `after`-th use (default 3). Declines subscriptions, `@defer`/`@stream`, `@oneOf` variables and `jit: false` fields |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
 | `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error."); turns on `hideSuggestions`                                     |
