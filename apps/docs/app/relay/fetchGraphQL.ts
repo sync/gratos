@@ -25,7 +25,11 @@ export const requestBody = (params: RequestParameters, variables: Variables): st
 /** The key of an operation in a response cache. */
 export const cacheKeyOf = (params: RequestParameters): string => params.id ?? params.cacheID;
 
-/** Reads `response` to its end, converting each part; `next` gets every Relay payload. */
+/**
+ * Reads `response` to its end, converting each part; `next` gets every Relay payload. A body
+ * that ends before a part says the response is done (hasNext: false, or a single result) was
+ * cut short: that rejects.
+ */
 export const readResponse = async (
   response: Response,
   next: (payload: GraphQLSingularResponse) => void,
@@ -39,6 +43,7 @@ export const readResponse = async (
       return;
     }
   }
+  throw new Error("The response ended before its last part (hasNext: false).");
 };
 
 export interface FetchOptions {
