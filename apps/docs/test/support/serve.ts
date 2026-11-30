@@ -12,6 +12,7 @@ import type { GraphQLError, GraphQLSchema } from "graphql";
 import type { ServerBuild } from "react-router";
 
 import { getSchema } from "../../src/generated/schema.ts";
+import type { Services } from "../../src/graphql.ts";
 import { routesLayer } from "../../src/host/app.ts";
 import { asServerBuild } from "../../src/host/documents.ts";
 import { Pages } from "../../src/services/Pages.ts";
@@ -35,6 +36,8 @@ export interface Served {
 export interface ServeOptions {
   readonly delays?: Delays | undefined;
   readonly tracing?: Layer.Layer<never> | undefined;
+  /** The services to run on, instead of the test's (TEST_DELAYS and a recording Probe). */
+  readonly services?: Layer.Layer<Services> | undefined;
   /** The schema to serve. Default: the generated one. */
   readonly schema?: GraphQLSchema | undefined;
 }
@@ -52,7 +55,8 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   const scope = Effect.runSync(Scope.make());
   const services = await Effect.runPromise(
     Layer.buildWithScope(
-      Layer.mergeAll(Pages.layerWith(options.delays ?? TEST_DELAYS), Probe.layer),
+      options.services ??
+        Layer.mergeAll(Pages.layerWith(options.delays ?? TEST_DELAYS), Probe.layer),
       scope,
     ),
   );

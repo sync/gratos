@@ -29,8 +29,12 @@ export interface HostOptions {
   readonly report?: ((error: GraphQLError) => void) | undefined;
 }
 
-/** The services the resolvers run on; a test builds its own (shorter delays, its own Probe). */
-export const defaultServices: Layer.Layer<Services> = Layer.mergeAll(Pages.layer, Probe.layer);
+/**
+ * The services the resolvers run on: a recording Probe only when `probe` is on (DOCS_PROBE=1),
+ * else one that keeps nothing. A test builds its own (shorter delays, its own Probe).
+ */
+export const defaultServices = (options: { readonly probe: boolean }): Layer.Layer<Services> =>
+  Layer.mergeAll(Pages.layer, options.probe ? Probe.layer : Probe.noop);
 
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
 export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>

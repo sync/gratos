@@ -45,7 +45,7 @@ const production = Layer.unwrap(
       probe,
     });
     return HttpRouter.serve(routes).pipe(
-      Layer.provide(defaultServices),
+      Layer.provide(defaultServices({ probe })),
       Layer.provide(NodeHttpServer.layer(() => createHttpServer(), { port, host })),
     );
   }),
@@ -99,7 +99,7 @@ const development = Effect.gen(function* () {
 
 (dev
   ? Effect.scoped(development).pipe(
-      Effect.provide(defaultServices),
+      Effect.provide(defaultServices({ probe })),
       Effect.provide(NodeHttpPlatform.layer),
     )
   : Layer.launch(production)

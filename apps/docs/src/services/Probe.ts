@@ -2,7 +2,8 @@
 // its request is aborted (docs/plan.html F5): `client` when its fiber was interrupted because
 // the client left (HttpServerError.ClientAbort), `internal` when gratos-server's Effect layer
 // stopped work the request no longer needed, `interrupt` for any other interrupt. The host
-// serves the log at /__probe only when DOCS_PROBE=1 (the browser tests); nothing else reads it.
+// records, and serves the log at /__probe, only when DOCS_PROBE=1 (the browser tests); without
+// it the host runs on Probe.noop, which keeps nothing.
 import { Cause, Context, Effect, Exit, Layer } from "effect";
 import { HttpServerError } from "effect/http";
 
@@ -51,6 +52,12 @@ export class Probe extends Context.Service<
         }),
       ends: () => [...ends],
     };
+  });
+
+  /** A Probe that records nothing: the host's, unless DOCS_PROBE=1. */
+  static readonly noop = Layer.succeed(Probe)({
+    record: () => Effect.void,
+    ends: () => [],
   });
 }
 
