@@ -5,8 +5,9 @@
 // - the list is complete, each upstream page listed exactly once, and every page of the
 //   Resolvers, Docblock tags, Guides and FAQ sections is an adapted one;
 // - no adapted page says "grats" where it means Gratos, or documents a CLI feature Gratos removed
-//   (`--watch`, `--fix`, `locate`, the editor plugin: content/differences.md). The allowlist below
-//   names each use of "grats" that stays, and why;
+//   (`--watch`, `--fix`, `locate`, the editor plugin). The allowlist below names each use of
+//   "grats" that stays, and why. Only the CLI page names the removed features, each in a sentence
+//   that says `gratos` has no such thing, and it names all of them;
 // - the counterexamples the pages show (content/counterexamples/) are rejected by gratos.
 // The pages carry no credit line of their own: every page's footer credits Grats and links to
 // /license, which quotes upstream's MIT notice whole. test/pages.test.ts checks both.
@@ -115,13 +116,24 @@ const REJECTED = new Map([
   ["structural-author.ts", "Unexpected type literal."],
 ]);
 
-/** The CLI features Gratos removed (content/differences.md, "Removed"). */
+/** The CLI features Gratos removed (packages/gratos/llm-docs/gratos/differences.md, "Removed"). */
 const REMOVED: ReadonlyArray<RegExp> = [
   /--watch(?![-\w])/,
   /--fix\b/,
   /\b(?:grats|gratos) locate\b|`locate`/,
-  /initTsPlugin|language-service plugin|TypeScript plugin/,
+  /initTsPlugin|language-service plugin|TypeScript plugin|editor plugin/,
   /dist\/src\/cli\.js/,
+];
+
+/**
+ * The CLI page's sentences that say a removed feature is not in Gratos, one per feature. They are
+ * removed before the check, on that page only.
+ */
+const SAYS_REMOVED: ReadonlyArray<RegExp> = [
+  /`gratos` has no `--watch`/g,
+  /`gratos` has no `--fix`/g,
+  /`gratos` has no `locate` command/g,
+  /`gratos` has no editor plugin/g,
 ];
 
 /** The text of a page that may not say "grats": no upstream link, no allowed use. */
@@ -169,8 +181,20 @@ describe.each(adaptedSlugs)("%s", (slug) => {
   });
 
   it("documents no removed CLI feature", () => {
-    const rest = text.replaceAll(UPSTREAM_LINK, "]()");
+    const said = slug === "cli" ? SAYS_REMOVED : [];
+    const rest = said
+      .reduce((page, pattern) => page.replaceAll(pattern, ""), text)
+      .replaceAll(UPSTREAM_LINK, "]()");
     expect(REMOVED.flatMap((pattern) => linesMatching(rest, pattern))).toEqual([]);
+  });
+});
+
+describe("the CLI page", () => {
+  it("says, once each, that gratos has none of the removed features", () => {
+    const text = read("cli");
+    expect(SAYS_REMOVED.map((pattern) => text.match(pattern)?.length ?? 0)).toEqual(
+      SAYS_REMOVED.map(() => 1),
+    );
   });
 });
 

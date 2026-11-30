@@ -39,6 +39,8 @@ When it is set, Gratos requires every GraphQL enum to be defined with an exporte
 
 Default: `null`
 
+`graphqlSchema`, `tsSchema` and `tsClientEnums` must name different files: when two of them are one file, also through a symbolic or hard link, `gratos` fails and writes nothing.
+
 ### nullableByDefault
 
 `boolean`. Whether every field is nullable, following [GraphQL best practices](https://graphql.org/learn/best-practices/#nullability).
