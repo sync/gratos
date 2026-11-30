@@ -13,7 +13,7 @@ import {
   readRecent,
   RECENT_KEY,
 } from "../app/search/recent.ts";
-import { createSearchSession } from "../app/search/session.ts";
+import { createSearchSession, hitPath } from "../app/search/session.ts";
 import type { SearchObserver, SearchState, StageResult } from "../app/search/session.ts";
 
 /** A stage of `query`, with one hit. */
@@ -58,6 +58,15 @@ const fakeTransport = () => {
     },
   };
 };
+
+describe("a hit's path", () => {
+  it("names the section, and the page only when it is not the section's name", () => {
+    const hit = { title: "Trusted documents", pageTitle: "Plugins", section: "Server" };
+    expect(hitPath(hit)).toBe("Server › Plugins");
+    expect(hitPath({ ...hit, pageTitle: "Server" })).toBe("Server");
+    expect(hitPath({ ...hit, title: "Plugins" })).toBe("Server");
+  });
+});
 
 describe("the search session", () => {
   it("unsubscribes the previous search before the next starts: one active at a time", () => {

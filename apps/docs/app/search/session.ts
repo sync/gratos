@@ -15,6 +15,19 @@ export const STAGES: ReadonlyArray<Stage> = ["TITLES", "FULL_TEXT", "RANKED"];
 /** The most hits a stage holds (the server's SearchIndex HIT_LIMIT): a full stage may have more. */
 export const HIT_LIMIT = 50;
 
+/**
+ * Where a hit is: its sidebar section, then its page when the hit is a heading of a page whose
+ * title is not the section's ("Relay › Persisted queries", not "Relay › Relay").
+ */
+export const hitPath = (hit: {
+  readonly title: string;
+  readonly pageTitle: string;
+  readonly section: string;
+}): string =>
+  hit.title === hit.pageTitle || hit.pageTitle === hit.section
+    ? hit.section
+    : `${hit.section} › ${hit.pageTitle}`;
+
 /** "N results", or "50+ results" for a full stage. */
 export const resultCount = (count: number): string =>
   count === 1 ? "1 result" : `${count >= HIT_LIMIT ? `${HIT_LIMIT}+` : count} results`;

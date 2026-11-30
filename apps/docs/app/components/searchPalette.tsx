@@ -21,7 +21,7 @@ import type { Environment } from "relay-runtime";
 
 import type { searchPaletteSubscription } from "../../src/generated/relay/searchPaletteSubscription.graphql.ts";
 import { addRecent, clearRecent, readRecent } from "../search/recent.ts";
-import { createSearchSession, IDLE, resultCount, STAGES } from "../search/session.ts";
+import { createSearchSession, hitPath, IDLE, resultCount, STAGES } from "../search/session.ts";
 import type { Hit, SearchSession, SearchState, Stage, StartSearch } from "../search/session.ts";
 
 const subscription = graphql`
@@ -406,12 +406,7 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
             >
               {option.kind === "hit" ? (
                 <>
-                  <span className="search-hit-path">
-                    {option.hit.section}
-                    {option.hit.title === option.hit.pageTitle ? null : (
-                      <> › {option.hit.pageTitle}</>
-                    )}
-                  </span>
+                  <span className="search-hit-path">{hitPath(option.hit)}</span>
                   <span className="search-hit-title">
                     <Marked text={option.hit.title} query={trimmed} />
                   </span>

@@ -12,6 +12,7 @@ import type { searchQuery } from "../../src/generated/relay/searchQuery.graphql.
 import { DocsLayout } from "../components/docsLayout.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
+import { hitPath } from "../search/session.ts";
 import type { QueryData } from "../relay/preloaded.ts";
 
 const query = graphql`
@@ -95,8 +96,11 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
             <li key={hit.url} className="search-result">
               <Link to={hit.url} className="search-result-link">
                 <span className="search-hit-path">
-                  {hit.section}
-                  {hit.title === hit.pageTitle ? null : <> › {hit.pageTitle}</>}
+                  {hitPath({
+                    ...hit,
+                    pageTitle: hit.pageTitle ?? hit.title,
+                    section: hit.section ?? "",
+                  })}
                 </span>
                 <span className="search-result-title">{hit.title}</span>
               </Link>
