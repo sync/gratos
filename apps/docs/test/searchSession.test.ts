@@ -218,6 +218,28 @@ describe("the search session", () => {
     transport.complete("relay");
     expect(states).toHaveLength(seen);
   });
+
+  it("never starts a search disposed or replaced while it reports Searching…", () => {
+    const transport = fakeTransport();
+    const disposing = createSearchSession(transport.start, (state) => {
+      if (state.status === "searching") {
+        disposing.dispose();
+      }
+    });
+    disposing.search("relay");
+    expect(transport.log).toEqual([]);
+    expect(disposing.active()).toBe(false);
+
+    const replacing = createSearchSession(transport.start, (state) => {
+      if (state.query === "rel") {
+        replacing.search("relay");
+      }
+    });
+    replacing.search("rel");
+    expect(transport.log).toEqual(["start relay"]);
+    expect(transport.maxActive()).toBe(1);
+    expect(replacing.active()).toBe(true);
+  });
 });
 
 /** A localStorage over a Map. */

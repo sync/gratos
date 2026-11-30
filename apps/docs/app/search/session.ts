@@ -108,6 +108,10 @@ export const createSearchSession = (
       let finished = false;
       const current = () => mine === generation;
       onChange({ query, results, status: "searching" });
+      if (!current()) {
+        // Disposed or replaced by onChange itself: never send it.
+        return;
+      }
       const unsubscribe = start(trimmed, {
         next: (result) => {
           // A reconnecting transport replays the search from its first stage: a stage before the
