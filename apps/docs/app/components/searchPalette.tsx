@@ -238,6 +238,11 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // While an IME composes, these keys are the IME's (Enter confirms the composition): none of
+    // them moves, opens or closes anything.
+    if (event.nativeEvent.isComposing) {
+      return;
+    }
     const move = (index: number) => {
       event.preventDefault();
       setActiveKey(options[index]?.key);
