@@ -28,5 +28,3 @@ To report a performance issue:
 2. Open a [GitHub issue](https://github.com/sync/gratos/issues/new).
 3. Attach the `.cpuprofile` file to the issue.
 4. Include the version of Gratos you have installed (`gratos --version`).
-
-Adapted from Grats' [Performance Profiling](https://grats.capt.dev/docs/guides/performance-profiling) page (MIT).

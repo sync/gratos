@@ -1,60 +1,223 @@
 {
-  "$comment": "Grats' pages (packages/gratos/llm-docs/, upstream v0.0.36) and what this site made of each (docs/plan.html D4). Every page is adapted into one of this site's pages, which credits it, or dropped, with the reason. test/upstream.test.ts checks that every upstream page is listed once.",
-  "adapted": {
-    "getting-started": ["getting-started.md", "getting-started/quick-start.md"],
-    "cli": ["getting-started/cli.md"],
-    "configuration": ["getting-started/configuration.md"],
-    "comment-syntax": ["getting-started/comment-syntax.md"],
-    "resolvers": ["resolvers.md"],
-    "descriptions": ["resolvers/descriptions.md"],
-    "renaming": ["resolvers/renaming.md"],
-    "deprecated": ["resolvers/deprecated.md"],
-    "nullability": ["resolvers/nullability.md"],
-    "generics": ["resolvers/generics.md"],
-    "docblock-tags": ["docblock-tags.md"],
-    "types": ["docblock-tags/types.md"],
-    "fields": ["docblock-tags/fields.md"],
-    "root-fields": ["docblock-tags/root-fields.md"],
-    "arguments": ["docblock-tags/arguments.md"],
-    "context": ["docblock-tags/context.md"],
-    "info": ["docblock-tags/info.md"],
-    "interfaces": ["docblock-tags/interfaces.md"],
-    "unions": ["docblock-tags/unions.md"],
-    "enums": ["docblock-tags/enums.md"],
-    "scalars": ["docblock-tags/scalars.md"],
-    "inputs": ["docblock-tags/inputs.md"],
-    "oneof-inputs": ["docblock-tags/oneof-inputs.md"],
-    "directive-definitions": ["docblock-tags/directive-definitions.md"],
-    "directive-annotations": ["docblock-tags/directive-annotations.md"],
-    "workflows": ["guides/workflows.md"],
-    "incremental-migration": ["guides/incremental-migration.md"],
-    "schema-merging": ["guides/incremental-migration/schema-merging.md"],
-    "gradual-annotation": ["guides/incremental-migration/gradual-annotation.md"],
-    "subscriptions": ["guides/subscriptions.md"],
-    "strict-semantic-nullability": ["guides/strict-semantic-nullability.md"],
-    "dataloader": ["guides/dataloader.md"],
-    "stream": ["guides/stream.md"],
-    "generics-guide": ["guides/generics.md"],
-    "connection-spec": ["guides/connection-spec.md"],
-    "permissions": ["guides/permissions.md"],
-    "performance-profiling": ["guides/performance-profiling.md"],
-    "limitations": ["faq/limitations.md"],
-    "why-use-comments": ["faq/why-use-comments.md"],
-    "how-gratos-works": ["faq/how-grats-works.md"],
-    "structural-vs-nominal-typing": ["faq/structural-vs-nominal-typing.md"],
-    "why-prohibit-root-values": ["faq/why-prohibit-root-values.md"],
-    "design-principles": ["faq/design-principles.md"],
-    "testing-strategy": ["faq/testing-strategy.md"]
-  },
-  "dropped": {
-    "changelog.md": "Upstream's release history, not Gratos'. The site's Changelog is Gratos' own (both packages' CHANGELOG.md).",
-    "examples.md": "The index of upstream's example apps, all built on Grats with another server or framework. Gratos' example app is examples/orders, and this site is the second.",
-    "examples/apollo-server.md": "Another server: Grats with Apollo Server. Gratos ships its own server, gratos-server.",
-    "examples/graphql-http.md": "Another server: Grats with Express and graphql-http. Gratos ships its own server, gratos-server.",
-    "examples/yoga.md": "Another server: Grats with graphql-yoga. Gratos ships its own server, gratos-server.",
-    "examples/next-js.md": "Another framework: Grats with Next.js and graphql-yoga. Gratos ships its own server, gratos-server.",
-    "examples/production-app.md": "A link to an app in Grats' repository, built on Grats, graphql-yoga, DataLoader and graphql-relay: not a Gratos app. Its topics have Gratos pages (Connection spec, DataLoader, @stream, Subscriptions, Scalars), and Gratos' production examples are examples/orders and this site.",
-    "examples/incremental-migration.md": "A link to an app in Grats' repository (Grats, graphql-yoga and Pothos), not a Gratos app. The Schema merging guide describes the strategy, and links the upstream app as Grats' example.",
-    "examples/strict-semantic-nullability.md": "A link to an app in Grats' repository (Grats, graphql-yoga and Next.js), not a Gratos app. The Strict semantic nullability guide covers the feature, and this site's own schema is strict."
-  }
+  "$comment": "Grats' pages (packages/gratos/llm-docs/, upstream v0.0.36) and what this site made of each (docs/plan.html D4). Every upstream page is either adapted, with the slug of the site page that adapts it, or dropped, with the reason. The footer of every page credits Grats and links to /license. Both lists are arrays of entries, so a page listed twice is not collapsed by JSON parsing: test/upstream.test.ts checks that every upstream page is listed once.",
+  "adapted": [
+    {
+      "upstream": "getting-started.md",
+      "page": "getting-started"
+    },
+    {
+      "upstream": "getting-started/quick-start.md",
+      "page": "getting-started"
+    },
+    {
+      "upstream": "getting-started/cli.md",
+      "page": "cli"
+    },
+    {
+      "upstream": "getting-started/configuration.md",
+      "page": "configuration"
+    },
+    {
+      "upstream": "getting-started/comment-syntax.md",
+      "page": "comment-syntax"
+    },
+    {
+      "upstream": "resolvers.md",
+      "page": "resolvers"
+    },
+    {
+      "upstream": "resolvers/descriptions.md",
+      "page": "descriptions"
+    },
+    {
+      "upstream": "resolvers/renaming.md",
+      "page": "renaming"
+    },
+    {
+      "upstream": "resolvers/deprecated.md",
+      "page": "deprecated"
+    },
+    {
+      "upstream": "resolvers/nullability.md",
+      "page": "nullability"
+    },
+    {
+      "upstream": "resolvers/generics.md",
+      "page": "generics"
+    },
+    {
+      "upstream": "docblock-tags.md",
+      "page": "docblock-tags"
+    },
+    {
+      "upstream": "docblock-tags/types.md",
+      "page": "types"
+    },
+    {
+      "upstream": "docblock-tags/fields.md",
+      "page": "fields"
+    },
+    {
+      "upstream": "docblock-tags/root-fields.md",
+      "page": "root-fields"
+    },
+    {
+      "upstream": "docblock-tags/arguments.md",
+      "page": "arguments"
+    },
+    {
+      "upstream": "docblock-tags/context.md",
+      "page": "context"
+    },
+    {
+      "upstream": "docblock-tags/info.md",
+      "page": "info"
+    },
+    {
+      "upstream": "docblock-tags/interfaces.md",
+      "page": "interfaces"
+    },
+    {
+      "upstream": "docblock-tags/unions.md",
+      "page": "unions"
+    },
+    {
+      "upstream": "docblock-tags/enums.md",
+      "page": "enums"
+    },
+    {
+      "upstream": "docblock-tags/scalars.md",
+      "page": "scalars"
+    },
+    {
+      "upstream": "docblock-tags/inputs.md",
+      "page": "inputs"
+    },
+    {
+      "upstream": "docblock-tags/oneof-inputs.md",
+      "page": "oneof-inputs"
+    },
+    {
+      "upstream": "docblock-tags/directive-definitions.md",
+      "page": "directive-definitions"
+    },
+    {
+      "upstream": "docblock-tags/directive-annotations.md",
+      "page": "directive-annotations"
+    },
+    {
+      "upstream": "guides/workflows.md",
+      "page": "workflows"
+    },
+    {
+      "upstream": "guides/incremental-migration.md",
+      "page": "incremental-migration"
+    },
+    {
+      "upstream": "guides/incremental-migration/schema-merging.md",
+      "page": "schema-merging"
+    },
+    {
+      "upstream": "guides/incremental-migration/gradual-annotation.md",
+      "page": "gradual-annotation"
+    },
+    {
+      "upstream": "guides/subscriptions.md",
+      "page": "subscriptions"
+    },
+    {
+      "upstream": "guides/strict-semantic-nullability.md",
+      "page": "strict-semantic-nullability"
+    },
+    {
+      "upstream": "guides/dataloader.md",
+      "page": "dataloader"
+    },
+    {
+      "upstream": "guides/stream.md",
+      "page": "stream"
+    },
+    {
+      "upstream": "guides/generics.md",
+      "page": "generics-guide"
+    },
+    {
+      "upstream": "guides/connection-spec.md",
+      "page": "connection-spec"
+    },
+    {
+      "upstream": "guides/permissions.md",
+      "page": "permissions"
+    },
+    {
+      "upstream": "guides/performance-profiling.md",
+      "page": "performance-profiling"
+    },
+    {
+      "upstream": "faq/limitations.md",
+      "page": "limitations"
+    },
+    {
+      "upstream": "faq/why-use-comments.md",
+      "page": "why-use-comments"
+    },
+    {
+      "upstream": "faq/how-grats-works.md",
+      "page": "how-gratos-works"
+    },
+    {
+      "upstream": "faq/structural-vs-nominal-typing.md",
+      "page": "structural-vs-nominal-typing"
+    },
+    {
+      "upstream": "faq/why-prohibit-root-values.md",
+      "page": "why-prohibit-root-values"
+    },
+    {
+      "upstream": "faq/design-principles.md",
+      "page": "design-principles"
+    },
+    {
+      "upstream": "faq/testing-strategy.md",
+      "page": "testing-strategy"
+    }
+  ],
+  "dropped": [
+    {
+      "upstream": "changelog.md",
+      "reason": "Upstream's release history, not Gratos'. The site's Changelog is Gratos' own (both packages' CHANGELOG.md)."
+    },
+    {
+      "upstream": "examples.md",
+      "reason": "The index of upstream's example apps, all built on Grats with another server or framework. Gratos' example app is examples/orders, and this site is the second."
+    },
+    {
+      "upstream": "examples/apollo-server.md",
+      "reason": "Another server: Grats with Apollo Server. Gratos ships its own server, gratos-server."
+    },
+    {
+      "upstream": "examples/graphql-http.md",
+      "reason": "Another server: Grats with Express and graphql-http. Gratos ships its own server, gratos-server."
+    },
+    {
+      "upstream": "examples/yoga.md",
+      "reason": "Another server: Grats with graphql-yoga. Gratos ships its own server, gratos-server."
+    },
+    {
+      "upstream": "examples/next-js.md",
+      "reason": "Another framework: Grats with Next.js and graphql-yoga. Gratos ships its own server, gratos-server."
+    },
+    {
+      "upstream": "examples/production-app.md",
+      "reason": "A link to an app in Grats' repository, built on Grats, graphql-yoga, DataLoader and graphql-relay: not a Gratos app. Its topics have Gratos pages (Connection spec, DataLoader, @stream, Subscriptions, Scalars), and Gratos' production examples are examples/orders and this site."
+    },
+    {
+      "upstream": "examples/incremental-migration.md",
+      "reason": "A link to an app in Grats' repository (Grats, graphql-yoga and Pothos), not a Gratos app. The Schema merging guide describes the strategy, and links the upstream app as Grats' example."
+    },
+    {
+      "upstream": "examples/strict-semantic-nullability.md",
+      "reason": "A link to an app in Grats' repository (Grats, graphql-yoga and Next.js), not a Gratos app. The Strict semantic nullability guide covers the feature, and this site's own schema is strict."
+    }
+  ]
 }

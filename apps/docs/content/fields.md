@@ -110,5 +110,3 @@ Gratos uses the type of the first argument to know which type the field extends.
 - [Descriptions](/docs/descriptions), to add descriptions to your fields
 - [Field nullability](/docs/nullability), to control the error handling and nullability of a field
 - [Deprecated](/docs/deprecated), to deprecate a field
-
-Adapted from Grats' [Fields](https://grats.capt.dev/docs/docblock-tags/fields) page (MIT).

@@ -19,5 +19,3 @@ That gives you a to-do list: the types that still need annotations, and the plac
 Once no meaningful difference remains, try switching to the schema Gratos generates. For example, test the new schema by hand, and once you are confident it behaves like the legacy schema, ship it to production behind a feature flag. Once the switch is made without errors, delete your old schema, and use the SDL and the executable TypeScript schema Gratos generates.
 
 From then on, add a CI step that ensures every change to your code that changes the schema is committed. See [Workflows](/docs/workflows#continuous-integration).
-
-Adapted from Grats' [Gradual Annotation](https://grats.capt.dev/docs/guides/incremental-migration/gradual-annotation) page (MIT).

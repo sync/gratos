@@ -154,5 +154,3 @@ type UserEdge {
 
 > **INFO:**
 > For connections served by Effect resolvers, a `Node` interface, and Relay reading them, see this site's [Relay](/docs/relay#connections) guide.
-
-Adapted from Grats' [Connection Spec](https://grats.capt.dev/docs/guides/connection-spec) page (MIT).

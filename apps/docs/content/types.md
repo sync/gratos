@@ -191,5 +191,3 @@ A type declared with a type alias _may not_ implement a GraphQL interface. Model
 
 > **NOTE:**
 > Gratos must be able to determine the typename of every type that implements an interface. So it checks that every implementor either defines a `__typename` property, typed as a string literal (`__typename: "MyType"`) or set to one (`__typename = "MyType" as const`), or is an exported class. It uses either one to determine the typename at runtime.
-
-Adapted from Grats' [Types](https://grats.capt.dev/docs/docblock-tags/types) page (MIT).

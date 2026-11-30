@@ -46,5 +46,3 @@ The GraphQL SDL file is printed from the GraphQL AST, not from the `GraphQLSchem
 At runtime, the compiler is not involved at all. The generated TypeScript code is just a module that returns a `GraphQLSchema` object: it imports `graphql` and your modules, and no Gratos code (its only import from `gratos` is a type). It also avoids parsing GraphQL SDL at runtime, which can be a significant performance improvement, especially at the edge or in the browser.
 
 A resolver that returns an Effect returns it as it is: `effectSchema`, from `gratos-server/effect`, runs it in the request's context (see [The Effect layer](/docs/effect-layer)).
-
-Adapted from Grats' [How Grats Works](https://grats.capt.dev/docs/faq/how-grats-works) page (MIT).

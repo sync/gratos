@@ -3,9 +3,9 @@ import { Effect, Schema } from "effect";
 
 /**
  * An object with a global id.
- * @gqlInterface Node
+ * @gqlInterface
  */
-export interface GqlNode {
+export interface Node {
   /**
    * @gqlField
    * @killsParentOnException
@@ -14,7 +14,7 @@ export interface GqlNode {
 }
 
 /** @gqlType */
-export class Author implements GqlNode {
+export class Author implements Node {
   __typename = "Author" as const;
   /**
    * @gqlField
@@ -41,7 +41,7 @@ export class InvalidId extends Schema.TaggedError<InvalidId>()("InvalidId", {
 const AUTHORS = new Map([["ada", "Ada Lovelace"]]);
 
 /** Any record, by its global id. @gqlQueryField */
-export function node(id: ID): Effect.Effect<GqlNode, InvalidId> {
+export function node(id: ID): Effect.Effect<Node, InvalidId> {
   return Effect.gen(function* () {
     const [type, key] = Buffer.from(id, "base64url").toString("utf8").split(":");
     const name = key === undefined ? undefined : AUTHORS.get(key);

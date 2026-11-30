@@ -119,5 +119,3 @@ export const schema = getSchema(config);
 
 // ... Continue on, passing the schema to a GraphQL server
 ```
-
-Adapted from Grats' [Scalars](https://grats.capt.dev/docs/docblock-tags/scalars) page (MIT).

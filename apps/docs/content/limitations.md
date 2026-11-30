@@ -67,5 +67,3 @@ This is because we rely on the TypeScript compiler to tell us which docblocks ar
 It would be nice if Gratos supported other kinds of comments, such as regular block comments (with one `*`) or line comments (starting with two slashes). But it can't.
 
 The reason is the same: we rely on the TypeScript compiler to tell us which docblocks are "attached" to a given AST node, and TypeScript attaches only JSDoc comments.
-
-Adapted from Grats' [Limitations](https://grats.capt.dev/docs/faq/limitations) page (MIT).

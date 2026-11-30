@@ -185,5 +185,3 @@ A type argument must name a GraphQL type: an object type, a union or a scalar, s
 ### Parameterized types may not implement interfaces or be members of unions
 
 For a type to be part of an abstract type, the executor must be able to determine its concrete type at runtime. Gratos enforces this by requiring every type that is part of an abstract type either to define a `__typename` property, typed as or set to its name as a string literal, or to be an exported class (see [Unions](/docs/unions)). A parameterized type is one declaration for several GraphQL types, each with its own name, so it can do neither: it may not implement an interface or be a member of a union. `Result<Connection<Review>>`, a union with a generic member, is an error.
-
-Adapted from Grats' [Generics](https://grats.capt.dev/docs/resolvers/generics) page (MIT).

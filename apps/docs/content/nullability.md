@@ -41,5 +41,3 @@ To change this behavior, set the [config option](/docs/configuration#nullablebyd
 
 > **DANGER:**
 > Disabling `nullableByDefault` is equivalent to marking all non-nullable fields as `@killsParentOnException`.
-
-Adapted from Grats' [Field Nullability](https://grats.capt.dev/docs/resolvers/nullability) page (MIT).

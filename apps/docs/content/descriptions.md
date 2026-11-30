@@ -72,5 +72,3 @@ enum GreetingStyle {
 ```
 
 has lost both descriptions. To describe enum values, define the enum with a TypeScript `enum` (see [Enums](/docs/enums)).
-
-Adapted from Grats' [Descriptions](https://grats.capt.dev/docs/resolvers/descriptions) page (MIT).

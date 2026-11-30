@@ -95,5 +95,3 @@ type User {
 ## Effect resolvers
 
 Any of these resolvers may also return an `Effect.Effect<A, E, R>`, which Gratos reads as a field of type `A`, as it reads `Promise<A>`. Its arguments follow the same rules; the services it needs come from its Effect context, which the server's Effect layer provides per request, rather than from `context`. See [Effect resolvers](/docs/effect).
-
-Adapted from Grats' [Resolvers](https://grats.capt.dev/docs/resolvers) page (MIT).

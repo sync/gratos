@@ -43,5 +43,3 @@ In Gratos, a subscription field may also return an Effect `Stream.Stream<A, E, R
 ## Serving subscriptions
 
 `gratos-server` serves subscriptions over server-sent events, with no plugin to add (see [Streams](/docs/server-http#streams)).
-
-Adapted from Grats' [Subscriptions](https://grats.capt.dev/docs/guides/subscriptions) page (MIT).

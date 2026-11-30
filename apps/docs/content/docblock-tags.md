@@ -28,5 +28,3 @@ Each tag maps directly to a concept of the GraphQL [Schema Definition Language](
 
 > **TIP:**
 > These pages aim to be complete, but we hope you feel free to just put one of these docblock tags on the relevant TypeScript class, type, method or function, and let Gratos' error messages guide you.
-
-Adapted from Grats' [Docblock Tags](https://grats.capt.dev/docs/docblock-tags) page (MIT).

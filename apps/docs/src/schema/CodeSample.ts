@@ -3,11 +3,11 @@
 import type { ID } from "gratos";
 
 import type { SampleRow } from "../services/Content.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 
 /** TypeScript, and the GraphQL schema Gratos generates from it. @gqlType */
-export class CodeSample implements GqlNode {
+export class CodeSample implements Node {
   __typename = "CodeSample" as const;
   /**
    * @gqlField

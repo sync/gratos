@@ -318,5 +318,3 @@ type Query {
   someField: String
 }
 ```
-
-Adapted from Grats' [Permissions](https://grats.capt.dev/docs/guides/permissions) page (MIT).

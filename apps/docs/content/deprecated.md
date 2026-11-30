@@ -61,5 +61,3 @@ type User {
   name: String @deprecated(reason: "Not supported externally any more")
 }
 ```
-
-Adapted from Grats' [Deprecated](https://grats.capt.dev/docs/resolvers/deprecated) page (MIT).

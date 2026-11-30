@@ -73,5 +73,3 @@ enum MyEnum {
   OK
 }
 ```
-
-Adapted from Grats' [Enums](https://grats.capt.dev/docs/docblock-tags/enums) page (MIT).

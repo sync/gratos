@@ -73,8 +73,6 @@ export const ContentIndex = Schema.Struct({
   samples: Schema.Array(SampleRow),
   /** Newest first. */
   changelog: Schema.Array(ChangelogRow),
-  /** The id of the sample that shows the resolver behind every page (Query.page). */
-  resolver: Schema.String,
 });
 export type ContentIndex = typeof ContentIndex.Type;
 
@@ -101,8 +99,6 @@ export class Content extends Context.Service<
     /** The navigation's sections, in order. */
     readonly sections: () => Effect.Effect<ReadonlyArray<SectionRow>>;
     readonly sample: (id: string) => Effect.Effect<SampleRow | undefined>;
-    /** The id of the sample of the resolver behind every page. */
-    readonly resolver: () => Effect.Effect<string>;
     /** Every changelog entry, newest first. */
     readonly changelog: () => Effect.Effect<ReadonlyArray<ChangelogRow>>;
     readonly entry: (key: string) => Effect.Effect<ChangelogRow | undefined>;
@@ -120,7 +116,6 @@ export class Content extends Context.Service<
       section: (slug) => Effect.succeed(sections.get(slug)),
       sections: () => Effect.succeed(index.sections),
       sample: (id) => Effect.succeed(samples.get(id)),
-      resolver: () => Effect.succeed(index.resolver),
       changelog: () => Effect.succeed(index.changelog),
       entry: (key) => Effect.succeed(entries.get(key)),
     });

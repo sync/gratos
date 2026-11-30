@@ -90,5 +90,3 @@ function myDirective(args: {
 ```graphql file=apps/docs/content/samples/directive-definitions-deprecated/generated/schema.graphql
 directive @myDirective(someArg: String @deprecated(reason: "Unused!")) on FIELD_DEFINITION
 ```
-
-Adapted from Grats' [Directive Definitions](https://grats.capt.dev/docs/docblock-tags/directive-definitions) page (MIT).

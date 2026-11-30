@@ -105,5 +105,3 @@ plugins: [
 ```
 
 See [Plugins](/docs/server-plugins), and [GraphQL over HTTP](/docs/server-http#the-incremental-format) for the formats it sends.
-
-Adapted from Grats' [@stream](https://grats.capt.dev/docs/guides/stream) page (MIT).

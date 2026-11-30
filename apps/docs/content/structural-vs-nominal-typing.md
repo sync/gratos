@@ -80,5 +80,3 @@ type Post = {
   author: Admin; // <-- Gratos cannot infer the name of this type
 };
 ```
-
-Adapted from Grats' [Structural vs Nominal Typing](https://grats.capt.dev/docs/faq/structural-vs-nominal-typing) page (MIT).

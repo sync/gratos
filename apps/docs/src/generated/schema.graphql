@@ -149,10 +149,6 @@ type Page implements Node {
   previous: Page
   """The other pages, most related first."""
   related(after: String, first: Int): PageConnection @semanticNonNull
-  """
-  The resolver that serves this page (Query.page, in this file), and its schema.
-  """
-  resolver: CodeSample @semanticNonNull
   """The code samples it shows, in order."""
   samples: [CodeSample!] @semanticNonNull
   """The sidebar section it belongs to."""

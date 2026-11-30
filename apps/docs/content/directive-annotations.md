@@ -75,5 +75,3 @@ extensions: {
 ```
 
 The key stays `grats` in Gratos, so code written against Grats' generated schemas keeps working. The [Permissions](/docs/permissions#permission-directives) guide reads it to check an `@assert` directive.
-
-Adapted from Grats' [Directive Annotations](https://grats.capt.dev/docs/docblock-tags/directive-annotations) page (MIT).

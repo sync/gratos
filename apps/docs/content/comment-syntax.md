@@ -51,5 +51,3 @@ See [Descriptions](/docs/descriptions) for more about descriptions.
 Gratos uses the TypeScript compiler to determine "comment attachment": which declaration a comment refers to. Comment attachment is a surprisingly complex problem, with edge cases that don't always feel intuitive. But in general, the TypeScript compiler attaches a comment to the declaration that directly follows it.
 
 When Gratos finds a `@gql` comment that does not seem to be attached to _any_ declaration, it reports an error. Likewise when a `@gql` comment is attached to a declaration that its tag cannot apply to.
-
-Adapted from Grats' [Comment Syntax](https://grats.capt.dev/docs/getting-started/comment-syntax) page (MIT).

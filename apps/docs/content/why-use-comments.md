@@ -27,5 +27,3 @@ Docblocks convey that the code inside them does not affect the runtime, while ha
 ## Summary
 
 Ideally, introspection or macros would derive the GraphQL schema: both are very nice approaches to implementation-first GraphQL. But TypeScript's limitations rule them out. So Gratos infers a GraphQL schema from TypeScript types by static analysis, and docblocks strike a nice balance: structured enough to be machine readable, while clearly not part of the runtime.
-
-Adapted from Grats' [Why Use Comments?](https://grats.capt.dev/docs/faq/why-use-comments) page (MIT).

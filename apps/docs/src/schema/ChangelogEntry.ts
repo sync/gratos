@@ -9,11 +9,11 @@ import type { ChangelogRow } from "../services/Content.ts";
 import type { AppError } from "../services/errors.ts";
 import { connectionOf } from "./Connection.ts";
 import type { Connection } from "./Connection.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 
 /** One release of one package. @gqlType */
-export class ChangelogEntry implements GqlNode {
+export class ChangelogEntry implements Node {
   __typename = "ChangelogEntry" as const;
   /**
    * @gqlField

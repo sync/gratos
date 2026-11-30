@@ -1,6 +1,6 @@
 // Refetching any node through node(id:) returns the same record (docs/plan.html D3, "Done
 // when"): a test over every id in the content index. One query reaches every record by its
-// natural path (the pages and their headings, samples, resolver and section; the navigation;
+// natural path (the pages and their headings, samples and section; the navigation;
 // the changelog); the ids it finds must be exactly the index's, and node(id:) on each must
 // return the same fields. The test's queries are served as trusted documents of its own, beside
 // the app's persisted ones (the server runs trusted documents only).
@@ -26,7 +26,6 @@ const ALL = `query All {
     ...P
     headings { ...H }
     samples { ...S }
-    resolver { ...S }
     section { ...N }
   } } }
   navigation { ...N }

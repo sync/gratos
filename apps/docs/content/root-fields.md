@@ -121,5 +121,3 @@ A subscription field returns an `AsyncIterable` (see [Subscriptions](/docs/subsc
 - [Descriptions](/docs/descriptions), to add descriptions to your fields
 - [Field nullability](/docs/nullability), to control the error handling and nullability of a field
 - [Deprecated](/docs/deprecated), to deprecate a field
-
-Adapted from Grats' [Root Fields](https://grats.capt.dev/docs/docblock-tags/root-fields) page (MIT).

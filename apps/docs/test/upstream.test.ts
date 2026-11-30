@@ -1,14 +1,15 @@
 // Grats' reference pages, adapted (docs/plan.html D4). content/upstream.json lists every page of
 // upstream's docs (packages/gratos/llm-docs/, vendored from Grats v0.0.36, outside its gratos/
-// folder) once: adapted into a page of this site, or dropped, with the reason. This test checks:
-// - the list is complete, and every page of the Resolvers, Docblock tags, Guides and FAQ sections
-//   is an adapted one;
-// - every adapted page credits Grats: its last paragraph links each upstream page it adapts;
+// folder) once: adapted, with the page of this site that adapts it, or dropped, with the reason.
+// This test checks:
+// - the list is complete, each upstream page listed exactly once, and every page of the
+//   Resolvers, Docblock tags, Guides and FAQ sections is an adapted one;
 // - no adapted page says "grats" where it means Gratos, or documents a CLI feature Gratos removed
 //   (`--watch`, `--fix`, `locate`, the editor plugin: content/differences.md). The allowlist below
 //   names each use of "grats" that stays, and why;
 // - the counterexamples the pages show (content/counterexamples/) are rejected by gratos.
-// The footer's credit and the /license page's MIT notice are checked by test/pages.test.ts.
+// The pages carry no credit line of their own: every page's footer credits Grats and links to
+// /license, which quotes upstream's MIT notice whole. test/pages.test.ts checks both.
 import { execFile } from "node:child_process";
 import {
   copyFileSync,
@@ -29,9 +30,13 @@ const appDir = join(import.meta.dirname, "..");
 const contentDir = join(appDir, "content");
 const upstreamDir = join(appDir, "..", "..", "packages", "gratos", "llm-docs");
 
+/**
+ * Each upstream page: the slug of the site page that adapts it, or the reason it is dropped. The
+ * lists are arrays of entries, not objects, so a page listed twice survives JSON parsing.
+ */
 const Manifest = Schema.Struct({
-  adapted: Schema.Record(Schema.String, Schema.Array(Schema.String)),
-  dropped: Schema.Record(Schema.String, Schema.String),
+  adapted: Schema.Array(Schema.Struct({ upstream: Schema.String, page: Schema.String })),
+  dropped: Schema.Array(Schema.Struct({ upstream: Schema.String, reason: Schema.String })),
 });
 const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
   readFileSync(join(contentDir, "upstream.json"), "utf8"),
@@ -53,16 +58,10 @@ const upstreamPages = readdirSync(upstreamDir, { recursive: true, encoding: "utf
   .filter((path) => path.endsWith(".md") && !path.startsWith("gratos/"))
   .toSorted(byName);
 
-const adapted = Object.entries(manifest.adapted);
-
-/** An upstream page's URL on grats.capt.dev: its path, without `.md`. */
-const upstreamUrl = (path: string): string =>
-  `https://grats.capt.dev/docs/${path.replace(/\.md$/, "")}`;
+/** The site's pages that adapt an upstream page, each once. */
+const adaptedSlugs = [...new Set(manifest.adapted.map((entry) => entry.page))];
 
 const read = (slug: string): string => readFileSync(join(contentDir, `${slug}.md`), "utf8");
-
-/** The credit: the page's last paragraph. */
-const CREDIT = /^Adapted (?:in part )?from Grats' .*\(MIT\)\.\n?$/m;
 
 /** Links to upstream: its site and its author's repositories. */
 const UPSTREAM_LINK = /\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g;
@@ -125,12 +124,12 @@ const REMOVED: ReadonlyArray<RegExp> = [
   /dist\/src\/cli\.js/,
 ];
 
-/** The text of a page that may not say "grats": no credit, no upstream link, no allowed use. */
+/** The text of a page that may not say "grats": no upstream link, no allowed use. */
 const checkedText = (text: string): string =>
-  ALLOWED.reduce(
-    (rest, { pattern }) => rest.replaceAll(pattern, ""),
-    text.replace(CREDIT, ""),
-  ).replaceAll(UPSTREAM_LINK, "]()");
+  ALLOWED.reduce((rest, { pattern }) => rest.replaceAll(pattern, ""), text).replaceAll(
+    UPSTREAM_LINK,
+    "]()",
+  );
 
 /** Each line of `text` where `pattern` matches, with its line number. */
 const linesMatching = (text: string, pattern: RegExp): Array<string> =>
@@ -138,15 +137,15 @@ const linesMatching = (text: string, pattern: RegExp): Array<string> =>
 
 describe("Grats' pages", () => {
   it("are each adapted or dropped, once", () => {
-    const listed = [
-      ...adapted.flatMap(([, paths]) => paths),
-      ...Object.keys(manifest.dropped),
-    ].toSorted(byName);
+    const listed = [...manifest.adapted, ...manifest.dropped]
+      .map((entry) => entry.upstream)
+      .toSorted(byName);
+    // A page listed twice, in one list or in both, makes `listed` longer than `upstreamPages`.
     expect(listed).toEqual(upstreamPages);
   });
 
   it("are dropped with a reason", () => {
-    for (const reason of Object.values(manifest.dropped)) {
+    for (const { reason } of manifest.dropped) {
       expect(reason.trim()).not.toBe("");
     }
   });
@@ -157,28 +156,20 @@ describe("Grats' pages", () => {
       .filter((section) => sections.has(section.title))
       .flatMap((section) => section.pages);
     const listed = new Set(nav.sections.flatMap((section) => section.pages));
-    expect(pages.filter((slug) => !Object.hasOwn(manifest.adapted, slug))).toEqual([]);
-    expect(adapted.map(([slug]) => slug).filter((slug) => !listed.has(slug))).toEqual([]);
+    expect(pages.filter((slug) => !adaptedSlugs.includes(slug))).toEqual([]);
+    expect(adaptedSlugs.filter((slug) => !listed.has(slug))).toEqual([]);
   });
 });
 
-describe.each(adapted.map(([slug, paths]) => [slug, paths] as const))("%s", (slug, paths) => {
+describe.each(adaptedSlugs)("%s", (slug) => {
   const text = read(slug);
-
-  it("credits Grats, linking each page it adapts", () => {
-    const credit = CREDIT.exec(text)?.[0] ?? "";
-    expect(credit, "the credit paragraph").not.toBe("");
-    expect(text.trimEnd().endsWith(credit.trimEnd()), "the credit ends the page").toBe(true);
-    const links = [...credit.matchAll(/\]\((https:[^)]+)\)/g)].map((match) => match[1]);
-    expect(links).toEqual(paths.map(upstreamUrl));
-  });
 
   it('never says "grats" where it means Gratos', () => {
     expect(linesMatching(checkedText(text), /grats/i)).toEqual([]);
   });
 
   it("documents no removed CLI feature", () => {
-    const rest = text.replace(CREDIT, "").replaceAll(UPSTREAM_LINK, "]()");
+    const rest = text.replaceAll(UPSTREAM_LINK, "]()");
     expect(REMOVED.flatMap((pattern) => linesMatching(rest, pattern))).toEqual([]);
   });
 });

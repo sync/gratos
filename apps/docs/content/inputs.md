@@ -66,5 +66,3 @@ input MyInput {
 TypeScript [merges interfaces](https://www.typescriptlang.org/docs/handbook/declaration-merging.html#merging-interfaces) when you define several interfaces with the same name in the same scope. For example, `Node` is a built-in interface that describes DOM nodes, so a `Node` interface of your own is merged with the built-in one.
 
 To avoid ambiguity, Gratos reports an error when a GraphQL input type is defined with a merged TypeScript interface. To avoid the error, define an interface with a unique name, and [rename](/docs/renaming) it to the name you want in your schema.
-
-Adapted from Grats' [Inputs](https://grats.capt.dev/docs/docblock-tags/inputs) page (MIT).

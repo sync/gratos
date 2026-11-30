@@ -1,6 +1,6 @@
 # Server rendering
 
-This site renders every page on the server with React Router and Relay, and the browser hydrates it without a single GraphQL request. The deferred panels and the streamed changelog are in the HTML too: the server waits for every payload of a route's query before it renders. On a later client navigation, the same query runs over `/graphql`: the current page stays on screen until the next page's initial payload is in, and its deferred and streamed parts render as they arrive. Going back to a page you have just seen, once its whole response is in, renders it from Relay's store, with no request.
+This site renders every page on the server with React Router and Relay, and the browser hydrates it without a single GraphQL request. The deferred related-pages panel and the streamed changelog are in the HTML too: the server waits for every payload of a route's query before it renders. On a later client navigation, the same query runs over `/graphql`: the current page stays on screen until the next page's initial payload is in, and its deferred and streamed parts render as they arrive. Going back to a page you have just seen, once its whole response is in, renders it from Relay's store, with no request.
 
 ## The contract
 
@@ -60,7 +60,7 @@ export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs
 
 Otherwise it subscribes to `ref.source` and resolves at its first `next`, once Relay has written the initial payload to the store. `source` replays the one request `loadQuery` started, so reading it starts no second one, and neither does `usePreloadedQuery`, which reads the same `source` and renders without suspending. The rest of the response keeps streaming into the store. A request that fails before its initial payload rejects, so React Router's error handling applies, and so does one that sends no payload within 30 seconds, and a navigation that is cancelled. Two navigations to a page whose query is still loading share its one request, which is cancelled once both have left.
 
-A navigation is a transition, and in one React keeps the previous page on screen rather than hide a Suspense boundary that already shows content. So each deferred panel's boundary is keyed by its page: a new page mounts new boundaries, which show their fallbacks while the panels stream in.
+A navigation is a transition, and in one React keeps the previous page on screen rather than hide a Suspense boundary that already shows content. So the related-pages panel's boundary, the docs route's one deferred panel, is keyed by its page: a new page mounts a new boundary, which shows its fallback while the panel streams in.
 
 ## Preloading in process
 
@@ -221,7 +221,7 @@ export const createServerEnvironment = (): Environment =>
 
 ## Rendering the whole tree
 
-The document waits for every Suspense boundary (`allReady`) before it responds. React would still outline a large boundary, such as a deferred panel of highlighted code: it would send the fallback in place, then the content later in the response, swapped in by a script. With no progressive chunk limit, every boundary is rendered in place:
+The document waits for every Suspense boundary (`allReady`) before it responds. React would still outline a large boundary: it would send the fallback in place, then the content later in the response, swapped in by a script. With no progressive chunk limit, every boundary is rendered in place:
 
 ```tsx file=apps/docs/app/entry.server.tsx
 const body = await renderToReadableStream(

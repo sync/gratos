@@ -50,5 +50,3 @@ So that your code base never gets into a state where Gratos cannot extract types
 ```json file=examples/orders/package.json
 "codegen:check": "gratos --check --tsconfig src/tsconfig.json",
 ```
-
-Adapted from Grats' [Workflows](https://grats.capt.dev/docs/guides/workflows) page (MIT).

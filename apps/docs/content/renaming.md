@@ -49,5 +49,3 @@ type User {
   greeting: String
 }
 ```
-
-Adapted from Grats' [Renaming](https://grats.capt.dev/docs/resolvers/renaming) page (MIT).

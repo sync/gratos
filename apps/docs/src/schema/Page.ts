@@ -1,6 +1,6 @@
 // A page of the documentation, read from the content index through the Content service. Its
 // body is HTML rendered at build time (scripts/content.ts), so a resolver only looks records up.
-// The related pages and the resolver behind the page are the two panels the page route defers.
+// The related pages are the panel the page route defers.
 import type { ID, Int } from "gratos";
 import { Effect } from "effect";
 
@@ -13,11 +13,11 @@ import { connectionOf } from "./Connection.ts";
 import type { Connection } from "./Connection.ts";
 import { Heading } from "./Heading.ts";
 import { NavSection } from "./NavSection.ts";
-import type { GqlNode } from "./Node.ts";
+import type { Node } from "./Node.ts";
 import { toGlobalId } from "./Node.ts";
 
 /** A page of the documentation. @gqlType */
-export class Page implements GqlNode {
+export class Page implements Node {
   __typename = "Page" as const;
   /**
    * @gqlField
@@ -104,19 +104,6 @@ export class Page implements GqlNode {
         }
       }
       return yield* connectionOf(pages, (row) => new Page(row), { first, after });
-    });
-  }
-
-  /** The resolver that serves this page (Query.page, in this file), and its schema. @gqlField */
-  resolver(): Effect.Effect<CodeSample, AppError, Content> {
-    return Effect.gen(function* () {
-      const content = yield* Content;
-      const id = yield* content.resolver();
-      const row = yield* content.sample(id);
-      if (row === undefined) {
-        return yield* new MissingRecord({ what: `sample ${id}` });
-      }
-      return new CodeSample(row);
     });
   }
 }
