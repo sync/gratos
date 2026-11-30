@@ -7,6 +7,8 @@
 // comes first.
 // abstractFailureSchema(): Query.node non-null too, and DemoPage.body slow, so that a fragment that
 // reads the page through the node fails above it, before a sibling's data comes.
+// failedStreamSchema(): the second section's heading non-null and failing, so DemoPage.sections'
+// stream fails mid-way.
 // nullItemSchema(): DemoPage.sections' items nullable, and the second section's heading non-null and
 // failing, so a streamed list holds a null item between two objects.
 // Every other field resolves as usual, through the same server and plugins.
@@ -147,6 +149,24 @@ export const failedDetailSchema = (): GraphQLSchema => {
     return resolve(source, args, context, info);
   });
   nonNull(schema, "DemoSection", "detail");
+  return schema;
+};
+
+/**
+ * A new docs schema whose DemoSection.heading is non-null (String!) and fails for the second section
+ * of a list: that item's null reaches the list's non-null item, so the stream fails mid-way, its
+ * list keeping the items that came before, and the response still ends with hasNext: false.
+ */
+export const failedStreamSchema = (): GraphQLSchema => {
+  const schema = getSchema();
+  replace(schema, "DemoSection", "heading", (resolve) => (source, args, context, info) => {
+    // info.path: ... > sections > index > heading.
+    if (info.path.prev?.key === 1) {
+      throw new Error(FAILURE);
+    }
+    return resolve(source, args, context, info);
+  });
+  nonNull(schema, "DemoSection", "heading");
   return schema;
 };
 

@@ -6,9 +6,9 @@
 // navigation, the route's clientLoader calls loadQuery over /graphql instead, and waits for the
 // initial payload (loadInitial): the current page stays on screen until the next one can render,
 // and the deferred and streamed parts arrive after it. A page whose last load completed cleanly
-// (every payload arrived, none with errors), hydrated or not, is served from the store
-// (store-or-network) and renders at once, with no request; any other is fetched again
-// (network-only).
+// (every payload arrived, none with errors, and no deferred fragment or stream failed), hydrated
+// or not, is served from the store (store-or-network) and renders at once, with no request; any
+// other is fetched again (network-only).
 import { useEffect, useMemo } from "react";
 import { loadQuery, useRelayEnvironment } from "react-relay";
 import type { GraphQLTaggedNode, PreloadedQuery } from "react-relay";
@@ -28,14 +28,18 @@ import type {
 
 import { graphqlContext } from "../context.ts";
 import { cacheOf } from "./environment.ts";
-import { ACCEPT, cacheKeyOf, readResponse, requestBody } from "./fetchGraphQL.ts";
+import { ACCEPT, cacheKeyOf, failureMetadata, readResponse, requestBody } from "./fetchGraphQL.ts";
 
-/** What a server loader returns: every payload of its query, converted for Relay. */
+/**
+ * What a server loader returns: every payload of its query, converted for Relay, and whether a
+ * deferred fragment or a stream of the response failed (a failed stream is in no payload).
+ */
 export interface Preloaded<T extends OperationType> {
   readonly preloaded: {
     readonly key: string;
     readonly variables: VariablesOf<T>;
     readonly payloads: ReadonlyArray<GraphQLSingularResponse>;
+    readonly hadFailures: boolean;
   };
 }
 
@@ -76,10 +80,12 @@ const perEnvironment = <V>(make: () => V): ((environment: Environment) => V) => 
 };
 
 /**
- * The operations whose last load completed cleanly: every payload arrived, and none carried
- * errors. Only these are served from the store: a load left mid-stream leaves partial data that
- * Relay calls available, and a response with errors is not one to serve again. The key is Relay's
- * request identifier: the query and its variables.
+ * The operations whose last load completed cleanly: every payload arrived, none carried errors,
+ * and no deferred fragment or stream failed. Only these are served from the store: a load left
+ * mid-stream leaves partial data that Relay calls available, and so does a stream that failed (it
+ * ends the response like any other, its list holding the items before the failure, and only the
+ * fetch function's onFailure says so); a response with errors is not one to serve again. The
+ * key is Relay's request identifier: the query and its variables.
  */
 const completeIn = perEnvironment(() => new Set<string>());
 
@@ -91,7 +97,10 @@ const identifierOf = (query: GraphQLTaggedNode, variables: Variables): string =>
 const hasErrors = (payload: GraphQLResponse): boolean =>
   "errors" in payload && (payload.errors?.length ?? 0) > 0;
 
-/** Runs `query` in process for the document `request`, and returns every payload, converted. */
+/**
+ * Runs `query` in process for the document `request`, and returns every payload, converted, and
+ * whether a deferred fragment or a stream failed.
+ */
 export const preload = async <T extends OperationType>(
   context: Readonly<RouterContextProvider>,
   request: Request,
@@ -100,7 +109,7 @@ export const preload = async <T extends OperationType>(
 ): Promise<Preloaded<T>> => {
   const { params } = getRequest(query);
   const graphql = context.get(graphqlContext);
-  const payloads = await graphql.execute(
+  const { payloads, hadFailures } = await graphql.execute(
     new Request(new URL("/graphql", request.url), {
       method: "POST",
       headers: { "content-type": "application/json", accept: ACCEPT },
@@ -110,13 +119,20 @@ export const preload = async <T extends OperationType>(
     }),
     async (response) => {
       const all: Array<GraphQLSingularResponse> = [];
-      await readResponse(response, (payload) => {
-        all.push(payload);
-      });
-      return all;
+      let failed = false;
+      await readResponse(
+        response,
+        (payload) => {
+          all.push(payload);
+        },
+        () => {
+          failed = true;
+        },
+      );
+      return { payloads: all, hadFailures: failed };
     },
   );
-  return { preloaded: { key: cacheKeyOf(params), variables, payloads } };
+  return { preloaded: { key: cacheKeyOf(params), variables, payloads, hadFailures } };
 };
 
 /** The data and errors of a query's first payload (the app's network never sends a batch). */
@@ -149,8 +165,8 @@ const inFlightIn = perEnvironment(() => new Map<string, Shared>());
 /**
  * Starts a load of the operation `id`: from the store when its last load completed cleanly, else
  * from the network. A network load is shared while it is in flight, and the operation is complete
- * again only once the load completes with no payload carrying errors: one that errors, or is
- * cancelled, leaves it out.
+ * again only once the load completes with no payload carrying errors and no failure of its
+ * response (failureMetadata): one that errors, fails, or is cancelled, leaves it out.
  */
 const start = <T extends OperationType>(
   environment: Environment,
@@ -160,8 +176,17 @@ const start = <T extends OperationType>(
 ): Shared => {
   const complete = completeIn(environment);
   const inFlight = inFlightIn(environment);
+  let clean = true;
   const fetchPolicy = complete.has(id) ? "store-or-network" : "network-only";
-  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
+  const ref = loadQuery<T>(environment, query, variables, {
+    fetchPolicy,
+    // The fetch function reports a failed deferred fragment or stream of this load's response here.
+    networkCacheConfig: {
+      metadata: failureMetadata(() => {
+        clean = false;
+      }),
+    },
+  });
   const landed = () => {
     if (inFlight.get(id) === shared) {
       inFlight.delete(id);
@@ -182,7 +207,6 @@ const start = <T extends OperationType>(
   if (source !== null && source !== undefined) {
     complete.delete(id);
     inFlight.set(id, shared);
-    let clean = true;
     source.subscribe({
       next: (payload) => {
         clean &&= !hasErrors(payload);
@@ -293,16 +317,16 @@ export const loadInitial = <T extends OperationType>(
 /**
  * Loads `query` from its server loader's payloads, through the response cache: the hydration. The
  * server loader read every payload (readResponse rejects a response cut short), so the query is
- * complete when none of them carries errors.
+ * complete when none of them carries errors and nothing of the response failed.
  */
 export const hydrate = <T extends OperationType>(
   environment: Environment,
   query: GraphQLTaggedNode,
-  { key, variables, payloads }: Preloaded<T>["preloaded"],
+  { key, variables, payloads, hadFailures }: Preloaded<T>["preloaded"],
 ): PreloadedQuery<T> => {
   const complete = completeIn(environment);
   const id = identifierOf(query, variables);
-  if (payloads.some(hasErrors)) {
+  if (hadFailures || payloads.some(hasErrors)) {
     complete.delete(id);
   } else {
     complete.add(id);

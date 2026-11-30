@@ -42,11 +42,20 @@ export const clientLoader = async ({ request, params }: ClientLoaderFunctionArgs
 
 ## Waiting for the initial payload
 
-`loadInitial` serves a query from the store only when its last load completed cleanly: every payload arrived (the response ended with `hasNext: false`), and none carried errors. Relay cannot tell this itself: a load left mid-stream leaves partial data that Relay calls available, the deferred parts in and some streamed items not, and a response with errors is complete data too. So the loader keeps the set of operations (each query with its variables) whose last load completed cleanly. A load from the network takes its operation out of the set, and puts it back once it completes with no errors; a hydrated query is in the set when its payloads carry no errors. A query in the set is loaded with `store-or-network`: when the store still holds its data, `loadQuery` makes no request and its reference has no `source`, so the loader returns at once. Any other is loaded with `network-only`:
+`loadInitial` serves a query from the store only when its last load completed cleanly: every payload arrived (the response ended with `hasNext: false`), none carried errors, and no deferred fragment or stream failed. Relay cannot tell this itself: a load left mid-stream leaves partial data that Relay calls available, the deferred parts in and some streamed items not, and so does a stream that failed, which ends the response like any other and is in no payload: only the fetch function's `onFailure` sees it. A response with errors is complete data too. So the loader keeps the set of operations (each query with its variables) whose last load completed cleanly. A load from the network takes its operation out of the set, and puts it back once it completes with no errors and no failure; a hydrated query is in the set when its payloads carry no errors and its server loader saw no failure (`hadFailures`, beside the payloads). A query in the set is loaded with `store-or-network`: when the store still holds its data, `loadQuery` makes no request and its reference has no `source`, so the loader returns at once. Any other is loaded with `network-only`. Each load hands the fetch function a listener of its own, in `networkCacheConfig`'s metadata, and the fetch function reports each failure of that load's response to it:
 
 ```ts file=apps/docs/app/relay/preloaded.ts
+  let clean = true;
   const fetchPolicy = complete.has(id) ? "store-or-network" : "network-only";
-  const ref = loadQuery<T>(environment, query, variables, { fetchPolicy });
+  const ref = loadQuery<T>(environment, query, variables, {
+    fetchPolicy,
+    // The fetch function reports a failed deferred fragment or stream of this load's response here.
+    networkCacheConfig: {
+      metadata: failureMetadata(() => {
+        clean = false;
+      }),
+    },
+  });
 ```
 
 Otherwise it subscribes to `ref.source` and resolves at its first `next`, once Relay has written the initial payload to the store. `source` replays the one request `loadQuery` started, so reading it starts no second one, and neither does `usePreloadedQuery`, which reads the same `source` and renders without suspending. The rest of the response keeps streaming into the store. A request that fails before its initial payload rejects, so React Router's error handling applies, and so does one that sends no payload within 30 seconds, and a navigation that is cancelled. Two navigations to a page whose query is still loading share its one request, which is cancelled once both have left.
@@ -60,7 +69,7 @@ The loader does not fetch `/graphql` over the network: it runs the GraphQL route
 ```ts file=apps/docs/app/relay/preloaded.ts
   const { params } = getRequest(query);
   const graphql = context.get(graphqlContext);
-  const payloads = await graphql.execute(
+  const { payloads, hadFailures } = await graphql.execute(
     new Request(new URL("/graphql", request.url), {
       method: "POST",
       headers: { "content-type": "application/json", accept: ACCEPT },
@@ -70,13 +79,20 @@ The loader does not fetch `/graphql` over the network: it runs the GraphQL route
     }),
     async (response) => {
       const all: Array<GraphQLSingularResponse> = [];
-      await readResponse(response, (payload) => {
-        all.push(payload);
-      });
-      return all;
+      let failed = false;
+      await readResponse(
+        response,
+        (payload) => {
+          all.push(payload);
+        },
+        () => {
+          failed = true;
+        },
+      );
+      return { payloads: all, hadFailures: failed };
     },
   );
-  return { preloaded: { key: cacheKeyOf(params), variables, payloads } };
+  return { preloaded: { key: cacheKeyOf(params), variables, payloads, hadFailures } };
 };
 ```
 
@@ -103,17 +119,17 @@ export const inProcess = (server: Server, context: Context.Context<never>): InPr
 
 ## Hydrating from the payloads
 
-The route component hydrates its query: `hydrate` puts the loader's payloads into the environment's response cache and loads the query from it. The server loader read every payload, so the query has completed cleanly when none of them carries errors, and a later navigation back may then read it from the store:
+The route component hydrates its query: `hydrate` puts the loader's payloads into the environment's response cache and loads the query from it. The server loader read every payload, so the query has completed cleanly when none of them carries errors and nothing of the response failed, and a later navigation back may then read it from the store:
 
 ```ts file=apps/docs/app/relay/preloaded.ts
 export const hydrate = <T extends OperationType>(
   environment: Environment,
   query: GraphQLTaggedNode,
-  { key, variables, payloads }: Preloaded<T>["preloaded"],
+  { key, variables, payloads, hadFailures }: Preloaded<T>["preloaded"],
 ): PreloadedQuery<T> => {
   const complete = completeIn(environment);
   const id = identifierOf(query, variables);
-  if (payloads.some(hasErrors)) {
+  if (hadFailures || payloads.some(hasErrors)) {
     complete.delete(id);
   } else {
     complete.add(id);

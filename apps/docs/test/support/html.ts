@@ -8,6 +8,8 @@ export interface PreloadedInHtml {
   readonly key: string;
   readonly variables: string;
   readonly payloads: Array<string>;
+  /** Whether a deferred fragment or a stream of the response failed. */
+  readonly hadFailures: boolean;
 }
 
 /**
@@ -52,5 +54,6 @@ export const preloadedOf = async (
     key: preloaded.key,
     variables: JSON.stringify(preloaded.variables),
     payloads: preloaded.payloads.map((payload: unknown) => JSON.stringify(payload)),
+    hadFailures: Predicate.hasProperty(preloaded, "hadFailures") && preloaded.hadFailures === true,
   };
 };

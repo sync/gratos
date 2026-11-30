@@ -5,6 +5,7 @@
 // loader sent for hydration (app/relay/environment.ts), so hydration fetches nothing.
 import { Observable } from "relay-runtime";
 import type {
+  CacheConfig,
   GraphQLResponse,
   GraphQLSingularResponse,
   QueryResponseCache,
@@ -98,10 +99,34 @@ export interface FetchOptions {
   readonly onFailure?: ((failure: Failure) => void) | undefined;
 }
 
+/** Each load's own failure listener, by its networkCacheConfig's metadata (failureMetadata). */
+const listeners = new WeakMap<object, (failure: Failure) => void>();
+
+/**
+ * The networkCacheConfig metadata that ties `listener` to one load's response: given as
+ * loadQuery's `networkCacheConfig.metadata`, the fetch function hands `listener` each failure of
+ * the response it fetches for that load, as it hands them to `onFailure`.
+ */
+export const failureMetadata = (listener: (failure: Failure) => void) => {
+  const metadata = {};
+  listeners.set(metadata, listener);
+  return metadata;
+};
+
 /** A Relay fetch function over gratos-server. */
 export const createFetch =
   (options: FetchOptions) =>
-  (params: RequestParameters, variables: Variables): Observable<GraphQLResponse> => {
+  (
+    params: RequestParameters,
+    variables: Variables,
+    cacheConfig?: CacheConfig,
+  ): Observable<GraphQLResponse> => {
+    const metadata = cacheConfig?.metadata;
+    const listener = metadata === undefined ? undefined : listeners.get(metadata);
+    const onFailure = (failure: Failure) => {
+      options.onFailure?.(failure);
+      listener?.(failure);
+    };
     const cached = options.cache?.get(cacheKeyOf(params), variables);
     if (cached !== null && cached !== undefined) {
       return Observable.from(cached);
@@ -115,9 +140,7 @@ export const createFetch =
         body: requestBody(params, variables),
         signal: controller.signal,
       })
-        .then((response) =>
-          readResponse(response, (payload) => sink.next(payload), options.onFailure),
-        )
+        .then((response) => readResponse(response, (payload) => sink.next(payload), onFailure))
         .then(
           () => {
             sink.complete();

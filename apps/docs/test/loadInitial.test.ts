@@ -2,12 +2,20 @@
 // over the served /graphql: it resolves once the initial payload is in the store, while the
 // deferred and streamed parts keep arriving, and makes one request for all of it, however many
 // times the query's source is read after, and however many loads share it. A query whose last
-// load completed cleanly (every payload, none with errors) resolves at once from the store, with
-// no request; any other is fetched again. The wait is bounded, and a load is released when its
-// navigation is aborted, until the route takes it.
+// load completed cleanly (every payload, none with errors, no failed fragment or stream), client
+// or server, resolves at once from the store, with no request; any other is fetched again. The
+// wait is bounded, and a load is released when its navigation is aborted, until the route takes
+// it.
+import { Predicate } from "effect";
 import type { PreloadedQuery } from "react-relay";
 import { createOperationDescriptor, getRequest } from "relay-runtime";
-import type { Environment, GraphQLTaggedNode, OperationType, Variables } from "relay-runtime";
+import type {
+  Environment,
+  GraphQLSingularResponse,
+  GraphQLTaggedNode,
+  OperationType,
+  Variables,
+} from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { cacheOf, createBrowserEnvironment } from "../app/relay/environment.ts";
@@ -25,6 +33,8 @@ import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import type { homeQuery as HomeQuery } from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import type { pageQuery as PageQuery } from "../src/generated/relay/pageQuery.graphql.ts";
+import { failedStreamSchema } from "./support/failing.ts";
+import { preloadedOf } from "./support/html.ts";
 import { serve, TEST_DELAYS } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -39,14 +49,14 @@ afterAll(async () => {
 });
 
 /** A browser-like environment over the served /graphql, counting the requests it makes. */
-const environmentOver = (doFetch: typeof fetch = globalThis.fetch) => {
+const environmentOver = (doFetch: typeof fetch = globalThis.fetch, origin = served.origin) => {
   const requests = { count: 0 };
   const counting: typeof fetch = (input, init) => {
     requests.count += 1;
     return doFetch(input, init);
   };
   const environment = createBrowserEnvironment({
-    url: `${served.origin}/graphql`,
+    url: `${origin}/graphql`,
     fetch: counting,
   });
   return { environment, requests };
@@ -252,6 +262,7 @@ describe("loadInitial", () => {
       key: cacheKeyOf(getRequest(homeQuery).params),
       variables: {},
       payloads: [failingHome],
+      hadFailures: false,
     };
     const hydrated = hydrate<HomeQuery>(environment, homeQuery, preloaded);
     // Hydrated: usePreloaded clears the response cache, and the page is left.
@@ -351,5 +362,67 @@ describe("loadInitial", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+/** Whether a value the document serialized is a Relay payload: it has data or errors. */
+const isPayload = (value: unknown): value is GraphQLSingularResponse =>
+  Predicate.hasProperty(value, "data") || Predicate.hasProperty(value, "errors");
+
+/** A payload the document serialized, as JSON text, read back. */
+const payloadOf = (text: string): GraphQLSingularResponse => {
+  const value: unknown = JSON.parse(text);
+  if (!isPayload(value)) {
+    throw new Error(`Not a payload: ${text}`);
+  }
+  return value;
+};
+
+describe("a query whose stream failed mid-way", () => {
+  // Served with the second section's heading failing: the sections stream fails there, and the
+  // response still ends (hasNext: false), its list holding the items before it.
+  let failing: Served;
+
+  beforeAll(async () => {
+    failing = await serve({ delays: TEST_DELAYS, schema: failedStreamSchema() });
+  });
+
+  afterAll(async () => {
+    await failing.close();
+  });
+
+  const variables = { slug: "relay" };
+  const signal = new AbortController().signal;
+
+  it("is fetched again after a client load", async () => {
+    const { environment, requests } = environmentOver(globalThis.fetch, failing.origin);
+    const first = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    await completion(first.ref);
+    first.ref.dispose();
+    const again = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    expect(again.ref.source).toBeDefined();
+    expect(requests.count).toBe(2);
+    again.ref.dispose();
+  });
+
+  it("is fetched again after its server-rendered page hydrated", async () => {
+    const response = await fetch(`${failing.origin}/demo/relay`);
+    expect(response.status).toBe(200);
+    const preloaded = await preloadedOf(await response.text());
+    const { environment, requests } = environmentOver(globalThis.fetch, failing.origin);
+    const hydrated = hydrate<DemoQuery>(environment, demoQuery, {
+      key: preloaded.key,
+      variables,
+      payloads: preloaded.payloads.map(payloadOf),
+      hadFailures: preloaded.hadFailures,
+    });
+    await completion(hydrated);
+    // Hydrated: usePreloaded clears the response cache, and the page is left.
+    cacheOf(environment).clear();
+    hydrated.dispose();
+    const again = await loadInitial<DemoQuery>(environment, demoQuery, variables, signal);
+    expect(again.ref.source).toBeDefined();
+    expect(requests.count).toBe(1);
+    again.ref.dispose();
   });
 });
