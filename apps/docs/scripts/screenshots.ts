@@ -27,39 +27,45 @@ interface Shot {
   /** The file name's stem. */
   readonly name: string;
   readonly url: string;
-  /** Under reference/: shot without setting the site's own theme storage. */
-  readonly reference: boolean;
+  /**
+   * The localStorage key the site keeps its theme choice in, set to light or dark before the page
+   * loads; without one, the page follows the browser's colour scheme (set too).
+   */
+  readonly themeKey?: string;
 }
 
 /** Ours: the home page, Getting started, a long page with samples and callouts, the changelog. */
 const ours: ReadonlyArray<Shot> = [
-  { name: "home", url: `${base}/`, reference: false },
-  { name: "getting-started", url: `${base}/docs/getting-started`, reference: false },
+  { name: "home", url: `${base}/`, themeKey: "gratos-theme" },
+  { name: "getting-started", url: `${base}/docs/getting-started`, themeKey: "gratos-theme" },
   // Docblock tags › Types: seven samples and three callouts.
-  { name: "long-types", url: `${base}/docs/types`, reference: false },
-  { name: "changelog", url: `${base}/changelog`, reference: false },
+  { name: "long-types", url: `${base}/docs/types`, themeKey: "gratos-theme" },
+  { name: "changelog", url: `${base}/changelog`, themeKey: "gratos-theme" },
 ];
 
 /** The same kinds of page on both reference sites: their home, a docs page with code, a long page. */
 const references: ReadonlyArray<Shot> = [
-  { name: "reactrouter-home", url: "https://reactrouter.com/home", reference: true },
+  { name: "reactrouter-home", url: "https://reactrouter.com/home" },
   {
     name: "reactrouter-docs",
     url: "https://reactrouter.com/start/framework/routing",
-    reference: true,
   },
   {
     name: "reactrouter-long",
     url: "https://reactrouter.com/start/framework/data-loading",
-    reference: true,
   },
-  { name: "grats-home", url: "https://grats.capt.dev/", reference: true },
+  // grats.capt.dev is Docusaurus, which keeps its theme in localStorage ("theme").
+  { name: "grats-home", url: "https://grats.capt.dev/", themeKey: "theme" },
   {
     name: "grats-docs",
     url: "https://grats.capt.dev/docs/getting-started/quick-start/",
-    reference: true,
+    themeKey: "theme",
   },
-  { name: "grats-long", url: "https://grats.capt.dev/docs/docblock-tags/types/", reference: true },
+  {
+    name: "grats-long",
+    url: "https://grats.capt.dev/docs/docblock-tags/types/",
+    themeKey: "theme",
+  },
 ];
 
 const WIDTHS = [1440, 390] as const;
@@ -75,15 +81,17 @@ const shoot = async (browser: Browser, shot: Shot, target: string) => {
         isMobile: width === 390,
         hasTouch: width === 390,
       });
-      if (!shot.reference) {
-        // Our theme control's stored choice; System would follow colorScheme anyway.
-        await context.addInitScript((value) => {
-          try {
-            localStorage.setItem("gratos-theme", value);
-          } catch {
-            // Storage is optional.
-          }
-        }, theme);
+      if (shot.themeKey !== undefined) {
+        await context.addInitScript(
+          ([key, value]) => {
+            try {
+              localStorage.setItem(key, value);
+            } catch {
+              // Storage is optional.
+            }
+          },
+          [shot.themeKey, theme] as const,
+        );
       }
       const page = await context.newPage();
       try {
