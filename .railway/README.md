@@ -28,7 +28,7 @@ project token for `preview`) as `RAILWAY_TOKEN`:
    the first run, and prints the existing one after that. Generated domains are not part of
    Railway's IaC.
 4. It waits, up to 15 minutes, until the domain's `/healthz` reports the uploaded commit and
-   `/docs/relay` answers (as production does, below).
+   this run's deploy id, and `/docs/relay` answers (as production does, below).
 
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed
 on a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head:
@@ -58,22 +58,27 @@ keeps its event and its group, so the same checks apply). It uses the secret
    the service by hand and not declared here, say) is refused, and the run fails before it
    deploys.
 2. The head check again, then `railway up --service docs --ci`, which uploads the commit with
-   its SHA written into `apps/docs/deploy-commit.txt` (in the upload only, never committed; no
-   ignore file drops it, and the Dockerfile copies it into the image); Railway builds it, waits
-   for `/healthz`, moves traffic to it, and stops the old instance (SIGTERM after
-   `overlapSeconds`).
+   `apps/docs/deploy.json` written into it,
+   `{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }` (in the upload only, never
+   committed; no ignore file drops it, and the Dockerfile copies it into the image); Railway
+   builds it, waits for `/healthz`, moves traffic to it, and stops the old instance (SIGTERM
+   after `overlapSeconds`).
 3. The run polls `https://gratos.dev/healthz`, every 10 s for up to 15 minutes, until it reports
-   that commit (`{ "commit": "<sha>" }`) and `/docs/relay` answers, and fails otherwise, naming
-   the commit gratos.dev still serves. The CLI's exit is not enough: 5.74.1 exits 0 in CI mode
-   when its status stream ends before the deployment's verdict (`src/commands/up.rs`), which
-   would end the run, and release the queue, while the new deployment still builds, with the
-   site still serving the previous one. Only this check ends a successful run.
+   that commit and this run's deploy id, and `/docs/relay` answers, and fails otherwise, naming
+   what gratos.dev still serves. The CLI's exit is not enough: 5.74.1 exits 0 in CI mode when
+   its status stream ends before the deployment's verdict (`src/commands/up.rs`), which would
+   end the run, and release the queue, while the new deployment still builds, with the site
+   still serving the previous one. Nor is the commit alone: on a re-run of the commit already
+   live, the old instance reports that commit at once, while the new upload still builds. The
+   deploy id (`github.run_id`-`github.run_attempt`) is new on every run and every re-run, so
+   only the new instance reports it. Only this check ends a successful run.
 
-`/healthz` reports `"unknown"` wherever no deploy wrote the file: `pnpm dev`, the tests, and
-CI's image (`docs-e2e` checks it). The preview writes the commit it checked out the same way and
-waits for it too: `main`'s commit on a push, and on a pull request the merge commit
-`actions/checkout` builds (the head merged into the base), so its `/healthz` reports that merge
-commit, not the pull request's head.
+`/healthz` reports `"unknown"` for both wherever no deploy wrote the file (or either value is
+invalid): `pnpm dev`, the tests, and CI's image (`docs-e2e` checks it). The preview writes the
+commit it checked out and its run's deploy id the same way and waits for both too: `main`'s
+commit on a push, and on a pull request the merge commit `actions/checkout` builds (the head
+merged into the base), so its `/healthz` reports that merge commit, not the pull request's
+head.
 
 `queue` is newer than the workflow linters: actionlint 1.7.12 (`unexpected key "queue" for
 "concurrency" section. expected one of "cancel-in-progress", "group"`) and action-validator 0.6.0
