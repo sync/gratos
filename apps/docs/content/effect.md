@@ -1,16 +1,17 @@
 # Effect resolvers
 
-A Gratos resolver may return an [Effect](https://effect.website): the compiler reads `Effect.Effect<A, E, R>` as a field of type `A`, as Grats reads `Promise<A>`, and `Stream.Stream<A, E, R>` as a subscription whose events are its items. The error type `E` stays yours, and so do the services `R`: the server's Effect layer runs every resolver in its request's fiber context, with your services, and maps your typed failures to GraphQL errors (see [The Effect layer](/docs/effect-layer)).
+A Gratos resolver may return an [Effect](https://effect.website): the compiler reads `Effect.Effect<A, E, R>` as a field of type `A`, as it reads `Promise<A>`, and `Stream.Stream<A, E, R>` as a subscription whose events are its items. The error type `E` stays yours, and so do the services `R`: the server's Effect layer runs every resolver in its request's fiber context, with your services, and maps your typed failures to GraphQL errors (see [The Effect layer](/docs/effect-layer)).
 
 ## Return types
 
 What the compiler accepts:
 
-| A resolver returns                    | The field's type        | Where                                             |
-| ------------------------------------- | ----------------------- | ------------------------------------------------- |
-| `Effect.Effect<A, E, R>`              | `A` (like `Promise<A>`) | any field except a `Subscription` field           |
-| `Stream.Stream<A, E, R>`              | `A`, one event per item | `@gqlSubscriptionField` only                      |
-| `A`, `Promise<A>`, `AsyncIterable<A>` | as in Grats             | as in Grats (`AsyncIterable<A>` on subscriptions) |
+| A resolver returns       | The field's type        | Where                                                    |
+| ------------------------ | ----------------------- | -------------------------------------------------------- |
+| `Effect.Effect<A, E, R>` | `A` (like `Promise<A>`) | any field except a `Subscription` field                  |
+| `Stream.Stream<A, E, R>` | `A`, one event per item | `@gqlSubscriptionField` only                             |
+| `A`, `Promise<A>`        | `A`                     | any field except a `Subscription` field                  |
+| `AsyncIterable<A>`       | `A`, one event per item | `@gqlSubscriptionField` (on other fields, a list of `A`) |
 
 An Effect resolver reads its services with `yield*`, and fails with a tagged error, also with `yield*`. Here is a query field over a service, and the schema Gratos writes from it: the error and the services are not in the schema, only `A`.
 
@@ -137,7 +138,7 @@ resolve(_source, args) {
 
 Gratos writes two markers in a field's `extensions.gratos`:
 
-- **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. Grats' `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
+- **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. The generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
 
   ```ts file=apps/docs/src/generated/schema.ts
   extensions: {
@@ -147,7 +148,7 @@ Gratos writes two markers in a field's `extensions.gratos`:
   },
   ```
 
-  A subscription keeps Grats' `assertNonNull` on its per-event `resolve`, so a null item is one event with an error, and the subscription carries on.
+  A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null item is one event with an error, and the subscription carries on.
 - **`jit: false`** on a field whose resolver takes a `GqlInfo` parameter: the `jit()` plugin keeps every operation that selects it on graphql-js, because graphql-jit's `info` has no `getAbortSignal()`.
 
 ## Testing a resolver

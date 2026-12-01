@@ -39,7 +39,7 @@ Code generation also follows the design principle of [a few dependencies well le
 
 ### GraphQL SDL code generation
 
-The GraphQL SDL file is printed from the GraphQL AST, not from the `GraphQLSchema` object: `printGratsSDL` drops the definitions of the built-in scalars, prints the rest of the transformed and sorted document with graphql-js' `print`, and adds the file's header. Printing the AST keeps the directives applied in the schema, such as your [directive annotations](/docs/directive-annotations), which graphql-js' `printSchema` would drop.
+The GraphQL SDL file is printed from the GraphQL AST, not from the `GraphQLSchema` object: the SDL printer drops the definitions of the built-in scalars, prints the rest of the transformed and sorted document with graphql-js' `print`, and adds the file's header. Printing the AST keeps the directives applied in the schema, such as your [directive annotations](/docs/directive-annotations), which graphql-js' `printSchema` would drop.
 
 ## At runtime
 

@@ -4,10 +4,12 @@
 // This test checks:
 // - the list is complete, each upstream page listed exactly once, and every page of the
 //   Resolvers, Docblock tags, Guides and FAQ sections is an adapted one;
-// - no adapted page says "grats" where it means Gratos, or documents a CLI feature Gratos removed
-//   (`--watch`, `--fix`, `locate`, the editor plugin). The allowlist below names each use of
-//   "grats" that stays, and why. Only the CLI page names the removed features, each in a sentence
-//   that says `gratos` has no such thing, and it names all of them;
+// - no page of the site, adapted or Gratos' own, and not the home page, says "grats" where it
+//   means Gratos (docs/plan.html, "Gratos names"): the allowlist below names each use of "grats"
+//   that stays (credit, history, upstream links and the migration lines), and why;
+// - no adapted page documents a CLI feature Gratos removed (`--watch`, `--fix`, `locate`, the
+//   editor plugin). Only the CLI page names the removed features, each in a sentence that says
+//   `gratos` has no such thing, and it names all of them;
 // - the counterexamples the pages show (content/counterexamples/) are rejected by gratos.
 // The pages carry no credit line of their own: every page's footer credits Grats and links to
 // /license, which quotes upstream's MIT notice whole. test/pages.test.ts checks both.
@@ -67,14 +69,13 @@ const read = (slug: string): string => readFileSync(join(contentDir, `${slug}.md
 /** Links to upstream: its site and its author's repositories. */
 const UPSTREAM_LINK = /\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g;
 
-/** Every use of "grats" that stays on an adapted page, and why. Each is removed before the check. */
+/** Every use of "grats" that stays on a page, and why. Each is removed before the check. */
 const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }> = [
   {
     pattern:
       /Grats' \[[^\]]+\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g,
     why: "a link to a page or an example of Grats itself",
   },
-  { pattern: /`printGratsSDL`/g, why: "the compiler's SDL printer, vendored under its own name" },
   {
     pattern: /Gratos keeps the design principles of Grats, which its author set out for it\./g,
     why: "quoted history: whose principles these are",
@@ -86,7 +87,7 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
   },
   {
     pattern:
-      /Gratos is \[Grats\]\(https:\/\/grats\.capt\.dev\) \(its last TypeScript release, v0\.0\.36\)|If you know Grats|as in Grats/g,
+      /Gratos is \[Grats\]\(https:\/\/grats\.capt\.dev\) \(its last TypeScript release, v0\.0\.36\)|If you know Grats/g,
     why: "quoted history: what Gratos is a port of",
   },
 ];
@@ -169,12 +170,27 @@ describe("Grats' pages", () => {
   });
 });
 
+/** Every page of the site: the adapted ones and Gratos' own. */
+const pageSlugs = readdirSync(contentDir)
+  .filter((file) => file.endsWith(".md"))
+  .map((file) => file.slice(0, -".md".length))
+  .toSorted();
+
+describe.each(pageSlugs)("%s", (slug) => {
+  it('never says "grats" where it means Gratos', () => {
+    expect(linesMatching(checkedText(slug, read(slug)), /grats/i)).toEqual([]);
+  });
+});
+
+describe("the home page", () => {
+  it('never says "grats" where it means Gratos', () => {
+    const home = readFileSync(join(import.meta.dirname, "..", "app", "routes", "home.tsx"), "utf8");
+    expect(linesMatching(checkedText("home", home), /grats/i)).toEqual([]);
+  });
+});
+
 describe.each(adaptedSlugs)("%s", (slug) => {
   const text = read(slug);
-
-  it('never says "grats" where it means Gratos', () => {
-    expect(linesMatching(checkedText(slug, text), /grats/i)).toEqual([]);
-  });
 
   it("documents no removed CLI feature", () => {
     const said = slug === "cli" ? SAYS_REMOVED : [];
