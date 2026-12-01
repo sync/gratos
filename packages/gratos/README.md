@@ -5,6 +5,8 @@ read `Effect.Effect` and `Stream.Stream` return types, on the TypeScript 7 API. 
 `gratos`. In this repository Node runs it from source, with no build step; the published package
 ships the JavaScript and declarations its release build emits (`prepack`).
 
+The documentation is at [gratos.dev](https://gratos.dev/docs/getting-started).
+
 ```sh
 npm install gratos effect @effect/platform-node graphql
 ```

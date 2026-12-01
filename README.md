@@ -2,7 +2,7 @@
 
 An Effect-native reimplementation of [Grats](https://github.com/captbaritone/grats), with a
 small plugin-based GraphQL server core and an Effect layer that runs every resolver in the
-request's fiber context.
+request's fiber context. The documentation is at [gratos.dev](https://gratos.dev).
 
 - [`packages/gratos`](packages/gratos): the compiler (`gratos`, CLI `gratos`). It reads
   `Effect.Effect` and `Stream.Stream` return types.
