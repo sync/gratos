@@ -3,8 +3,8 @@ name: docs-production
 # Deploys apps/docs to production (docs/plan.html D8): Railway project `gratos`, environment
 # `production`, service `docs`, at https://gratos.dev. It runs once the `ci` workflow has passed on
 # a push to main, and deploys that commit, never a pull request's, and only while it is main's
-# head. It applies .railway/railway.ts (the service's healthcheck, deploy timings, PORT and the
-# gratos.dev domain, all idempotent), uploads the commit with `railway up` (Railway builds the
+# head. It applies .railway/railway.ts (the service's healthcheck, deploy timings and PORT, all
+# idempotent; gratos.dev itself is attached once in the dashboard), uploads the commit with `railway up` (Railway builds the
 # root Dockerfile, checks /healthz, and shifts traffic), then waits until gratos.dev's /healthz
 # reports that commit and this run's deploy id, and the site answers. There is no manual trigger:
 # a deploy always follows a passing ci run of its exact commit (to deploy again, re-run the
@@ -138,9 +138,9 @@ jobs:
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
-      # Creates the docs service and attaches gratos.dev on the first run, and keeps both in line
-      # with the file after that. It refuses a plan that would delete anything.
-      - name: Apply .railway/railway.ts (the service, its deploy timings and gratos.dev)
+      # Adds the docs service to production on the first run, and keeps it in line with the file
+      # after that. It refuses a plan that would delete anything.
+      - name: Apply .railway/railway.ts (the service and its deploy timings)
         if: steps.apply-head.outputs.deploy == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
