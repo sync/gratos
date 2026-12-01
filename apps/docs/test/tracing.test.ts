@@ -235,6 +235,38 @@ describe("the tracer's secrets", () => {
     }
   });
 
+  it("refuses headers over plain http: no exporter, and the key never logged", async () => {
+    const client = recordingClient();
+    const { served, exports, logged } = await serveTraced(
+      {
+        OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.test",
+        OTEL_EXPORTER_OTLP_HEADERS: `x-honeycomb-team=${secret}`,
+      },
+      client,
+    );
+    const response = await fetch(`${served.origin}/docs/relay`);
+    expect(response.status).toBe(200);
+    await response.text();
+    await served.close();
+    expect(exports).toEqual([]);
+    expect(logged.join("\n")).toContain(
+      "OTEL_EXPORTER_OTLP_ENDPOINT is not https while OTEL_EXPORTER_OTLP_HEADERS is set",
+    );
+    for (const line of logged) {
+      expect(line).not.toContain(secret);
+    }
+  });
+
+  it("exports over plain http without headers (a local collector)", async () => {
+    const { served, exports } = await serveTraced({
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://127.0.0.1:4318",
+    });
+    const response = await fetch(`${served.origin}/docs/relay`);
+    await response.text();
+    await served.close();
+    expect(exports.map((posted) => posted.url)).toEqual(["http://127.0.0.1:4318/v1/traces"]);
+  });
+
   it("never logs a header value through a transport error", async () => {
     const client = failingClient(secret);
     const { served, exports, logged } = await serveTraced(

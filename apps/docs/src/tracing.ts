@@ -11,7 +11,10 @@
 //   position, never echoed, and the site runs without the exporter (Fetch would otherwise throw
 //   on the value, and its error, which quotes it, would reach the exporter's warning);
 // - the exporter's transport errors are scrubbed before it logs them: no cause, no description
-//   and no headers, only the method and URL (sanitizedClient).
+//   and no headers, only the method and URL (sanitizedClient);
+// - with headers, the endpoint must be https: over plain http they would travel in the clear, so
+//   the site logs why and runs without the exporter. Plain http without headers (a local
+//   collector) is allowed.
 //
 // Without the endpoint (dev, CI, the preview) this layer is empty and the exporter is never
 // loaded: its modules are imported only once the variable is set, so a production start without
@@ -165,7 +168,8 @@ const sanitizedClient = Layer.effect(
 
 /**
  * The OTLP tracer when OTEL_EXPORTER_OTLP_ENDPOINT is set, otherwise nothing; nothing either when
- * OTEL_EXPORTER_OTLP_HEADERS is malformed, which is logged by the entry's position. The host provides it
+ * OTEL_EXPORTER_OTLP_HEADERS is malformed, which is logged by the entry's position, or set with an
+ * endpoint that is not https. The host provides it
  * with the services, so the last export runs after the drain; it posts through the HttpClient it
  * is given (`FetchHttpClient.layer` in src/host.ts).
  */
@@ -187,6 +191,14 @@ export const tracingLayer = (
           return Layer.empty;
         }
         headers = parsed;
+      }
+      // Headers carry the collector's key: never over plain http (a local collector without
+      // headers may use it).
+      if (headers.length > 0 && endpoint.value.protocol !== "https:") {
+        yield* Effect.logError(
+          "OTEL_EXPORTER_OTLP_ENDPOINT is not https while OTEL_EXPORTER_OTLP_HEADERS is set: the headers would be sent in the clear. Traces are not exported.",
+        );
+        return Layer.empty;
       }
       const { OtlpSerialization, OtlpTracer } = yield* Effect.promise(
         () => import("effect/observability"),
