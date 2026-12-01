@@ -114,7 +114,7 @@ Every record type of this site's content index is a `Node`: `Page`, `Heading`, `
 
 ## Connections
 
-A long list is a connection, in the shape of Relay's [connection spec](https://relay.dev/graphql/connections.htm): edges, each with a node and a cursor, and the page info. Gratos' generics fit it: `Connection<T>` is a generic type, and Gratos writes one `BookConnection` (and one `BookEdge`) for each `T` it is used with. The spec wants `pageInfo: PageInfo!`, with both cursors and the `hasNextPage: Boolean!` and `hasPreviousPage: Boolean!` flags, so those three fields are marked `@killsParentOnException`. The resolver is an Effect like any other:
+A long list is a connection, in the shape of Relay's [connection spec](https://relay.dev/graphql/connections.htm): edges, each with a node and a cursor, and the page info. Gratos' generics fit it: `Connection<T>` is a generic type, and Gratos writes a connection type and an edge type for each concrete type it is used with: `BookConnection` and `BookEdge` for `Book`. The spec wants `pageInfo: PageInfo!`, with both cursors and the `hasNextPage: Boolean!` and `hasPreviousPage: Boolean!` flags, so those three fields are marked `@killsParentOnException`. The resolver is an Effect like any other:
 
 ```ts file=apps/docs/content/samples/connection/books.ts
 import type { Int } from "gratos";

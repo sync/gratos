@@ -17,12 +17,13 @@ that file by `examples/orders/test/docs.test.ts`.
 
 What the compiler accepts in a model:
 
-| Resolver returns                      | GraphQL field type      | Where                                                   |
-| ------------------------------------- | ----------------------- | ------------------------------------------------------- |
-| `Effect.Effect<A, E, R>`              | `A` (like `Promise<A>`) | any field except a `Subscription` field                 |
-| `Stream.Stream<A, E, R>`              | `A`, one event per item | `@gqlSubscriptionField` only                            |
-| `A`, `Promise<A>`                     | `A`                     | any field except a `Subscription` field                 |
-| `AsyncIterable<A>`                    | `A`, one event per item | `@gqlSubscriptionField` (on other fields, a list of `A`) |
+| Resolver returns                                  | GraphQL field type      | Where                                   |
+| ------------------------------------------------- | ----------------------- | --------------------------------------- |
+| `Effect.Effect<A, E, R>`                          | `A` (like `Promise<A>`) | any field except a `Subscription` field |
+| `Stream.Stream<A, E, R>`                          | `A`, one event per item | a `Subscription` field only             |
+| `A`, `Promise<A>`                                 | `A`                     | any field except a `Subscription` field |
+| `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `A`, one event per item | a `Subscription` field                  |
+| `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `[A]`, a list           | any other field                         |
 
 A `Subscription` field never returns an `Effect.Effect`, not even `Effect.Effect<AsyncIterable<A>>`
 or `Effect.Effect<Stream.Stream<A>>`: the compiler rejects it and asks for the `Stream.Stream`

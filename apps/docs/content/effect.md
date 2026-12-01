@@ -6,12 +6,13 @@ A Gratos resolver may return an [Effect](https://effect.website): the compiler r
 
 What the compiler accepts:
 
-| A resolver returns       | The field's type        | Where                                                    |
-| ------------------------ | ----------------------- | -------------------------------------------------------- |
-| `Effect.Effect<A, E, R>` | `A` (like `Promise<A>`) | any field except a `Subscription` field                  |
-| `Stream.Stream<A, E, R>` | `A`, one event per item | `@gqlSubscriptionField` only                             |
-| `A`, `Promise<A>`        | `A`                     | any field except a `Subscription` field                  |
-| `AsyncIterable<A>`       | `A`, one event per item | `@gqlSubscriptionField` (on other fields, a list of `A`) |
+| A resolver returns                                | The field's type        | Where                                   |
+| ------------------------------------------------- | ----------------------- | --------------------------------------- |
+| `Effect.Effect<A, E, R>`                          | `A` (like `Promise<A>`) | any field except a `Subscription` field |
+| `Stream.Stream<A, E, R>`                          | `A`, one event per item | a `Subscription` field only             |
+| `A`, `Promise<A>`                                 | `A`                     | any field except a `Subscription` field |
+| `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `A`, one event per item | a `Subscription` field                  |
+| `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `[A]`, a list           | any other field                         |
 
 An Effect resolver reads its services with `yield*`, and fails with a tagged error, also with `yield*`. Here is a query field over a service, and the schema Gratos writes from it: the error and the services are not in the schema, only `A`.
 

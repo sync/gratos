@@ -69,8 +69,15 @@ const read = (slug: string): string => readFileSync(join(contentDir, `${slug}.md
 /** Links to upstream: its site and its author's repositories. */
 const UPSTREAM_LINK = /\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g;
 
-/** Every use of "grats" that stays on a page, and why. Each is removed before the check. */
-const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }> = [
+/**
+ * Every use of "grats" that stays on a page, and why, on the pages named (every page when none
+ * is). Each is removed before the check.
+ */
+const ALLOWED: ReadonlyArray<{
+  readonly pattern: RegExp;
+  readonly why: string;
+  readonly pages?: ReadonlyArray<string>;
+}> = [
   {
     pattern:
       /Grats' \[[^\]]+\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g,
@@ -79,16 +86,19 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
   {
     pattern: /Gratos keeps the design principles of Grats, which its author set out for it\./g,
     why: "quoted history: whose principles these are",
+    pages: ["design-principles"],
   },
   {
     pattern:
       /Gratos runs Grats' own fixtures beside its own|Their snapshots are Grats', with Grats' messages/g,
     why: "quoted history: the tests Gratos inherits",
+    pages: ["testing-strategy"],
   },
   {
     pattern:
       /Gratos is \[Grats\]\(https:\/\/grats\.capt\.dev\) \(its last TypeScript release, v0\.0\.36\)|If you know Grats/g,
     why: "quoted history: what Gratos is a port of",
+    pages: ["getting-started"],
   },
 ];
 
@@ -136,7 +146,8 @@ const MIGRATION_LINES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 /** The text of a page that may not say the old name: no upstream link, no allowed use. */
 const checkedText = (slug: string, text: string): string =>
   ALLOWED.reduce(
-    (rest, { pattern }) => rest.replaceAll(pattern, ""),
+    (rest, { pattern, pages }) =>
+      pages === undefined || pages.includes(slug) ? rest.replaceAll(pattern, "") : rest,
     (MIGRATION_LINES.get(slug) ?? []).reduce((rest, line) => rest.replaceAll(line, ""), text),
   ).replaceAll(UPSTREAM_LINK, "]()");
 
