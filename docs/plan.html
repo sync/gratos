@@ -1510,6 +1510,173 @@ Each starts only after the previous one is merged.</div>
 </ol>
 </section>
 
+<section id="apollo-comparison">
+<h2>Apollo Client comparison plan (after D8)</h2>
+
+<p>The docs site runs at <a href="https://gratos.dev">gratos.dev</a> on Relay. This section plans a <strong>second client for the same site, built on Apollo Client</strong>, as a side-by-side comparison. It reuses the same pages, the same server, the same content and the same browser tests, and swaps only the client data layer. It answers two questions with working code and measured numbers:</p>
+<ul>
+  <li><strong>Does <code>gratos-server</code> serve a mainstream client as well as Relay?</strong> That means <code>@defer</code>, <code>@stream</code>, subscriptions over SSE, trusted documents and SSR, with no change to the server.</li>
+  <li><strong>What does a reader give up, or gain, by choosing Apollo over Relay</strong> for an app like this one?</li>
+</ul>
+<p>Delivery: five milestones, A0 to A4, each its own PR, one at a time. Each PR is proved, reviewed, filed and babysat, then left at the merge gate for you to merge. The rules of <code>AGENTS.md</code> and of the docs-site plan still apply.</p>
+
+<div class="note"><strong>Your decisions (2026-12-01).</strong>
+<ul>
+  <li><strong>Replicate the docs site with Apollo Client</strong> as a side comparison: what it would miss, and what would be better.</li>
+  <li><strong>The plan comes first.</strong> It is reviewed by a council, and you agree to the implementation before any code is written.</li>
+  <li><strong>Step by step:</strong> one milestone per PR, each stopped at the merge gate for you.</li>
+</ul></div>
+
+<h3>Facts checked for this plan</h3>
+<p>Checked on 2026-12-01 in the published sources of <code>@apollo/client@4.3.8</code>, <code>apollographql/apollo-client-integrations</code> (<code>main</code> at <code>6821610</code>), <code>apollographql/apollo-utils</code> (<code>main</code> at <code>23aacc2</code>) and <code>graphql-sse@2.6.4</code>, and in this repo on <code>main</code>.</p>
+<div class="tw"><table>
+<tr><th>Fact</th><th>Evidence</th><th>Consequence</th></tr>
+<tr><td><strong>Versions.</strong> <code>@apollo/client</code> 4.3.8 is the latest stable (2026-11-09). 4.0 shipped 2025-08-21</td><td>npm registry</td><td>Pinned in the catalog, as every other dependency is</td></tr>
+<tr><td><strong>Apollo reads both incremental formats natively.</strong> <code>Defer20220824Handler</code> reads the 2022 format, and <code>GraphQL17Alpha9Handler</code> (since 4.1.0) reads v0.2, with <code>@stream</code> on both since 4.1.0. When a document has <code>@defer</code> or <code>@stream</code>, the client asks for <code>multipart/mixed;deferSpec=20220824</code> or <code>multipart/mixed;incrementalSpec=v0.2</code>: exactly the values <code>gratos-server</code> negotiates (D2). One handler is set per client</td><td><code>src/incremental/index.ts:2-7</code>; <code>defer20220824.ts:217-227</code>; <code>graphql17Alpha9.ts:385-392</code>; CHANGELOG #12918, #12926; <code>packages/gratos-server/src/core/http.ts</code></td><td>The Apollo client needs no converter. Relay needs <code>app/relay/convert.ts</code> and <code>convertV02.ts</code> (647 lines) to flatten both formats. The Apollo client uses the v0.2 handler, the format D2 added, so it never runs a field twice</td></tr>
+<tr><td><strong>The v0.2 handler rewrites <code>@defer</code> labels.</strong> Its document transform gives every unlabelled <code>@defer</code>, and any label starting <code>ac_</code>, the label <code>ac_&lt;n&gt;</code>. Apollo's cache also adds <code>__typename</code> to every selection set</td><td><code>graphql17Alpha9.ts:373</code>; <code>utilities/internal/addDeferFragmentLabels.ts:6-33</code>; CHANGELOG 4.3.0 #13390</td><td>The document on the wire differs from the source. Trusted documents must store the transformed text, so A2 generates them from the client's own transforms, and a test checks that the stored text equals what is sent</td></tr>
+<tr><td><strong>No top-level <code>documentId</code>.</strong> Apollo sends persisted queries as <code>extensions.persistedQuery.sha256Hash</code> (APQ). Its HTTP body has only <code>query</code>, <code>operationName</code>, <code>variables</code> and <code>extensions</code>. <code>@apollo/generate-persisted-query-manifest</code> 2.0.0 writes a manifest of operations (id, name, type, body), hashed with SHA-256; <code>generatePersistedQueryIdsFromManifest</code> looks ids up by operation name</td><td><code>link/persisted-queries/index.ts:31,498-501</code>; <code>BaseHttpLink.ts:224-229</code>; <code>generate-persisted-query-manifest/src/index.ts:221-222</code>; <code>persisted-query-lists/src/index.ts:86-125</code></td><td><code>trustedDocuments()</code> reads a top-level <code>documentId</code> and a map of id to text (D1). The Apollo client sends that shape through a small <code>fetch</code> wrapper on <code>HttpLink</code>, and a script turns the manifest into the map. The server does not change. Its <code>apq()</code> plugin would accept Apollo's shape unchanged, but it caches any query a client sends, so it is not a trusted-documents guard</td></tr>
+<tr><td><strong>No SSE subscriptions in Apollo.</strong> <code>HttpLink</code> sends subscriptions over Apollo's own multipart protocol (<code>multipart/mixed;subscriptionSpec=1.0</code>), which <code>gratos-server</code> does not speak. Apollo's docs list only WebSockets and that protocol. graphql-sse documents an <code>SSELink</code> recipe, written for the Apollo Client 3 API</td><td><code>BaseHttpLink.ts:296-300</code>; <code>docs/source/data/subscriptions.mdx:34-51</code>; graphql-sse <code>website/src/pages/recipes.mdx:193-237</code></td><td>The Apollo client gets its own <code>ApolloLink</code> for subscriptions, wrapping the site's existing SSE client (<code>app/relay/eventStream.ts</code>: reconnects, the reload guard, the 503 after a deploy), not graphql-sse. That keeps D8's behaviour, and the comparison stays about the client</td></tr>
+<tr><td><strong>Apollo's React Router integration does not support React Router 8.</strong> <code>@apollo/client-integration-react-router</code> exists only as alphas (0.14.5-alpha.0). Its peer range is <code>react-router ^7.2.0-pre.3</code>. On React Router 8 its hydration helper is "a silent no-op" (open PR #567). A query slower than <code>streamTimeout</code> breaks hydration (open issue #563)</td><td>npm registry; apollo-client-integrations README, PR #567, issues #563, #566</td><td>The Apollo client does not use the integration. It follows the docs site's SSR contract with Apollo's core APIs (below). Recorded as a finding: on React Router 8, the official streaming integration is not available</td></tr>
+<tr><td><strong>Apollo's core has a preload API.</strong> <code>createQueryPreloader(client)</code> starts a query outside React and returns a reference, which <code>useReadQuery</code> reads with Suspense. Deferred and streamed parts update it as they arrive. <code>cache.extract()</code> and <code>cache.restore()</code> move a normalized cache from server to browser</td><td>Apollo Client docs, "Suspense", <code>preloadQuery</code>; <code>InMemoryCache</code></td><td>This is the Apollo counterpart of Relay's <code>loadQuery</code> and <code>usePreloadedQuery</code>, so a <code>clientLoader</code> can start the query and keep the old page on screen until the first payload. A1 proves this on React Router 8</td></tr>
+<tr><td><strong>Fragments and types.</strong> Data masking is opt-in (<code>dataMasking: true</code>), with <code>@unmask</code> as the escape hatch. <code>useFragment</code> reads the cache and never fetches. Masked TypeScript types come from GraphQL Codegen. No compiler runs at build time; colocation is a convention</td><td><code>ApolloClient.ts:156</code>; <code>docs/source/data/fragments.mdx:478,898-907,1241-1390</code></td><td>The Apollo client turns masking on and uses Codegen for types, the closest match to Relay's compiler. What Relay's compiler enforces and Apollo leaves to convention is a finding</td></tr>
+<tr><td><strong>Pagination and refetching.</strong> <code>fetchMore</code> plus field policies (<code>relayStylePagination</code>). There is no <code>usePaginationFragment</code> or <code>useRefetchableFragment</code>: pagination goes through the owning query</td><td><code>utilities/policies/pagination.ts:15,35,111</code>; <code>pagination/key-args.mdx</code></td><td>The changelog (<code>@stream_connection</code> and <code>usePaginationFragment</code> on Relay) becomes <code>@stream</code> on the connection's edges, with <code>fetchMore</code> and <code>relayStylePagination</code>. A3 checks that streamed edges merge in order</td></tr>
+<tr><td><strong>Cache and fetch policies.</strong> <code>cache-first</code> is the default (Relay's <code>store-or-network</code>), and <code>cache-and-network</code> matches <code>store-and-network</code>. Garbage collection is manual (<code>cache.gc()</code>, <code>evict</code>); Relay retains and releases data per query reference</td><td><code>core/watchQueryOptions.ts:18-27</code>; <code>inMemoryCache.ts:593-642</code></td><td>Same navigation behaviour as the Relay client. Manual garbage collection is a finding</td></tr>
+<tr><td><strong>Size.</strong> esbuild, minified, production, React external: Apollo core, its hooks and <code>relayStylePagination</code>, with graphql and rxjs: 67.3 kB gzip. <code>react-relay</code> plus <code>relay-runtime</code> 21.0.1: 79.8 kB gzip. Relay also ships one generated artifact per operation; Apollo ships each document's AST</td><td>Measured on 2026-12-01 (the research note); Apollo's <code>.size-limits.json</code>; bundlephobia</td><td>A4 measures the real per-route bundles of both builds, not library totals</td></tr>
+<tr><td><strong>Tooling.</strong> Apollo Client Devtools (Chrome, Firefox and VS Code) are actively released, with a cache and query inspector. Relay's devtools are maintained, but less active</td><td>apollographql/apollo-client-devtools releases (4.26.8, 2026-11-20); relayjs/relay-devtools</td><td>A finding, not a milestone</td></tr>
+</table></div>
+
+<h3>What we build</h3>
+<div class="grid g2">
+  <div class="card hatch"><div class="k">one site, two clients</div><div class="t">The same pages</div><p>The site's presentational components (layout, sidebar, page body, related pages, changelog list, search palette, playground) take plain props and know no client library. Each client has a thin layer of routes and data components that runs its queries and passes the results down. Pages, styles, content, schema, resolvers and the host are shared, so any difference comes from the client alone.</p></div>
+  <div class="card hatch"><div class="k">package</div><div class="t"><code>apps/docs-apollo</code></div><p>A private workspace package, never published, with its own React Router 8 app, its own dependencies (<code>@apollo/client</code>, GraphQL Codegen, <code>@apollo/generate-persisted-query-manifest</code>) and its own build. It imports the shared components and the host from <code>apps/docs</code> through that package's <code>exports</code>. It runs on the same host code, which already serves another build and another documents map (<code>DOCS_BUILD_DIR</code>, <code>DOCS_PERSISTED_DOCUMENTS</code>, from D8).</p></div>
+  <div class="card"><div class="k">server</div><div class="t">Unchanged</div><p>The same <code>gratos-server</code>, the same plugins, and the same trusted documents: the Apollo build's own map, made from its manifest. If the Apollo client needs a server change, that is a finding for <code>gratos-server</code>, and the milestone stops and asks before making one.</p></div>
+  <div class="card"><div class="k">result</div><div class="t">A comparison page</div><p>A4 adds a page to the site, "Relay or Apollo?". It reports measured numbers (per-route bundles, Lighthouse, lines of data code, generated code, requests on navigation) and the feature differences found while building. Every number comes from a script, with the date and versions it ran on.</p></div>
+</div>
+
+<h3>The SSR contract (Apollo client)</h3>
+<ul>
+  <li><strong>The same contract as the Relay client.</strong> On a document request, the loader runs its query in process through the route, waits for every payload, <code>@defer</code> and <code>@stream</code> included, and returns the result. The HTML is complete, and hydration makes no <code>/graphql</code> request.</li>
+  <li><strong>The mechanism.</strong> The server uses a per-request <code>ApolloClient</code>, whose terminating link runs the in-process route. The loader returns <code>cache.extract()</code>. The browser's client restores it once, before hydration, and the first render reads the cache with <code>cache-first</code>.</li>
+  <li><strong>On client navigation,</strong> the route's <code>clientLoader</code> calls <code>preloadQuery</code> over <code>/graphql</code>. It waits for the first payload, so the old page stays on screen, then renders it with <code>useReadQuery</code>. Deferred and streamed parts render as they arrive, with the same fallbacks as the Relay client. Going back to a page whose data is in the cache makes no request.</li>
+  <li><strong>Not used:</strong> <code>@apollo/client-integration-react-router</code>, which does not support React Router 8 (facts above). If it gains support during this work, A4 records it, and the plan does not switch to it.</li>
+</ul>
+
+<h3>Tests and CI</h3>
+<ul>
+  <li><strong>One browser suite, two targets.</strong> The docs site's Playwright suite runs against each build, as two Playwright projects with the same tests. A test that only makes sense for one client (for example Relay's response cache) is tagged, and the PR lists every tagged test.</li>
+  <li><strong><code>pnpm check</code> stays browserless.</strong> <code>apps/docs-apollo</code>'s <code>test</code> task covers its links, its trusted-documents map (manifest equals wire text) and its SSR render. The browser suite runs in the existing <code>docs-e2e</code> job, against a second container built from the same <code>Dockerfile</code>.</li>
+  <li><strong>The Relay site does not change behaviour.</strong> A1 is a refactor: the same e2e suite, Lighthouse and axe pass before and after, with no visible change.</li>
+</ul>
+
+<h3>Milestones (Apollo comparison)</h3>
+<div class="flow">
+  <span class="n">A0<br>this plan</span><span class="a">→</span>
+  <span class="n h">A1<br>shared UI, proven on one page</span><span class="a">→</span>
+  <span class="n h">A2<br>Apollo skeleton: docs pages</span><span class="a">→</span>
+  <span class="n">A3<br>Apollo parity: every route</span><span class="a">→</span>
+  <span class="n">A4<br>measurements and the comparison page</span>
+</div>
+<div class="cap">A1 and A2 carry the risk: the split must not change the Relay site, and A2 proves every Apollo integration end to end on the docs pages before the rest is built on it. Each milestone starts only after the previous one is merged.</div>
+
+<details class="ms" open><summary><span class="id">A0</span><span class="nm">This plan</span><span class="br">PR · docs/apollo-comparison-plan · size S</span></summary><div class="body">
+<p><strong>Scope.</strong> This section, its facts, and its council review.</p>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul><li>the council scores it 9/10 or better, and you agree to the implementation.</li></ul>
+</div></div></details>
+
+<details class="ms"><summary><span class="id">A1</span><span class="nm">The site's UI is shared, with no visible change</span><span class="br">PR · refactor/docs-shared-ui · size M · medium risk</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>Split each Relay component</strong> that renders data (the sidebar, the page body and its related pages, the changelog entries, the search palette, the home page) into a presentational component with plain, typed props, and a Relay container that reads its fragment and passes the props down. The props are plain TypeScript types, written once, that both clients map to.</li>
+  <li><strong>Client-agnostic modules move beside them:</strong> the SSE client (<code>eventStream.ts</code>), the reload guard (<code>reload.ts</code>), the playground (plain <code>fetch</code>), and the layout, theme and drawer.</li>
+  <li><strong><code>apps/docs</code>'s <code>exports</code></strong> name the shared components, the host and the shared modules, so another workspace package can import them.</li>
+  <li><strong>A proof on one page:</strong> a scratch Apollo route renders <code>/docs/getting-started</code> through <code>preloadQuery</code> and <code>useReadQuery</code> on React Router 8, in a test only, so the split is known to fit the Apollo client before A2 depends on it. It is not shipped.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>the docs e2e suite, Lighthouse and axe pass, unchanged, before and after;</li>
+    <li>no presentational component imports <code>react-relay</code> or <code>relay-runtime</code> (a test checks the imports);</li>
+    <li>the proof test renders a docs page through Apollo's preload API on React Router 8.</li>
+  </ul>
+</div></div></details>
+
+<details class="ms"><summary><span class="id">A2</span><span class="nm">The Apollo skeleton serves the docs pages</span><span class="br">PR · feat/docs-apollo-skeleton · size L · high risk</span></summary><div class="body">
+<p><strong>Why.</strong> Five integrations have never been tried together on this site: Apollo on React Router 8 without the official integration, the v0.2 handler against <code>gratos-server</code>, trusted documents with Apollo's transformed text, the SSR cache handoff, and Suspense preloading on client navigation. A2 proves all of them on the docs pages, the routes with <code>@defer</code>, before A3 builds the rest.</p>
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong><code>apps/docs-apollo</code>:</strong> React Router 8 framework mode, <code>@apollo/client</code> 4.3.8 with <code>dataMasking: true</code>, <code>GraphQL17Alpha9Handler</code>, <code>InMemoryCache</code> with <code>possibleTypes</code> generated from the schema, and GraphQL Codegen for masked types.</li>
+  <li><strong>Routes:</strong> the root layout with the sidebar, and <code>/docs/:slug</code> with related pages under <code>@defer</code> (every <code>@defer</code> labelled, so the stored text is stable).</li>
+  <li><strong>Trusted documents:</strong> <code>@apollo/generate-persisted-query-manifest</code> with the client's document transforms, a script that writes the id-to-text map <code>trustedDocuments()</code> reads (with a <code>--check</code> mode, as for Relay), and a <code>fetch</code> wrapper that sends the id as a top-level <code>documentId</code>.</li>
+  <li><strong>SSR</strong> by the contract above, through the shared host, with the Apollo build and its documents map.</li>
+  <li><strong>CI:</strong> the Apollo build in <code>pnpm check</code>, its container and its e2e project in <code>docs-e2e</code>.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>a test shows that the document text the client sends, for every operation, is the text stored in the map (labels and <code>__typename</code> included);</li>
+    <li>a docs page loaded directly is complete in the HTML, deferred related pages included, and hydration makes no <code>/graphql</code> request;</li>
+    <li>on client navigation, the old page stays until the first payload, the page renders, and related pages arrive afterwards, each with its fallback, in a browser test with a held deferred part;</li>
+    <li>going back to a visited page makes no request;</li>
+    <li>a retired <code>documentId</code> reloads the page once (D8's guard, reused);</li>
+    <li>the shared e2e tests for the docs pages pass on both projects.</li>
+  </ul>
+</div></div></details>
+
+<details class="ms"><summary><span class="id">A3</span><span class="nm">The Apollo client serves every route</span><span class="br">PR · feat/docs-apollo-parity · size L</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>Home and license.</strong></li>
+  <li><strong>The changelog:</strong> <code>@stream</code> on the connection's edges, <code>fetchMore</code> for later pages, and <code>relayStylePagination</code> merging them.</li>
+  <li><strong>Search:</strong> an <code>ApolloLink</code> for subscriptions over the shared SSE client, so it keeps D8's reconnect and reload behaviour, and the palette uses <code>useSubscription</code>.</li>
+  <li><strong>The playground</strong>, shared unchanged (it uses no client library).</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>the whole e2e suite passes on both projects, with every client-specific test listed in the PR;</li>
+    <li>streamed changelog entries render one by one on client navigation, and "Load more" appends in order with no duplicates;</li>
+    <li>the search subscription shows its three stages in order, and resubscribes after a 503 <code>SERVER_SHUTTING_DOWN</code>;</li>
+    <li>Lighthouse and axe pass on the Apollo build at the docs site's thresholds.</li>
+  </ul>
+</div></div></details>
+
+<details class="ms"><summary><span class="id">A4</span><span class="nm">The comparison, measured and published</span><span class="br">PR · docs/relay-or-apollo · size M</span></summary><div class="body">
+<p><strong>Scope.</strong></p>
+<ul>
+  <li><strong>A measurement script</strong> runs on both production builds and writes a JSON report:
+    <ul>
+      <li>the JavaScript per route, gzip and brotli, with the client library's share;</li>
+      <li>Lighthouse medians;</li>
+      <li>the lines of data-layer code (queries, fragments, containers, links and converters), excluding generated files;</li>
+      <li>the size of generated code;</li>
+      <li>the requests made on a direct load, a client navigation, and a back navigation.</li>
+    </ul>
+    The report records the date and the versions it ran on.</li>
+  <li><strong>The comparison page</strong> on the site: what Relay gives that Apollo does not, what Apollo does better, the numbers from the report, and the findings from A1 to A3. It is written for a reader choosing a client for <code>gratos-server</code>, and is fair to both.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li>every number on the page comes from the committed report, and a test checks that the page and the report agree;</li>
+    <li>the page names the versions measured, and the date.</li>
+  </ul>
+</div></div></details>
+
+<h3>Risks (Apollo comparison)</h3>
+<div class="tw"><table>
+<tr><th>Risk</th><th></th><th>Mitigation</th></tr>
+<tr><td>Apollo's preload API does not fit React Router 8's loaders, or the cache handoff makes a request on hydration</td><td><span class="pill risk">high</span></td><td>A1's proof test, then A2's browser tests. If it fails, A2 stops and suggests a council</td></tr>
+<tr><td>The trusted documents drift from what Apollo sends (labels, <code>__typename</code>, a transform added in a minor release)</td><td><span class="pill dev">medium</span></td><td>Apollo is pinned exactly. A test compares the stored text with the wire text for every operation</td></tr>
+<tr><td>Streamed edges and <code>relayStylePagination</code> do not merge cleanly</td><td><span class="pill dev">medium</span></td><td>A3 tests it. If it fails, the changelog pages with <code>fetchMore</code> only, and A4 records the gap</td></tr>
+<tr><td>The split makes the Relay site worse</td><td><span class="pill dev">medium</span></td><td>A1 changes no behaviour, and the e2e suite, Lighthouse and axe gate it</td></tr>
+<tr><td>CI time grows with a second build and a second e2e run</td><td><span class="pill dev">low</span></td><td>Both run in the same <code>docs-e2e</code> job. If it grows past 15 minutes, the Apollo project runs a smoke subset on pull requests and the full suite on <code>main</code></td></tr>
+<tr><td>The comparison reads as biased toward the client the site already uses</td><td><span class="pill dev">low</span></td><td>The numbers come from a script, and the council reviews the A4 page for fairness</td></tr>
+</table></div>
+
+<h3>Needs your approval (Apollo comparison)</h3>
+<ol class="q">
+  <li><strong>The implementation</strong>, after this plan's council: A1 to A4 as planned.</li>
+  <li><strong>Whether to deploy the Apollo build.</strong> The plan keeps it in CI and local runs only. Deploying it, as a second Railway service in preview or at a subdomain such as <code>apollo.gratos.dev</code>, would cost a second service on your Railway plan. If you want it, it becomes a milestone after A4.</li>
+</ol>
+</section>
+
 <h2>Risks</h2>
 <div class="tw"><table>
 <tr><th>Risk</th><th></th><th>Mitigation</th></tr>
