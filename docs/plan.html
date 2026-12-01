@@ -1513,8 +1513,9 @@ Each starts only after the previous one is merged.</div>
 <section id="gratos-names">
 <h2>Gratos names everywhere a user looks (after 0.2.0)</h2>
 
-<p><code>gratos@0.2.0</code> and <code>gratos-server@0.2.0</code> are on npm (<code>main</code> = <code>30de82b</code>). Users still meet the name <code>grats</code> in six places: the tsconfig key, the compiler's messages, the headers of the generated files, the <code>gratos/dev</code> API, the example's environment variable, and the namespace of a field's directives in the generated schema. The site's own pages also describe Gratos by comparing it with Grats. This section renames all of them to <code>gratos</code>, in three milestones, N1 to N3. It reverses a recorded choice: <code>differences.md</code> says "The config key stays <code>grats</code>", and so does the site's Directive annotations page.</p>
+<p><code>gratos@0.2.0</code> and <code>gratos-server@0.2.0</code> are on npm (<code>main</code> = <code>30de82b</code>). Users still meet the name <code>grats</code> in six places: the tsconfig key, the compiler's messages, the headers of the generated files, the <code>gratos/dev</code> API, the example's environment variable, and the namespace of the directives in the generated schema. The published package's description and hover text, and the site's own pages, also describe Gratos by comparing it with Grats. This section renames all of them to <code>gratos</code>, in three milestones, N1 to N3. It reverses a recorded choice: <code>differences.md</code> says "The config key stays <code>grats</code>", and so does the site's Directive annotations page.</p>
 <p>The rules of <code>AGENTS.md</code> still apply. Each milestone is one PR, run as a <strong>full stop</strong>: prove, review, file, babysit CodeRabbit and CI, and stop at the merge gate for you to merge. One milestone at a time.</p>
+<div class="note"><em>(Revised after council round 1: the full list of messages and where the wording switch applies, the facade's own reader of the key, published hover text and the npm description, directives on every schema element, a permission test that runs, the site's checks over every page, exact grep gates, and the release window.)</em></div>
 
 <div class="note"><strong>Your decisions (2026-12-01).</strong>
 <ul>
@@ -1526,88 +1527,131 @@ Each starts only after the previous one is merged.</div>
 </ul></div>
 
 <h3>What users see today, and where it comes from</h3>
-<p>Checked on <code>main</code> at <code>30de82b</code>: 516 files mention "grats". Most are vendored upstream files or credit. These are the ones a user meets.</p>
+<p>Checked on <code>main</code> at <code>30de82b</code>, and re-checked by the council: 516 files mention "grats". Most are vendored upstream files or credit. These are the ones a user meets.</p>
 <div class="tw"><table>
 <tr><th>Name</th><th>Where it comes from</th><th>Where users meet it</th><th>Becomes</th></tr>
-<tr><td>The tsconfig key <code>"grats": {…}</code></td><td><code>packages/gratos/src/effect/config.ts</code> (<code>Tsconfig</code> reads only <code>grats</code>; <code>decodeGratsConfig</code>)</td><td>Every project. In this repo: <code>apps/docs/src/schema/tsconfig.json</code>, <code>examples/orders/src/tsconfig.json</code>, <code>packages/gratos-server/test/app/tsconfig.json</code>, <code>packages/gratos/test/smoke/tsconfig.json</code>, every docs sample's <code>tsconfig.json</code>, the bench fixture, <code>scripts/install-test.ts</code>, and inline tsconfigs in the tests</td><td><code>"gratos": {…}</code>. A <code>grats</code> key is a config error</td></tr>
-<tr><td>Compiler messages: "Grats needs…", "not a valid Grats tag", "please report an issue at github.com/captbaritone/grats", and links to grats.capt.dev</td><td>The vendored <code>src/upstream/Errors.ts</code> (already a listed vendor change: <code>libraryImport</code> is threaded into three messages), <code>LIBRARY_NAME = "Grats"</code> in <code>Extractor.ts</code></td><td>Every diagnostic the CLI, <code>--check</code> and the dev boot step report</td><td>"Gratos", the issues of <code>sync/gratos</code>, and the matching gratos.dev pages (<code>/docs/interfaces#merged-interfaces</code>, <code>/docs/fields#class-based-fields</code>, <code>/docs/comment-syntax</code>)</td></tr>
+<tr><td>The tsconfig key <code>"grats": {…}</code></td><td><code>src/effect/config.ts</code> (<code>Tsconfig</code> reads only <code>grats</code>; <code>decodeGratsConfig</code>), used by the CLI, <code>--check</code> and <code>gratos/dev</code>. The TypeScript facade reads it too: <code>reportsTypeScriptErrors</code> in <code>src/ts/program.ts</code>. The vendored <code>getParsedTsConfig</code> (<code>src/upstream/index.ts</code>) reads <code>raw.grats</code>, but no shipped path calls it, only <code>facade.test.ts</code></td><td>Every project. In this repo: <code>apps/docs/src/schema/tsconfig.json</code>, <code>examples/orders/src/tsconfig.json</code>, <code>packages/gratos-server/test/app/tsconfig.json</code>, <code>packages/gratos/test/smoke/tsconfig.json</code>, every docs sample's <code>tsconfig.json</code>, the bench fixture, <code>scripts/install-test.ts</code>, and inline tsconfigs in the tests. The published <code>DevOptions.tsconfig</code> doc comment (<code>src/devApi.ts</code>) says "the one with the <code>grats</code> key"</td><td><code>"gratos": {…}</code>. A <code>grats</code> key is a config error</td></tr>
+<tr><td>Compiler messages: "Grats needs…", "not a valid Grats tag", "If you think Grats should…", the <code>@oneOf</code> deprecation, "Grats Error. Invariant failed…", "a bug in Grats", the issue link to <code>captbaritone/grats</code>, and links to grats.capt.dev</td><td>Vendored: <code>Errors.ts</code> (its functions, and the module constants <code>ISSUE_URL</code>, <code>DOC_URLS</code>, <code>FUNCTION_PARENT_TYPE_CONTEXT</code>, <code>TYPENAME_CONTEXT</code>), <code>Extractor.ts</code> (<code>LIBRARY_NAME</code>, the <code>@oneOf</code> message), <code>utils/helpers.ts</code> (<code>invariant</code>, <code>nullThrows</code>), <code>validations/validateSemanticNullability.ts</code></td><td>Every diagnostic the CLI, <code>--check</code> and the dev boot step report, and the rare internal error</td><td>"Gratos", the issues of <code>sync/gratos</code>, and the matching gratos.dev pages: <code>/docs/interfaces#merged-interfaces</code>, <code>/docs/fields#class-based-fields</code>, <code>/docs/comment-syntax</code></td></tr>
 <tr><td>Generated-file headers: "generated by Gratos (based on Grats, https://grats.capt.dev)"</td><td><code>gratosHeader</code> in <code>src/effect/config.ts</code> rewrites upstream's default</td><td>The top of every <code>schema.graphql</code>, <code>schema.ts</code> and enums file</td><td>"generated by Gratos (https://gratos.dev)". "Regenerate by running <code>gratos</code>." stays</td></tr>
+<tr><td>The package's own words: the npm description ("Grats, the GraphQL server generator for TypeScript, …"), <code>GqlScalar</code>'s hover text ("TypeScript/Grats confirm…"), and the bundled <code>llm-docs/gratos/effect.md</code> ("in a Grats model", "as in Grats", "Grats' <code>assertNonNull</code>")</td><td><code>packages/gratos/package.json</code>, the vendored <code>src/upstream/Types.ts</code> (published in <code>dist/upstream/Types.d.ts</code>), <code>llm-docs/gratos/effect.md</code></td><td>npm, editor hovers, and agents reading the bundled docs</td><td>Gratos' own wording. The description keeps the credit: "…, based on Grats"</td></tr>
 <tr><td><code>GratsDevError</code> (tag <code>"GratsDevError"</code>), <code>GRATS_ERROR</code></td><td><code>src/devApi.ts</code>, <code>src/dev.ts</code> (<code>gratos/dev</code>)</td><td>Dev-mode code, <code>catchTag</code>, and the 500 answer's <code>extensions.code</code> while a save is broken</td><td><code>GratosDevError</code> (tag <code>"GratosDevError"</code>), <code>GRATOS_ERROR</code></td></tr>
 <tr><td><code>GRATS_DEV=1</code></td><td>A convention: only <code>examples/orders</code> reads it; the library does not</td><td>The example's <code>dev</code> script, the CLI and Workflows pages, <code>llm-docs/gratos/</code></td><td><code>GRATOS_DEV=1</code></td></tr>
-<tr><td><code>extensions.grats.directives</code></td><td>The vendored <code>schemaCodegen.ts</code> (<code>extensions()</code>, already a listed vendor change that merges the <code>gratos</code> markers into the same object)</td><td>Code that reads a field's directives at run time: the Permissions guide and its sample. Nothing in <code>gratos-server</code> reads it</td><td><code>extensions.gratos.directives</code>, in the one <code>gratos</code> object beside <code>jit</code> and <code>semanticNonNull</code></td></tr>
-<tr><td>Wording on the site's pages: "as in Grats", "Grats' <code>assertNonNull</code>", "Grats' generics", <code>printGratsSDL</code>, the home tagline "Grats, for TypeScript 7 and Effect"</td><td><code>apps/docs/content/*.md</code>, <code>apps/docs/app/routes/home.tsx</code></td><td>gratos.dev</td><td>Sentences that say what Gratos does</td></tr>
+<tr><td><code>extensions.grats.directives</code></td><td>The vendored <code>schemaCodegen.ts</code>: <code>extensions()</code>, called for every schema element that can carry a directive (object, interface, union, scalar, enum, enum value, input object, input field, field, argument). It is already a listed vendor change that merges the <code>gratos</code> markers into the same object</td><td>Code that reads directives at run time: the Permissions guide and its sample. Nothing in <code>gratos-server</code> reads it</td><td><code>extensions.gratos.directives</code> on every such element, in the one <code>gratos</code> object (beside <code>jit</code> and <code>semanticNonNull</code> on fields)</td></tr>
+<tr><td>Wording on the site's pages: "as in Grats", "Grats' <code>assertNonNull</code>", "Grats' generics", <code>printGratsSDL</code>, the home eyebrow "Grats, for TypeScript 7 and Effect" and the compiler card "Grats on TypeScript 7's compiler API"</td><td><code>apps/docs/content/*.md</code>, <code>apps/docs/app/routes/home.tsx</code> (lines 74 and 179)</td><td>gratos.dev</td><td>Sentences that say what Gratos does</td></tr>
 </table></div>
 
 <h3>What stays</h3>
 <ul>
-  <li><strong>Credit:</strong> the site footer ("Based on Grats by Jordan Eldredge"), <code>/license</code>, the home page's intro, the first paragraph of Getting started (for readers who know Grats), the READMEs, the changelogs, and the <code>grats</code> npm keyword.</li>
-  <li><strong>Vendored files:</strong> <code>src/upstream/</code> keeps its identifiers (<code>GratsConfig</code>, <code>printGratsSDL</code>, <code>validateGratsOptions</code>), <code>llm-docs/</code> outside <code>llm-docs/gratos/</code>, and every vendored fixture and snapshot, byte for byte. <code>differences.md</code> stays their correction.</li>
+  <li><strong>Credit:</strong> the site footer ("Based on Grats by Jordan Eldredge"), <code>/license</code>, the home hero (it already says Gratos), the first paragraph of Getting started (for readers who know Grats), the READMEs, the changelogs, the "based on Grats" in the npm description, and the <code>grats</code> npm keyword.</li>
+  <li><strong>Vendored files:</strong> <code>src/upstream/</code> keeps its identifiers (<code>GratsConfig</code>, <code>printGratsSDL</code>, <code>validateGratsOptions</code>, <code>DiagnosticError</code>'s <code>source: "Grats"</code>, which is never printed), <code>llm-docs/</code> outside <code>llm-docs/gratos/</code>, and the vendored fixtures except the directive snapshots N2 lists. <code>differences.md</code> stays their correction.</li>
   <li><strong>Gratos' internal identifiers</strong> that no user sees (<code>decodeGratsConfig</code>, <code>GratsError</code>, <code>DEFAULT_GRATS_CONFIG</code>): renaming them is churn with no user effect. Out of scope.</li>
-  <li><strong>Links to Grats' own examples</strong> that have no Gratos version (Schema merging, Strict semantic nullability), and the plan's history.</li>
+  <li><strong>Links to Grats' own examples</strong> that have no Gratos version (Schema merging, Strict semantic nullability), <code>.agents/skills/grats/</code> (the installed upstream skill; <code>AGENTS.md</code> already points agents at <code>differences.md</code>), and the plan's history.</li>
 </ul>
 
 <h3>How the vendored code and tests change</h3>
 <p>Each rename inside vendored code follows a precedent already in the repo. <code>vendor-changes.json</code> lists every edit to a vendored file, with its reason, in its own commit, and <code>vendor:verify</code> passes.</p>
 <ul>
-  <li><strong>Messages, as <code>libraryImport</code> did:</strong> the fixture suite runs with <code>libraryImport: "grats"</code>, so the vendored snapshots keep upstream's import. Likewise, <code>Errors.ts</code> reads its product name, issue link and doc links from one wording record, with Gratos' wording as the default. An internal switch, <code>withUpstreamWording(f)</code>, gives upstream's. It is scoped like <code>withCodegenDeltas</code> (restored in a <code>finally</code>) and is never a config option. <code>upstreamFixtures.test.ts</code> runs under it, so no vendored snapshot that quotes a message changes. <code>LIBRARY_NAME</code> in <code>Extractor.ts</code> reads the same record. The parity test compares only fixtures without diagnostics, so it needs no switch.</li>
-  <li><strong>Directives, as the M3 codegen deltas did:</strong> a new delta, <code>directivesNamespace</code>, in <code>src/effect/codegen.ts</code>. On (the default, and in the fixture suite), <code>extensions()</code> writes <code>gratos: { directives, …markers }</code>. Off, under the parity test's <code>withUpstreamCodegen</code>, it writes upstream's <code>grats: { directives }</code>. The parity test's per-delta accounting gets the new delta, as it has for <code>jitMarker</code>. The 10 vendored snapshots whose generated <code>schema.ts</code> has <code>grats: {</code> are updated in their own listed commit, as the 59 method-resolver snapshots were in M3.</li>
+  <li><strong>Messages, as <code>libraryImport</code> did.</strong> The vendored fixture suite runs with <code>libraryImport: "grats"</code>, so its snapshots keep upstream's import. Likewise, every wording read listed above goes through one getter, <code>wording()</code>, called when the message is built, never captured in a module constant. That covers <code>Errors.ts</code>'s functions, and its constants, which become functions. Gratos' wording is the default. An internal switch, <code>withUpstreamWording(f)</code>, gives upstream's. It is synchronous and scoped like <code>withCodegenDeltas</code> (restored in a <code>finally</code>), and is never a config option. In <code>upstreamFixtures.test.ts</code> it wraps only the synchronous build inside each transformer of the <strong>vendored</strong> suites (fixtures, integration fixtures, config parser), not the suite registration. So no vendored snapshot that quotes a message changes. Gratos' own suites (<code>effectFixtures</code>, <code>ts7Fixtures</code>) run with Gratos' wording, and their 13 snapshots that quote "Grats" are regenerated to show what users see. The parity test compares only fixtures without diagnostics, so it needs no switch.</li>
+  <li><strong>Directives, as the M3 codegen deltas did.</strong> A new delta, <code>directivesNamespace</code>, in <code>src/effect/codegen.ts</code>, independent of the markers. On (the default, and in the fixture suite), <code>extensions()</code> writes <code>gratos: { directives, …markers }</code> on every element. Off, under the parity test's <code>withUpstreamCodegen</code>, it writes upstream's <code>grats: { directives }</code>. Its parity accounting is new work, not a copy of <code>jitMarker</code>'s, which walks resolver fields only:
+    <ul>
+      <li>the expected changes are one per schema element with a directive annotation, read from the schema AST;</li>
+      <li>the undo rewrites <code>gratos: { directives</code> back to <code>grats: { directives</code>;</li>
+      <li><code>CHANGED_FIXTURES</code> and <code>appliesTo</code> count the fixtures it touches.</li>
+    </ul>
+    The 10 vendored snapshots whose generated <code>schema.ts</code> has <code>grats: {</code> are updated in their own listed commit, as M3 updated the method-resolver snapshots.</li>
 </ul>
 
 <h3>Milestones</h3>
 
 <h4>N1: the compiler's names</h4>
 <ul>
-  <li><strong>The key:</strong> <code>decodeGratsConfig</code> reads <code>gratos</code>. A tsconfig with a <code>grats</code> key, alone or beside <code>gratos</code>, fails with a config error that names the file and says: rename the <code>grats</code> key to <code>gratos</code>. Gratos' own config errors say <code>gratos</code> (today: "its <code>grats</code> config is invalid").</li>
-  <li><strong>Messages:</strong> the wording record and <code>withUpstreamWording</code>, as above.</li>
+  <li><strong>The key.</strong> <code>decodeGratsConfig</code> first checks the tsconfig's own top-level properties. A <code>grats</code> property, whatever its value (<code>null</code> included), alone or beside <code>gratos</code>, fails with a config error that names the file and says: rename the <code>grats</code> key to <code>gratos</code>. Otherwise it decodes <code>gratos</code>. Gratos' own config errors say <code>gratos</code> (today: "its <code>grats</code> config is invalid"). The engine still gets its options as <code>raw.grats</code> (<code>generate.ts</code>), its internal name. The facade's <code>reportsTypeScriptErrors</code> reads <code>gratos</code>. <code>facade.test.ts</code> reads the smoke config through <code>decodeGratsConfig</code>, not the vendored <code>getParsedTsConfig</code>, so it cannot fall back to defaults silently.</li>
+  <li><strong>Messages:</strong> <code>wording()</code> and <code>withUpstreamWording</code>, as above, over every message source in the table.</li>
   <li><strong>Headers:</strong> <code>gratosHeader</code> writes "… generated by Gratos (https://gratos.dev)". It still throws if upstream's default ever changes shape.</li>
-  <li><strong>Everything in the repo that has the key</strong> moves to <code>gratos</code> (the table's list), and <code>pnpm codegen</code> regenerates every generated file and the docs samples.</li>
-  <li><strong>Docs:</strong> Configuration, Getting started and Strict semantic nullability show the <code>gratos</code> key and the new headers. The site's counterexample tests expect Gratos' messages. <code>differences.md</code> moves the key and the headers under "Renamed", and adds a short "Coming from Grats" note: rename the key. <code>apps/docs/test/upstream.test.ts</code> drops its "the tsconfig key" and "the default header" allowances.</li>
+  <li><strong>The package's own words:</strong> the npm description, the <code>DevOptions.tsconfig</code> comment, <code>GqlScalar</code>'s hover text (a listed vendor change to <code>Types.ts</code>) and <code>llm-docs/gratos/effect.md</code>.</li>
+  <li><strong>Everything in the repo that has the key</strong> moves to <code>gratos</code> (the table's list), and <code>pnpm codegen</code> regenerates every generated file, the docs samples and <code>content.json</code>.</li>
+  <li><strong>Docs.</strong> Configuration, Getting started and Strict semantic nullability show the <code>gratos</code> key and the new headers, with one line where the key is introduced: "Before 0.3.0, the key was <code>grats</code>; rename it." The site's counterexample tests expect Gratos' messages. Testing strategy no longer says the fixtures are "vendored unchanged" without saying which snapshots Gratos updates. In <code>differences.md</code>:
+    <ul>
+      <li>the key and the headers move under "Renamed";</li>
+      <li>"under the same <code>grats</code> key" goes;</li>
+      <li>a short "Coming from Grats" note says to rename the key;</li>
+      <li>its table of affected vendored pages gains <code>getting-started/quick-start.md</code>, <code>getting-started/configuration.md</code> and <code>guides/strict-semantic-nullability.md</code>.</li>
+    </ul>
+    <code>apps/docs/test/upstream.test.ts</code> drops its "the tsconfig key" and "the default header" allowances.</li>
   <li><strong>A changeset</strong> (minor) for both packages, which are <code>fixed</code>: the key, the messages, the headers, and how to migrate.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
 <ul>
-  <li>CLI tests: a <code>grats</code> key, alone or beside <code>gratos</code>, makes <code>gratos</code> and <code>gratos --check</code> exit 1, write nothing, and print the rename message; <code>devSchema</code> fails with that message as its diagnostics; a <code>gratos</code> key generates as before.</li>
-  <li>A test runs every Gratos and upstream fixture under Gratos' wording and finds no <code>Grats</code>, <code>grats.capt.dev</code> or <code>captbaritone</code> in any message.</li>
-  <li>A test checks that each doc link in the wording record names a page of <code>apps/docs/content</code> and a heading anchor on it.</li>
-  <li>The upstream fixtures, both parity runs (TypeScript 7 and 5.9.2) and <code>vendor:verify</code> pass, with no vendored snapshot changed in N1. A test checks that <code>withUpstreamWording</code> restores Gratos' wording after its scope ends, even when it throws.</li>
-  <li><code>codegen:check</code> passes everywhere, <code>git grep '"grats"'</code> finds no tsconfig key outside vendored fixtures, and <code>npx turbo run check --force</code> passes.</li>
+  <li>CLI tests: a <code>grats</code> key (an object, or <code>null</code>), alone or beside <code>gratos</code>, makes <code>gratos</code> and <code>gratos --check</code> exit 1, write nothing, and print the rename message. <code>devSchema</code> fails with that message as its diagnostics. A <code>gratos</code> key generates as before. A facade test shows <code>reportTypeScriptTypeErrors</code> read from <code>gratos</code>.</li>
+  <li>A test runs every vendored and Gratos fixture under Gratos' wording (default <code>libraryImport</code>), and checks each diagnostic's flattened <code>messageText</code>, not the formatted output, which quotes fixture source such as <code>GratsContext</code>. It finds no <code>Grats</code>, <code>grats.capt.dev</code> or <code>captbaritone</code>. Unit tests cover <code>invariant</code>, <code>nullThrows</code> and the semantic-nullability throw, which no fixture reaches. A test checks that <code>withUpstreamWording</code> restores Gratos' wording after its scope ends, even when it throws.</li>
+  <li>A test in <code>apps/docs/test/</code>, whose Turbo inputs include the content, checks each doc link in <code>wording()</code>: the page exists in <code>apps/docs/content</code>, and, when the link has a fragment, the heading anchor exists on it.</li>
+  <li>The vendored fixtures, both parity runs (TypeScript 7 and 5.9.2) and <code>vendor:verify</code> pass, with no vendored snapshot changed in N1.</li>
+  <li><code>codegen:check</code> passes everywhere. <code>git grep -n '"grats"' -- ':!packages/gratos/llm-docs' ':!.agents' ':!skills-lock.json' ':!.changeset' ':!**/CHANGELOG.md' ':!docs/plan.html' ':!packages/gratos/test/fixtures' ':!packages/gratos/test/configParserFixtures'</code> lists only the rejection tests and the migration notes, each named in the PR. <code>npx turbo run check --force</code> passes.</li>
   <li>The PR is open at the merge gate, for you to merge.</li>
 </ul></div>
 
 <h4>N2: the runtime names</h4>
 <ul>
-  <li><strong>Directives:</strong> the <code>directivesNamespace</code> delta, as above. The Permissions guide, its <code>permissions-directives</code> sample, the Directive annotations page (its "The key stays <code>grats</code>" sentence goes) and <code>differences.md</code> read <code>extensions.gratos.directives</code>. The Effect fixture <code>JitMarkerWithDirective</code> (Gratos' own, not vendored) is regenerated.</li>
-  <li><strong><code>gratos/dev</code>:</strong> <code>GratosDevError</code> with the tag <code>"GratosDevError"</code>, and <code>GRATOS_ERROR</code>, in <code>devApi.ts</code>, <code>dev.ts</code>, its log line, its tests, <code>examples/orders</code>, the Effect page and <code>llm-docs/gratos/effect.md</code>.</li>
+  <li><strong>Directives.</strong> The <code>directivesNamespace</code> delta, as above, on every element. These read <code>extensions.gratos.directives</code>:
+    <ul>
+      <li>the Permissions guide and its <code>permissions-directives</code> sample;</li>
+      <li>the Directive annotations page (its "The key stays <code>grats</code>" sentence goes), with the line "Before 0.3.0, directives were under <code>extensions.grats</code>";</li>
+      <li><code>differences.md</code>, which gains rows for the vendored <code>docblock-tags/directive-annotations.md</code> and <code>guides/permissions.md</code>.</li>
+    </ul>
+    <code>pnpm codegen</code> regenerates the three samples with directives, <code>content.json</code>, and the Effect fixture <code>JitMarkerWithDirective</code> (Gratos' own, not vendored). The changeset and <code>differences.md</code> say how to migrate: update the code that reads directives together with the regenerated schema. A reader still looking at <code>extensions.grats</code> finds nothing, and the Permissions sample would then leave the field unguarded.</li>
+  <li><strong><code>gratos/dev</code>:</strong> <code>GratosDevError</code> with the tag <code>"GratosDevError"</code>, and <code>GRATOS_ERROR</code>, in <code>devApi.ts</code>, <code>dev.ts</code>, its log line, its tests, <code>examples/orders</code>, the Effect page and <code>llm-docs/gratos/</code>.</li>
   <li><strong><code>GRATOS_DEV</code></strong> in the example's <code>dev</code> script, <code>server.ts</code> and its tests, <code>scripts/install-test.ts</code>'s environment filter, the CLI and Workflows pages, and <code>llm-docs/gratos/</code>.</li>
   <li><code>apps/docs/test/upstream.test.ts</code> drops its "namespace" and <code>GRATS_DEV</code> allowances. A changeset (minor): the directives' new place and the renamed dev exports.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
 <ul>
-  <li>A codegen test: a field with a directive annotation and a jit marker gets one <code>extensions</code> object, <code>{ gratos: { directives, jit } }</code>, and no <code>grats</code> key. The parity test accounts for the delta, and the 10 updated vendored snapshots are listed in <code>vendor-changes.json</code>; <code>vendor:verify</code> passes.</li>
-  <li>The Permissions sample's test passes on <code>extensions.gratos.directives</code>.</li>
+  <li>A codegen test: a field with a directive annotation and both markers gets one <code>extensions</code> object, <code>{ gratos: { directives, jit, semanticNonNull } }</code>, and no <code>grats</code> key. A type, an argument and an enum value with a directive get <code>{ gratos: { directives } }</code>.</li>
+  <li>The parity test accounts for the delta on every element. The 10 updated vendored snapshots are listed in <code>vendor-changes.json</code>, and <code>vendor:verify</code> passes.</li>
+  <li>A new test in <code>apps/docs/test/</code> runs the Permissions sample on its generated schema. A permitted role reads the field, another role is refused, and the annotated field is found and wrapped, so the test fails if the reader finds no directives.</li>
   <li><code>dev.test.ts</code> and <code>examples/orders/test/dev.test.ts</code> assert <code>"GratosDevError"</code> and <code>GRATOS_ERROR</code>, and the example's dev loop runs under <code>GRATOS_DEV=1</code>.</li>
-  <li><code>git grep -E 'GRATS_DEV|GRATS_ERROR|GratsDevError'</code> finds nothing outside <code>docs/plan.html</code>, and <code>npx turbo run check --force</code> passes.</li>
+  <li><code>git grep -n -E 'GRATS_DEV|GRATS_ERROR|GratsDevError' -- ':!.changeset' ':!**/CHANGELOG.md' ':!docs/plan.html'</code> finds nothing, and <code>npx turbo run check --force</code> passes.</li>
   <li>The PR is open at the merge gate, for you to merge.</li>
 </ul></div>
 
 <h4>N3: the site's wording</h4>
 <ul>
-  <li>The site's pages say what Gratos does instead of comparing it with Grats: the return-types table and opening of Effect, "nullable, as in Grats" in Getting started, "Grats' <code>assertNonNull</code>", "Grats' generics" in Relay, <code>printGratsSDL</code> in How Gratos works ("the SDL printer"), and the home tagline.</li>
-  <li><code>apps/docs/test/upstream.test.ts</code>'s allowances shrink to the credit and history in "What stays", each with its reason, and the test also covers <code>home.tsx</code>.</li>
+  <li>The site's pages say what Gratos does instead of comparing it with Grats:
+    <ul>
+      <li>Effect: the return-types table and the opening;</li>
+      <li>Getting started: "nullable, as in Grats";</li>
+      <li>"Grats' <code>assertNonNull</code>";</li>
+      <li>Relay: "Grats' generics";</li>
+      <li>How Gratos works: <code>printGratsSDL</code> becomes "the SDL printer";</li>
+      <li>the home eyebrow and the compiler card.</li>
+    </ul></li>
+  <li><code>apps/docs/test/upstream.test.ts</code>'s wording check widens to every <code>content/*.md</code> page, not just the pages adapted from Grats, and to <code>home.tsx</code>. Its allowances shrink to the credit and history in "What stays", each with its reason.</li>
   <li>No changeset: nothing in the packages changes.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
 <ul>
-  <li>The allowance list holds only the kept credit, history and upstream links, and the test passes on every page and on the home page.</li>
+  <li>The wording check runs on every content page and on <code>home.tsx</code>, its allowance list holds only the kept credit, history and upstream links, and it passes.</li>
   <li>The site's browser tests (<code>docs-e2e</code>) pass, and <code>npx turbo run check --force</code> passes.</li>
   <li>The PR is open at the merge gate, for you to merge.</li>
 </ul></div>
 
 <h3>Risks</h3>
 <ul>
-  <li><strong>The site runs ahead of npm.</strong> gratos.dev deploys from <code>main</code>, so after N1 merges it shows the <code>gratos</code> key while npm's 0.2.0 reads only <code>grats</code>. Release 0.3.0 (merge the Version Packages PR) soon after N2 merges, so both breaking changes land in one release. The changesets describe the migration.</li>
-  <li><strong>Breaking changes for current users</strong>, accepted before 1.0: the key (a clear error says what to do), <code>catchTag("GratsDevError")</code>, the <code>GRATS_ERROR</code> code, and code that reads <code>extensions.grats</code>. Each user's generated files change once, so a CI <code>gratos --check</code> fails until they regenerate.</li>
-  <li><strong>The wording switch is module state.</strong> <code>withUpstreamWording</code> is scoped like <code>withCodegenDeltas</code> and used only by the fixture suite; N1's restore test guards it.</li>
+  <li><strong>The site runs ahead of npm, and 0.2.0 fails silently.</strong> gratos.dev deploys from <code>main</code> after each merge, so after N1 it shows the <code>gratos</code> key. 0.2.0's config schema drops unknown keys, so a reader on 0.2.0 who writes <code>gratos</code> gets the defaults, with no error. Three rules keep the window short:
+    <ul>
+      <li>the Version Packages PR is not merged between N1 and N2;</li>
+      <li>it is merged right after N2, so both breaking changes ship in 0.3.0;</li>
+      <li>before N2 is filed, check that publishing is ready: <code>GRATOS_PUBLISH</code> is <code>true</code>, and the npm trusted-publisher configuration exists and has not expired. 0.3.0 counts as live only once <code>npm view</code> shows it for both packages.</li>
+    </ul>
+    The "Before 0.3.0…" lines on the changed pages cover readers in between.</li>
+  <li><strong>Breaking changes for current users</strong>, accepted before 1.0:
+    <ul>
+      <li>the key (a clear error says what to do);</li>
+      <li><code>catchTag("GratsDevError")</code>;</li>
+      <li>the <code>GRATS_ERROR</code> code;</li>
+      <li>code that reads <code>extensions.grats</code>, the one silent break, which the migration note covers.</li>
+    </ul>
+    Each user's generated files change once, so a CI <code>gratos --check</code> fails until they regenerate.</li>
+  <li><strong>The wording switch is module state.</strong> <code>withUpstreamWording</code> is synchronous, scoped like <code>withCodegenDeltas</code>, and used only by the vendored fixture transformers. N1's restore test guards it.</li>
 </ul>
 </section>
 
