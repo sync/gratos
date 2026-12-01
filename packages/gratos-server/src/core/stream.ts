@@ -122,6 +122,11 @@ export interface StreamOptions {
   /** Called once the stream has ended normally: its closing frame is in the body. */
   readonly onEnd: () => void;
   /**
+   * Called when the stream releases its executor, however it ended (normally, failed, cancelled,
+   * or the core signal aborted). May be called more than once.
+   */
+  readonly onRelease?: (() => void) | undefined;
+  /**
    * The heartbeat interval, in milliseconds, for a stream type that has one (GraphQL-over-SSE);
    * `undefined` for none.
    */
@@ -306,6 +311,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   const release = (): Promise<void> => {
     clearHeartbeat();
     listening.abort();
+    options.onRelease?.();
     closing ??= (async () => {
       try {
         await rest?.return();

@@ -40,7 +40,14 @@ const productionModules = async (): Promise<Array<string>> => {
     ["--import", join(import.meta.dirname, "support", "recordModules.ts"), "src/host.ts"],
     {
       cwd: appDir,
-      env: { ...process.env, PORT: String(port), GRATOS_RECORD_MODULES: modulesFile },
+      // No trace endpoint: the start must load no exporter (src/tracing.ts).
+      env: {
+        ...process.env,
+        OTEL_EXPORTER_OTLP_ENDPOINT: undefined,
+        OTEL_EXPORTER_OTLP_HEADERS: undefined,
+        PORT: String(port),
+        GRATOS_RECORD_MODULES: modulesFile,
+      },
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
@@ -98,6 +105,9 @@ describe("a production start", () => {
     );
     expect(urls.filter((url) => url.endsWith("/gratos/src/dev.ts"))).toEqual([]);
     expect(urls.filter((url) => /\/node_modules\/vite\//.test(url))).toEqual([]);
+    // Without OTEL_EXPORTER_OTLP_ENDPOINT, no OTLP exporter is loaded.
+    expect(urls.some((url) => url.endsWith("/apps/docs/src/tracing.ts"))).toBe(true);
+    expect(urls.filter((url) => /\/observability\/Otlp/.test(url))).toEqual([]);
     // The content index is built at build time: no markdown parser or highlighter at runtime.
     expect(
       urls.filter((url) => /\/node_modules\/(?:marked|shiki|@shikijs\/[^/]+)\//.test(url)),

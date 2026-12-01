@@ -16,6 +16,7 @@ import type {
 import { parseJson, toRelayPayloads } from "./convert.ts";
 import type { Converter, Failure } from "./convert.ts";
 import { createConverter } from "./convertV02.ts";
+import { isStaleDocument } from "../reload.ts";
 import { readParts } from "./multipart.ts";
 
 /**
@@ -97,6 +98,12 @@ export interface FetchOptions {
    * Relay's store too (read them with @catch); a failed stream's are only here. Default: none.
    */
   readonly onFailure?: ((failure: Failure) => void) | undefined;
+  /**
+   * Called when the server no longer trusts the operation's documentId (a page from before a
+   * deploy): true when it reloads the page (app/reload.ts), and the request then never settles.
+   * Default: none, the payload reaches Relay as any other.
+   */
+  readonly onStaleDocument?: (() => boolean) | undefined;
 }
 
 /** Each load's own failure listener, by its networkCacheConfig's metadata (failureMetadata). */
@@ -134,19 +141,38 @@ export const createFetch =
     return Observable.create<GraphQLResponse>((sink) => {
       const doFetch = options.fetch ?? globalThis.fetch;
       const controller = new AbortController();
+      /** Set once a retired documentId reloads the page: nothing more reaches Relay. */
+      let reloading = false;
       doFetch(options.url, {
         method: "POST",
         headers: { "content-type": "application/json", accept: options.accept ?? ACCEPT },
         body: requestBody(params, variables),
         signal: controller.signal,
       })
-        .then((response) => readResponse(response, (payload) => sink.next(payload), onFailure))
+        .then((response) =>
+          readResponse(
+            response,
+            (payload) => {
+              if (reloading) {
+                return;
+              }
+              if (isStaleDocument(payload) && options.onStaleDocument?.() === true) {
+                reloading = true;
+                return;
+              }
+              sink.next(payload);
+            },
+            onFailure,
+          ),
+        )
         .then(
           () => {
-            sink.complete();
+            if (!reloading) {
+              sink.complete();
+            }
           },
           (error: unknown) => {
-            if (!controller.signal.aborted) {
+            if (!controller.signal.aborted && !reloading) {
               sink.error(error instanceof Error ? error : new Error(String(error)));
             }
           },

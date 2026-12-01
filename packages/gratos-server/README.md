@@ -48,7 +48,8 @@ import { jit } from "gratos-server/jit";
 What `createServer` takes beyond the schema, the context and the plugins (`maxBodyBytes`,
 `sseHeartbeatMs` for the GraphQL-over-SSE heartbeat, default 30 s, `false` for none, and the
 rest), and every hook a plugin may define (`onReady` among them, which checks each schema before
-the server serves it), are in the server core's page above.
+the server serves it), and `control` (`drain()` for mutations, `closeStreams()` to end
+subscriptions for a deploy) are in the server core's page above.
 
 The contract itself is [`src/core/types.ts`](https://github.com/sync/gratos/blob/main/packages/gratos-server/src/core/types.ts):
 its comments are the full reference, and

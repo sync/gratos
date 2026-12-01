@@ -1,0 +1,205 @@
+name: docs-production
+
+# Deploys apps/docs to production (docs/plan.html D8): Railway project `gratos`, environment
+# `production`, service `docs`, at https://gratos.dev. It runs once the `ci` workflow has passed on
+# a push to main, and deploys that commit, never a pull request's, and only while it is main's
+# head. It applies .railway/railway.ts (the service's healthcheck, deploy timings, PORT and the
+# gratos.dev domain, all idempotent), uploads the commit with `railway up` (Railway builds the
+# root Dockerfile, checks /healthz, and shifts traffic), then waits until gratos.dev's /healthz
+# reports that commit and this run's deploy id, and the site answers. There is no manual trigger:
+# a deploy always follows a passing ci run of its exact commit (to deploy again, re-run the
+# docs-production run of main's head: a re-run keeps its event, so the same checks apply).
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Production deploys run one at a time, in one group for every run of this workflow, and none is
+# cancelled or replaced: `queue: max` keeps up to 100 runs waiting (GitHub's docs, "Control the
+# concurrency of workflows and jobs"; first in, first out, though GitHub does not guarantee the
+# order). A run that starts after a newer commit's has stops at a head check, and one that starts
+# first finishes, apply and upload included, before the newer run starts and replaces it: main
+# moving during a run's plan, apply or upload is harmless, and no older upload can reach Railway
+# after a newer deploy. Without `queue`, a group holds one pending run, and a newer one cancels
+# it. Once 100 runs are pending, GitHub cancels each new arrival instead, and that can be the run
+# for main's head: then nothing deploys the head until its run is re-run (gh run rerun) once the
+# queue has room. actionlint and action-validator predate `queue` and reject it
+# (.railway/README.md); CI does not run them.
+concurrency:
+  group: docs-production
+  cancel-in-progress: false
+  queue: max
+
+env:
+  RAILWAY_CLI_VERSION: 5.74.1
+  SITE_URL: https://gratos.dev
+
+jobs:
+  # A successful ci run of a push to this repository's main (a fork's branch named main runs ci as
+  # a pull request, and never matches), for main's head. ci runs of two pushes can finish out of
+  # order: a run for an older commit stops here, and the deploy job's own checks stop one that
+  # main leaves behind while it waits in the queue (a re-run of this job's success included).
+  eligible:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      deploy: ${{ steps.head.outputs.deploy }}
+    steps:
+      - name: Check that the commit is main's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$COMMIT" ]; then
+            echo "main is at $head now; $COMMIT is not deployed (the run for main's head deploys)."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: eligible
+    if: needs.eligible.outputs.deploy == 'true'
+    # RAILWAY_TOKEN_PRODUCTION is a secret of this GitHub environment, whose deployment branches
+    # are main only (.railway/README.md): a workflow_run run's GITHUB_REF is the default branch,
+    # and a pull request's (refs/pull/<n>/merge) or another branch's run cannot reach it, even
+    # with a modified workflow. Only this job names it.
+    environment:
+      name: production
+      url: https://gratos.dev
+    runs-on: ubuntu-latest
+    # The upload's build, then up to 15 minutes for gratos.dev to serve it.
+    timeout-minutes: 45
+    # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
+    # Node setup or the package install. Its commit is checked again once the run has left the
+    # queue, and right before each step that changes Railway (the apply and the upload): a commit
+    # that is no longer main's head stops there (the run for the new head deploys it), a re-run of
+    # a failed deploy job, which reuses `eligible`'s verdict, included.
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 1
+      - name: Check that the commit is still main's head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$COMMIT" ]; then
+            echo "main is at $head now; $COMMIT is not deployed (the run for main's head deploys)."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: pnpm/action-setup@v6
+        if: steps.head.outputs.deploy == 'true'
+      - uses: actions/setup-node@v7
+        if: steps.head.outputs.deploy == 'true'
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      # The root's devDependencies hold the `railway` SDK, which evaluates .railway/railway.ts.
+      - if: steps.head.outputs.deploy == 'true'
+        run: pnpm install --frozen-lockfile --filter gratos-workspace
+      - name: Install the Railway CLI
+        if: steps.head.outputs.deploy == 'true'
+        run: npm i -g "@railway/cli@${RAILWAY_CLI_VERSION}"
+      # Read-only: what the apply below would change, in the log.
+      - name: Plan .railway/railway.ts
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+        run: railway config plan
+      # main can move while the plan runs: checked again right after it, before the apply.
+      - name: Check that the commit is still main's head, before the apply
+        id: apply-head
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$COMMIT" ]; then
+            echo "main is at $head now; $COMMIT is not deployed (the run for main's head deploys)."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      # Creates the docs service and attaches gratos.dev on the first run, and keeps both in line
+      # with the file after that. It refuses a plan that would delete anything.
+      - name: Apply .railway/railway.ts (the service, its deploy timings and gratos.dev)
+        if: steps.apply-head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+        run: railway config apply --yes
+      - name: Check that the commit is still main's head, before the upload
+        id: deploy-head
+        if: steps.apply-head.outputs.deploy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$COMMIT" ]; then
+            echo "main is at $head now; $COMMIT is not deployed (the run for main's head deploys)."
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The commit and the run's deploy id (<run id>-<run attempt>, new on every re-run) go into
+      # the upload as apps/docs/deploy.json (never committed; no ignore file drops it), which the
+      # Dockerfile copies into the image and /healthz reports. CI mode
+      # streams the build log and exits with the deployment's verdict, 1 if it failed; but the
+      # pinned CLI also exits 0 when its status stream ends before a verdict (src/commands/up.rs
+      # at v5.74.1), so this step's success proves nothing about what gratos.dev serves: the next
+      # step does.
+      - name: Deploy
+        if: steps.deploy-head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          jq -n --arg commit "$COMMIT" --arg deploy "$DEPLOY" '{$commit, $deploy}' > apps/docs/deploy.json
+          railway up --service docs --ci --message "main at ${COMMIT}"
+      # The run ends, and the queue moves on, only once gratos.dev serves this run's upload: its
+      # /healthz reports this commit and this run's deploy id (Railway has moved traffic to the
+      # new deployment) and /docs/relay answers. The commit alone is not enough: on a re-run of
+      # the commit already live, the old instance reports it while the new upload still builds.
+      # 15 minutes covers a build the CLI stopped watching, the healthcheck and the overlap; past
+      # that, the deployment failed or never took traffic.
+      - name: Check that gratos.dev serves this upload
+        if: steps.deploy-head.outputs.deploy == 'true'
+        timeout-minutes: 20
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          deadline=$((SECONDS + 900))
+          while :; do
+            served=$(curl -fsS --max-time 10 "$SITE_URL/healthz" 2>/dev/null | jq -r '"\(.commit) \(.deploy)"' 2>/dev/null || true)
+            if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "$SITE_URL/docs/relay"; then
+              echo "$SITE_URL serves $COMMIT (deploy $DEPLOY)"
+              echo "### Docs production: $SITE_URL at $COMMIT (deploy $DEPLOY)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$SITE_URL still serves ${served:-nothing} (its /healthz: commit, deploy id), not $COMMIT $DEPLOY, 15 minutes after the upload: the deployment of $COMMIT failed or never took traffic (Railway's deployments of the docs service say which; on the first deploy, is the domain's DNS set? .railway/README.md)" >&2
+              exit 1
+            fi
+            sleep 10
+          done

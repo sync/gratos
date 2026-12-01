@@ -38,6 +38,13 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile --filter "docs..."
 RUN pnpm --filter docs build
+# The deployment a deploy uploaded (apps/docs/src/host/deployment.ts): docs-production.yml and
+# docs-preview.yml write apps/docs/deploy.json (the commit and the run's deploy id) into the tree
+# they upload, never into the repository. /deploy holds it when it is there and nothing otherwise
+# (a local or CI build), and the runtime copies what /deploy holds: /healthz then reports the
+# commit and the deploy id, or "unknown" for both.
+RUN mkdir /deploy \
+  && if [ -f apps/docs/deploy.json ]; then cp apps/docs/deploy.json /deploy/; fi
 
 # The runtime: the same layout, with the docs app's production dependencies only, and the build.
 # `--filter docs` (not "docs...") keeps the compiler out: gratos is a devDependency, and its
@@ -58,6 +65,7 @@ RUN pnpm install --frozen-lockfile --prod --filter docs \
 COPY --from=build /repo/packages/gratos-server/src packages/gratos-server/src
 COPY --from=build /repo/apps/docs/src apps/docs/src
 COPY --from=build /repo/apps/docs/build apps/docs/build
+COPY --from=build /deploy/ apps/docs/
 RUN useradd --system --no-create-home docs
 USER docs
 EXPOSE 3000

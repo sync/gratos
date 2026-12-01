@@ -18,6 +18,7 @@ import {
 } from "relay-runtime";
 import type { EnvironmentConfig, FetchFunction, INetwork } from "relay-runtime";
 
+import { reloadForStaleBuild } from "../reload.ts";
 import { createSubscribe } from "./eventStream.ts";
 import { cacheKeyOf, createFetch } from "./fetchGraphQL.ts";
 
@@ -72,6 +73,8 @@ export const createServerEnvironment = (): Environment =>
 export const createBrowserEnvironment = (options: {
   readonly url: string;
   readonly fetch?: typeof fetch | undefined;
+  /** What a documentId the server no longer trusts does (the browser: reload once). */
+  readonly onStaleDocument?: (() => boolean) | undefined;
 }): Environment =>
   make(false, (cache) =>
     Network.create(
@@ -79,13 +82,14 @@ export const createBrowserEnvironment = (options: {
         url: options.url,
         cache,
         fetch: options.fetch,
+        onStaleDocument: options.onStaleDocument,
         // A failed fragment is a field error the component reads; this logs a failed stream too.
         onFailure: (failure) => {
           // oxlint-disable-next-line no-console -- the browser's console is where it is seen.
           console.error(`@${failure.label} at ${failure.path.join(".")} failed`, failure.errors);
         },
       }),
-      createSubscribe({ url: options.url }),
+      createSubscribe({ url: options.url, onStaleDocument: options.onStaleDocument }),
     ),
   );
 
@@ -93,4 +97,8 @@ let browser: Environment | undefined;
 
 /** The browser's one environment, over /graphql. */
 export const clientEnvironment = (): Environment =>
-  (browser ??= createBrowserEnvironment({ url: "/graphql" }));
+  (browser ??= createBrowserEnvironment({
+    url: "/graphql",
+    // A page from before a deploy: load it again, once, from the new build (app/reload.ts).
+    onStaleDocument: reloadForStaleBuild,
+  }));

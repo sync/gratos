@@ -491,6 +491,16 @@ test("going back and forward to pages in the store makes no /graphql request", a
   await page.goto("/docs/getting-started");
   await hydrated(page);
   const requests = graphqlRequests(page);
+  // Settles once the navigation's /graphql request has (finished, or been cancelled whole).
+  const graphqlSettled = new Promise<void>((resolve) => {
+    const settled = (request: Request) => {
+      if (new URL(request.url()).pathname === "/graphql") {
+        resolve();
+      }
+    };
+    page.on("requestfinished", settled);
+    page.on("requestfailed", settled);
+  });
   await openSidebarGroup(page, "Relay");
   await page
     .getByRole("navigation", { name: "Documentation" })
@@ -499,8 +509,10 @@ test("going back and forward to pages in the store makes no /graphql request", a
   await expect(page.getByTestId("title")).toHaveText("Relay");
   await expect(page.getByTestId("related")).toBeVisible();
   expect(requests).toHaveLength(1);
-  // The whole response is in the store before leaving the page.
-  await (await requests[0]?.response())?.finished();
+  // The whole response is in the store before leaving the page. The fetch function cancels the
+  // body once it has read the part that says hasNext: false; /graphql is no-store (D8), so
+  // Chromium then reports the request aborted rather than reading the rest into its cache.
+  await graphqlSettled;
   // Back to the hydrated page, then forward to the client-loaded one: both from the store, whole.
   await page.goBack();
   await expect(page).toHaveURL(/\/docs\/getting-started$/);

@@ -310,6 +310,25 @@ kbd {
   }
 }
 
+/* A navigation an old tab could not make after a deploy (app/components/staleBuild.tsx). */
+.stale-build {
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel);
+  color: var(--ink);
+  font-size: var(--step-0);
+  padding: 0.625rem 1rem;
+  text-align: center;
+}
+
+.stale-build p {
+  margin: 0;
+}
+
+.stale-build a {
+  color: var(--cobalt);
+  font-weight: 600;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .navigation-progress::after {
     width: 100%;

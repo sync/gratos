@@ -27,7 +27,7 @@ import { abortAs, forwardAbort } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
-import { asGraphQLError, serverDraining } from "./errors.ts";
+import { asGraphQLError, serverDraining, serverShuttingDown } from "./errors.ts";
 import {
   APPLICATION_JSON,
   DEFER_SPEC_2022,
@@ -282,6 +282,26 @@ const incrementalSource = (
   },
 });
 
+/** What a subscription's pending source setup settles with once `closeStreams()` is called. */
+const SHUTDOWN: unique symbol = Symbol("shutdown");
+
+/**
+ * A subscription `closeStreams()` ends: tracked from the moment its source setup starts until its
+ * response no longer needs it (an SSE stream released, or any other answer sent).
+ */
+interface TrackedSubscription {
+  /** Ends it: settles `closed`, then aborts the core signal with the kind `shutdown`. */
+  readonly close: () => void;
+  /** Settles with SHUTDOWN once `close` was called (raced against a pending setup). */
+  readonly closed: Promise<typeof SHUTDOWN>;
+  /** Whether `close` was called. */
+  shut: boolean;
+  /** Whether an SSE stream owns it: the stream stops tracking it when it releases its source. */
+  streaming: boolean;
+  /** Stops tracking it (idempotent). */
+  readonly untrack: () => void;
+}
+
 interface TrackedMutation {
   readonly name: string;
   readonly start: number;
@@ -505,6 +525,10 @@ const serve = <Ctx>(
    */
   let starting = true;
 
+  /** The subscriptions closeStreams() ends (see TrackedSubscription). */
+  const subscriptions = new Set<TrackedSubscription>();
+  let closingStreams = false;
+
   const control: ServerControl = {
     schema: () => schema,
     generation: () => generation,
@@ -520,6 +544,14 @@ const serve = <Ctx>(
     },
     drain,
     draining: () => draining,
+    closeStreams: () => {
+      closingStreams = true;
+      // close() removes each one from the set as it goes (a Set's iteration allows it).
+      for (const subscription of subscriptions) {
+        subscription.close();
+      }
+    },
+    closingStreams: () => closingStreams,
   };
 
   // onServer hooks run in order. Synchronous ones run (and throw) inside createServer; once one
@@ -594,6 +626,8 @@ const serve = <Ctx>(
     errorsAsEvents: boolean;
     ctx: Ctx | undefined;
     mutation: MutationTracker | undefined;
+    /** A subscription past the gate, which closeStreams() ends (see TrackedSubscription). */
+    subscription: TrackedSubscription | undefined;
     /** Enters the request's execution wrappers (`wrapExecution`; see entryOf). */
     readonly enter: Enter;
   }
@@ -706,6 +740,41 @@ const serve = <Ctx>(
         abortAs(controller, kind);
       },
     );
+  };
+
+  /**
+   * The 503 of a subscription refused or ended by closeStreams(): JSON with its status for every
+   * client, an SSE-only one included (as a transport error is), so the client fails the
+   * connection and subscribes again, never taking it for a stream that completed.
+   */
+  const shuttingDown = (run: Run): Response =>
+    jsonResponse(errorResult([serverShuttingDown()]), 503, run.mediaType, () => {
+      abortInside(run, "client");
+    });
+
+  /** Tracks `run`'s subscription from here, its source setup's start (see TrackedSubscription). */
+  const trackSubscription = (run: Run): TrackedSubscription => {
+    const closed = Promise.withResolvers<typeof SHUTDOWN>();
+    const subscription: TrackedSubscription = {
+      close: () => {
+        if (subscription.shut) {
+          return;
+        }
+        subscription.shut = true;
+        subscriptions.delete(subscription);
+        // Settled first, so a setup raced against it loses even when the abort rejects it.
+        closed.resolve(SHUTDOWN);
+        abortInside(run, "shutdown");
+      },
+      closed: closed.promise,
+      shut: false,
+      streaming: false,
+      untrack: () => {
+        subscriptions.delete(subscription);
+      },
+    };
+    subscriptions.add(subscription);
+    return subscription;
   };
 
   const transportError = (run: Run, message: string, status: number): Response =>
@@ -956,6 +1025,14 @@ const serve = <Ctx>(
     if (run.controller.signal.aborted) {
       return answer(new Response(null, { status: CLIENT_CLOSED_REQUEST }));
     }
+    if (input.operation.operation === "subscription") {
+      // closeStreams() called during the context phase: the source setup never runs. Otherwise
+      // the subscription is tracked from here, right before its setup starts.
+      if (closingStreams) {
+        return answer(shuttingDown(run));
+      }
+      run.subscription = trackSubscription(run);
+    }
     let finish: (status: number) => void = noop;
     if (mutation !== undefined) {
       const { promise: done, resolve } = Promise.withResolvers<undefined>();
@@ -1074,16 +1151,45 @@ const serve = <Ctx>(
     operation: OperationDefinitionNode,
   ): Promise<Response> => {
     const { outcome, abandoned, mutationStarted } = dispatched;
+    const { subscription } = run;
     let result: ExecutorResult | undefined;
     let failure: { readonly error: unknown } | undefined;
     if (outcome.ok) {
       try {
-        result = await settle(outcome.result);
+        const pending = outcome.result;
+        if (subscription !== undefined && isPromiseLike(pending)) {
+          // A source setup still pending when closeStreams() is called gets its 503 at once: the
+          // setup's signal is aborted (kind `shutdown`), and what it settles with later is closed
+          // as any unsent result, never waited for.
+          const raced = await Promise.race([pending, subscription.closed]);
+          if (raced === SHUTDOWN) {
+            void retire(run, pending);
+            return shuttingDown(run);
+          }
+          result = raced;
+        } else {
+          result = await settle(pending);
+        }
       } catch (error) {
         failure = { error };
       }
     } else {
       failure = { error: outcome.error };
+    }
+    if (subscription?.shut === true) {
+      // closeStreams() was called as the setup settled: its outcome is not sent, and the 503
+      // goes out at once. The source closes in the background, so a held `return()` never
+      // delays the answer (a failing close is logged by closeStreamed).
+      if (result !== undefined && Symbol.asyncIterator in result) {
+        closeUnsent(run, result).catch(() => undefined);
+      }
+      return shuttingDown(run);
+    }
+    if (subscription !== undefined && (result === undefined || !(Symbol.asyncIterator in result))) {
+      // A one-shot answer (a setup that failed, or an errors-only result) is no longer
+      // closeStreams()'s: a call while it is processed and framed would abort its body and turn
+      // its error event and `complete` into an empty 200.
+      subscription.untrack();
     }
     // What a throwing wrapper left running (see Dispatched): waited for when the request failed,
     // and for a started mutation whatever its executor answered (one that caught the wrapper's
@@ -1141,7 +1247,13 @@ const serve = <Ctx>(
         await closeUnsent(run, result);
         return transportError(run, `A subscription needs Accept: ${TEXT_EVENT_STREAM}.`, 406);
       }
-      return sseResponse(streamOptions(run, ctx, undefined, subscriptionSource(result)));
+      const options = streamOptions(run, ctx, undefined, subscriptionSource(result));
+      if (subscription === undefined) {
+        return sseResponse(options);
+      }
+      // From here the stream owns the tracking: it ends when the stream releases its source.
+      subscription.streaming = true;
+      return sseResponse({ ...options, onRelease: subscription.untrack });
     }
     if ("initialResult" in result) {
       const format = run.accepted.multipart;
@@ -1232,6 +1344,11 @@ const serve = <Ctx>(
       // Refused before the source starts: its events can only go out as GraphQL-over-SSE.
       return transportError(run, `A subscription needs Accept: ${TEXT_EVENT_STREAM}.`, 406);
     }
+    if (operation.operation === "subscription" && closingStreams) {
+      // A new subscription while closing (a reconnect over a kept-alive connection, say): the
+      // 503 at once, with no context phase and no source setup.
+      return shuttingDown(run);
+    }
     const isMutation = operation.operation === "mutation";
     if (isMutation) {
       run.mutation = registerMutation(request);
@@ -1293,6 +1410,10 @@ const serve = <Ctx>(
       // A mutation's completion (mutationOf(req).settled, the drain) is published only once the
       // result hooks have seen its result, never on body consumption, with the answer's status.
       dispatched.finish(status);
+      // A subscription answered with anything but its stream is no longer closeStreams()'s.
+      if (run.subscription !== undefined && !run.subscription.streaming) {
+        run.subscription.untrack();
+      }
     }
   };
 
@@ -1330,6 +1451,7 @@ const serve = <Ctx>(
       errorsAsEvents: false,
       ctx: undefined,
       mutation: undefined,
+      subscription: undefined,
       enter,
     };
     let response: Response;

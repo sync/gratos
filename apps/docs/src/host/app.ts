@@ -5,13 +5,18 @@
 // its limits (src/playground/server.ts); every other path is React Router's handler,
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
 // ends, and /__search-gate holds and releases the search's second stage, when the probe is on
-// (the browser tests). The caller provides the services outside the
+// (the browser tests); /healthz answers Railway's deploy check once the server build loads, with
+// the deployment (`{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }`, "unknown" for both
+// outside a deploy: src/host/deployment.ts).
+// Every response gets its Cache-Control header (src/host/caching.ts). The caller provides the
+// services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
 // the in-process queries that run in a document's context, carry them.
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerResponse, HttpStaticServer } from "effect/http";
-import type { HttpServerError, HttpServerRequest } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import type { HttpServerError } from "effect/http";
 import { effectRouteLayer } from "gratos-server/effect";
+import type { Server } from "gratos-server";
 import type { GraphQLError, GraphQLSchema } from "graphql";
 
 import { makeServer } from "../graphql.ts";
@@ -21,6 +26,9 @@ import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
+import { cachingMiddleware } from "./caching.ts";
+import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
+import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
@@ -45,6 +53,13 @@ export interface HostOptions {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes. */
   readonly playgroundMaxResponseBytes?: number | undefined;
+  /**
+   * Receives each GraphQL server the routes make, once they are made: the host ends their
+   * subscriptions (`control.closeStreams()`) when it shuts down.
+   */
+  readonly onServer?: ((server: Server) => void) | undefined;
+  /** The deployment /healthz reports (src/host/deployment.ts). Default UNKNOWN_DEPLOYMENT. */
+  readonly deployment?: Deployment | undefined;
 }
 
 /**
@@ -79,6 +94,8 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         report: options.report,
         maxResponseBytes: options.playgroundMaxResponseBytes,
       });
+      options.onServer?.(server);
+      options.onServer?.(playground);
       const documents = documentRoute(server, options.load, options.mode);
       const files =
         options.staticRoot === undefined
@@ -86,6 +103,8 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           : yield* HttpStaticServer.make({ root: options.staticRoot, index: undefined });
       const probe = yield* Probe;
       const gate = yield* SearchGate;
+      const { commit, deploy } = options.deployment ?? UNKNOWN_DEPLOYMENT;
+      const healthz = HttpServerResponse.jsonUnsafe({ commit, deploy });
       /** A static file when there is one, else React Router. */
       const pages = (
         request: HttpServerRequest.HttpServerRequest,
@@ -110,6 +129,16 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           : documents(request);
       return Layer.mergeAll(
         effectRouteLayer(server),
+        // Every response's Cache-Control (a global middleware, whatever its place here).
+        cachingMiddleware,
+        // Railway's deploy check: the new instance takes traffic once its server build loads.
+        // Its commit and deploy id tell the deploy workflow which upload answers
+        // (docs-production.yml waits for its own).
+        HttpRouter.add(
+          "GET",
+          "/healthz",
+          Effect.promise(() => options.load()).pipe(Effect.as(healthz)),
+        ),
         HttpRouter.add("*", PLAYGROUND_PATH, playgroundRoute(playground)),
         HttpRouter.add("*", "/*", pages),
         options.probe === true
@@ -123,11 +152,22 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         // searches it holds.
         options.probe === true
           ? Layer.mergeAll(
+              // With ?releaseAfterMs=n, the gate opens by itself n ms later: the shutdown test
+              // holds requests across a SIGTERM, after which it can send nothing more.
               HttpRouter.add(
                 "POST",
                 "/__search-gate/hold",
-                Effect.sync(() => {
+                Effect.gen(function* () {
+                  const request = yield* HttpServerRequest.HttpServerRequest;
+                  const after = Number(
+                    new URL(request.url, "http://host").searchParams.get("releaseAfterMs") ?? "",
+                  );
                   gate.hold();
+                  if (Number.isInteger(after) && after > 0) {
+                    setTimeout(() => {
+                      gate.release();
+                    }, after);
+                  }
                   return HttpServerResponse.empty({ status: 204 });
                 }),
               ),

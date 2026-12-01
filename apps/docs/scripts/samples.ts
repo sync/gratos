@@ -7,13 +7,14 @@
 import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { Predicate } from "effect";
 
 const appRoot = new URL("../", import.meta.url);
 const samplesDir = new URL("content/samples/", appRoot);
-const gratos = new URL("node_modules/.bin/gratos", appRoot).pathname;
+const gratos = fileURLToPath(new URL("node_modules/.bin/gratos", appRoot));
 
 /** The model samples' directory names. */
 export const sampleNames = (): Array<string> =>
@@ -26,7 +27,7 @@ const run = promisify(execFile);
 
 /** Runs the CLI on one sample: its output, and whether it failed. */
 const compile = async (name: string, check: boolean) => {
-  const tsconfig = new URL(`${name}/tsconfig.json`, samplesDir).pathname;
+  const tsconfig = fileURLToPath(new URL(`${name}/tsconfig.json`, samplesDir));
   if (!check) {
     mkdirSync(new URL(`${name}/generated/`, samplesDir), { recursive: true });
   }
@@ -34,7 +35,7 @@ const compile = async (name: string, check: boolean) => {
     const { stdout, stderr } = await run(
       gratos,
       [...(check ? ["--check"] : []), "--tsconfig", tsconfig],
-      { cwd: appRoot.pathname },
+      { cwd: fileURLToPath(appRoot) },
     );
     return { output: `${stdout}${stderr}`, failed: false };
   } catch (error) {

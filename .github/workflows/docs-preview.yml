@@ -3,7 +3,8 @@ name: docs-preview
 # Deploys apps/docs to the Railway preview (docs/plan.html D0): project `gratos`, environment
 # `preview`, service `docs`. It applies .railway/railway.ts (which creates the service on the
 # first run), uploads the checkout with `railway up` (Railway builds the root Dockerfile),
-# generates or reads the service's Railway domain, and prints the preview URL. On pushes to main
+# generates or reads the service's Railway domain, waits until its /healthz reports the uploaded
+# commit and this run's deploy id, and prints the preview URL. On pushes to main
 # and on pull requests from this repository only: a fork's pull request gets no secrets.
 on:
   push:
@@ -47,7 +48,8 @@ jobs:
   deploy:
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The upload's build, then up to 15 minutes for the preview to serve it.
+    timeout-minutes: 45
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
     # Node setup or the package install.
     steps:
@@ -67,14 +69,25 @@ jobs:
         run: |
           railway config plan
           railway config apply --yes
-      # CI mode streams the build log, and exits with the deployment's verdict: 0 once it is
-      # SUCCESS (the healthcheck in .railway/railway.ts passed), 1 if it failed.
+      # The checked-out commit and the run's deploy id (<run id>-<run attempt>, new on every
+      # re-run) go into the upload as apps/docs/deploy.json (never committed), which /healthz
+      # reports: main's commit on a push, and on a pull request the merge commit actions/checkout
+      # builds (the head merged into the base), not the head itself. CI mode exits 1 if the
+      # deployment failed, but the pinned CLI can also exit 0 before a verdict
+      # (docs-production.yml), so the check below waits for both.
       - name: Deploy
+        id: deploy
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PREVIEW }}
-        run: >-
-          railway up --service docs --ci
-          --message "${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}"
+          # A block scalar: in a plain one, the ` #` of `PR #` would start a YAML comment.
+          MESSAGE: >-
+            ${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+          DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          jq -n --arg commit "$commit" --arg deploy "$DEPLOY" '{$commit, $deploy}' > apps/docs/deploy.json
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          railway up --service docs --ci --message "$MESSAGE"
       - name: The service's Railway domain
         id: domain
         env:
@@ -88,19 +101,28 @@ jobs:
             console.log(found[0]);
           ' "$RUNNER_TEMP/domain.json")
           echo "url=https://${domain}" >> "$GITHUB_OUTPUT"
-      - name: Check that the preview serves a page
+      # The preview serves this run's upload (its /healthz reports the commit and the deploy id;
+      # the commit alone would match at once on a re-run) and a page, within 15 minutes.
+      - name: Check that the preview serves this upload
+        timeout-minutes: 20
         env:
           URL: ${{ steps.domain.outputs.url }}
+          COMMIT: ${{ steps.deploy.outputs.commit }}
+          DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          for attempt in $(seq 1 30); do
-            if curl -fsS -o /dev/null "$URL/docs/relay"; then
-              echo "The preview answers: $URL"
+          deadline=$((SECONDS + 900))
+          while :; do
+            served=$(curl -fsS --max-time 10 "$URL/healthz" 2>/dev/null | jq -r '"\(.commit) \(.deploy)"' 2>/dev/null || true)
+            if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "$URL/docs/relay"; then
+              echo "The preview serves $COMMIT (deploy $DEPLOY): $URL"
               exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$URL still serves ${served:-nothing} (its /healthz: commit, deploy id), not $COMMIT $DEPLOY, 15 minutes after the upload: the deployment failed or never took traffic" >&2
+              exit 1
             fi
             sleep 10
           done
-          echo "The preview never answered at $URL" >&2
-          exit 1
       - name: Preview URL
         env:
           URL: ${{ steps.domain.outputs.url }}
