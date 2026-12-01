@@ -1,6 +1,6 @@
 // The subscribe function (app/relay/eventStream.ts): it resubscribes only when a stream ends
-// without `event: complete`, its connection drops, or a server shutting down refuses it (a 503
-// SERVER_SHUTTING_DOWN, docs/plan.html D8), never after one that completes, another refusal, or a
+// without `event: complete`, its connection drops, its fetch gets no answer, or a server shutting
+// down refuses it (a 503 SERVER_SHUTTING_DOWN, docs/plan.html D8), never after one that completes, another refusal, or a
 // payload it cannot read, and stops when unsubscribed. A documentId the server no longer trusts
 // hands over to onStaleDocument (the browser reloads the page once).
 import type { GraphQLResponse, RequestParameters } from "relay-runtime";
@@ -59,15 +59,25 @@ const event = (n: 1 | 2 | 3) => ({ data: { search: { query: "relay", stage: STAG
 const next = (n: 1 | 2 | 3) => `event: next\ndata: ${JSON.stringify(event(n))}\n\n`;
 const complete = "event: complete\ndata:\n\n";
 
-/** A fetch that answers each call with the next of `responses` (made fresh per call). */
+/**
+ * A fetch that answers each call with the next of `responses` (made fresh per call); one that
+ * throws rejects the call, as fetch() does when no answer arrives.
+ */
 const answering = (responses: ReadonlyArray<() => Response>) => {
   const calls: Array<RequestInit | undefined> = [];
   const fetch = (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
     calls.push(init);
     const make = responses[calls.length - 1];
-    return Promise.resolve(make === undefined ? new Response("", { status: 200 }) : make());
+    return new Promise((resolve) => {
+      resolve(make === undefined ? new Response("", { status: 200 }) : make());
+    });
   };
   return { fetch, calls };
+};
+
+/** A fetch that gets no answer (the old instance gone, the new one not reached yet). */
+const unreachable = (): Response => {
+  throw new TypeError("Failed to fetch");
 };
 
 /** gratos-server's answer to a subscription once closeStreams() was called. */
@@ -196,6 +206,25 @@ describe("the subscribe function", () => {
     expect(state.error).toBeUndefined();
     expect(fake.calls).toHaveLength(3);
     expect(received).toEqual([event(1), event(2)]);
+  });
+
+  it("resubscribes after a 503, then a fetch that gets no answer, then a new instance", async () => {
+    const fake = answering([shuttingDown, unreachable, sse(`${next(1)}${complete}`)]);
+    const { received, state } = run(fake.fetch);
+    await until(() => (state.completed || state.error !== undefined ? true : undefined));
+    expect(state.error).toBeUndefined();
+    expect(fake.calls).toHaveLength(3);
+    expect(received).toEqual([event(1)]);
+  });
+
+  it("fails once fetches keep getting no answer, as streams that end do", async () => {
+    const fake = answering(Array.from({ length: 10 }, () => unreachable));
+    const { state } = run(fake.fetch);
+    await until(() => state.error);
+    expect(state.error?.message).toBe("The subscription kept ending without completing.");
+    expect(state.error?.cause).toEqual(new TypeError("Failed to fetch"));
+    // The first fetch, then five reconnects.
+    expect(fake.calls).toHaveLength(6);
   });
 
   it("fails, and never resubscribes, on any other refusal", async () => {

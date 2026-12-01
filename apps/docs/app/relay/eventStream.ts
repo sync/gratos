@@ -1,11 +1,12 @@
 // The app's subscribe function: its own fetch and event-stream reader for gratos-server's
 // GraphQL over SSE ("distinct connections": one request per subscription, `event: next` per
 // payload, then `event: complete`). A stream that ends without `event: complete`, whose
-// connection fails while it is read (a deploy, a dropped connection), or that a server shutting
-// down refuses (a 503 SERVER_SHUTTING_DOWN: it reached the old instance during a deploy) is
-// resubscribed; one that completes, cannot be opened otherwise, sends a payload that does not
-// parse, or is unsubscribed is not. A documentId the server no longer trusts (a page from before
-// a deploy) reloads the page once, through `onStaleDocument`.
+// connection fails while it is read (a deploy, a dropped connection), whose fetch gets no answer
+// at all (between a deploy's instances), or that a server shutting down refuses (a 503
+// SERVER_SHUTTING_DOWN: it reached the old instance during a deploy) is resubscribed, within one
+// budget of attempts in a row without an event; one that completes, cannot be opened otherwise,
+// sends a payload that does not parse, or is unsubscribed is not. A documentId the server no
+// longer trusts (a page from before a deploy) reloads the page once, through `onStaleDocument`.
 import { Observable } from "relay-runtime";
 import type { GraphQLResponse, RequestParameters, Variables } from "relay-runtime";
 
@@ -17,8 +18,8 @@ export interface EventStreamOptions {
   readonly url: string;
   readonly fetch?: typeof fetch;
   /**
-   * How many times in a row a stream may end (or its connection fail) without `complete`, and
-   * without an event, before it fails. Default 5.
+   * How many times in a row a stream may end (or its connection fail, or its fetch get no answer)
+   * without `complete`, and without an event, before it fails. Default 5.
    */
   readonly maxReconnects?: number;
   /** The wait before the n-th reconnect is n times this. Default 500 ms. */
@@ -133,62 +134,73 @@ export const createSubscribe =
       const run = async () => {
         let reconnects = 0;
         for (;;) {
-          const response = await doFetch(options.url, {
-            method: "POST",
-            headers: { "content-type": "application/json", accept: "text/event-stream" },
-            // The persisted id, never the text (see requestBody).
-            body: requestBody(params, variables),
-            signal: controller.signal,
-          });
           let received = false;
-          // Why the last stream ended: undefined when its body ended, else the read's failure.
+          // Why the last attempt ended: undefined when its stream's body ended, else the fetch's
+          // or the read's failure.
           let dropped: unknown;
-          if (!response.ok || response.body === null) {
-            if (!(await isShuttingDown(response))) {
-              throw new Error(`The subscription failed: HTTP ${response.status}`);
-            }
-            // The old instance of a deploy: the same as a stream that ended, subscribe again.
-          }
-          const events = readEvents(response.body ?? new ReadableStream());
+          let response: Response | undefined;
           try {
-            for (;;) {
-              let step: IteratorResult<SseEvent>;
-              try {
-                step = await events.next();
-              } catch (error: unknown) {
-                // The connection failed while the stream was read: the same as an end.
-                dropped = error;
-                break;
+            response = await doFetch(options.url, {
+              method: "POST",
+              headers: { "content-type": "application/json", accept: "text/event-stream" },
+              // The persisted id, never the text (see requestBody).
+              body: requestBody(params, variables),
+              signal: controller.signal,
+            });
+          } catch (error: unknown) {
+            // No answer at all (the old instance gone and the new one not reached yet, a dropped
+            // network), or the unsubscribe's abort (checked below): the same as a stream that
+            // ended without an event, within the same budget.
+            dropped = error;
+          }
+          if (response !== undefined) {
+            if (!response.ok || response.body === null) {
+              if (!(await isShuttingDown(response))) {
+                throw new Error(`The subscription failed: HTTP ${response.status}`);
               }
-              if (step.done === true) {
-                break;
-              }
-              const event = step.value;
-              if (event.event === "complete") {
-                sink.complete();
-                return;
-              }
-              if (event.event === "next") {
-                received = true;
-                // A payload that does not parse throws out of run(): the subscription fails.
-                const parsed = parseJson(event.data);
-                if (isStaleDocument(parsed) && options.onStaleDocument?.() === true) {
-                  // The page is reloading: nothing more reaches Relay.
+              // The old instance of a deploy: the same as a stream that ended, subscribe again.
+            }
+            const events = readEvents(response.body ?? new ReadableStream());
+            try {
+              for (;;) {
+                let step: IteratorResult<SseEvent>;
+                try {
+                  step = await events.next();
+                } catch (error: unknown) {
+                  // The connection failed while the stream was read: the same as an end.
+                  dropped = error;
+                  break;
+                }
+                if (step.done === true) {
+                  break;
+                }
+                const event = step.value;
+                if (event.event === "complete") {
+                  sink.complete();
                   return;
                 }
-                for (const payload of toRelayPayloads(parsed).payloads) {
-                  sink.next(payload);
+                if (event.event === "next") {
+                  received = true;
+                  // A payload that does not parse throws out of run(): the subscription fails.
+                  const parsed = parseJson(event.data);
+                  if (isStaleDocument(parsed) && options.onStaleDocument?.() === true) {
+                    // The page is reloading: nothing more reaches Relay.
+                    return;
+                  }
+                  for (const payload of toRelayPayloads(parsed).payloads) {
+                    sink.next(payload);
+                  }
                 }
               }
+            } finally {
+              await events.return(undefined);
             }
-          } finally {
-            await events.return(undefined);
           }
           if (controller.signal.aborted) {
             return;
           }
-          // Ended (or dropped) without `complete`: resubscribe. A stream that delivered events
-          // resets the count.
+          // Ended, dropped or unanswered without `complete`: resubscribe. A stream that delivered
+          // events resets the count.
           reconnects = received ? 1 : reconnects + 1;
           if (reconnects > maxReconnects) {
             throw new Error("The subscription kept ending without completing.", { cause: dropped });
