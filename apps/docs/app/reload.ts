@@ -17,6 +17,10 @@
 // When the guard refuses a navigation whose route chunks are gone, the navigation never starts
 // (React Router would import the chunk and reload the page it leaves, unguarded): the page shows
 // a notice with a link that loads the target (refusedNavigation, app/components/staleBuild.tsx).
+//
+// Every navigation counts, and only the latest acts on its imports: a click goes through React
+// Router's navigate (the instrumentation below), and a native Back or Forward, which React Router
+// handles from the browser's popstate without calling navigate, through a popstate listener.
 import { matchRoutes } from "react-router";
 import type { ClientInstrumentation, RouteObject } from "react-router";
 
@@ -237,6 +241,11 @@ export interface NavigationGuardDeps {
   readonly reloadOnce: (href: string) => boolean;
   /** The address of the page, which a navigation's `to` is resolved against. */
   readonly href: () => string;
+  /**
+   * Calls `listener` on each native Back or Forward (the browser's popstate): React Router
+   * navigates for it without calling navigate, so the instrumentation never sees it.
+   */
+  readonly onPop: (listener: () => void) => void;
 }
 
 /**
@@ -246,9 +255,10 @@ export interface NavigationGuardDeps {
  * navigation never starts: React Router would otherwise import the chunk again and reload the page
  * it leaves, with no guard. When the guard forbids the load, the navigation never starts either,
  * and `refused` holds its target until the next navigation starts (the page shows a notice with a
- * link to it). Only the latest navigation acts on its imports: one a newer navigation superseded
- * while its imports ran never starts, loads nothing and shows nothing. React Router runs a navigation whose instrumentation returns without running it, so
- * a navigation that must not start is held instead, for good.
+ * link to it). Only the latest navigation acts on its imports: one that a newer navigation, a
+ * click or a Back or Forward (onPop), superseded while its imports ran never starts, loads nothing
+ * and shows nothing. React Router runs a navigation whose instrumentation returns without running
+ * it, so a navigation that must not start is held instead, for good.
  */
 export const navigationGuard = (deps: NavigationGuardDeps) => {
   /** The address the router is navigating to, while a navigation runs. */
@@ -272,6 +282,15 @@ export const navigationGuard = (deps: NavigationGuardDeps) => {
     }
   };
 
+  // A Back or Forward is a navigation of its own, to an entry of this document (whose route
+  // chunks it loaded already): it supersedes any navigation running, has no target to reload to
+  // (the page's address is the entry's), and ends a refused navigation's notice.
+  deps.onPop(() => {
+    latest += 1;
+    pending = undefined;
+    setRefused(undefined);
+  });
+
   const navigate: NavigateInstrument = async (run, info) => {
     latest += 1;
     const id = latest;
@@ -282,8 +301,8 @@ export const navigationGuard = (deps: NavigationGuardDeps) => {
       if (target !== undefined) {
         const results = await Promise.all(deps.missingModules(target.pathname).map(deps.loads));
         if (id !== latest) {
-          // A newer navigation started meanwhile: this one is superseded, and never starts (as
-          // React Router would cancel it for the newer one).
+          // A newer navigation (a click, or a Back or Forward) started meanwhile: this one is
+          // superseded, and never starts (as React Router would cancel it for the newer one).
           await never();
         }
         if (results.includes(false)) {
@@ -327,6 +346,11 @@ const guard = navigationGuard({
   loads,
   reloadOnce,
   href: () => window.location.href,
+  onPop: (listener) => {
+    if (typeof window !== "undefined") {
+      window.addEventListener("popstate", listener);
+    }
+  },
 });
 
 /**

@@ -215,10 +215,15 @@ const settle = () =>
     setTimeout(resolve, 5);
   });
 
-/** A guard whose imports `imports` answers, by URL, recording document loads and started navigations. */
+/**
+ * A guard whose imports `imports` answers, by URL, recording document loads and started
+ * navigations. `pop()` is a native Back or Forward: the browser's popstate, which React Router
+ * handles without calling its navigate (so with no instrumentation).
+ */
 const guarded = (imports: Readonly<Record<string, () => Promise<boolean>>>, allowed = true) => {
   const loads: Array<string> = [];
   const started: Array<string> = [];
+  const popListeners: Array<() => void> = [];
   const guard = navigationGuard({
     missingModules: (pathname) => [`/assets${pathname}.js`],
     loads: (url) => imports[url]?.() ?? Promise.resolve(true),
@@ -227,6 +232,9 @@ const guarded = (imports: Readonly<Record<string, () => Promise<boolean>>>, allo
       return allowed;
     },
     href: () => "https://gratos.dev/docs/relay",
+    onPop: (listener) => {
+      popListeners.push(listener);
+    },
   });
   const navigate = (to: string) =>
     void guard.navigate(
@@ -236,7 +244,12 @@ const guarded = (imports: Readonly<Record<string, () => Promise<boolean>>>, allo
       },
       { to, currentUrl: "/docs/relay" },
     );
-  return { guard, loads, started, navigate };
+  const pop = () => {
+    for (const listener of popListeners) {
+      listener();
+    }
+  };
+  return { guard, loads, started, navigate, pop };
 };
 
 describe("the navigation guard", () => {
@@ -272,6 +285,40 @@ describe("the navigation guard", () => {
     }
   });
 
+  it("never acts on a failed import once a Back or Forward (a POP) has happened", async () => {
+    for (const allowed of [true, false]) {
+      const slow = Promise.withResolvers<boolean>();
+      const { guard, loads, started, navigate, pop } = guarded(
+        { "/assets/changelog.js": () => slow.promise },
+        allowed,
+      );
+      // A click whose chunk is slow to fail, then the reader goes Back, and the POP completes.
+      navigate("/changelog");
+      await settle();
+      pop();
+      await settle();
+      expect(guard.pending()).toBeUndefined();
+      slow.resolve(false);
+      await settle();
+      // No document load of the target the reader left, no notice for it, and it never starts.
+      expect(loads).toEqual([]);
+      expect(guard.refused.get()).toBeUndefined();
+      expect(started).toEqual([]);
+    }
+  });
+
+  it("clears a refused navigation's notice on a Back or Forward", async () => {
+    const { guard, navigate, pop } = guarded(
+      { "/assets/changelog.js": () => Promise.resolve(false) },
+      false,
+    );
+    navigate("/changelog");
+    await settle();
+    expect(guard.refused.get()).toBe("https://gratos.dev/changelog");
+    pop();
+    expect(guard.refused.get()).toBeUndefined();
+  });
+
   it("keeps the newer navigation's target while an older one settles", async () => {
     const slow = Promise.withResolvers<boolean>();
     const held = Promise.withResolvers<typeof ran>();
@@ -284,6 +331,7 @@ describe("the navigation guard", () => {
         return true;
       },
       href: () => "https://gratos.dev/docs/relay",
+      onPop: () => {},
     });
     void guard.navigate(() => Promise.resolve(ran), {
       to: "/changelog",

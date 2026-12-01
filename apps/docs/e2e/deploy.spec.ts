@@ -285,6 +285,60 @@ test("a missing route chunk the guard may not reload for shows a notice, and loa
   await expect(page.getByTestId("stale-build")).toHaveCount(0);
 });
 
+// A native Back or Forward is a navigation React Router handles from the browser's popstate,
+// without calling its navigate: the guard counts it too, so a click it superseded, whose chunk
+// fails only after the Back, loads nothing and shows nothing (the reader has left its target).
+
+test("a Back after a click whose chunk fails later loads nothing and shows nothing", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin } = await site(baseURL);
+  await page.goto(`${origin}/docs/relay`);
+  await hydrated(page);
+  const nav = page.getByRole("navigation", { name: "Site" });
+  const heading = page.getByRole("heading", { level: 1 });
+  // A client navigation, so Back has an entry of this document to return to.
+  await nav.getByRole("link", { name: "Docs" }).click();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(heading).toHaveText("Getting started");
+  await page.waitForLoadState("networkidle");
+
+  // From here on: every document the page loads, and the changelog's chunks held, then missing.
+  const documents: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.resourceType() === "document") {
+      documents.push(new URL(request.url()).pathname);
+    }
+  });
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  await page.route("**/assets/changelog-*", async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.fulfill({ status: 404, headers: { "cache-control": "no-store" }, body: "" });
+    failed.resolve();
+  });
+
+  await nav.getByRole("link", { name: "Changelog" }).click();
+  await requested.promise;
+  // Back, while the click's import is held; the POP completes.
+  await page.goBack({ waitUntil: "commit" });
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await expect(heading).toHaveText("Relay");
+
+  // Now the click's import fails: nothing loads (the guard used to load /changelog, the target
+  // the reader left, within milliseconds; the wait shows that nothing does), and no notice.
+  release.resolve();
+  await failed.promise;
+  await page.waitForTimeout(1500);
+  expect(documents).toEqual([]);
+  await expect(page.getByTestId("stale-build")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await expect(heading).toHaveText("Relay");
+});
+
 // A route the page has not visited, whose discovery reached build B: with React Router's lazy
 // route discovery, the route was not in the page's manifest, and React Router's own reload for it
 // (a version mismatch) skipped the app's guard. Every route is in the page's manifest now
