@@ -235,6 +235,12 @@ const annotatedElements = (doc: DocumentNode): Array<string> => {
       case Kind.SCALAR_TYPE_DEFINITION:
         annotated(definition);
         break;
+      case Kind.DIRECTIVE_DEFINITION:
+        // A directive definition's arguments go through codegen's argMap too.
+        for (const argument of definition.arguments ?? []) {
+          annotated(argument);
+        }
+        break;
       default:
         break;
     }
@@ -343,8 +349,13 @@ const JIT_MARKER =
 const JIT_MARKER_BLOCK = new RegExp(JIT_MARKER.source);
 /** Directives in the `gratos` namespace: upstream writes `grats` there. */
 const DIRECTIVES_NAMESPACE = /^( +)gratos: \{\n\1 {4}directives: \[/gm;
-/** A directive entry of an `extensions` directive list: `[{` or `}, {`, then its name. */
-const DIRECTIVE_ENTRY = /(?:\[\{|\}, \{)\n +name: "(\w+)"/g;
+/**
+ * A directive entry of an `extensions` directive list, whose namespace object is at `indent`:
+ * `[{` or `}, {`, then its name, at exactly the entries' depth (a directive argument holding a
+ * list of objects with a `name` is deeper).
+ */
+const directiveEntry = (indent: string): RegExp =>
+  new RegExp(`(?:\\[\\{|\\}, \\{)\\n${indent} {12}name: "(\\w+)"`, "g");
 const GRAPHQL_IMPORT = /^import \{ (.*) \} from "graphql";$/m;
 const TYPE_CONFIG = /= new GraphQL\w+Type\(\{\n +name: "(\w+)",$/gm;
 
@@ -446,7 +457,7 @@ const undoDelta = (delta: CodegenDelta, ts: string, oracleTs: string): UndoneDel
         ts: ts.replaceAll(DIRECTIVES_NAMESPACE, (_match, indent: string, offset: number) => {
           // The directive list ends where the namespace object does.
           const end = ts.indexOf(`\n${indent}}`, offset);
-          const names = [...ts.slice(offset, end).matchAll(DIRECTIVE_ENTRY)].map(
+          const names = [...ts.slice(offset, end).matchAll(directiveEntry(indent))].map(
             (entry) => entry[1],
           );
           nodes.push(`directives: ${names.join(", ")}`);

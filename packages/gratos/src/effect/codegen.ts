@@ -14,8 +14,8 @@
 //   hand the unrun Effect to graphql-js.
 //
 // - "directivesNamespace" (docs/plan.html, "Gratos names", N2): the directive annotations of
-//   every schema element go in `extensions.gratos.directives`, where upstream writes
-//   `extensions.grats.directives`.
+//   every schema element go in `extensions.gratos.directives`, where upstream writes them under
+//   its own `grats` key.
 //
 // The markers merge into the one `extensions` object that carries the directives
 // (`{ gratos: { directives, ...markers } }`), so no field ever gets a second `extensions` property.

@@ -723,43 +723,43 @@
     },
     "test/fixtures/directives/directiveOnArgumentDefinition.ts.expected.md": {
       "sha": "4877e02d913a99a47642a87e16060fbc5e1ea479",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnEnum.ts.expected.md": {
       "sha": "13d6349999426e8f7330722aabf665741e512db3",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnEnumValue.ts.expected.md": {
       "sha": "a7a6f612949f3e5f03b22de8acaa74d7165b5b58",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnFieldDefinition.ts.expected.md": {
       "sha": "2a12828b797502203daa40e36d3513af9631d83b",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnInputFieldDefinition.ts.expected.md": {
       "sha": "b197f09e6ec6573e51f08bcce8df0ec7f8123726",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnInputObjectType.ts.expected.md": {
       "sha": "038dddf1c7accb0117de2b91a722588a6169cc01",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnInterface.ts.expected.md": {
       "sha": "5b3e35169d2c7750ca11449b706ae42b099d1787",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnObjectType.ts.expected.md": {
       "sha": "ecc08da5ddbab4de8e9ebb09e9ce60910fc3e440",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnScalar.ts.expected.md": {
       "sha": "cacdff575a59cd919fa7599ecb49a922605b98fc",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     },
     "test/fixtures/directives/directiveOnUnion.ts.expected.md": {
       "sha": "aed761bf05f671c61d429b1ce15233e797c5ae23",
-      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes `extensions.grats.directives`"
+      "reason": "N2 (docs/plan.html, \"Gratos names\"): the directivesNamespace codegen delta (src/effect/codegen.ts) writes the directives in `extensions.gratos.directives`, where upstream writes them under its `grats` key"
     }
   }
 }

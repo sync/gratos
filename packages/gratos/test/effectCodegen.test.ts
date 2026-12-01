@@ -94,7 +94,7 @@ describe("directive annotations in extensions", () => {
     expect(ts).not.toMatch(/\bgrats: \{/);
   });
 
-  it("are under upstream's extensions.grats.directives with the delta off", () => {
+  it("are under upstream's `grats` key with the delta off", () => {
     const ts = withUpstreamCodegen(tsOf);
     expect(tagsIn(ts, "grats").toSorted()).toEqual(["argument", "field", "type", "value"]);
     expect(ts).not.toMatch(/\bgratos: \{/);
