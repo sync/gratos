@@ -71,8 +71,8 @@ const PARTS: ReadonlyArray<{
     title: "The compiler",
     text: (
       <>
-        Grats on TypeScript 7&apos;s compiler API. Mark classes, types and functions with docblock
-        tags, and <code>gratos</code> writes the schema, or checks it in CI.
+        A code-first GraphQL compiler on TypeScript 7&apos;s compiler API. Mark classes, types and
+        functions with docblock tags, and <code>gratos</code> writes the schema, or checks it in CI.
       </>
     ),
   },
@@ -176,7 +176,7 @@ function HomeView({ queryRef }: { readonly queryRef: PreloadedQuery<homeQuery> }
       <section className="hero" aria-labelledby="hero-title">
         <div className="hero-text">
           <div className="hero-title">
-            <p className="eyebrow">Grats, for TypeScript 7 and Effect</p>
+            <p className="eyebrow">Code-first GraphQL, for TypeScript 7 and Effect</p>
             <h1 id="hero-title">
               Your <mark className="hero-mark">docblocks</mark> are the schema.
             </h1>

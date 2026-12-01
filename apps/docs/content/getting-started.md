@@ -90,7 +90,7 @@ type User {
 }
 ```
 
-A field's type comes from its TypeScript type: `string` is `String`, and `Int`, `Float` and `ID` are type aliases you import from `gratos`. By default every field is nullable, as in Grats; with `strictSemanticNullability` on, a field that never returns null is marked `@semanticNonNull` instead (this site's own schema does that).
+A field's type comes from its TypeScript type: `string` is `String`, and `Int`, `Float` and `ID` are type aliases you import from `gratos`. By default every field is nullable; with `strictSemanticNullability` on, a field that never returns null is marked `@semanticNonNull` instead (this site's own schema does that).
 
 The same schema can come from functions instead of a class: a type alias for the data, and a derived field as an exported function whose first argument is its parent. Use whichever style suits your code, or both:
 
