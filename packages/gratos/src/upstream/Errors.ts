@@ -596,7 +596,7 @@ export function typeWithNoFields(kind: string, typeName: string) {
 }
 
 export function noTypesDefined() {
-  return `${wording().name} could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\nGrats looks for docblock tags in any TypeScript file included in your TypeScript project.`;
+  return `${wording().name} could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\n${wording().name} looks for docblock tags in any TypeScript file included in your TypeScript project.`;
 }
 
 export function tsConfigNotFound(cwd: string) {

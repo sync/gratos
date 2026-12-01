@@ -46,7 +46,7 @@
       "reason": "M2: libraryImport: the new config option `libraryImport` (default `gratos`); upstream fixtures run with `grats` + F7c: the default is `gratos`, the compiler's package name since the packages were renamed before the first publish (it was the scoped name)"
     },
     "src/upstream/Errors.ts": {
-      "sha": "e5929eb8417338c1dd03271155399ccb0f669728",
+      "sha": "98481fbf7bccb5e7355800f586866393df5fa873",
       "reason": "M1b mechanical: relative imports use .ts specifiers; typescript is imported as typescript-baseline (5.9.2); type-only imports are marked; parameter properties became plain fields; the semver graphql-version gate for @oneOf is removed (graphql is pinned) + M2: libraryImport: the three messages that name the library (ambiguousNumberType, ambiguousNumberLiteralType, userDefinedInfoTag) take the configured `libraryImport` instead of `grats` + M3: subscriptionFieldNotAsyncIterable also names Effect's `Stream.Stream` (spec §4) + N1 (docs/plan.html, \"Gratos names\"): the messages name the compiler, the issue link and the doc links through wording() (src/effect/wording.ts), read when each message is built: Gratos, its issues and gratos.dev by default, upstream's under withUpstreamWording (the vendored fixture suites); ISSUE_URL becomes issueUrl(), and DOC_URLS, FUNCTION_PARENT_TYPE_CONTEXT and TYPENAME_CONTEXT become functions"
     },
     "src/upstream/Extractor.ts": {
