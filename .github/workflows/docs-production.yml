@@ -66,9 +66,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
-    # Node setup or the package install. main can move while a deploy waits in the group or
-    # installs: its commit is checked again right before each step that changes Railway, and a
-    # commit that is no longer main's head stops there (the run for the new head deploys it).
+    # Node setup or the package install. main can move while a deploy waits in the group,
+    # installs or plans: its commit is checked again right before each step that changes Railway
+    # (the apply and the upload), and a commit that is no longer main's head stops there (the run
+    # for the new head deploys it).
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,6 +101,13 @@ jobs:
       - name: Install the Railway CLI
         if: steps.head.outputs.deploy == 'true'
         run: npm i -g "@railway/cli@${RAILWAY_CLI_VERSION}"
+      # Read-only: what the apply below would change, in the log.
+      - name: Plan .railway/railway.ts
+        if: steps.head.outputs.deploy == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
+        run: railway config plan
+      # main can move while the plan runs: checked again right after it, before the apply.
       - name: Check that the commit is still main's head, before the apply
         id: apply-head
         if: steps.head.outputs.deploy == 'true'
@@ -120,9 +128,7 @@ jobs:
         if: steps.apply-head.outputs.deploy == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
-        run: |
-          railway config plan
-          railway config apply --yes
+        run: railway config apply --yes
       - name: Check that the commit is still main's head, before the upload
         id: deploy-head
         if: steps.apply-head.outputs.deploy == 'true'

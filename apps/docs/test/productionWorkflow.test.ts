@@ -62,6 +62,14 @@ describe("docs-production.yml", () => {
     expect(workflow.match(/concurrency:/g)).toHaveLength(1);
   });
 
+  it("checks main's head right after the plan, before the apply", () => {
+    const all = steps(job("deploy"));
+    const plan = stepWith(all, "railway config plan");
+    const apply = stepWith(all, "railway config apply");
+    expect(apply).toBe(plan + 2);
+    checkedRightBefore(all, apply);
+  });
+
   it("checks main's head right before the upload", () => {
     const all = steps(job("deploy"));
     checkedRightBefore(all, stepWith(all, "railway up "));

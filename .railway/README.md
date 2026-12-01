@@ -36,15 +36,16 @@ stops there. The deploy job's concurrency group is keyed by the commit
 halfway, and no run waits behind, or evicts, another commit's (with one shared group, re-running
 an old run's failed deploy, which reuses its first job's verdict, could replace the pending
 deploy of `main`'s head). Runs for two commits may therefore overlap briefly. The head checks
-settle it: the deploy job checks its commit again after it waits, immediately before the apply
-and immediately before the upload, and a commit that is no longer `main`'s head stops
+settle it: the deploy job checks its commit again right after the plan, immediately before the
+apply, and immediately before the upload, and a commit that is no longer `main`'s head stops
 there, before it changes Railway; the run for the new head deploys. (What is left is the moment
 between a run's last check and its upload.) There is no manual trigger, so every deploy follows a
 passing ci run of its exact commit; to deploy again, re-run the `docs-production` run of `main`'s
 head (`gh run rerun <run id>`: a re-run keeps its event, so the same checks apply). It uses the
 secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
 
-1. The head check, then `railway config apply --yes`, as above. In production the file also declares the custom
+1. `railway config plan` (read-only, for the log), then the head check, then
+   `railway config apply --yes`, as above. In production the file also declares the custom
    domain `gratos.dev` (`domains: [{ domain: "gratos.dev", port: 8080 }]`) and `PORT=8080`, so
    the app listens on the port the domain routes to. Applying it again changes nothing: the
    domain is attached once, idempotently. A plan that would delete something (a variable set on
