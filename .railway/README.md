@@ -29,10 +29,16 @@ project token for `preview`) as `RAILWAY_TOKEN`:
    Railway's IaC.
 
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
-a push to `main` (a `workflow_run`), never for a pull request, one deploy at a time (the
-`docs-production` concurrency group), and only for `main`'s head, so a late ci run never deploys
-an older commit. A manual run (`gh workflow run docs-production.yml`) deploys `main`'s head too.
-It uses the secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head: its
+first job checks that the commit is still `main`'s head, and a late ci run for an older commit
+stops there. Only the deploy job of a run that passed that check enters the `docs-production`
+concurrency group, so deploys of the head wait for each other, none is cancelled halfway, and a
+stale run never displaces the current one. The deploy job checks the commit again after it waits,
+right before the apply and right before the upload: if `main` moved meanwhile, it stops, and the
+run for the new head deploys. There is no manual trigger, so every deploy follows a passing ci run
+of its exact commit; to deploy again, re-run the `docs-production` run of `main`'s head (`gh run
+rerun <run id>`: a re-run keeps its event, so the same checks apply). It uses the secret
+`RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
 
 1. `railway config apply --yes`, as above. In production the file also declares the custom
    domain `gratos.dev` (`domains: [{ domain: "gratos.dev", port: 8080 }]`) and `PORT=8080`, so
