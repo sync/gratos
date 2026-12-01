@@ -162,6 +162,17 @@ railway config apply             # asks before it changes anything
 
 The CLI is pinned in both workflows (`@railway/cli`), and the SDK in the catalog (`railway`).
 
+## Rolling back
+
+A deploy that fails its wait, or a release that turns out faulty after it, is not undone by the
+workflow: re-running it deploys the same commit again. To return to a known-good release:
+
+1. In Railway, open the production `docs` service's **Deployments**, and choose **Rollback** on
+   the last good deployment (its message says `main at <sha>`). Railway redeploys that
+   deployment's image, and `/healthz` reports its commit and deploy id again.
+2. Revert the faulty commit on `main` through a pull request. Its merge deploys the fix as usual,
+   and the next deploy never ships the faulty commit again.
+
 ## Checking production
 
 From `apps/docs`, against the live site:
