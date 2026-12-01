@@ -14,7 +14,7 @@ export const exampleDir = join(import.meta.dirname, "..", "..");
 
 /** The `dev` script, as the tests run it: an env assignment, then node and its arguments. */
 export const DEV_SCRIPT =
-  "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts";
+  "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts";
 
 export interface DevCommand {
   readonly env: Record<string, string>;

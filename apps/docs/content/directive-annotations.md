@@ -59,11 +59,11 @@ The GraphQL specification does not require the arguments of a directive used in 
 
 The directive annotations of your schema are in the generated `.graphql` file. For directives meant for clients or other infrastructure, that is enough.
 
-A directive meant to act during execution must be in the graphql-js `GraphQLSchema` that Gratos generates. `GraphQLSchema` has no first-class place for directive annotations, so **Gratos writes them in the `extensions` object of the relevant graphql-js object, under a `grats` key**. The generated schema of the sample above holds:
+A directive meant to act during execution must be in the graphql-js `GraphQLSchema` that Gratos generates. `GraphQLSchema` has no first-class place for directive annotations, so **Gratos writes them in the `extensions` object of the relevant graphql-js object, under a `gratos` key**, beside Gratos' own markers. The generated schema of the sample above holds:
 
 ```ts file=apps/docs/content/samples/directive-annotations-arguments/generated/schema.ts
 extensions: {
-    grats: {
+    gratos: {
         directives: [{
                 name: "myDirective",
                 args: {
@@ -74,4 +74,4 @@ extensions: {
 },
 ```
 
-The key stays `grats` in Gratos, so code written against Grats' generated schemas keeps working. The [Permissions](/docs/permissions#permission-directives) guide reads it to check an `@assert` directive.
+Before 0.4.0, directives were under `extensions.grats`. The [Permissions](/docs/permissions#permission-directives) guide reads them to check an `@assert` directive.

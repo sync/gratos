@@ -239,6 +239,13 @@ const inspectCompiler = (packed: Packed): void => {
     `${name}: no other declaration is packed`,
     declarations.join("\n"),
   );
+  // What an editor shows a user (docs/plan.html, "Gratos names"): the published types and their
+  // hover text name Gratos, never Grats.
+  for (const declaration of declarations) {
+    const text = files.get(declaration)?.toString("utf8") ?? "";
+    const lines = text.split("\n").filter((line) => /grats/i.test(line));
+    expect(lines.length === 0, `${name}: ${declaration} never says grats`, lines.join("\n"));
+  }
   const cli = files.get("dist/cli.js")?.toString("utf8") ?? "";
   expect(
     cli.includes('from "../package.json"') &&
@@ -281,7 +288,7 @@ const cleanEnv = (): NodeJS.ProcessEnv =>
     Object.entries(process.env).filter(
       ([key]) =>
         !key.toLowerCase().startsWith("npm_") &&
-        !["NODE_OPTIONS", "GRATS_DEV", "INIT_CWD", "PNPM_HOME"].includes(key),
+        !["NODE_OPTIONS", "GRATOS_DEV", "INIT_CWD", "PNPM_HOME"].includes(key),
     ),
   );
 

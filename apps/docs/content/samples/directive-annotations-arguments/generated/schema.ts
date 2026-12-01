@@ -14,7 +14,7 @@ export function getSchema(): GraphQLSchema {
                     name: "greet",
                     type: GraphQLString,
                     extensions: {
-                        grats: {
+                        gratos: {
                             directives: [{
                                     name: "myDirective",
                                     args: {

@@ -1,6 +1,6 @@
 // The dev loop (docs/plan.html M6 "Done when"), on the real `pnpm dev` process: node
 // --watch-path over a copy of the app. A save restarts the server once, the boot step
-// regenerates the schema, broken models answer GRATS_ERROR until the next good save, and each
+// regenerates the schema, broken models answer GRATOS_ERROR until the next good save, and each
 // restart starts the APQ cache and open subscriptions over. Save-to-first-good-response is
 // asserted within 10 s everywhere, and within the 2 s budget only when CI is unset; in CI the
 // bench job reports it (support/budget.ts, docs/plan.html F3).
@@ -118,7 +118,7 @@ describe("pnpm dev", () => {
     expect(dev.output()).toContain("Gratos: wrote generated/schema.graphql, generated/schema.ts");
   });
 
-  it("breaks the model, answers GRATS_ERROR with the diagnostics, and recovers on the fix", async () => {
+  it("breaks the model, answers GRATOS_ERROR with the diagnostics, and recovers on the fix", async () => {
     const { app, dev } = await startDev();
     await firstGood(dev, ORDER, { order: { id: "o-1", status: "open" } }, BOOT_MS);
 
@@ -131,7 +131,7 @@ describe("pnpm dev", () => {
         const answer = await post(dev.url, ORDER);
         return answer?.status === 500 ? answer : undefined;
       },
-      { timeoutMs: BOOT_MS, message: "no GRATS_ERROR", app: dev },
+      { timeoutMs: BOOT_MS, message: "no GRATOS_ERROR", app: dev },
     );
     expect(broken.body).toEqual({
       errors: [
@@ -140,7 +140,7 @@ describe("pnpm dev", () => {
             "Gratos could not build the schema: Unable to resolve type reference.",
           ),
           extensions: {
-            code: "GRATS_ERROR",
+            code: "GRATOS_ERROR",
             diagnostics: [
               {
                 message: expect.stringContaining("Unable to resolve type reference."),
@@ -159,9 +159,9 @@ describe("pnpm dev", () => {
     expect(get.headers.get("content-type")).toBe(
       "application/graphql-response+json; charset=utf-8",
     );
-    expect(await get.json()).toMatchObject({ errors: [{ extensions: { code: "GRATS_ERROR" } }] });
+    expect(await get.json()).toMatchObject({ errors: [{ extensions: { code: "GRATOS_ERROR" } }] });
     expect(dev.output()).toContain(
-      "every request answers 500 GRATS_ERROR until the next good save",
+      "every request answers 500 GRATOS_ERROR until the next good save",
     );
 
     // A syntax error: TypeScript's own diagnostic, through the same answer.
@@ -175,7 +175,7 @@ describe("pnpm dev", () => {
           ? answer
           : undefined;
       },
-      { timeoutMs: BOOT_MS, message: "no GRATS_ERROR for the syntax error", app: dev },
+      { timeoutMs: BOOT_MS, message: "no GRATOS_ERROR for the syntax error", app: dev },
     );
 
     const fixedAt = save(app, MODEL, (source) =>
@@ -186,11 +186,11 @@ describe("pnpm dev", () => {
     expect(dev.restarts()).toBe(3);
   });
 
-  it("breaks a service, answers GRATS_ERROR on every path, and recovers on the fix", async () => {
+  it("breaks a service, answers GRATOS_ERROR on every path, and recovers on the fix", async () => {
     const { app, dev } = await startDev();
     await firstGood(dev, ORDER, { order: { id: "o-1", status: "open" } }, BOOT_MS);
 
-    /** The first GRATS_ERROR answer whose body mentions `text`. */
+    /** The first GRATOS_ERROR answer whose body mentions `text`. */
     const gratsError = (text: string) =>
       until(
         async () => {
@@ -199,7 +199,7 @@ describe("pnpm dev", () => {
             ? answer
             : undefined;
         },
-        { timeoutMs: BOOT_MS, message: `no GRATS_ERROR mentioning ${text}`, app: dev },
+        { timeoutMs: BOOT_MS, message: `no GRATOS_ERROR mentioning ${text}`, app: dev },
       );
 
     // A syntax error in a service the models import.
@@ -213,7 +213,7 @@ describe("pnpm dev", () => {
           message:
             "Gratos could not load the app: SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Expression expected",
           extensions: {
-            code: "GRATS_ERROR",
+            code: "GRATOS_ERROR",
             diagnostics: [
               {
                 message: "SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Expression expected",
@@ -232,13 +232,13 @@ describe("pnpm dev", () => {
     const other = await fetch(new URL("/health", dev.url));
     expect(other.status).toBe(500);
     expect(await other.json()).toMatchObject({
-      errors: [{ extensions: { code: "GRATS_ERROR" } }],
+      errors: [{ extensions: { code: "GRATOS_ERROR" } }],
     });
     // Even a path a router could not decode (the failure is served with no router at all).
     const undecodable = await fetch(`${new URL(dev.url).origin}/%FF`, { method: "DELETE" });
     expect(undecodable.status).toBe(500);
     expect(await undecodable.json()).toMatchObject({
-      errors: [{ extensions: { code: "GRATS_ERROR" } }],
+      errors: [{ extensions: { code: "GRATOS_ERROR" } }],
     });
 
     // A service only the app's wiring imports, which builds but throws when it is loaded.
@@ -256,7 +256,7 @@ describe("pnpm dev", () => {
         {
           message: "Gratos could not load the app: Error: FakeApi is broken",
           extensions: {
-            code: "GRATS_ERROR",
+            code: "GRATOS_ERROR",
             diagnostics: [{ message: "Error: FakeApi is broken" }],
           },
         },

@@ -112,15 +112,13 @@ export function getSchema(): GraphQLSchema {
                     name: "name",
                     type: GraphQLString,
                     extensions: {
-                        grats: {
+                        gratos: {
                             directives: [{
                                     name: "cost",
                                     args: {
                                         weight: 2
                                     }
-                                }]
-                        },
-                        gratos: {
+                                }],
                             jit: false,
                             semanticNonNull: true
                         }
@@ -134,7 +132,7 @@ export function getSchema(): GraphQLSchema {
                     name: "plain",
                     type: GraphQLString,
                     extensions: {
-                        grats: {
+                        gratos: {
                             directives: [{
                                     name: "cost",
                                     args: {

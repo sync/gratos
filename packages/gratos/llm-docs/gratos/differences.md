@@ -60,9 +60,13 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
 
 - **The compiler's messages name Gratos**, and link to gratos.dev and to Gratos' issues.
 
-The directive namespace Grats writes in a field's `extensions` stays `grats`
-(`extensions.grats.directives`). Gratos' own markers live beside it, in `extensions.gratos` (see
-[effect.md](./effect.md)).
+- **Directive annotations are in `extensions.gratos.directives`**, where Grats writes
+  `extensions.grats.directives`, on every schema element (types, fields, arguments, enum values,
+  input fields), beside Gratos' own markers (see [effect.md](./effect.md)). Before 0.4.0, they
+  were under `extensions.grats`. Coming from Grats, or from an earlier Gratos, update the code that
+  reads them together with the regenerated schema: a reader that still looks under
+  `extensions.grats` finds nothing, and a permission check written that way leaves the field
+  unguarded.
 
 ## The `gratos` CLI
 
@@ -98,7 +102,7 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
   in [effect.md](./effect.md)):
 
   ```json file=examples/orders/package.json
-      "dev": "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+      "dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
   ```
 
 - **`--fix`** and the code actions it applied (a docblock tag's casing, a deprecated tag).
@@ -133,6 +137,8 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
 | `getting-started/quick-start.md`                     | Install `gratos`, not `grats`, and run `gratos`, not `npx grats`; the key is `"gratos"`     |
 | `getting-started/configuration.md`                   | The key is `"gratos"`; the headers name Gratos; the `libraryImport` option is missing from its list |
 | `guides/strict-semantic-nullability.md`              | The key is `"gratos"`, not `"grats"`                                                         |
+| `docblock-tags/directive-annotations.md`             | Directives are in `extensions.gratos.directives`, not `extensions.grats.directives`         |
+| `guides/permissions.md`                              | Read `field.extensions.gratos`, not `field.extensions.grats`                                 |
 | `guides/workflows.md`                                | The script runs `gratos`; there is no `--watch` to pass it (use `node --watch-path`)        |
 | `guides/incremental-migration/gradual-annotation.md` | `gratos`, not `npx grats`                                                                   |
 | `guides/incremental-migration/schema-merging.md`     | The script runs `gratos`, not `grats`                                                       |

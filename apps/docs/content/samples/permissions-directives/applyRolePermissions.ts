@@ -14,7 +14,7 @@ export function applyRolePermissions(schema: GraphQLSchema): GraphQLSchema {
       continue;
     }
     for (const field of Object.values(type.getFields())) {
-      const annotations = field.extensions.grats as { directives?: Annotation[] } | undefined;
+      const annotations = field.extensions.gratos as { directives?: Annotation[] } | undefined;
       const assert = annotations?.directives?.find((directive) => directive.name === "assert");
       if (assert === undefined) {
         continue;

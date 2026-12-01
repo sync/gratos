@@ -9,9 +9,9 @@ import { Data } from "effect";
 import type { Effect, FileSystem, Result } from "effect";
 
 /** The `extensions.code` of every error a server answers with while its models do not build. */
-export const GRATS_ERROR = "GRATS_ERROR";
+export const GRATOS_ERROR = "GRATOS_ERROR";
 
-/** One diagnostic, as a GRATS_ERROR response carries it. `line` and `column` are 1-based. */
+/** One diagnostic, as a GRATOS_ERROR response carries it. `line` and `column` are 1-based. */
 export interface DevDiagnostic {
   readonly message: string;
   /** Relative to the current directory, as the terminal output prints it. */
@@ -21,14 +21,14 @@ export interface DevDiagnostic {
 }
 
 /** The models do not build, or the app (`load`) could not be loaded. */
-export class GratsDevError extends Data.TaggedError("GratsDevError")<{
+export class GratosDevError extends Data.TaggedError("GratosDevError")<{
   readonly message: string;
   readonly diagnostics: ReadonlyArray<DevDiagnostic>;
   /** The diagnostics as the terminal shows them: with color and source context. */
   readonly formatted: string;
 }> {
   /**
-   * A new 500 answer for any request: one GraphQL error with `extensions.code: "GRATS_ERROR"`
+   * A new 500 answer for any request: one GraphQL error with `extensions.code: "GRATOS_ERROR"`
    * and the diagnostics. Each call builds a new Response (a body can be read only once).
    */
   response(): Response {
@@ -36,7 +36,7 @@ export class GratsDevError extends Data.TaggedError("GratsDevError")<{
       errors: [
         {
           message: this.message,
-          extensions: { code: GRATS_ERROR, diagnostics: this.diagnostics },
+          extensions: { code: GRATOS_ERROR, diagnostics: this.diagnostics },
         },
       ],
     };
@@ -57,7 +57,7 @@ export interface DevOptions<M> {
    * Imports the generated schema module, once generate() has written it, for example
    * `() => import("./generated/schema.ts")`. Called only when the models build. Import here
    * everything that comes from the watched folders (the app's wiring and services too): a module
-   * that fails to load here is a GratsDevError, one imported statically stops the server.
+   * that fails to load here is a GratosDevError, one imported statically stops the server.
    */
   readonly load: () => Promise<M>;
   /** Where the boot step reports, a line at a time. Default: standard error. */
@@ -66,17 +66,17 @@ export interface DevOptions<M> {
 
 /**
  * The boot step as an Effect: generate() for `options.tsconfig` (writing only the files whose
- * content changed), then `options.load()`. Every failure, a defect included, is a GratsDevError,
+ * content changed), then `options.load()`. Every failure, a defect included, is a GratosDevError,
  * so the caller can always start a server.
  */
 export declare const devSchema: <M>(
   options: DevOptions<M>,
-) => Effect.Effect<M, GratsDevError, FileSystem.FileSystem>;
+) => Effect.Effect<M, GratosDevError, FileSystem.FileSystem>;
 
 /**
- * Runs the boot step on Node's file system: the generated schema module, or the GratsDevError
+ * Runs the boot step on Node's file system: the generated schema module, or the GratosDevError
  * a server answers every request with. It never rejects.
  */
 export declare const loadSchema: <M>(
   options: DevOptions<M>,
-) => Promise<Result.Result<M, GratsDevError>>;
+) => Promise<Result.Result<M, GratosDevError>>;
