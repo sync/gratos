@@ -1517,7 +1517,7 @@ Each starts only after the previous one is merged.</div>
 <p>The rules of <code>AGENTS.md</code> still apply. Each milestone is one PR, run as a <strong>full stop</strong>: prove, review, file, babysit CodeRabbit and CI, and stop at the merge gate for you to merge. One milestone at a time.</p>
 <div class="note"><em>(Revised after council rounds 1 to 3: the full list of messages and where the wording switch applies, the facade's own reader of the key, published hover text and the npm description, directives on every schema element, a permission test that runs, the site's checks over every page, exact grep gates, the migration lines and their allowances, and the release that ships the rename.)</em></div>
 
-<div class="note"><strong>Which release ships the rename.</strong> The Version Packages PR (#38) is open now and already proposes 0.3.0, with <code>closeStreams</code> and the npm metadata. Recommended: merge #38 before N1 is filed, so 0.3.0 ships those as they are, and the rename ships in <strong>0.4.0</strong>. This section is written for that. If you hold #38 until N2 merges instead, the rename ships in 0.3.0, and every "0.4.0" below reads "0.3.0". You decide before N1 is filed.</div>
+<div class="note"><strong>Which release ships the rename: 0.4.0.</strong> The Version Packages PR (#38) already proposed 0.3.0, with <code>closeStreams</code> and the npm metadata. You chose (2026-12-01) to merge it before N1, so 0.3.0 ships those as they are, and the rename ships in <strong>0.4.0</strong>.</div>
 
 <div class="note"><strong>Your decisions (2026-12-01).</strong>
 <ul>
@@ -1642,7 +1642,7 @@ Each starts only after the previous one is merged.</div>
 <ul>
   <li><strong>The site runs ahead of npm, and older releases fail silently.</strong> gratos.dev deploys from <code>main</code> after each merge, so after N1 it shows the <code>gratos</code> key. Every release before 0.4.0 drops unknown keys from the config, so a reader on one of them who writes <code>gratos</code> gets the defaults, with no error. Four rules keep the window short:
     <ul>
-      <li>the release is settled before N1 is filed (above): #38 merged first, as recommended, or held;</li>
+      <li>#38 (0.3.0) is merged, and 0.3.0 is on npm, before N1 is filed;</li>
       <li>no Version Packages PR is merged between N1 and N2;</li>
       <li>the one after N2 is merged right away, so both breaking changes ship in the same release;</li>
       <li>before N2 is filed, check that publishing is ready: <code>GRATOS_PUBLISH</code> is <code>true</code>, and the npm trusted-publisher configuration exists and has not expired. The rename release counts as live only once <code>npm view</code> shows it for both packages.</li>
