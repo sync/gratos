@@ -4983,6 +4983,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.3.0",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>The packages&#39; npm pages link to the documentation at <a href=\"https://gratos.dev\">https://gratos.dev</a>, and list keywords and the issue tracker.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/40\">#40</a> · <a href=\"https://github.com/sync/gratos/commit/a3b31dd1de49316c5f652da641ae90795605c109\"><code>a3b31dd</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.3.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p><code>control.closeStreams()</code> ends every subscription for a shutdown, so a deploy does not wait for open streams. An open subscription stream ends cleanly without <code>event: complete</code> (its client subscribes again) and its source is stopped; a subscription whose source setup is still pending, and every new one, gets a 503 with the code <code>SERVER_SHUTTING_DOWN</code> at once, without its setup running or being waited for. One-shot SSE answers, a stream whose source has already failed (it still sends that error and <code>complete</code>), and every other request are left alone. <code>control.closingStreams()</code> says whether it was called. The Effect layer records these ends as <code>RequestEnded</code>, not as a client abort.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/37\">#37</a> · <a href=\"https://github.com/sync/gratos/commit/f6df1e563cc2017013ec1e83e13dbfd922ab5f4c\"><code>f6df1e5</code></a></p></li>\n</ul>\n<h3>Patch Changes</h3>\n<ul>\n<li><p>The packages&#39; npm pages link to the documentation at <a href=\"https://gratos.dev\">https://gratos.dev</a>, and list keywords and the issue tracker.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/40\">#40</a> · <a href=\"https://github.com/sync/gratos/commit/a3b31dd1de49316c5f652da641ae90795605c109\"><code>a3b31dd</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.2.0",
       "html": "<p>No changes in this release.</p>\n"
     },
