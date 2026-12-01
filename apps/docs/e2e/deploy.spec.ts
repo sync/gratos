@@ -6,8 +6,10 @@
 // would turn it off). Either first failure, a retired documentId or a missing chunk, loads the
 // page exactly once more, from build B, at the address the navigation was going to, never from
 // the cache; the page then works, client navigation included. When the guard has spent its
-// reload, a navigation that needs a missing chunk never starts, and the page says so. Skipped
-// without DOCS_URL_B (CI's docs-e2e job sets it).
+// reload, a navigation that needs a missing chunk never starts, and the page says so. Both hold
+// for a route the page has not visited, its discovery sent to build B: every route is in the
+// page's manifest, so the page never asks React Router's server for one. Skipped without
+// DOCS_URL_B (CI's docs-e2e job sets it).
 import { createServer, request as httpRequest } from "node:http";
 
 import { expect, test } from "@playwright/test";
@@ -24,15 +26,26 @@ test.skip(nextBuild === undefined, "DOCS_URL_B (a server of the next build) is n
  * as is (method, headers, body, and the answer's status, headers and body, streamed). From the
  * deploy on, it records each document the browser requests (its path: a page the browser takes
  * from its cache never reaches it), and what build B refused the page: a missing asset, a retired
- * documentId.
+ * documentId. It records every request for React Router's route manifest (`/__manifest`, lazy
+ * route discovery) too; with `discoveryAfterDeploy`, those go to `after` from the start, as when
+ * a deploy comes between a page's load and its discovery of the routes it links to.
  */
-const switchingProxy = async (before: string, after: string) => {
+const switchingProxy = async (
+  before: string,
+  after: string,
+  { discoveryAfterDeploy = false }: { readonly discoveryAfterDeploy?: boolean } = {},
+) => {
   let deployed = false;
   const documents: Array<string> = [];
   const failures: Array<string> = [];
+  const manifests: Array<string> = [];
   const server = createServer((incoming, outgoing) => {
-    const upstream = new URL(deployed ? after : before);
     const path = incoming.url ?? "/";
+    const manifest = new URL(path, before).pathname === "/__manifest";
+    if (manifest) {
+      manifests.push(path);
+    }
+    const upstream = new URL(deployed || (manifest && discoveryAfterDeploy) ? after : before);
     const recording = deployed;
     if (recording && incoming.headers["sec-fetch-dest"] === "document") {
       documents.push(new URL(path, upstream).pathname);
@@ -81,6 +94,7 @@ const switchingProxy = async (before: string, after: string) => {
     origin: `http://127.0.0.1:${address.port}`,
     documents,
     failures,
+    manifests,
     deploy: () => {
       deployed = true;
     },
@@ -120,8 +134,11 @@ test.afterEach(async () => {
 });
 
 /** The site through a switching proxy from DOCS_URL to DOCS_URL_B, closed after the test. */
-const site = async (baseURL: string | undefined) => {
-  const proxy = await switchingProxy(baseURL ?? "", nextBuild ?? "");
+const site = async (
+  baseURL: string | undefined,
+  options?: Parameters<typeof switchingProxy>[2],
+) => {
+  const proxy = await switchingProxy(baseURL ?? "", nextBuild ?? "", options);
   opened.push(proxy);
   return proxy;
 };
@@ -198,8 +215,8 @@ test("a missing route chunk loads the target once, from the next build", async (
   const { origin, documents, failures, deploy } = await site(baseURL);
   await page.goto(`${origin}/docs/relay`);
   await hydrated(page);
-  // React Router has discovered the changelog route (its link is on screen): its chunks are
-  // build A's names, which build B renamed.
+  // The changelog route is in the page's manifest (every route is): its chunks are build A's
+  // names, which build B renamed.
   await page.waitForLoadState("networkidle");
   const before = await versionOf(page);
 
@@ -266,4 +283,78 @@ test("a missing route chunk the guard may not reload for shows a notice, and loa
   expect(await versionOf(page)).not.toBe(before);
   await expectClean(page);
   await expect(page.getByTestId("stale-build")).toHaveCount(0);
+});
+
+// A route the page has not visited, whose discovery reached build B: with React Router's lazy
+// route discovery, the route was not in the page's manifest, and React Router's own reload for it
+// (a version mismatch) skipped the app's guard. Every route is in the page's manifest now
+// (routeDiscovery "initial"), so the page asks for no manifest, and the app's guard handles it.
+
+test("a route the page has not visited loads once, fresh, from the next build", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, documents, failures, manifests, deploy } = await site(baseURL, {
+    discoveryAfterDeploy: true,
+  });
+  // Build A's page for /changelog is now in the browser's HTTP cache (60 s, public).
+  await page.goto(`${origin}/changelog`);
+  await hydrated(page);
+  // Another document of build A, which has not visited /changelog.
+  await page.goto(`${origin}/docs/relay`);
+  await hydrated(page);
+  await page.waitForLoadState("networkidle");
+  const before = await versionOf(page);
+
+  deploy();
+  const nav = page.getByRole("navigation", { name: "Site" });
+  await nav.getByRole("link", { name: "Changelog" }).click();
+  await expect(page).toHaveURL(/\/changelog$/);
+  await hydrated(page);
+  await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
+  // One document load, of the target, from build B: never the cached build A page.
+  expect(documents).toEqual(["/changelog"]);
+  expect(failures.length).toBeGreaterThan(0);
+  expect(await versionOf(page)).not.toBe(before);
+  expect(manifests).toEqual([]);
+  await expectClean(page);
+
+  // The page works: a client navigation on build B, with no document load.
+  await nav.getByRole("link", { name: "Docs" }).click();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting started");
+  expect(documents).toEqual(["/changelog"]);
+});
+
+test("a route the page has not visited, when the guard may not reload, shows the notice", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, documents, failures, manifests, deploy } = await site(baseURL, {
+    discoveryAfterDeploy: true,
+  });
+  await page.goto(`${origin}/docs/relay`);
+  await hydrated(page);
+  await page.waitForLoadState("networkidle");
+  // This build has reloaded once already: the guard refuses another reload.
+  const before = await versionOf(page);
+  await page.evaluate(
+    ([key, version]) => {
+      window.sessionStorage.setItem(key, version);
+    },
+    [RELOAD_KEY, before] as const,
+  );
+
+  deploy();
+  const nav = page.getByRole("navigation", { name: "Site" });
+  await nav.getByRole("link", { name: "Changelog" }).click();
+  // Nothing loads (React Router's own reload for an undiscovered route would, within
+  // milliseconds; the wait shows that nothing does), and the page says why.
+  await page.waitForTimeout(1500);
+  expect(documents).toEqual([]);
+  await expect(page.getByTestId("stale-build")).toBeVisible();
+  expect(failures.length).toBeGreaterThan(0);
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  expect(await versionOf(page)).toBe(before);
+  expect(manifests).toEqual([]);
 });

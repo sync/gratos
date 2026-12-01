@@ -181,9 +181,10 @@ const routeTree = (routes: ReadonlyArray<ManifestRoute>) => {
 };
 
 /**
- * The module URLs a navigation to `pathname` needs and this page has not loaded, from the
- * routes React Router knows (a route it has not discovered yet is its own: it checks the build
- * version when it asks the server for it, and reloads itself).
+ * The module URLs a navigation to `pathname` needs and this page has not loaded, from React
+ * Router's browser manifest, which holds every route from the first load (routeDiscovery
+ * "initial", react-router.config.ts: a route discovered lazily would be React Router's to reload
+ * for, without this guard).
  */
 export const missingModules = (pathname: string): ReadonlyArray<string> => {
   const routes = manifestRoutes();

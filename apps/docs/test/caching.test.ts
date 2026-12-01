@@ -120,10 +120,10 @@ describe("the host's Cache-Control headers", () => {
     expect(await cacheControl("/healthz")).toEqual({ status: 200, cacheControl: NO_STORE });
   });
 
-  it("keeps the header React Router sets, and never caches its reload answer", async () => {
-    // A manifest request for another build's version: 204 with X-Remix-Reload-Document.
+  it("serves no route manifest: every route is in the page's (routeDiscovery initial)", async () => {
+    // With lazy route discovery, React Router answered this with a 204 reload for another build.
     expect(await cacheControl("/__manifest?paths=%2Fchangelog&version=0000")).toEqual({
-      status: 204,
+      status: 404,
       cacheControl: NO_STORE,
     });
   });

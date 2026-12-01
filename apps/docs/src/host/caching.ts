@@ -9,8 +9,7 @@
 //   Set-Cookie into `cookies`), so both are checked.
 // - Hashed build assets (/assets/*, answered 200): a year, immutable. A missing one (an old tab
 //   asking for a chunk a deploy removed) is never cached.
-// - Anything else that set its own header keeps it (React Router's /__manifest, keyed by the build
-//   version).
+// - Anything else that set its own header keeps it.
 // - A page or other static file answered 200 to a GET or HEAD: a short public cache; any other
 //   status or method gets none.
 import { Cookies, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";

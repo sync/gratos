@@ -200,7 +200,7 @@ describe("missingModules", () => {
       "/assets/page-client-loader-1.js",
     ]);
     expect(missingModules("/changelog")).toEqual(["/assets/changelog-1.js"]);
-    // Loaded already, or not a route React Router knows yet (it discovers those itself).
+    // Loaded already, or no route at all.
     expect(missingModules("/")).toEqual([]);
     expect(missingModules("/nowhere/at/all")).toEqual([]);
   });
