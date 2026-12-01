@@ -1,9 +1,10 @@
 // The production deploy's ordering (docs/plan.html D8, "Railway"; .github/workflows/
-// docs-production.yml): runs for different commits never share a concurrency group, so a re-run
-// of an old run can never evict the pending deploy of main's head; and the deploy job checks that
-// its commit is still main's head immediately before each step that changes Railway (the apply,
-// right after the plan, and the upload). The workflow is read as text, step by step: actionlint
-// and action-validator check its syntax.
+// docs-production.yml): every run of the workflow waits in one shared concurrency group with
+// `queue: max`, so deploys run one at a time and none cancels or replaces another; and the deploy
+// job checks that its commit is still main's head immediately before each step that changes
+// Railway (the apply, right after the plan, and the upload), so a run that leaves the queue after
+// a newer commit's stops before it changes anything. The workflow is read as text, step by step
+// (actionlint and action-validator predate `queue` and reject it: .railway/README.md).
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -53,13 +54,26 @@ const checkedRightBefore = (all: ReadonlyArray<string>, index: number) => {
 };
 
 describe("docs-production.yml", () => {
-  it("gives each commit's deploy a concurrency group of its own", () => {
-    const deploy = job("deploy");
-    const group = /\n {4}concurrency:\n {6}group: (.+)\n/.exec(deploy)?.[1];
-    expect(group).toBe("docs-production-${{ github.event.workflow_run.head_sha }}");
-    expect(deploy).toContain("cancel-in-progress: false");
-    // No other group anywhere: no run can wait behind, or evict, another commit's deploy.
-    expect(workflow.match(/concurrency:/g)).toHaveLength(1);
+  it("runs every deploy in one shared queue, one at a time, none cancelled", () => {
+    // The workflow's own concurrency, at the top level, before the jobs.
+    const top = workflow.slice(0, workflow.indexOf("\njobs:\n"));
+    const block = /\nconcurrency:\n((?: {2}.+\n)+)/.exec(top)?.[1];
+    expect(block).toBeDefined();
+    const keys = Object.fromEntries(
+      (block ?? "").split("\n").flatMap((line) => {
+        const entry = /^ {2}([\w-]+): (.+)$/.exec(line);
+        return entry === null ? [] : [[entry[1], entry[2]]];
+      }),
+    );
+    // One group for every run (no commit in its name), and a queue: no run replaces another.
+    expect(keys).toEqual({
+      group: "docs-production",
+      "cancel-in-progress": "false",
+      queue: "max",
+    });
+    // No other group anywhere (no job-level group), and nothing cancels in progress.
+    expect(workflow.match(/^\s*concurrency:/gm)).toHaveLength(1);
+    expect(workflow).not.toMatch(/cancel-in-progress: true/);
   });
 
   it("checks main's head right after the plan, before the apply", () => {

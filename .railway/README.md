@@ -31,18 +31,19 @@ project token for `preview`) as `RAILWAY_TOKEN`:
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
 a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head: its
 first job checks that the commit is still `main`'s head, and a late ci run for an older commit
-stops there. The deploy job's concurrency group is keyed by the commit
-(`docs-production-<sha>`): runs of the same commit wait for each other and none is cancelled
-halfway, and no run waits behind, or evicts, another commit's (with one shared group, re-running
-an old run's failed deploy, which reuses its first job's verdict, could replace the pending
-deploy of `main`'s head). Runs for two commits may therefore overlap briefly. The head checks
-settle it: the deploy job checks its commit again right after the plan, immediately before the
-apply, and immediately before the upload, and a commit that is no longer `main`'s head stops
-there, before it changes Railway; the run for the new head deploys. (What is left is the moment
-between a run's last check and its upload.) There is no manual trigger, so every deploy follows a
-passing ci run of its exact commit; to deploy again, re-run the `docs-production` run of `main`'s
-head (`gh run rerun <run id>`: a re-run keeps its event, so the same checks apply). It uses the
-secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+stops there. Deploys are serialized: every run of the workflow waits in one shared concurrency
+group, `docs-production`, with `queue: max` and `cancel-in-progress: false`, so one runs at a
+time and none is cancelled or replaced (GitHub keeps up to 100 runs waiting, first in, first out,
+though it does not guarantee the order; without `queue`, a group holds one pending run and a newer
+one cancels it). The deploy job checks its commit again once its run has left the queue, right
+after the plan, immediately before the apply, and immediately before the upload, and a commit
+that is no longer `main`'s head stops there, before it changes Railway; the run for the new head
+deploys. A run that starts first finishes, apply and upload included, before the newer run
+starts and replaces it, so `main` moving during a run's plan, apply or upload is harmless, and no
+older upload can reach Railway after a newer deploy. There is no manual trigger, so every deploy
+follows a passing ci run of its exact commit; to deploy again, re-run the `docs-production` run
+of `main`'s head (`gh run rerun <run id>`: a re-run keeps its event and its group, so the same
+checks apply). It uses the secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
 
 1. `railway config plan` (read-only, for the log), then the head check, then
    `railway config apply --yes`, as above. In production the file also declares the custom
@@ -55,6 +56,14 @@ secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
    Railway builds it, waits for `/healthz`, moves traffic to it, and stops the old instance
    (SIGTERM after `overlapSeconds`).
 3. The run checks that `https://gratos.dev/healthz` and `/docs/relay` answer.
+
+`queue` is newer than the workflow linters: actionlint 1.7.12 (`unexpected key "queue" for
+"concurrency" section. expected one of "cancel-in-progress", "group"`) and action-validator 0.6.0
+(`Additional property 'queue' is not allowed` at `/concurrency`) reject it, and accept the rest of
+the file. GitHub's docs are the authority
+([Control the concurrency of workflows and jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency));
+CI does not run either linter. `apps/docs/test/productionWorkflow.test.ts` checks the group and
+the order of the steps.
 
 **The domain and its DNS.** `gratos.dev` was bought through Railway, whose DNS for the domains it
 sells is managed by Railway: attaching the domain to the service (the apply above) is the whole

@@ -18,6 +18,20 @@ on:
 permissions:
   contents: read
 
+# Production deploys run one at a time, in one group for every run of this workflow, and none is
+# cancelled or replaced: `queue: max` keeps up to 100 runs waiting (GitHub's docs, "Control the
+# concurrency of workflows and jobs"; first in, first out, though GitHub does not guarantee the
+# order). A run that starts after a newer commit's has stops at a head check, and one that starts
+# first finishes, apply and upload included, before the newer run starts and replaces it: main
+# moving during a run's plan, apply or upload is harmless, and no older upload can reach Railway
+# after a newer deploy. Without `queue`, a group holds one pending run, and a newer one cancels
+# it. actionlint and action-validator predate `queue` and reject it (.railway/README.md); CI does
+# not run them.
+concurrency:
+  group: docs-production
+  cancel-in-progress: false
+  queue: max
+
 env:
   RAILWAY_CLI_VERSION: 5.74.1
   SITE_URL: https://gratos.dev
@@ -26,7 +40,7 @@ jobs:
   # A successful ci run of a push to this repository's main (a fork's branch named main runs ci as
   # a pull request, and never matches), for main's head. ci runs of two pushes can finish out of
   # order: a run for an older commit stops here, and the deploy job's own checks stop one that
-  # main leaves behind later (a re-run of this job's success included).
+  # main leaves behind while it waits in the queue (a re-run of this job's success included).
   eligible:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
@@ -55,21 +69,13 @@ jobs:
   deploy:
     needs: eligible
     if: needs.eligible.outputs.deploy == 'true'
-    # A group per commit: runs of the same commit (a re-run, a second ci run) wait for each other
-    # and none is cancelled halfway, and no run waits behind, or evicts, another commit's. A shared
-    # group let a re-run of an old run (whose `eligible` output a re-run of the failed job reuses)
-    # replace the pending deploy of main's head. Runs for two commits may overlap briefly: the
-    # head checks below, right before the apply and right before the upload, stop the older one.
-    concurrency:
-      group: docs-production-${{ github.event.workflow_run.head_sha }}
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
-    # Node setup or the package install. main can move while a deploy waits in the group,
-    # installs or plans: its commit is checked again right before each step that changes Railway
-    # (the apply and the upload), and a commit that is no longer main's head stops there (the run
-    # for the new head deploys it).
+    # Node setup or the package install. Its commit is checked again once the run has left the
+    # queue, and right before each step that changes Railway (the apply and the upload): a commit
+    # that is no longer main's head stops there (the run for the new head deploys it), a re-run of
+    # a failed deploy job, which reuses `eligible`'s verdict, included.
     steps:
       - uses: actions/checkout@v7
         with:
