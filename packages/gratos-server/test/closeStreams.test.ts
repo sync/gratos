@@ -321,6 +321,43 @@ describe("control.closeStreams()", () => {
     expect(payloads[0]?.errors?.[0]?.message).toBe("not allowed");
   });
 
+  it("sends a failed source's error and complete whole when a result hook calls it on that error", async () => {
+    // The source failed mid-stream: the subscription has ended on its own (the core signal is
+    // aborted with "source"), and its error is the last payload. A result hook that calls
+    // closeStreams() on it cannot turn that end into a reconnect: the error event and complete go
+    // out whole, as for a setup that failed.
+    const schema = makeSchema(`type Query { hello: String } type Subscription { failing: Int }`, {
+      Query: { hello: () => "world" },
+    });
+    Object.assign(schema.getSubscriptionType()?.getFields()["failing"] ?? {}, {
+      async *subscribe() {
+        yield 1;
+        throw new Error("source failed");
+      },
+      resolve: (payload: number) => payload,
+    });
+    const server: Server = createServer({
+      schema,
+      plugins: [
+        {
+          onResult: (payload) => {
+            if (payload.errors !== undefined) {
+              server.control.closeStreams();
+            }
+          },
+        },
+      ],
+      logger: { warn: () => {}, error: () => {} },
+    });
+    const response = await server.handle(post({ query: "subscription { failing }" }, SSE));
+    expect(response.status).toBe(200);
+    const { names, payloads } = readSse(await response.text());
+    expect(server.control.closingStreams()).toBe(true);
+    expect(names).toEqual(["next", "next", "complete"]);
+    expect(payloads[0]?.data).toEqual({ failing: 1 });
+    expect(payloads[1]?.errors?.[0]?.message).toBe("source failed");
+  });
+
   it("ends the subscriptions opened before each call, and only those", async () => {
     const { server, seen } = fixture();
     server.control.closeStreams();

@@ -338,7 +338,10 @@ their clients subscribe again, to the new instance. It covers subscriptions only
 moment their source setup starts. Once called (`closingStreams()` is then true, for good):
 
 - an open subscription stream ends cleanly, without `event: complete`, and its source is stopped
-  (the core signal aborts, then the source's `return()`);
+  (the core signal aborts, then the source's `return()`); a stream whose source has already
+  failed is not open any more: it still sends that error and `event: complete`, even when a
+  result hook calls `closeStreams()` on the error (the subscription ended with its own error
+  before the call, and the client gets that end, not a reconnect);
 - a subscription whose source setup is still pending has that setup's signal aborted, and gets a
   503 `SERVER_SHUTTING_DOWN` at once, without waiting for the setup to settle (a source the setup
   gives as the call lands is closed in the background: the 503 never waits for its `return()`);
