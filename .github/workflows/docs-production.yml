@@ -5,8 +5,8 @@ name: docs-production
 # a push to main, and deploys that commit, never a pull request's, and only while it is main's
 # head. It applies .railway/railway.ts (the service's healthcheck, deploy timings, PORT and the
 # gratos.dev domain, all idempotent), uploads the commit with `railway up` (Railway builds the
-# root Dockerfile, checks /healthz, and shifts traffic), then checks the site answers at
-# gratos.dev. There is no manual trigger: a deploy always follows a passing ci run of its exact
+# root Dockerfile, checks /healthz, and shifts traffic), then waits until gratos.dev's /healthz
+# reports that commit and the site answers. There is no manual trigger: a deploy always follows a passing ci run of its exact
 # commit (to deploy again, re-run the docs-production run of main's head: a re-run keeps its
 # event, so the same checks apply).
 on:
@@ -70,7 +70,8 @@ jobs:
     needs: eligible
     if: needs.eligible.outputs.deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The upload's build, then up to 15 minutes for gratos.dev to serve it.
+    timeout-minutes: 45
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
     # Node setup or the package install. Its commit is checked again once the run has left the
     # queue, and right before each step that changes Railway (the apply and the upload): a commit
@@ -149,24 +150,42 @@ jobs:
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
-      # CI mode streams the build log, and exits with the deployment's verdict: 0 once it is
-      # SUCCESS (/healthz answered), 1 if it failed.
+      # The commit goes into the upload as apps/docs/deploy-commit.txt (never committed; no ignore
+      # file drops it), which the Dockerfile copies into the image and /healthz reports. CI mode
+      # streams the build log and exits with the deployment's verdict, 1 if it failed; but the
+      # pinned CLI also exits 0 when its status stream ends before a verdict (src/commands/up.rs
+      # at v5.74.1), so this step's success proves nothing about what gratos.dev serves: the next
+      # step does.
       - name: Deploy
         if: steps.deploy-head.outputs.deploy == 'true'
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
           COMMIT: ${{ github.event.workflow_run.head_sha }}
-        run: railway up --service docs --ci --message "main at ${COMMIT}"
-      - name: Check that gratos.dev serves the site
-        if: steps.deploy-head.outputs.deploy == 'true'
         run: |
-          for attempt in $(seq 1 30); do
-            if curl -fsS -o /dev/null "$SITE_URL/healthz" && curl -fsS -o /dev/null "$SITE_URL/docs/relay"; then
-              echo "Production answers: $SITE_URL"
-              echo "### Docs production: $SITE_URL" >> "$GITHUB_STEP_SUMMARY"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          printf '%s\n' "$COMMIT" > apps/docs/deploy-commit.txt
+          railway up --service docs --ci --message "main at ${COMMIT}"
+      # The run ends, and the queue moves on, only once gratos.dev serves this commit: its
+      # /healthz reports it (Railway has moved traffic to the new deployment) and /docs/relay
+      # answers. 15 minutes covers a build the CLI stopped watching, the healthcheck and the
+      # overlap; past that, the deployment failed or never took traffic.
+      - name: Check that gratos.dev serves this commit
+        if: steps.deploy-head.outputs.deploy == 'true'
+        timeout-minutes: 20
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          deadline=$((SECONDS + 900))
+          while :; do
+            served=$(curl -fsS --max-time 10 "$SITE_URL/healthz" 2>/dev/null | jq -r .commit 2>/dev/null || true)
+            if [ "$served" = "$COMMIT" ] && curl -fsS --max-time 10 -o /dev/null "$SITE_URL/docs/relay"; then
+              echo "$SITE_URL serves $COMMIT"
+              echo "### Docs production: $SITE_URL at $COMMIT" >> "$GITHUB_STEP_SUMMARY"
               exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$SITE_URL still serves ${served:-nothing} (its /healthz), not $COMMIT, 15 minutes after the upload: the deployment of $COMMIT failed or never took traffic (Railway's deployments of the docs service say which; on the first deploy, is the domain's DNS set? .railway/README.md)" >&2
+              exit 1
             fi
             sleep 10
           done
-          echo "$SITE_URL never answered (on the first deploy: is the domain's DNS set? .railway/README.md)" >&2
-          exit 1

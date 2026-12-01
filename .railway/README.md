@@ -27,6 +27,8 @@ project token for `preview`) as `RAILWAY_TOKEN`:
 3. `railway domain --service docs --json` generates the service's `*.up.railway.app` domain on
    the first run, and prints the existing one after that. Generated domains are not part of
    Railway's IaC.
+4. It waits, up to 15 minutes, until the domain's `/healthz` reports the uploaded commit and
+   `/docs/relay` answers (as production does, below).
 
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
 a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head: its
@@ -52,10 +54,23 @@ checks apply). It uses the secret `RAILWAY_TOKEN_PRODUCTION` (a project token fo
    domain is attached once, idempotently. A plan that would delete something (a variable set on
    the service by hand and not declared here, say) is refused, and the run fails before it
    deploys.
-2. The head check again, then `railway up --service docs --ci`, which uploads the commit;
-   Railway builds it, waits for `/healthz`, moves traffic to it, and stops the old instance
-   (SIGTERM after `overlapSeconds`).
-3. The run checks that `https://gratos.dev/healthz` and `/docs/relay` answer.
+2. The head check again, then `railway up --service docs --ci`, which uploads the commit with
+   its SHA written into `apps/docs/deploy-commit.txt` (in the upload only, never committed; no
+   ignore file drops it, and the Dockerfile copies it into the image); Railway builds it, waits
+   for `/healthz`, moves traffic to it, and stops the old instance (SIGTERM after
+   `overlapSeconds`).
+3. The run polls `https://gratos.dev/healthz`, every 10 s for up to 15 minutes, until it reports
+   that commit (`{ "commit": "<sha>" }`) and `/docs/relay` answers, and fails otherwise, naming
+   the commit gratos.dev still serves. The CLI's exit is not enough: 5.74.1 exits 0 in CI mode
+   when its status stream ends before the deployment's verdict (`src/commands/up.rs`), which
+   would end the run, and release the queue, while the new deployment still builds, with the
+   site still serving the previous one. Only this check ends a successful run.
+
+`/healthz` reports `"unknown"` wherever no deploy wrote the file: `pnpm dev`, the tests, and
+CI's image (`docs-e2e` checks it). The preview writes the commit it checked out the same way and
+waits for it too: `main`'s commit on a push, and on a pull request the merge commit
+`actions/checkout` builds (the head merged into the base), so its `/healthz` reports that merge
+commit, not the pull request's head.
 
 `queue` is newer than the workflow linters: actionlint 1.7.12 (`unexpected key "queue" for
 "concurrency" section. expected one of "cancel-in-progress", "group"`) and action-validator 0.6.0
@@ -76,7 +91,7 @@ once, in the dashboard, before the first production run:
   attached to one service only, and the preview's apply must never see it as something to
   delete;
 - that the domain shows its certificate as issued after the first deploy (it can take a few
-  minutes; the run's last step retries for 5).
+  minutes; the run's last step waits for 15).
 
 The traces' variables are set on the production `docs` service by hand, never in this file or in
 GitHub: `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io` and
