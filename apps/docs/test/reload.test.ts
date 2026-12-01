@@ -1,8 +1,9 @@
 // Old tabs after a deploy (docs/plan.html D8; app/reload.ts): the page loads again once per
 // build, never when the guard has seen its build reload already or storage is blocked; a retired
 // documentId reaches onStaleDocument from the fetch function and nothing reaches Relay once it
-// reloads; and a navigation knows which route chunks it would load that the page lacks. The
-// browser test (e2e/deploy.spec.ts) runs the whole thing between two builds.
+// reloads; a navigation knows which route chunks it would load that the page lacks, and only the
+// latest navigation acts on its imports. The browser test (e2e/deploy.spec.ts) runs the whole
+// thing between two builds.
 import { getRequest } from "relay-runtime";
 import type { GraphQLResponse } from "relay-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +13,7 @@ import {
   freshHref,
   isStaleDocument,
   missingModules,
+  navigationGuard,
   RELOAD_KEY,
   RELOAD_PARAM,
   reloadOnceWith,
@@ -201,5 +203,102 @@ describe("missingModules", () => {
     // Loaded already, or not a route React Router knows yet (it discovers those itself).
     expect(missingModules("/")).toEqual([]);
     expect(missingModules("/nowhere/at/all")).toEqual([]);
+  });
+});
+
+/** What React Router's navigate gives its instrumentation once a navigation ran. */
+const ran = { status: "success", error: undefined, meta: undefined } as const;
+
+/** Lets every settled promise's continuation run. */
+const settle = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 5);
+  });
+
+/** A guard whose imports `imports` answers, by URL, recording document loads and started navigations. */
+const guarded = (imports: Readonly<Record<string, () => Promise<boolean>>>, allowed = true) => {
+  const loads: Array<string> = [];
+  const started: Array<string> = [];
+  const guard = navigationGuard({
+    missingModules: (pathname) => [`/assets${pathname}.js`],
+    loads: (url) => imports[url]?.() ?? Promise.resolve(true),
+    reloadOnce: (href) => {
+      loads.push(href);
+      return allowed;
+    },
+    href: () => "https://gratos.dev/docs/relay",
+  });
+  const navigate = (to: string) =>
+    void guard.navigate(
+      () => {
+        started.push(to);
+        return Promise.resolve(ran);
+      },
+      { to, currentUrl: "/docs/relay" },
+    );
+  return { guard, loads, started, navigate };
+};
+
+describe("the navigation guard", () => {
+  it("loads the target as a document when a chunk it needs fails, and never starts it", async () => {
+    const { guard, loads, started, navigate } = guarded({
+      "/assets/changelog.js": () => Promise.resolve(false),
+    });
+    navigate("/changelog");
+    await settle();
+    expect(loads).toEqual(["https://gratos.dev/changelog"]);
+    expect(started).toEqual([]);
+    expect(guard.refused.get()).toBeUndefined();
+  });
+
+  it("acts on a failed import only while its navigation is the current one", async () => {
+    for (const allowed of [true, false]) {
+      const slow = Promise.withResolvers<boolean>();
+      const { guard, loads, started, navigate } = guarded(
+        { "/assets/changelog.js": () => slow.promise },
+        allowed,
+      );
+      // An older click whose chunk is slow to fail, then a newer one whose chunks load.
+      navigate("/changelog");
+      navigate("/license");
+      await settle();
+      expect(started).toEqual(["/license"]);
+      slow.resolve(false);
+      await settle();
+      // No document load of the older target, no notice for it, and it never starts.
+      expect(loads).toEqual([]);
+      expect(guard.refused.get()).toBeUndefined();
+      expect(started).toEqual(["/license"]);
+    }
+  });
+
+  it("keeps the newer navigation's target while an older one settles", async () => {
+    const slow = Promise.withResolvers<boolean>();
+    const held = Promise.withResolvers<typeof ran>();
+    const loads: Array<string> = [];
+    const guard = navigationGuard({
+      missingModules: (pathname) => [`/assets${pathname}.js`],
+      loads: (url) => (url === "/assets/changelog.js" ? slow.promise : Promise.resolve(true)),
+      reloadOnce: (href) => {
+        loads.push(href);
+        return true;
+      },
+      href: () => "https://gratos.dev/docs/relay",
+    });
+    void guard.navigate(() => Promise.resolve(ran), {
+      to: "/changelog",
+      currentUrl: "/docs/relay",
+    });
+    // The newer navigation runs (its loader's query is in flight).
+    void guard.navigate(() => held.promise, { to: "/license", currentUrl: "/docs/relay" });
+    await settle();
+    slow.resolve(true);
+    await settle();
+    // A stale documentId now reloads to the newer target, not to the page.
+    expect(guard.pending()).toBe("https://gratos.dev/license");
+    held.resolve(ran);
+    await settle();
+    expect(guard.pending()).toBeUndefined();
+    expect(loads).toEqual([]);
   });
 });

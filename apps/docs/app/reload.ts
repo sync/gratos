@@ -207,44 +207,6 @@ export const reloadOnce = reloadOnceWith({
   },
 });
 
-/**
- * The target of the last navigation the guard refused to load as a document (its chunks are gone,
- * and this build has reloaded already), until the next navigation starts: the page shows a notice
- * with a link to it (app/components/staleBuild.tsx).
- */
-let refused: string | undefined;
-const listeners = new Set<() => void>();
-
-const setRefused = (href: string | undefined): void => {
-  if (refused === href) {
-    return;
-  }
-  refused = href;
-  for (const listener of listeners) {
-    listener();
-  }
-};
-
-/** The refused navigation's target, for useSyncExternalStore. */
-export const refusedNavigation = {
-  subscribe: (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  },
-  get: (): string | undefined => refused,
-};
-
-/** A promise that never settles: a navigation that never starts. */
-const never = () => new Promise<never>(() => {});
-
-/** The address the router is navigating to, while a navigation runs. */
-let pending: string | undefined;
-
-/** Reloads, once, at the pending navigation's target or this page: see reloadOnce. */
-export const reloadForStaleBuild = (): boolean => reloadOnce(pending ?? window.location.href);
-
 /** Imports `url` (a route chunk), true when it loads. */
 const loads = async (url: string): Promise<boolean> => {
   try {
@@ -255,43 +217,131 @@ const loads = async (url: string): Promise<boolean> => {
   }
 };
 
+/** A promise that never settles: a navigation that never starts. */
+const never = () => new Promise<never>(() => {});
+
+/** React Router's navigate instrumentation: it runs the navigation by calling `navigate`. */
+type NavigateInstrument = NonNullable<
+  Parameters<
+    Parameters<NonNullable<ClientInstrumentation["router"]>>[0]["instrument"]
+  >[0]["navigate"]
+>;
+
+export interface NavigationGuardDeps {
+  /** The module URLs a navigation to `pathname` needs and the page lacks (missingModules). */
+  readonly missingModules: (pathname: string) => ReadonlyArray<string>;
+  /** Imports a route chunk: true when it loads. */
+  readonly loads: (url: string) => Promise<boolean>;
+  /** Loads `href` as a new document once per build (reloadOnce): false when the guard forbids. */
+  readonly reloadOnce: (href: string) => boolean;
+  /** The address of the page, which a navigation's `to` is resolved against. */
+  readonly href: () => string;
+}
+
 /**
- * Router instrumentation for the client: each navigation records its target (where a stale
- * documentId reloads to), and first loads the route chunks it needs that this page lacks. A chunk
- * that fails to load (a deploy renamed it) loads the target as a new document, once per build,
- * and the navigation never starts: React Router would otherwise import the chunk again and reload
- * the page it leaves, with no guard. When the guard forbids the load, the navigation never starts
- * either, and the page shows a notice with a link to the target (refusedNavigation). React Router
- * runs a navigation whose instrumentation returns without running it, so a navigation that must
- * not start is held instead, for good.
+ * The navigation side of the guard: each navigation records its target (where a stale documentId
+ * reloads to), and first loads the route chunks it needs that this page lacks. A chunk that fails
+ * to load (a deploy renamed it) loads the target as a new document, once per build, and the
+ * navigation never starts: React Router would otherwise import the chunk again and reload the page
+ * it leaves, with no guard. When the guard forbids the load, the navigation never starts either,
+ * and `refused` holds its target until the next navigation starts (the page shows a notice with a
+ * link to it). Only the latest navigation acts on its imports: one a newer navigation superseded
+ * while its imports ran never starts, loads nothing and shows nothing. React Router runs a navigation whose instrumentation returns without running it, so
+ * a navigation that must not start is held instead, for good.
  */
+export const navigationGuard = (deps: NavigationGuardDeps) => {
+  /** The address the router is navigating to, while a navigation runs. */
+  let pending: string | undefined;
+  /**
+   * The number of the latest navigation. A navigation acts (loads a document, shows the notice,
+   * starts, clears `pending`) only while it is the latest: an older click whose import settles
+   * late would otherwise load or name a target the reader has left.
+   */
+  let latest = 0;
+  let refused: string | undefined;
+  const listeners = new Set<() => void>();
+
+  const setRefused = (href: string | undefined): void => {
+    if (refused === href) {
+      return;
+    }
+    refused = href;
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
+  const navigate: NavigateInstrument = async (run, info) => {
+    latest += 1;
+    const id = latest;
+    const target = typeof info.to === "string" ? new URL(info.to, deps.href()) : undefined;
+    pending = target?.href;
+    setRefused(undefined);
+    try {
+      if (target !== undefined) {
+        const results = await Promise.all(deps.missingModules(target.pathname).map(deps.loads));
+        if (id !== latest) {
+          // A newer navigation started meanwhile: this one is superseded, and never starts (as
+          // React Router would cancel it for the newer one).
+          await never();
+        }
+        if (results.includes(false)) {
+          if (!deps.reloadOnce(target.href)) {
+            // The guard refused: a known failed import never reaches React Router's loader.
+            pending = undefined;
+            setRefused(target.href);
+          }
+          // The page is unloading, or shows the notice: the navigation never starts.
+          await never();
+        }
+      }
+      await run();
+    } finally {
+      if (id === latest) {
+        pending = undefined;
+      }
+    }
+  };
+
+  return {
+    navigate,
+    /** The pending navigation's target, if one runs. */
+    pending: (): string | undefined => pending,
+    /** The refused navigation's target, for useSyncExternalStore. */
+    refused: {
+      subscribe: (listener: () => void): (() => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      get: (): string | undefined => refused,
+    },
+  };
+};
+
+/** The browser's navigation guard. */
+const guard = navigationGuard({
+  missingModules,
+  loads,
+  reloadOnce,
+  href: () => window.location.href,
+});
+
+/**
+ * The target of the last navigation the guard refused to load as a document (its chunks are gone,
+ * and this build has reloaded already), until the next navigation starts: the page shows a notice
+ * with a link to it (app/components/staleBuild.tsx).
+ */
+export const refusedNavigation = guard.refused;
+
+/** Reloads, once, at the pending navigation's target or this page: see reloadOnce. */
+export const reloadForStaleBuild = (): boolean =>
+  reloadOnce(guard.pending() ?? window.location.href);
+
+/** Router instrumentation for the client: see navigationGuard. */
 export const reloadInstrumentation: ClientInstrumentation = {
   router: (router) => {
-    router.instrument({
-      navigate: async (navigate, info) => {
-        if (typeof info.to !== "string") {
-          await navigate();
-          return;
-        }
-        const target = new URL(info.to, window.location.href);
-        pending = target.href;
-        setRefused(undefined);
-        try {
-          const results = await Promise.all(missingModules(target.pathname).map(loads));
-          if (results.includes(false)) {
-            if (!reloadOnce(target.href)) {
-              // The guard refused: a known failed import never reaches React Router's loader.
-              pending = undefined;
-              setRefused(target.href);
-            }
-            // The page is unloading, or shows the notice: the navigation never starts.
-            await never();
-          }
-          await navigate();
-        } finally {
-          pending = undefined;
-        }
-      },
-    });
+    router.instrument({ navigate: guard.navigate });
   },
 };
