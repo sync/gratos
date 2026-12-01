@@ -350,12 +350,12 @@ const JIT_MARKER_BLOCK = new RegExp(JIT_MARKER.source);
 /** Directives in the `gratos` namespace: upstream writes `grats` there. */
 const DIRECTIVES_NAMESPACE = /^( +)gratos: \{\n\1 {4}directives: \[/gm;
 /**
- * A directive entry of an `extensions` directive list, whose namespace object is at `indent`:
- * `[{` or `}, {`, then its name, at exactly the entries' depth (a directive argument holding a
- * list of objects with a `name` is deeper).
+ * The name of each directive entry of an `extensions` directive list whose namespace object is at
+ * `indent`: at exactly the entries' depth, whether the printer puts one entry on the list's line
+ * (`[{`) or each on its own (a directive argument holding objects with a `name` is deeper).
  */
 const directiveEntry = (indent: string): RegExp =>
-  new RegExp(`(?:\\[\\{|\\}, \\{)\\n${indent} {12}name: "(\\w+)"`, "g");
+  new RegExp(`\\n${indent} {12}name: "(\\w+)"`, "g");
 const GRAPHQL_IMPORT = /^import \{ (.*) \} from "graphql";$/m;
 const TYPE_CONFIG = /= new GraphQL\w+Type\(\{\n +name: "(\w+)",$/gm;
 
