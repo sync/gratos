@@ -271,6 +271,35 @@ describe("the subscribe function", () => {
     expect(forbidden.received).toHaveLength(1);
   });
 
+  it("fails at once, with no fetch and no retry, when the operation has no persisted id", async () => {
+    const fake = answering([sse(`${next(1)}${complete}`)]);
+    // A long reconnect delay: a retry would take seconds, so only a failure at once passes.
+    const received: Array<GraphQLResponse> = [];
+    let failure: Error | undefined;
+    createSubscribe({ url: "/graphql", fetch: fake.fetch, reconnectDelayMs: 60_000 })(
+      {
+        cacheID: "unpersisted",
+        id: null,
+        text: "subscription Unpersisted { __typename }",
+        name: "Unpersisted",
+        operationKind: "subscription",
+        metadata: {},
+      },
+      { query: "relay" },
+    ).subscribe({
+      next: (payload) => {
+        received.push(payload);
+      },
+      error: (error: Error) => {
+        failure = error;
+      },
+    });
+    await until(() => failure);
+    expect(failure?.message).toMatch(/has no persisted id/);
+    expect(fake.calls).toHaveLength(0);
+    expect(received).toEqual([]);
+  });
+
   it("aborts the request when unsubscribed, and never resubscribes", async () => {
     let signal: AbortSignal | undefined;
     const fetch = (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {

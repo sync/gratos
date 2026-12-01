@@ -5,7 +5,8 @@
 // at all (between a deploy's instances), or that a server shutting down refuses (a 503
 // SERVER_SHUTTING_DOWN: it reached the old instance during a deploy) is resubscribed, within one
 // budget of attempts in a row without an event; one that completes, cannot be opened otherwise,
-// sends a payload that does not parse, or is unsubscribed is not. A documentId the server no
+// sends a payload that does not parse, or is unsubscribed is not, and neither is an operation
+// without a persisted id (it fails before any fetch). A documentId the server no
 // longer trusts (a page from before a deploy) reloads the page once, through `onStaleDocument`.
 import { Observable } from "relay-runtime";
 import type { GraphQLResponse, RequestParameters, Variables } from "relay-runtime";
@@ -132,6 +133,9 @@ export const createSubscribe =
       const delayMs = options.reconnectDelayMs ?? 500;
       const controller = new AbortController();
       const run = async () => {
+        // The persisted id, never the text (see requestBody), built once: an operation without an
+        // id throws here, out of run(), and fails at once, never as a fetch to retry.
+        const body = requestBody(params, variables);
         let reconnects = 0;
         for (;;) {
           let received = false;
@@ -143,8 +147,7 @@ export const createSubscribe =
             response = await doFetch(options.url, {
               method: "POST",
               headers: { "content-type": "application/json", accept: "text/event-stream" },
-              // The persisted id, never the text (see requestBody).
-              body: requestBody(params, variables),
+              body,
               signal: controller.signal,
             });
           } catch (error: unknown) {
