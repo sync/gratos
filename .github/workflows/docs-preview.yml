@@ -79,7 +79,9 @@ jobs:
         id: deploy
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PREVIEW }}
-          MESSAGE: ${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+          # A block scalar: in a plain one, the ` #` of `PR #` would start a YAML comment.
+          MESSAGE: >-
+            ${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
           DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           commit=$(git rev-parse HEAD)

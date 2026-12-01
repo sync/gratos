@@ -8,11 +8,12 @@
 // src/host/deployment.ts): `railway up --ci` can exit 0 before its deployment's verdict, and on a
 // re-run of the live commit, the old instance already reports that commit. The workflow is read
 // as text, step by step (actionlint and action-validator predate `queue` and reject it:
-// .railway/README.md).
+// .railway/README.md); the last checks parse every workflow as YAML, as GitHub does.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 import { DEPLOYMENT_FILE } from "../src/host/deployment.ts";
 
@@ -201,5 +202,36 @@ describe("the deployed commit and deploy id", () => {
       `if [ -f ${deploymentFile} ]; then cp ${deploymentFile} /deploy/; fi`,
     );
     expect(dockerfile).toContain("COPY --from=build /deploy/ apps/docs/");
+  });
+});
+
+/** Every string in a parsed YAML value, with its path. */
+const strings = (value: unknown, path = ""): ReadonlyArray<readonly [string, string]> => {
+  if (typeof value === "string") {
+    return [[path, value]];
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).flatMap(([key, child]) => strings(child, `${path}.${key}`));
+  }
+  return [];
+};
+
+describe("the workflows, parsed as YAML", () => {
+  it("keeps every expression whole: a ` #` in a plain scalar would start a comment", () => {
+    const dir = new URL(".github/workflows/", root);
+    for (const file of readdirSync(dir).filter((name) => name.endsWith(".yml"))) {
+      for (const [path, value] of strings(parse(read(`.github/workflows/${file}`)))) {
+        const opened = value.split("${{").length - 1;
+        expect(value.split("}}").length - 1, `${file}${path}`).toBe(opened);
+      }
+    }
+  });
+
+  it("gives the preview's upload its whole message", () => {
+    const parsed: unknown = parse(preview);
+    const deploy = strings(parsed).find(([path]) => path.endsWith(".env.MESSAGE"));
+    expect(deploy?.[1]).toBe(
+      "${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}",
+    );
   });
 });
