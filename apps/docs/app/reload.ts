@@ -3,11 +3,12 @@
 // build no longer has. Either way the page loads again, once, from the new build: at the address
 // its navigation was going to (the target, not the page it leaves), or where it is.
 //
-// The guard: sessionStorage remembers the build that reloaded (React Router's manifest version).
-// A page of that same build never reloads again (the reload brought the old build back: another
-// instance still serving it during a deploy's overlap); a page of a later build may, for a later
-// deploy. Every access is in a try/catch, and with storage blocked nothing reloads at all, so it
-// can never loop.
+// The guard: sessionStorage remembers every build that reloaded this session (React Router's
+// manifest versions, the last RELOADED_BUILDS_KEPT). A page of one of those builds never reloads
+// again (the reload brought an old build back: another instance still serving it during a deploy's
+// overlap, after A, B and A again, or a page and /graphql answering from different builds); a page
+// of another build may, for a later deploy. Every access is in a try/catch, and with storage
+// blocked nothing reloads at all, so it can never loop.
 //
 // The load asks for a fresh document: the address carries `_reload=<token>`, which the server
 // ignores and the client removes before it hydrates (withoutReloadParam). Without it, the browser
@@ -33,8 +34,30 @@ declare global {
   }
 }
 
-/** The sessionStorage key: the build version that last reloaded. */
+/** The sessionStorage key: the build versions that reloaded this session, as a JSON array. */
 export const RELOAD_KEY = "gratos-docs-reloaded-build";
+
+/** How many reloaded builds the guard remembers, the latest ones. */
+export const RELOADED_BUILDS_KEPT = 8;
+
+/**
+ * The builds stored under RELOAD_KEY: a JSON array's strings, or, for anything else, the value
+ * itself (an older page stored one bare version).
+ */
+const reloadedBuilds = (stored: string | null): ReadonlyArray<string> => {
+  if (stored === null) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((entry): entry is string => typeof entry === "string");
+    }
+  } catch {
+    // Not JSON: an older page's bare version.
+  }
+  return [stored];
+};
 
 /** The query parameter that makes a reload's document request miss the HTTP cache. */
 export const RELOAD_PARAM = "_reload";
@@ -72,8 +95,8 @@ export interface ReloadDeps {
 }
 
 /**
- * Loads `href` (default: the pending navigation's target, else this page) again, once per build:
- * true when it does (the page is about to unload), false when the guard forbids it.
+ * Loads `href` (default: the pending navigation's target, else this page) again, once per build
+ * and session: true when it does (the page is about to unload), false when the guard forbids it.
  */
 export const reloadOnceWith =
   (deps: ReloadDeps) =>
@@ -81,10 +104,14 @@ export const reloadOnceWith =
     try {
       const storage = deps.storage();
       const version = deps.version();
-      if (storage.getItem(RELOAD_KEY) === version) {
+      const reloaded = reloadedBuilds(storage.getItem(RELOAD_KEY));
+      if (reloaded.includes(version)) {
         return false;
       }
-      storage.setItem(RELOAD_KEY, version);
+      storage.setItem(
+        RELOAD_KEY,
+        JSON.stringify([...reloaded, version].slice(-RELOADED_BUILDS_KEPT)),
+      );
     } catch {
       return false;
     }

@@ -16,6 +16,7 @@ import {
   navigationGuard,
   RELOAD_KEY,
   RELOAD_PARAM,
+  RELOADED_BUILDS_KEPT,
   reloadOnceWith,
   STALE_DOCUMENT,
   withoutReloadParam,
@@ -58,7 +59,7 @@ describe("reloadOnce", () => {
     const version = { current: "build-a" };
     const { reload, loads, store } = reloader(version);
     expect(reload("https://gratos.dev/changelog")).toBe(true);
-    expect(store.values.get(RELOAD_KEY)).toBe("build-a");
+    expect(store.values.get(RELOAD_KEY)).toBe('["build-a"]');
     // The reload brought build A back (another instance during the overlap): no second one.
     expect(reload("https://gratos.dev/changelog")).toBe(false);
     expect(reload("https://gratos.dev/docs/relay")).toBe(false);
@@ -66,6 +67,42 @@ describe("reloadOnce", () => {
     version.current = "build-b";
     expect(reload("https://gratos.dev/docs/relay")).toBe(true);
     expect(loads).toEqual(["https://gratos.dev/changelog", "https://gratos.dev/docs/relay"]);
+  });
+
+  it("never reloads a build twice in a session, even after another build's reload", () => {
+    // A overlaps B during a deploy: the page reloads on A, lands on B, and B's reload brings A
+    // back (or the page and /graphql answer from different builds).
+    const version = { current: "build-a" };
+    const { reload, loads } = reloader(version);
+    expect(reload("https://gratos.dev/a")).toBe(true);
+    version.current = "build-b";
+    expect(reload("https://gratos.dev/b")).toBe(true);
+    version.current = "build-a";
+    expect(reload("https://gratos.dev/a-again")).toBe(false);
+    version.current = "build-b";
+    expect(reload("https://gratos.dev/b-again")).toBe(false);
+    expect(loads).toEqual(["https://gratos.dev/a", "https://gratos.dev/b"]);
+  });
+
+  it("remembers the last builds only, and reads what it cannot parse as none", () => {
+    const version = { current: "build-0" };
+    const { reload, store } = reloader(version);
+    for (let index = 0; index < RELOADED_BUILDS_KEPT + 1; index += 1) {
+      version.current = `build-${index}`;
+      expect(reload("https://gratos.dev/")).toBe(true);
+    }
+    const kept: unknown = JSON.parse(store.values.get(RELOAD_KEY) ?? "null");
+    expect(kept).toHaveLength(RELOADED_BUILDS_KEPT);
+    // The oldest fell out: it may reload again; the newest may not.
+    version.current = "build-0";
+    expect(reload("https://gratos.dev/")).toBe(true);
+    expect(reload("https://gratos.dev/")).toBe(false);
+    // An entry from an older page (a bare version) or garbage counts as nothing reloaded.
+    for (const stored of ["build-x", "{", '{"a":1}', "[1,2]"]) {
+      store.values.set(RELOAD_KEY, stored);
+      version.current = "build-x";
+      expect(reload("https://gratos.dev/"), stored).toBe(stored !== "build-x");
+    }
   });
 
   it("never reloads when storage is blocked, so it cannot loop", () => {

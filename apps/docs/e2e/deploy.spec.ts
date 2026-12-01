@@ -252,7 +252,7 @@ test("a missing route chunk the guard may not reload for shows a notice, and loa
   const before = await versionOf(page);
   await page.evaluate(
     ([key, version]) => {
-      window.sessionStorage.setItem(key, version);
+      window.sessionStorage.setItem(key, JSON.stringify([version]));
     },
     [RELOAD_KEY, before] as const,
   );
@@ -395,7 +395,7 @@ test("a route the page has not visited, when the guard may not reload, shows the
   const before = await versionOf(page);
   await page.evaluate(
     ([key, version]) => {
-      window.sessionStorage.setItem(key, version);
+      window.sessionStorage.setItem(key, JSON.stringify([version]));
     },
     [RELOAD_KEY, before] as const,
   );
