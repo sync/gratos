@@ -43,7 +43,7 @@ export function getSchema(config: SchemaConfig): GraphQLSchema {
     const MyScalarType: GraphQLScalarType = new GraphQLScalarType({
         name: "MyScalar",
         extensions: {
-            grats: {
+            gratos: {
                 directives: [{
                         name: "max",
                         args: {

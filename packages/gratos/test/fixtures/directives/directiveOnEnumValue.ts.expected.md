@@ -45,7 +45,7 @@ export function getSchema(): GraphQLSchema {
             A: {
                 value: "A",
                 extensions: {
-                    grats: {
+                    gratos: {
                         directives: [{
                                 name: "max",
                                 args: {
