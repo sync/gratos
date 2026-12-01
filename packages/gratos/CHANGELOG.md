@@ -1,5 +1,11 @@
 # gratos
 
+## 0.3.0
+
+### Patch Changes
+
+- [#40](https://github.com/sync/gratos/pull/40) [`a3b31dd`](https://github.com/sync/gratos/commit/a3b31dd1de49316c5f652da641ae90795605c109) Thanks [@sync](https://github.com/sync)! - The packages' npm pages link to the documentation at https://gratos.dev, and list keywords and the issue tracker.
+
 ## 0.2.0
 
 No changes in this release.
