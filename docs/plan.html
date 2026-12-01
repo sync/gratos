@@ -1515,6 +1515,7 @@ Each starts only after the previous one is merged.</div>
 
 <p><code>gratos@0.2.0</code> and <code>gratos-server@0.2.0</code> are on npm (<code>main</code> = <code>30de82b</code>). Users still meet the name <code>grats</code> in six places: the tsconfig key, the compiler's messages, the headers of the generated files, the <code>gratos/dev</code> API, the example's environment variable, and the namespace of the directives in the generated schema. The published package's description and hover text, and the site's own pages, also describe Gratos by comparing it with Grats. This section renames all of them to <code>gratos</code>, in three milestones, N1 to N3. It reverses a recorded choice: <code>differences.md</code> says "The config key stays <code>grats</code>", and so does the site's Directive annotations page.</p>
 <p>The rules of <code>AGENTS.md</code> still apply. Each milestone is one PR, run as a <strong>full stop</strong>: prove, review, file, babysit CodeRabbit and CI, and stop at the merge gate for you to merge. One milestone at a time.</p>
+<div class="note"><strong>Landed (2026-12-01).</strong> N1 (#44), N2 (#46) and N3 (#47) are merged, and <code>gratos@0.4.0</code> and <code>gratos-server@0.4.0</code> are on npm, with provenance, published by the workflow from the Version Packages PR (#45, merge <code>8d9e593</code>). After N1 you asked for full send, so N2 and N3 were merged at their gate instead of stopping there. What the rename missed is the first milestone of <a href="#cleanup">the clean-up</a> below.</div>
 <div class="note"><em>(Revised after council rounds 1 to 3: the full list of messages and where the wording switch applies, the facade's own reader of the key, published hover text and the npm description, directives on every schema element, a permission test that runs, the site's checks over every page, exact grep gates, the migration lines and their allowances, and the release that ships the rename.)</em></div>
 
 <div class="note"><strong>Which release ships the rename: 0.4.0.</strong> The Version Packages PR (#38) already proposed 0.3.0, with <code>closeStreams</code> and the npm metadata. You chose (2026-12-01) to merge it before N1, so 0.3.0 ships those as they are, and the rename ships in <strong>0.4.0</strong>.</div>
@@ -1657,6 +1658,106 @@ Each starts only after the previous one is merged.</div>
     </ul>
     Each user's generated files change once, so a CI <code>gratos --check</code> fails until they regenerate.</li>
   <li><strong>The wording switch is module state.</strong> <code>withUpstreamWording</code> is synchronous, scoped like <code>withCodegenDeltas</code>, and used only by the vendored fixture transformers. N1's restore test guards it.</li>
+</ul>
+</section>
+
+<section id="cleanup">
+<h2>Clean-up after 0.4.0</h2>
+
+<p><code>gratos@0.4.0</code> is on npm (<code>main</code> = <code>8d9e593</code>). A review of this plan against <code>main</code> found what the rename missed, and four older items that were never done. You asked (2026-12-01) to do all of them. Three are settings or actions outside the repository, which you have now asked for explicitly; two are pull requests. The Apollo comparison (#42) stays parked, and is not part of this section.</p>
+<p>Each pull request is one milestone, run as a <strong>full send</strong> (prove, review, file, babysit CodeRabbit and CI, merge at the gate), one at a time. Each outside step is done by me with <code>gh</code>, checked as listed, and recorded in C1.</p>
+
+<div class="note"><strong>Already done (2026-12-01, at your request).</strong> The repository deletes a pull request's branch once it is merged (<code>delete_branch_on_merge</code> is <code>true</code>). The 43 branches whose pull request was merged were deleted: each one only when its tip was its merged pull request's head, so no commit was lost. <code>main</code> and <code>docs/apollo-comparison-plan</code> (#42, open) remain.</div>
+
+<h3>What the review found</h3>
+<div class="tw"><table>
+<tr><th>Item</th><th>Today</th><th>Done by</th></tr>
+<tr><td>Comments and docs that still call the compiler or its config Grats</td><td>The N1 gate searched for the key (<code>"grats":</code>), not for prose. Three comments say the key is <code>grats</code> (<code>apps/docs/src/schema/tsconfig.json</code>, <code>examples/orders/src/tsconfig.json</code>, <code>apps/docs/scripts/samples.ts</code>), and so do three in <code>packages/gratos/src/ts/program.ts</code>, the code that reads it (lines 5, 524-525 and 632). <code>AGENTS.md</code> says "its Grats config" twice. The npm README says "Models import Grats' types from this package". <code>gratos-server</code>'s source and tests say "Grats emits", "Grats marks" and "Grats schemas" where they mean what Gratos generates (<code>src/effect/schema.ts</code>, <code>src/plugins/jit.ts</code>, <code>src/plugins/incremental.ts</code>, the test app and five test files); its comments ship in <code>dist/</code></td><td>C1</td></tr>
+<tr><td><code>docs-e2e</code> does not gate a merge</td><td>Only <code>ci</code> is required, and <code>ci</code> needs <code>check</code> and <code>pack-check</code>. The browser tests, the deploy test and Lighthouse run on every pull request (7 to 10 minutes, green on every recent run that was not cancelled), but a red <code>docs-e2e</code> does not block a merge</td><td>C2</td></tr>
+<tr><td>The production token is a repository secret</td><td>The environment <code>production</code> exists (a run created it) with no rules and no secrets. <code>RAILWAY_TOKEN_PRODUCTION</code> is a repository secret, so any workflow run of a pull request from this repository can read it</td><td>O1</td></tr>
+<tr><td>The repository's About box</td><td>Description "an effect native reimplementation of grats", no homepage, no topics</td><td>O2</td></tr>
+<tr><td>graphql-js drops a late subscription source</td><td>Recorded in M4b and documented (<code>packages/gratos-server/src/core/subscribe.ts:14-19</code>), never reported. Still true on graphql <code>17.1.0</code>, the latest release (<em>verified</em> with the reproduction below), and on graphql-js's <code>17.x.x</code> branch (<code>cancellablePromise.ts</code> at <code>51e9b288</code>, 2026-12-01). No issue about it exists</td><td>O3</td></tr>
+</table></div>
+
+<h3>Outside the repository</h3>
+
+<h4>O1: the production token in the <code>production</code> environment</h4>
+<p>The steps of <code>.railway/README.md</code> ("The production token"), done by me with the token from you. The workflow reads an environment's secret before a repository secret of the same name, so it keeps working at every step.</p>
+<ol>
+  <li>The environment's deployment branches become <code>main</code> only: <code>PUT repos/sync/gratos/environments/production</code> with custom branch policies, then the one branch policy <code>main</code>.</li>
+  <li>The token, which only you have, through a private secret prompt (never in the chat), goes into the environment: <code>gh secret set RAILWAY_TOKEN_PRODUCTION --env production</code>, read from the file the prompt writes.</li>
+  <li>A re-run of the last production deploy on <code>main</code> (<code>docs-production</code>) succeeds: <code>gratos.dev/healthz</code> reports that run's deploy id.</li>
+  <li>The repository secret is deleted (<code>gh secret delete RAILWAY_TOKEN_PRODUCTION</code>), and a second re-run succeeds the same way. It can only have read the environment's secret.</li>
+</ol>
+<p><strong>Rollback.</strong> If a deploy fails at step 3 or 4 for the token, the repository secret goes back (from the same prompt), and the branch policy is removed; the site keeps serving the last good deploy throughout.</p>
+
+<h4>O2: the About box</h4>
+<p><code>gh repo edit sync/gratos</code> with:</p>
+<ul>
+  <li>description: "Code-first GraphQL for TypeScript 7 and Effect: a schema compiler based on Grats, and a GraphQL server";</li>
+  <li>homepage: <code>https://gratos.dev</code>;</li>
+  <li>topics: <code>graphql</code>, <code>typescript</code>, <code>effect</code>, <code>code-first</code>, <code>graphql-server</code>, <code>grats</code>.</li>
+</ul>
+<p>Checked with <code>gh repo view --json description,homepageUrl,repositoryTopics</code>.</p>
+
+<h4>O3: report the late subscription source to graphql-js</h4>
+<p>An issue on <code>graphql/graphql-js</code>, from your account, with this text (the reproduction is the one run above, and runs as is on <code>graphql@17.1.0</code>):</p>
+<div class="note"><strong>Title:</strong> subscribe(): a source that resolves after the abort signal fires is never closed<br><br>
+<strong>Body:</strong> When <code>subscribe()</code> is given an <code>abortSignal</code> and the subscription field's resolver returns a Promise of an AsyncIterable, aborting before that Promise settles rejects <code>subscribe()</code> with the abort reason (<code>cancellablePromise</code>). When the Promise then fulfills, its AsyncIterable is ignored: nothing calls its <code>return()</code>, so whatever the source set up (a pub/sub listener, a database cursor) is never released. An iterator that arrives before the abort is closed as expected.
+<pre>import { buildSchema, parse, subscribe } from "graphql";
+
+const schema = buildSchema(`type Query { ok: Boolean } type Subscription { tick: Int }`);
+let releaseSetup;
+const setup = new Promise((resolve) =&gt; (releaseSetup = resolve));
+let closed = false;
+async function* ticks() {
+  try { yield { tick: 1 }; } finally { closed = true; }
+}
+const controller = new AbortController();
+const result = subscribe({
+  schema,
+  document: parse("subscription { tick }"),
+  rootValue: { tick: async () =&gt; { await setup; return ticks(); } },
+  abortSignal: controller.signal,
+});
+controller.abort(new Error("client left"));
+releaseSetup();
+await Promise.resolve(result).catch(() =&gt; {});
+await new Promise((resolve) =&gt; setTimeout(resolve, 50));
+console.log(closed); // false: the late iterator's return() was never called</pre>
+Expected: once the late value arrives, <code>subscribe()</code> calls its <code>return()</code> when it is an AsyncIterable (or, at least, the limitation is documented beside <code>abortSignal</code>). Seen on graphql 17.1.0, and the same code is on <code>17.x.x</code>. We work around it in our server by having sources watch <code>info.getAbortSignal()</code> themselves.</div>
+<p>Done when the issue is open; its link goes into <code>subscribe.ts</code>'s comment and into this plan's M4b row, in C1. The core keeps its workaround and its documentation whatever upstream decides.</p>
+
+<h3>Pull requests</h3>
+
+<h4>C1: the names the rename missed, and the record</h4>
+<ul>
+  <li><strong>The rule.</strong> A comment or doc that means this compiler, its config or what it generates says Gratos. A mention of upstream itself stays: its fixtures, its docblock tags ("Grats tags"), its CLI's flags, credit, the vendored-suite plumbing (<code>libraryImport: "grats"</code>, <code>raw.grats</code>, the engine's internal name), the rejection tests and their migration lines.</li>
+  <li><strong>Every file in the table's first row</strong> follows the rule: the three tsconfig and script comments, <code>program.ts</code>'s three comments, <code>AGENTS.md</code>'s two lines, the npm README's line ("Models import the schema's types from this package", as <code>index.ts</code> says since N1), and the <code>gratos-server</code> comments, plus the one in <code>examples/orders/test/dev.test.ts</code> ("A type Grats cannot map").</li>
+  <li><strong>The record.</strong> <code>.railway/README.md</code> says the token lives in the environment (once O1 is done). <code>subscribe.ts</code> and the M4b row link the graphql-js issue (once O3 is done). Whatever is not done by then is said so in the PR, and recorded in C2.</li>
+  <li><strong>No changeset.</strong> No code changes. The README and the <code>gratos-server</code> comments reach npm with the next release.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li><code>git grep -n -i -w grats</code> over <code>packages/gratos/src</code> (outside <code>src/upstream/</code>), <code>packages/gratos-server</code>, <code>packages/gratos/README.md</code>, <code>examples</code>, <code>apps/docs/app</code>, <code>apps/docs/src</code>, <code>apps/docs/scripts</code>, <code>scripts</code> and <code>AGENTS.md</code> lists only lines the rule keeps, and the PR groups them by reason.</li>
+  <li><code>npx turbo run check --force</code> passes (the README's <code>file=</code> block is unchanged).</li>
+</ul></div>
+
+<h4>C2: <code>docs-e2e</code> gates every merge</h4>
+<ul>
+  <li><code>ci</code> needs <code>[check, pack-check, docs-e2e]</code> and requires all three to succeed. The comment above it says why: the browser tests, the deploy test and Lighthouse now gate a merge. Branch protection is unchanged: <code>ci</code> stays the one required check, so no repository setting changes.</li>
+  <li>This plan's two mentions (Tests and CI, and "Needs your approval (docs site)") say it is done, and the section gets its "Landed" note.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>On the PR, a throwaway commit that makes <code>docs-e2e</code> fail at its first step turns <code>ci</code> red, and the commit is then dropped (a force-push of the PR's own branch, with lease); on the final head, <code>ci</code> passes only after <code>docs-e2e</code> has passed.</li>
+</ul></div>
+
+<h3>Order and risks</h3>
+<ul>
+  <li><strong>Order:</strong> this plan, merged by you; then O1, O2 and O3 (O1 waits for the token from you, and does not block the rest); then C1; then C2.</li>
+  <li><strong>Slower merges.</strong> <code>ci</code> now waits for <code>docs-e2e</code> (7 to 10 minutes), which already runs beside <code>pack-check</code>; a Version Packages PR waits for it too. A flaky Lighthouse score would now block a merge: a re-run of the job is the remedy, and two failures in a row are a bug to fix, not to re-run.</li>
+  <li><strong>The token move</strong> is the one step that can break a deploy; its rollback is above, and the site keeps serving meanwhile.</li>
 </ul>
 </section>
 
