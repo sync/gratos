@@ -170,8 +170,12 @@ workflow: re-running it deploys the same commit again. To return to a known-good
 1. In Railway, open the production `docs` service's **Deployments**, and choose **Rollback** on
    the last good deployment (its message says `main at <sha>`). Railway redeploys that
    deployment's image, and `/healthz` reports its commit and deploy id again.
-2. Revert the faulty commit on `main` through a pull request. Its merge deploys the fix as usual,
-   and the next deploy never ships the faulty commit again.
+2. Revert the faulty commit on `main` through a pull request, and make it the next merge to
+   `main`: every merge deploys `main`'s head, so a merge that still contains the faulty commit
+   would replace the rolled-back release. The revert's merge deploys as usual.
+
+Railway offers Rollback only for a deployment still inside the plan's image retention. Past it,
+skip step 1: the revert in step 2 restores the site on its own, once its deploy finishes.
 
 ## Checking production
 
