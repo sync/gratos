@@ -47,6 +47,8 @@ export interface ServeOptions {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default: the host's. */
   readonly playgroundMaxResponseBytes?: number | undefined;
+  /** The commit /healthz reports. Default: the host's, "unknown". */
+  readonly commit?: string | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -78,6 +80,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
       staticRoot: new URL("build/client", appDir).pathname,
       documents: options.documents,
       playgroundMaxResponseBytes: options.playgroundMaxResponseBytes,
+      commit: options.commit,
       report: (error) => {
         reported.push(error);
       },
