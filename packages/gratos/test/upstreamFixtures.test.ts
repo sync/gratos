@@ -1,7 +1,7 @@
 // A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the three fixture suites
 // (config parser, schema fixtures, integration fixtures). The transformers follow upstream
 // closely, so the committed `.expected.md` snapshots stay the source of truth.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { Predicate, Result, Schema } from "effect";
@@ -466,16 +466,16 @@ const shippedMessagesOf = (path: string, code: string): Array<string> => {
 };
 
 describe("Gratos' wording on every fixture", () => {
-  const suites = [
-    { dir: fixturesDir, pattern: /\.ts$/ },
-    { dir: ts7FixturesDir, pattern: /\.ts$/ },
-    { dir: effectFixturesDir, pattern: /\.ts$/ },
-    { dir: integrationFixturesDir, pattern: /index\.ts$/ },
-  ];
-  const files = suites.flatMap(({ dir, pattern }) =>
+  // The fixtures that report errors, as their snapshots show: a fixture that builds reports no
+  // message (the integration fixtures all build), so building it again would check nothing.
+  const files = [fixturesDir, ts7FixturesDir, effectFixturesDir].flatMap((dir) =>
     readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((file) => pattern.test(file) && !file.endsWith(".expected.md"))
-      .map((file) => join(dir, file)),
+      .filter((file) => file.endsWith(".ts"))
+      .map((file) => join(dir, file))
+      .filter((path) => {
+        const expected = `${path}.expected.md`;
+        return existsSync(expected) && readFileSync(expected, "utf8").includes("### Error Report");
+      }),
   );
 
   // The wording does not depend on TypeScript: one run is enough, and TypeScript 5's (the parity
@@ -498,9 +498,12 @@ describe("Gratos' wording on every fixture", () => {
         }
       }
       // The sweep reaches the vendored messages that named Grats (hundreds of diagnostics).
+      expect(files.length).toBeGreaterThan(200);
       expect(messages).toBeGreaterThan(200);
       expect(found).toEqual([]);
     },
+    // One build per fixture that reports errors: slower than one fixture's test on a CI runner.
+    300_000,
   );
 
   it("names Gratos where the same fixture under upstream's wording names Grats", () => {
