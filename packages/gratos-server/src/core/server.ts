@@ -1177,11 +1177,19 @@ const serve = <Ctx>(
       failure = { error: outcome.error };
     }
     if (subscription?.shut === true) {
-      // closeStreams() was called as the setup settled: its outcome is not sent.
+      // closeStreams() was called as the setup settled: its outcome is not sent, and the 503
+      // goes out at once. The source closes in the background, so a held `return()` never
+      // delays the answer (a failing close is logged by closeStreamed).
       if (result !== undefined && Symbol.asyncIterator in result) {
-        await closeUnsent(run, result);
+        closeUnsent(run, result).catch(() => undefined);
       }
       return shuttingDown(run);
+    }
+    if (subscription !== undefined && (result === undefined || !(Symbol.asyncIterator in result))) {
+      // A one-shot answer (a setup that failed, or an errors-only result) is no longer
+      // closeStreams()'s: a call while it is processed and framed would abort its body and turn
+      // its error event and `complete` into an empty 200.
+      subscription.untrack();
     }
     // What a throwing wrapper left running (see Dispatched): waited for when the request failed,
     // and for a started mutation whatever its executor answered (one that caught the wrapper's

@@ -340,14 +340,15 @@ moment their source setup starts. Once called (`closingStreams()` is then true, 
 - an open subscription stream ends cleanly, without `event: complete`, and its source is stopped
   (the core signal aborts, then the source's `return()`);
 - a subscription whose source setup is still pending has that setup's signal aborted, and gets a
-  503 `SERVER_SHUTTING_DOWN` at once, without waiting for the setup to settle;
+  503 `SERVER_SHUTTING_DOWN` at once, without waiting for the setup to settle (a source the setup
+  gives as the call lands is closed in the background: the 503 never waits for its `return()`);
 - a new subscription (a reconnect that reaches this instance over a kept-alive connection, say)
   gets the same 503 at once, and its source setup never runs.
 
 The 503 is JSON for every client, an SSE-only one included: a client reading an event stream fails
 the connection on it and subscribes again, where a 200 error event followed by `complete` would end
-the subscription. One-shot SSE answers (a single result or a request error to an SSE-only client)
-and every other request are left alone. The signals it aborts carry the internal abort kind
+the subscription. One-shot SSE answers (a single result or a request error to an SSE-only client,
+or a subscription whose setup failed) and every other request are left alone. The signals it aborts carry the internal abort kind
 `shutdown`: resolvers see the usual `AbortError`, and the Effect layer interrupts their fibers and
 Streams with `RequestEnded`, not `ClientAbort`, so traces and `reportErrors()` do not count a deploy
 as clients leaving; the operation span of a stream it ends is not a cancel.

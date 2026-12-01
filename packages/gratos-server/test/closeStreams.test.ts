@@ -95,6 +95,12 @@ const jsonOf = async (response: Response): Promise<WireBody> => {
   return parsed;
 };
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  "then" in value &&
+  typeof value.then === "function";
+
 const SHUTTING_DOWN = {
   errors: [
     {
@@ -221,6 +227,98 @@ describe("control.closeStreams()", () => {
     const response = await server.handle(post({ query: "subscription { refused }" }, SSE));
     server.control.closeStreams();
     expect(readSse(await response.text()).names).toEqual(["next", "complete"]);
+  });
+
+  it("answers with the 503 at once when the call lands as the setup resolves, without waiting for the source's return()", async () => {
+    // The setup resolves with a source whose return() is held, and a wrapper calls closeStreams()
+    // as it resolves: the race in encode still picks the result, and the call lands before encode
+    // reads it. The source is closed in the background.
+    const releaseReturn = gate();
+    let returned = 0;
+    const schema = makeSchema(`type Query { hello: String } type Subscription { held: Int }`, {
+      Query: { hello: () => "world" },
+    });
+    Object.assign(schema.getSubscriptionType()?.getFields()["held"] ?? {}, {
+      subscribe: () =>
+        Promise.resolve({
+          [Symbol.asyncIterator]() {
+            return this;
+          },
+          next: () => new Promise<never>(() => {}),
+          return: async () => {
+            await releaseReturn.promise;
+            returned += 1;
+            return { done: true, value: undefined };
+          },
+        }),
+      resolve: (payload: number) => payload,
+    });
+    let armed = true;
+    const server: Server = createServer({
+      schema,
+      plugins: [
+        {
+          wrapExecution: (_request, run) => {
+            const result = run();
+            // The first entry is the setup's (later ones are its source's close, say). This
+            // reaction is the setup's first, so it runs right after the setup resolves, before
+            // the race in encode sees the result (whose own reaction is queued after it).
+            if (armed && isThenable(result)) {
+              armed = false;
+              void result.then(() => {
+                server.control.closeStreams();
+              });
+            }
+            return result;
+          },
+        },
+      ],
+      logger: { warn: () => {}, error: () => {} },
+    });
+    let settled = false;
+    const answered = server.handle(post({ query: "subscription { held }" }, SSE));
+    void answered.then(() => {
+      settled = true;
+    });
+    // return() is still held: the answer does not wait for it.
+    await waitFor(() => settled, "the 503");
+    const response = await answered;
+    expect(response.status).toBe(503);
+    expect(await jsonOf(response)).toEqual(SHUTTING_DOWN);
+    expect(returned).toBe(0);
+    releaseReturn.resolve();
+    await waitFor(() => returned === 1, "the source's return()");
+  });
+
+  it("sends a one-shot subscription error whole when the call lands while it is framed", async () => {
+    // The setup failed (an errors-only result): a result hook calls closeStreams() while the
+    // answer is being built. The subscription is no longer tracked by then, so its error event
+    // and complete go out whole.
+    const schema = makeSchema(`type Query { hello: String } type Subscription { refused: Int }`, {
+      Query: { hello: () => "world" },
+    });
+    Object.assign(schema.getSubscriptionType()?.getFields()["refused"] ?? {}, {
+      subscribe: () => {
+        throw new Error("not allowed");
+      },
+    });
+    const server: Server = createServer({
+      schema,
+      plugins: [
+        {
+          onResult: () => {
+            server.control.closeStreams();
+          },
+        },
+      ],
+      logger: { warn: () => {}, error: () => {} },
+    });
+    const response = await server.handle(post({ query: "subscription { refused }" }, SSE));
+    expect(server.control.closingStreams()).toBe(true);
+    expect(response.status).toBe(200);
+    const { names, payloads } = readSse(await response.text());
+    expect(names).toEqual(["next", "complete"]);
+    expect(payloads[0]?.errors?.[0]?.message).toBe("not allowed");
   });
 
   it("ends the subscriptions opened before each call, and only those", async () => {
