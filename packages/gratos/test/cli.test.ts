@@ -10,6 +10,7 @@ import {
   accessSync,
   chmodSync,
   constants,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -241,19 +242,43 @@ describe("gratos CLI", () => {
     }
   });
 
-  it("exits 1 for an invalid grats config", () => {
+  it("exits 1 for an invalid gratos config", () => {
     const invalid = scratchProject("cli-config", {
-      "tsconfig.json": JSON.stringify({ include: ["*.ts"], grats: { nullableByDefault: "yes" } }),
+      "tsconfig.json": JSON.stringify({ include: ["*.ts"], gratos: { nullableByDefault: "yes" } }),
     });
     try {
       const run = gratos(["--tsconfig", invalid.path("tsconfig.json")]);
       expect(run.status).toBe(1);
-      expect(run.stderr).toContain("its `grats` config is invalid");
+      expect(run.stderr).toContain("its `gratos` config is invalid");
       expect(run.stderr).toContain("nullableByDefault");
     } finally {
       invalid.remove();
     }
   });
+
+  // The key before 0.4.0: an error that says to rename it, never read as an alias.
+  for (const [name, rewrite] of [
+    ["alone", (text: string) => text.replace('"gratos":', '"grats":')],
+    ["as null", (text: string) => text.replace('"gratos":', '"grats": null, "gratos":')],
+    ["beside gratos", (text: string) => text.replace('"gratos":', '"grats": {}, "gratos":')],
+  ] as const) {
+    for (const flags of [[], ["--check"]] as const) {
+      it(`exits 1 for a grats key ${name}${flags.length > 0 ? " with --check" : ""}, and writes nothing`, () => {
+        const project = smokeCopy("cli-grats-key");
+        try {
+          const tsconfig = project.path("tsconfig.json");
+          writeFileSync(tsconfig, rewrite(readFileSync(tsconfig, "utf8")));
+          const before = readdirSync(project.dir).toSorted();
+          const run = gratos([...flags, "--tsconfig", tsconfig]);
+          expect(run.status).toBe(1);
+          expect(run.stderr).toContain("its `grats` key is no longer read: rename it to `gratos`");
+          expect(readdirSync(project.dir).toSorted()).toEqual(before);
+        } finally {
+          project.remove();
+        }
+      });
+    }
+  }
 
   it("is the package's `gratos` bin, runnable as an executable", () => {
     const { bin } = Schema.decodeUnknownSync(PackageBin)(

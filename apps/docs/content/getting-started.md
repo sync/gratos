@@ -30,11 +30,11 @@ The compiler's peers are the Effect and GraphQL versions it was built against:
 
 ## Configure
 
-Gratos reads its options from the `grats` key of a `tsconfig.json`: where to write the GraphQL schema (`graphqlSchema`) and the executable schema (`tsSchema`), and how the generated file imports your modules. The model samples on these pages each have one:
+Gratos reads its options from the `gratos` key of a `tsconfig.json`: where to write the GraphQL schema (`graphqlSchema`) and the executable schema (`tsSchema`), and how the generated file imports your modules. The model samples on these pages each have one:
 
 ```json file=apps/docs/content/samples/first-type/tsconfig.json
 "include": ["*.ts"],
-"grats": {
+"gratos": {
   "graphqlSchema": "./generated/schema.graphql",
   "tsSchema": "./generated/schema.ts",
   "importModuleSpecifierEnding": ".ts",
@@ -42,7 +42,7 @@ Gratos reads its options from the `grats` key of a `tsconfig.json`: where to wri
 }
 ```
 
-Every option, its default included, is on the [Configuration](/docs/configuration) page.
+Every option, its default included, is on the [Configuration](/docs/configuration) page. Before 0.4.0, the key was `grats`: on an earlier version, keep `grats` until you upgrade, then rename it.
 
 ## Write a type
 

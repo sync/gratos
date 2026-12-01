@@ -91,7 +91,7 @@ export const syntheticFixtureFiles = (): ReadonlyArray<FixtureFile> => {
             allowImportingTsExtensions: true,
           },
           include: ["models/**/*.ts"],
-          grats: { importModuleSpecifierEnding: ".ts", schemaHeader: null, tsSchemaHeader: null },
+          gratos: { importModuleSpecifierEnding: ".ts", schemaHeader: null, tsSchemaHeader: null },
         },
         null,
         2,

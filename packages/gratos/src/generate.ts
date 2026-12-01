@@ -1,7 +1,7 @@
 // The Effect shell around the vendored engine (docs/plan.html M3): config, file IO, the
 // compiler-process lifecycle and errors are Effect; extraction and codegen stay upstream's.
 //
-// generate(tsconfig) reads the tsconfig through FileSystem, decodes its `grats` key with Schema,
+// generate(tsconfig) reads the tsconfig through FileSystem, decodes its `gratos` key with Schema,
 // opens the TypeScript 7 project on a tsgo session of its own (the process lives as long as the
 // caller's Scope), builds the schema and writes each output file only when its content differs.
 // check(tsconfig) does the same without writing, and fails with StaleFilesError when a file is
@@ -24,13 +24,13 @@ import type { SchemaAndDoc } from "./upstream/lib.ts";
 import { printEnumsModule, printExecutableSchema, printGratsSDL } from "./upstream/printSchema.ts";
 import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
 
-/** The tsconfig is missing, unreadable, or its `grats` config is invalid. */
+/** The tsconfig is missing, unreadable, or its `gratos` config is invalid (or it still has the old `grats` key). */
 export class ConfigError extends Data.TaggedError("ConfigError")<{
   readonly path: string;
   readonly message: string;
 }> {}
 
-/** TypeScript or Grats reported diagnostics (config, syntax, type or schema errors). */
+/** TypeScript or the compiler reported diagnostics (config, syntax, type or schema errors). */
 export class DiagnosticsError extends Data.TaggedError("DiagnosticsError")<{
   readonly diagnostics: ReadonlyArray<Diagnostic>;
   readonly message: string;

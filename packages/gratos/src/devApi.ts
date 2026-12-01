@@ -51,7 +51,7 @@ export class GratsDevError extends Data.TaggedError("GratsDevError")<{
 }
 
 export interface DevOptions<M> {
-  /** The app's tsconfig.json (the one with the `grats` key), as a path or a file URL. */
+  /** The app's tsconfig.json (the one with the `gratos` key), as a path or a file URL. */
   readonly tsconfig: string | URL;
   /**
    * Imports the generated schema module, once generate() has written it, for example

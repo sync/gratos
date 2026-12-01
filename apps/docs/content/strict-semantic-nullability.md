@@ -80,13 +80,13 @@ type User {
 
 ## Enabling strict semantic nullability
 
-Turn strict semantic nullability on in the Gratos config in your `tsconfig.json`. `nullableByDefault` must be on too, as it is by default. The sample above's config:
+Turn strict semantic nullability on in the Gratos config (the `gratos` key) in your `tsconfig.json`. Before 0.4.0, the key was `grats`: on an earlier version, keep `grats` until you upgrade, then rename it. `nullableByDefault` must be on too, as it is by default. The sample above's config:
 
 ```json file=apps/docs/content/samples/strict-semantic-nullability/tsconfig.json
 {
   "extends": "../tsconfig.base.json",
   "include": ["*.ts"],
-  "grats": {
+  "gratos": {
     "graphqlSchema": "./generated/schema.graphql",
     "tsSchema": "./generated/schema.ts",
     "importModuleSpecifierEnding": ".ts",

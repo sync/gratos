@@ -1,8 +1,13 @@
 // The TypeScript 7 facade (src/ts/): fast loading, the printer and config reading.
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
+import { Result } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
+
+import { getParsedCommandLineOfConfigFile as parseConfigFile, sys } from "#typescript";
+
+import { decodeGratsConfig } from "../src/effect/config.ts";
 
 import { getParsedCommandLineOfConfigFile } from "../src/ts/program.ts";
 import { createPrinter } from "../src/ts/printer.ts";
@@ -14,7 +19,6 @@ import {
   ownPublicDeclarations,
   readFileOverride,
 } from "../src/ts/session.ts";
-import { getParsedTsConfig } from "../src/upstream/index.ts";
 import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
 import { ReportableDiagnostics } from "../src/upstream/utils/DiagnosticError.ts";
 
@@ -98,9 +102,9 @@ describe("a program from a real tsconfig", () => {
     .getSourceFileNames()
     .filter((fileName) => program.getSourceFileMetadata(fileName)?.isDefaultLibrary);
 
-  it("reads the grats key from the root tsconfig", () => {
+  it("reads the gratos key from the root tsconfig", () => {
     expect(parsed.errors).toEqual([]);
-    expect(parsed.raw).toMatchObject({ grats: { tsSchema: "./schema.ts" } });
+    expect(parsed.raw).toMatchObject({ gratos: { tsSchema: "./schema.ts" } });
   });
 
   it("blanks third-party code but loads lib files in full", () => {
@@ -130,13 +134,22 @@ describe("a program from a real tsconfig", () => {
 
 describe("the engine on a real tsconfig", () => {
   it("resolves the built-in scalars from Types.ts through gratos", () => {
-    const config = getParsedTsConfig(smokeConfig);
-    if (config.kind === "ERROR") {
-      throw new Error(
-        ReportableDiagnostics.fromDiagnostics(config.err).formatDiagnosticsWithContext(),
-      );
+    // As generate.ts does: Gratos decodes the `gratos` key, and the engine gets it as raw.grats
+    // (the vendored getParsedTsConfig reads raw.grats from the file, which no longer has it).
+    const parsed = parseConfigFile(smokeConfig, undefined, {
+      ...sys,
+      onUnRecoverableConfigFileDiagnostic: () => {},
+    });
+    if (parsed === undefined) {
+      throw new Error("TypeScript could not open the smoke tsconfig");
     }
-    const result = buildSchemaAndDocResult(config.value);
+    expect(parsed.errors).toEqual([]);
+    const decoded = decodeGratsConfig(readFileSync(smokeConfig, "utf8"));
+    if (Result.isFailure(decoded)) {
+      throw new Error(decoded.failure);
+    }
+    expect(decoded.success.config.tsSchema).toBe("./schema.ts");
+    const result = buildSchemaAndDocResult({ ...parsed, raw: { grats: decoded.success.config } });
     if (result.kind === "ERROR") {
       throw new Error(
         ReportableDiagnostics.fromDiagnostics(result.err).formatDiagnosticsWithContext(),

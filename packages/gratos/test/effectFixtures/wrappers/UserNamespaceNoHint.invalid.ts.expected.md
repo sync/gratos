@@ -20,7 +20,7 @@ export function greeting(): Fx.Effect<string> {
 ### Error Report
 
 ```text
-test/effectFixtures/wrappers/UserNamespaceNoHint.invalid.ts:8:29 - error: Expected a name identifier. Grats expected to find a name here which it could use to derive the GraphQL name.
+test/effectFixtures/wrappers/UserNamespaceNoHint.invalid.ts:8:29 - error: Expected a name identifier. Gratos expected to find a name here which it could use to derive the GraphQL name.
 
 8 export function greeting(): Fx.Effect<string> {
                               ~~~~~~~~~
