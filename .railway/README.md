@@ -11,7 +11,7 @@ deploy; the Railway CLI applies it, with the token of the environment it applies
 | Healthcheck       | `/healthz` (the server build loads), 60 s                                      |                                                                                                                |
 | `overlapSeconds`  | 20: the new instance serves, the old one keeps serving 20 s, then gets SIGTERM |                                                                                                                |
 | `drainingSeconds` | 30: SIGTERM to SIGKILL; the host exits well before (15 s at most)              |                                                                                                                |
-| Domain            | the generated `*.up.railway.app` one (preview, by `railway domain`)            | `gratos.dev`, routed to port 8080                                                                              |
+| Domain            | the generated `*.up.railway.app` one (preview, by `railway domain`)            | `gratos.dev`, routed to port 8080, attached in the dashboard                                                   |
 | Variables         | none declared                                                                  | `PORT=8080`; `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` kept as set by hand (`preserve()`) |
 
 ## How it is applied
@@ -52,10 +52,9 @@ keeps its event and its group, so the same checks apply). It uses the secret
 environment `production` that only the deploy job names (see "The production token" below):
 
 1. `railway config plan` (read-only, for the log), then the head check, then
-   `railway config apply --yes`, as above. In production the file also declares the custom
-   domain `gratos.dev` (`domains: [{ domain: "gratos.dev", port: 8080 }]`) and `PORT=8080`, so
-   the app listens on the port the domain routes to. Applying it again changes nothing: the
-   domain is attached once, idempotently. A plan that would delete something (a variable set on
+   `railway config apply --yes`, as above. In production the file also sets `PORT=8080`, the
+   port `gratos.dev` routes to (the domain itself is attached in the dashboard: "The domain and
+   its DNS" below). Applying it again changes nothing. A plan that would delete something (a variable set on
    the service by hand and not declared here, say) is refused, and the run fails before it
    deploys. The apply and the upload are two steps, not one transaction: a run that fails
    after the apply (in the upload, or in the wait) leaves the applied settings in place, and
@@ -130,17 +129,23 @@ CI does not run either linter. `apps/docs/test/productionWorkflow.test.ts` check
 the order of the steps.
 
 **The domain and its DNS.** `gratos.dev` was bought through Railway, whose DNS for the domains it
-sells is managed by Railway: attaching the domain to the service (the apply above) is the whole
-setup, with no record to add by hand, and Railway issues the TLS certificate. Two things to check
-once, in the dashboard, before the first production run:
+sells is managed by Railway: attaching the domain to the service is the whole setup, with no
+record to add by hand, and Railway issues the TLS certificate. Railway's configuration cannot
+attach it: a `domains` entry for it fails the plan with "Custom-domain registration is not
+supported by Railway configuration. Add gratos.dev in the dashboard". So it is attached once, by
+hand:
 
-- whether the purchase already attached `gratos.dev` to a service. If it is attached to the
-  `docs` service in `production`, the apply finds it in place. If it is attached anywhere else
-  (the preview's `docs` service, or another project), detach it there first: a domain is
-  attached to one service only, and the preview's apply must never see it as something to
-  delete;
-- that the domain shows its certificate as issued after the first deploy (it can take a few
-  minutes; the run's last step waits for 15).
+1. A service belongs to the whole project, and exists in an environment once it has been
+   deployed or configured there. The first production run's apply adds `docs` to `production`
+   (never create a second service: its name must be unique in the project).
+2. In the dashboard, with the environment set to `production`, open `docs`, then **Settings →
+   Networking → Custom Domain**, and add `gratos.dev` with the port 8080. Do it while that first
+   run waits for gratos.dev (its last step waits 15 minutes), or after: a run that timed out
+   passes once re-run, since a re-run uploads again.
+3. Check that the domain shows its certificate as issued (it can take a few minutes).
+
+If `gratos.dev` is attached anywhere else (the preview's `docs` service, or another project),
+detach it there first: a domain is attached to one service only.
 
 The traces' variables are set on the production `docs` service by hand, never in this file or in
 GitHub: `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io` and
