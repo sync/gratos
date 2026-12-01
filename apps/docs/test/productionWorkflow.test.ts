@@ -227,6 +227,18 @@ describe("the workflows, parsed as YAML", () => {
     }
   });
 
+  it("binds the production deploy job, and only it, to the production environment", () => {
+    const parsed: unknown = parse(workflow);
+    const jobs =
+      typeof parsed === "object" && parsed !== null && "jobs" in parsed ? parsed.jobs : undefined;
+    expect(jobs).toMatchObject({
+      deploy: { environment: { name: "production", url: "https://gratos.dev" } },
+    });
+    expect(jobs).not.toHaveProperty(["eligible", "environment"]);
+    // The job without it reads no secret.
+    expect(job("eligible")).not.toContain("secrets.");
+  });
+
   it("gives the preview's upload its whole message", () => {
     const parsed: unknown = parse(preview);
     const deploy = strings(parsed).find(([path]) => path.endsWith(".env.MESSAGE"));

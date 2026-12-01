@@ -48,7 +48,8 @@ apply or upload is harmless, and no older upload can reach Railway after a newer
 is no manual trigger, so every deploy follows a passing ci run of its exact commit; to deploy
 again, re-run the `docs-production` run of `main`'s head (`gh run rerun <run id>`: a re-run
 keeps its event and its group, so the same checks apply). It uses the secret
-`RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+`RAILWAY_TOKEN_PRODUCTION` (a project token for `production`), a secret of the GitHub
+environment `production` that only the deploy job names (see "The production token" below):
 
 1. `railway config plan` (read-only, for the log), then the head check, then
    `railway config apply --yes`, as above. In production the file also declares the custom
@@ -56,7 +57,10 @@ keeps its event and its group, so the same checks apply). It uses the secret
    the app listens on the port the domain routes to. Applying it again changes nothing: the
    domain is attached once, idempotently. A plan that would delete something (a variable set on
    the service by hand and not declared here, say) is refused, and the run fails before it
-   deploys.
+   deploys. The apply and the upload are two steps, not one transaction: a run that fails
+   after the apply (in the upload, or in the wait) leaves the applied settings in place, and
+   the next run of `main`'s head (a new commit, or a re-run) applies them again, which changes
+   nothing, and deploys.
 2. The head check again, then `railway up --service docs --ci`, which uploads the commit with
    `apps/docs/deploy.json` written into it,
    `{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }` (in the upload only, never
@@ -79,6 +83,43 @@ commit it checked out and its run's deploy id the same way and waits for both to
 commit on a push, and on a pull request the merge commit `actions/checkout` builds (the head
 merged into the base), so its `/healthz` reports that merge commit, not the pull request's
 head.
+
+**The production token.** The deploy job runs in the GitHub environment `production`
+(`environment: { name: production, url: https://gratos.dev }`; the `eligible` job does not), so
+the token can live in that environment, out of reach of any other run. A pull request from this
+repository can change a workflow, and its run reads every repository secret; it cannot read an
+environment's secret when the environment's deployment branches are `main` only, because the
+rule is matched against the run's `GITHUB_REF`, which is `refs/pull/<n>/merge` for a pull
+request and the branch for a push elsewhere. The production run passes: a `workflow_run` run's
+`GITHUB_REF` is the default branch, `main` (GitHub's docs:
+[Deployment branches and tags](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags),
+"matched against the `GITHUB_REF` of the workflow run", and
+[`workflow_run`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
+`GITHUB_REF`: "Default branch"). The maintainer does this once (an agent never changes repo
+settings); the workflow works before, during and after it, since a job reads an environment's
+secret first and the repository's otherwise:
+
+1. In **Settings → Environments**, create the environment `production` (or keep the one the
+   first run created; a run creates a missing environment with no rules).
+2. Under **Deployment branches and tags**, choose **Selected branches and tags**, and add the
+   branch rule `main`. Nothing else.
+3. Under **Environment secrets**, add `RAILWAY_TOKEN_PRODUCTION` with the production project
+   token.
+4. In **Settings → Secrets and variables → Actions**, delete the repository secret
+   `RAILWAY_TOKEN_PRODUCTION`.
+
+Check it with `gh api repos/sync/gratos/environments/production --jq '.deployment_branch_policy'`
+(`{"protected_branches":false,"custom_branch_policies":true}`),
+`gh api repos/sync/gratos/environments/production/deployment-branch-policies --jq '.branch_policies[].name'`
+(`main`), and `gh secret list` (no `RAILWAY_TOKEN_PRODUCTION`; `gh secret list --env production`
+has it). A run whose commit main has left records a deployment in the environment too, though its
+steps skip the apply and the upload.
+
+The preview's token stays a repository secret: the preview deploys every pull request from this
+repository, whose `GITHUB_REF` is `refs/pull/<n>/merge`, so an environment for it would have to
+allow pull requests' refs, and then a modified workflow in a pull request could name it just as
+well. Its token reaches only the `preview` environment of the Railway project, which serves
+nothing users rely on.
 
 `queue` is newer than the workflow linters: actionlint 1.7.12 (`unexpected key "queue" for
 "concurrency" section. expected one of "cancel-in-progress", "group"`) and action-validator 0.6.0
@@ -107,7 +148,8 @@ GitHub: `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io` and
 the file keeps them as they are (`preserve()`). Without them the site exports nothing. A
 malformed header list (an entry that is not `key=value`, or a value with a line break once
 percent-decoded) is logged at startup by the entry's position, never its value, and the site then
-runs without exporting.
+runs without exporting; so is a header list with an endpoint that is not `https` (the headers
+would travel in the clear). An `http` endpoint without headers (a local collector) exports.
 
 By hand, from the repository root, with an environment's token or after `railway login` and
 `railway link` (project `gratos`, environment `preview` or `production`):
@@ -132,7 +174,8 @@ DOCS_URL=https://gratos.dev pnpm deploy:check       # during a deploy: pages and
 
 `deploy:check` (`scripts/deploy-check.ts`) loads a page every 500 ms and runs search
 subscriptions back to back while a deploy happens, prints each change of build, and fails on a
-page that does not load or a subscription that fails. A subscription that ends without
+page that does not load or a subscription that fails (a status other than 200, or a `next`
+event with GraphQL errors, even one followed by `event: complete`). A subscription that ends without
 `event: complete`, or gets a 503 `SERVER_SHUTTING_DOWN`, is what a deploy is meant to cause: it
 is counted, and the client subscribes again. Run it from a checkout of the commit being deployed
 (its persisted documentIds must be the deployed build's).

@@ -71,6 +71,13 @@ jobs:
   deploy:
     needs: eligible
     if: needs.eligible.outputs.deploy == 'true'
+    # RAILWAY_TOKEN_PRODUCTION is a secret of this GitHub environment, whose deployment branches
+    # are main only (.railway/README.md): a workflow_run run's GITHUB_REF is the default branch,
+    # and a pull request's (refs/pull/<n>/merge) or another branch's run cannot reach it, even
+    # with a modified workflow. Only this job names it.
+    environment:
+      name: production
+      url: https://gratos.dev
     runs-on: ubuntu-latest
     # The upload's build, then up to 15 minutes for gratos.dev to serve it.
     timeout-minutes: 45
