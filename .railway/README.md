@@ -31,23 +31,28 @@ project token for `preview`) as `RAILWAY_TOKEN`:
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
 a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head: its
 first job checks that the commit is still `main`'s head, and a late ci run for an older commit
-stops there. Only the deploy job of a run that passed that check enters the `docs-production`
-concurrency group, so deploys of the head wait for each other, none is cancelled halfway, and a
-stale run never displaces the current one. The deploy job checks the commit again after it waits,
-right before the apply and right before the upload: if `main` moved meanwhile, it stops, and the
-run for the new head deploys. There is no manual trigger, so every deploy follows a passing ci run
-of its exact commit; to deploy again, re-run the `docs-production` run of `main`'s head (`gh run
-rerun <run id>`: a re-run keeps its event, so the same checks apply). It uses the secret
-`RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+stops there. The deploy job's concurrency group is keyed by the commit
+(`docs-production-<sha>`): runs of the same commit wait for each other and none is cancelled
+halfway, and no run waits behind, or evicts, another commit's (with one shared group, re-running
+an old run's failed deploy, which reuses its first job's verdict, could replace the pending
+deploy of `main`'s head). Runs for two commits may therefore overlap briefly. The head checks
+settle it: the deploy job checks its commit again after it waits, immediately before the apply
+and immediately before the upload, and a commit that is no longer `main`'s head stops
+there, before it changes Railway; the run for the new head deploys. (What is left is the moment
+between a run's last check and its upload.) There is no manual trigger, so every deploy follows a
+passing ci run of its exact commit; to deploy again, re-run the `docs-production` run of `main`'s
+head (`gh run rerun <run id>`: a re-run keeps its event, so the same checks apply). It uses the
+secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
 
-1. `railway config apply --yes`, as above. In production the file also declares the custom
+1. The head check, then `railway config apply --yes`, as above. In production the file also declares the custom
    domain `gratos.dev` (`domains: [{ domain: "gratos.dev", port: 8080 }]`) and `PORT=8080`, so
    the app listens on the port the domain routes to. Applying it again changes nothing: the
    domain is attached once, idempotently. A plan that would delete something (a variable set on
    the service by hand and not declared here, say) is refused, and the run fails before it
    deploys.
-2. `railway up --service docs --ci` uploads the commit; Railway builds it, waits for `/healthz`,
-   moves traffic to it, and stops the old instance (SIGTERM after `overlapSeconds`).
+2. The head check again, then `railway up --service docs --ci`, which uploads the commit;
+   Railway builds it, waits for `/healthz`, moves traffic to it, and stops the old instance
+   (SIGTERM after `overlapSeconds`).
 3. The run checks that `https://gratos.dev/healthz` and `/docs/relay` answer.
 
 **The domain and its DNS.** `gratos.dev` was bought through Railway, whose DNS for the domains it

@@ -25,8 +25,8 @@ env:
 jobs:
   # A successful ci run of a push to this repository's main (a fork's branch named main runs ci as
   # a pull request, and never matches), for main's head. ci runs of two pushes can finish out of
-  # order: a run for an older commit stops here, outside the concurrency group, so it can never
-  # displace the deploy of a newer one.
+  # order: a run for an older commit stops here, and the deploy job's own checks stop one that
+  # main leaves behind later (a re-run of this job's success included).
   eligible:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
@@ -55,14 +55,13 @@ jobs:
   deploy:
     needs: eligible
     if: needs.eligible.outputs.deploy == 'true'
-    # One production: deploys of main's head wait for each other, and none is cancelled halfway.
-    # Only an eligible run enters the group (a skipped job gets a group of its own as well), so
-    # what waits is always a newer head: a pending deploy is replaced only by the deploy of a
-    # later head. (`queue: max` would keep every pending deploy, but actionlint and
-    # action-validator do not know it yet, and a deploy of an older head would stop at the checks
-    # below anyway.)
+    # A group per commit: runs of the same commit (a re-run, a second ci run) wait for each other
+    # and none is cancelled halfway, and no run waits behind, or evicts, another commit's. A shared
+    # group let a re-run of an old run (whose `eligible` output a re-run of the failed job reuses)
+    # replace the pending deploy of main's head. Runs for two commits may overlap briefly: the
+    # head checks below, right before the apply and right before the upload, stop the older one.
     concurrency:
-      group: ${{ needs.eligible.outputs.deploy == 'true' && 'docs-production' || format('docs-production-skipped-{0}', github.run_id) }}
+      group: docs-production-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
