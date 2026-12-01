@@ -1,3 +1,5 @@
+import { wording } from "../../effect/wording.ts";
+
 export class DefaultMap<K, V> {
   _map: Map<K, V> = new Map();
   private readonly getDefault: () => V;
@@ -44,7 +46,7 @@ export function invariant(
 ): asserts condition {
   if (!condition) {
     throw new Error(
-      `Grats Error. Invariant failed: ${message}. This error represents an error in Grats. Please report it.`,
+      `${wording().name} Error. Invariant failed: ${message}. This error represents an error in ${wording().name}. Please report it.`,
     );
   }
 }
@@ -52,7 +54,7 @@ export function invariant(
 export function nullThrows<T>(value: T | null | undefined): T {
   if (value == null) {
     throw new Error(
-      "Grats Error. Expected value to be non-nullish. This error represents an error in Grats. Please report it.",
+      wording().name + " Error. Expected value to be non-nullish. This error represents an error in " + wording().name + ". Please report it.",
     );
   }
   return value;

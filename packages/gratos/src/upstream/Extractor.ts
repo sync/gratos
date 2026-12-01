@@ -37,7 +37,8 @@ import * as E from "./Errors.ts";
 import { traverseJSDocTags } from "./utils/JSDoc.ts";
 import { GraphQLConstructor, loc } from "./GraphQLConstructor.ts";
 import { relativePath } from "./gratsRoot.ts";
-import { ISSUE_URL } from "./Errors.ts";
+import { issueUrl } from "./Errors.ts";
+import { wording } from "../effect/wording.ts";
 import { detectInvalidComments } from "./comments.ts";
 import { extend, invariant, type TsIdentifier } from "./utils/helpers.ts";
 import {
@@ -49,7 +50,10 @@ import { type ExportDefinition } from "./GraphQLAstExtensions.ts";
 import { effectTypeReference, rejectEffectDerivedContext } from "../effect/extract.ts";
 
 export const LIBRARY_IMPORT_NAME = "gratos";
-export const LIBRARY_NAME = "Grats";
+// Gratos: the name is read from wording() when a message is built.
+export function libraryName(): string {
+  return wording().name;
+}
 
 export const TYPE_TAG = "gqlType";
 export const FIELD_TAG = "gqlField";
@@ -229,7 +233,7 @@ class Extractor {
           if (oneOf != null) {
             this.report(
               oneOf,
-              "The `@oneOf` tag has been deprecated. Grats will now automatically add the `@oneOf` directive if you define your input type as a TypeScript union. You can remove the `@oneOf` tag.",
+              "The `@oneOf` tag has been deprecated. " + wording().name + " will now automatically add the `@oneOf` directive if you define your input type as a TypeScript union. You can remove the `@oneOf` tag.",
               [],
             );
           } else {
@@ -640,7 +644,7 @@ class Extractor {
     message: string,
     relatedInformation?: ts.DiagnosticRelatedInformation[],
   ): null {
-    const suggestion = `If you think ${LIBRARY_NAME} should be able to infer this ${positionKind}, please report an issue at ${ISSUE_URL}.`;
+    const suggestion = `If you think ${libraryName()} should be able to infer this ${positionKind}, please report an issue at ${issueUrl()}.`;
     const completedMessage = `${message}\n\n${suggestion}`;
     return this.report(node, completedMessage, relatedInformation);
   }

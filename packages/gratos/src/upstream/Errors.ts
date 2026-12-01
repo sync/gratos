@@ -13,17 +13,15 @@ import {
   INFO_TAG,
   DIRECTIVE_TAG,
 } from "./Extractor.ts";
+import { wording } from "../effect/wording.ts";
 
-export const ISSUE_URL = "https://github.com/captbaritone/grats/issues";
+// Gratos: the issue link and the doc links are read from wording() when a message is built.
+export function issueUrl(): string {
+  return wording().issueUrl;
+}
 
 // TODO: Move these to short URLS that are easier to keep from breaking.
-const DOC_URLS = {
-  mergedInterfaces:
-    "https://grats.capt.dev/docs/docblock-tags/interfaces/#merged-interfaces",
-  parameterProperties:
-    "https://grats.capt.dev/docs/docblock-tags/fields#class-based-fields",
-  commentSyntax: "https://grats.capt.dev/docs/getting-started/comment-syntax",
-};
+const DOC_URLS = () => wording().docs;
 
 /**
  * Error messages for Grats
@@ -49,13 +47,13 @@ export function killsParentOnExceptionOnWrongNode() {
 }
 
 export function wrongCasingForGratsTag(actual: string, expected: string) {
-  return `Incorrect casing for Grats tag \`@${actual}\`. Use \`@${expected}\` instead.`;
+  return `Incorrect casing for ${wording().name} tag \`@${actual}\`. Use \`@${expected}\` instead.`;
 }
 
 // TODO: Add code action
 export function invalidGratsTag(actual: string) {
   const validTagList = ALL_GQL_TAGS.map((t) => `\`@${t}\``).join(", ");
-  return `\`@${actual}\` is not a valid Grats tag. Valid tags are: ${validTagList}.`;
+  return `\`@${actual}\` is not a valid ${wording().name} tag. Valid tags are: ${validTagList}.`;
 }
 
 export function invalidTypeTagUsage() {
@@ -87,7 +85,7 @@ export function expectedUnionTypeNode() {
 }
 
 export function expectedUnionTypeReference() {
-  return `Expected \`@${UNION_TAG}\` union members to be type references. Grats expects union members to be references to something annotated with \`@gqlType\`.`;
+  return `Expected \`@${UNION_TAG}\` union members to be type references. ${wording().name} expects union members to be references to something annotated with \`@gqlType\`.`;
 }
 
 export function invalidParentArgForFunctionField() {
@@ -95,37 +93,37 @@ export function invalidParentArgForFunctionField() {
 }
 
 export function invalidReturnTypeForFunctionField() {
-  return 'Expected GraphQL field to have an explicit return type. This is needed to allow Grats to "see" the type of the field.';
+  return 'Expected GraphQL field to have an explicit return type. This is needed to allow ' + wording().name + ' to "see" the type of the field.';
 }
 
 export function functionFieldNotTopLevel() {
-  return `Expected \`@${FIELD_TAG}\` function to be a top-level declaration. Grats needs to import resolver functions into its generated schema module, so the resolver function must be an exported.`;
+  return `Expected \`@${FIELD_TAG}\` function to be a top-level declaration. ${wording().name} needs to import resolver functions into its generated schema module, so the resolver function must be an exported.`;
 }
 
 export function staticMethodClassNotTopLevel() {
-  return `Expected class with a static \`@${FIELD_TAG}\` method to be a top-level declaration. Grats needs to import resolver methods into its generated schema module, so the resolver's class must be an exported.`;
+  return `Expected class with a static \`@${FIELD_TAG}\` method to be a top-level declaration. ${wording().name} needs to import resolver methods into its generated schema module, so the resolver's class must be an exported.`;
 }
 
 export function staticMethodFieldClassNotExported() {
-  return `Expected \`@${FIELD_TAG}\` static method's class to be exported. Grats needs to import resolvers into its generated schema module, so the resolver class must be an exported.`;
+  return `Expected \`@${FIELD_TAG}\` static method's class to be exported. ${wording().name} needs to import resolvers into its generated schema module, so the resolver class must be an exported.`;
 }
 
-const FUNCTION_PARENT_TYPE_CONTEXT = `Grats treats the first argument as the parent object of the field. Therefore Grats needs to see the _type_ of the first argument in order to know to which type/interface this field should be added.`;
+const FUNCTION_PARENT_TYPE_CONTEXT = () => `${wording().name} treats the first argument as the parent object of the field. Therefore ${wording().name} needs to see the _type_ of the first argument in order to know to which type/interface this field should be added.`;
 
 export function functionFieldParentTypeMissing() {
-  return `Expected first argument of a \`@${FIELD_TAG}\` function to have an explicit type annotation. ${FUNCTION_PARENT_TYPE_CONTEXT}`;
+  return `Expected first argument of a \`@${FIELD_TAG}\` function to have an explicit type annotation. ${FUNCTION_PARENT_TYPE_CONTEXT()}`;
 }
 
 export function functionFieldParentTypeNotValid() {
-  return `Expected first argument of a \`@${FIELD_TAG}\` function to be typed as a type reference. ${FUNCTION_PARENT_TYPE_CONTEXT}`;
+  return `Expected first argument of a \`@${FIELD_TAG}\` function to be typed as a type reference. ${FUNCTION_PARENT_TYPE_CONTEXT()}`;
 }
 
 export function functionFieldNotNamed() {
-  return `Expected \`@${FIELD_TAG}\` function to be named. Grats uses the name of the function to derive the name of the GraphQL field. Additionally, Grats needs to import resolver functions into its generated schema module, so the resolver function must be a named export.`;
+  return `Expected \`@${FIELD_TAG}\` function to be named. ${wording().name} uses the name of the function to derive the name of the GraphQL field. Additionally, ${wording().name} needs to import resolver functions into its generated schema module, so the resolver function must be a named export.`;
 }
 
 export function functionFieldNotNamedExport() {
-  return `Expected a \`@${FIELD_TAG}\` function to be a named export. Grats needs to import resolver functions into its generated schema module, so the resolver function must be a named export.`;
+  return `Expected a \`@${FIELD_TAG}\` function to be a named export. ${wording().name} needs to import resolver functions into its generated schema module, so the resolver function must be a named export.`;
 }
 
 export function inputTypeNotLiteral() {
@@ -141,11 +139,11 @@ export function inputInterfaceFieldNotProperty() {
 }
 
 export function inputFieldUntyped() {
-  return 'Input field must have an explicit type annotation. Grats uses the type annotation to determine the type of the field, so it must be explicit in order for Grats to "see" the type.';
+  return 'Input field must have an explicit type annotation. ' + wording().name + ' uses the type annotation to determine the type of the field, so it must be explicit in order for ' + wording().name + ' to "see" the type.';
 }
 
 export function typeTagOnUnnamedClass() {
-  return `Unexpected \`@${TYPE_TAG}\` annotation on unnamed class declaration. Grats uses the name of the class to derive the name of the GraphQL type. Consider naming the class.`;
+  return `Unexpected \`@${TYPE_TAG}\` annotation on unnamed class declaration. ${wording().name} uses the name of the class to derive the name of the GraphQL type. Consider naming the class.`;
 }
 
 export function typeTagOnAliasOfNonObjectOrUnknown() {
@@ -157,81 +155,81 @@ export function typeNameNotDeclaration() {
   return `Expected \`__typename\` to be a property declaration. For example: \`__typename: "MyType"\`.`;
 }
 
-const TYPENAME_CONTEXT =
-  "This is needed to ensure Grats can determine the type of this object during GraphQL execution.";
+const TYPENAME_CONTEXT = () =>
+  "This is needed to ensure " + wording().name + " can determine the type of this object during GraphQL execution.";
 
 function _typeNamePropertyExample(expectedName: string): string {
   return `For example: \`__typename = "${expectedName}" as const\` or \`__typename: "${expectedName}";\`.`;
 }
 
 export function typeNameMissingInitializer() {
-  return `Expected \`__typename\` property to have an initializer or a string literal type.  ${TYPENAME_CONTEXT}`;
+  return `Expected \`__typename\` property to have an initializer or a string literal type.  ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameInitializeNotString(expectedName: string) {
   return `Expected \`__typename\` property initializer to be a string literal. ${_typeNamePropertyExample(
     expectedName,
-  )} ${TYPENAME_CONTEXT}`;
+  )} ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameInitializeNotExpression(expectedName: string) {
   return `Expected \`__typename\` property initializer to be an expression with a const assertion. ${_typeNamePropertyExample(
     expectedName,
-  )} ${TYPENAME_CONTEXT}`;
+  )} ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameTypeNotReferenceNode(expectedName: string) {
   return `Expected \`__typename\` property must be correctly defined. ${_typeNamePropertyExample(
     expectedName,
-  )} ${TYPENAME_CONTEXT}`;
+  )} ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameTypeNameNotIdentifier(expectedName: string) {
   return `Expected \`__typename\` property name must be correctly specified. ${_typeNamePropertyExample(
     expectedName,
-  )} ${TYPENAME_CONTEXT}`;
+  )} ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameTypeNameNotConst(expectedName: string) {
   return `Expected \`__typename\` property type name to be "const". ${_typeNamePropertyExample(
     expectedName,
-  )} ${TYPENAME_CONTEXT}`;
+  )} ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameInitializerWrong(expected: string, actual: string) {
-  return `Expected \`__typename\` property initializer to be \`"${expected}"\`, found \`"${actual}"\`. ${TYPENAME_CONTEXT}`;
+  return `Expected \`__typename\` property initializer to be \`"${expected}"\`, found \`"${actual}"\`. ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameMissingTypeAnnotation(expected: string) {
-  return `Expected \`__typename\` property signature to specify the typename as a string literal string type. For example \`__typename: "${expected}";\`. ${TYPENAME_CONTEXT}`;
+  return `Expected \`__typename\` property signature to specify the typename as a string literal string type. For example \`__typename: "${expected}";\`. ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameTypeNotStringLiteral(expected: string) {
-  return `Expected \`__typename\` property signature to specify the typename as a string literal string type. For example \`__typename: "${expected}";\`. ${TYPENAME_CONTEXT}`;
+  return `Expected \`__typename\` property signature to specify the typename as a string literal string type. For example \`__typename: "${expected}";\`. ${TYPENAME_CONTEXT()}`;
 }
 
 export function typeNameDoesNotMatchExpected(expected: string) {
-  return `Expected \`__typename\` property to be \`"${expected}"\`. ${TYPENAME_CONTEXT}`;
+  return `Expected \`__typename\` property to be \`"${expected}"\`. ${TYPENAME_CONTEXT()}`;
 }
 
 export function resolverParamIsMissingType() {
-  return "Missing type annotation for resolver argument. Expected all resolver arguments to have an explicit type annotation. Grats needs to be able to see the type of the arguments to generate an executable GraphQL schema.";
+  return "Missing type annotation for resolver argument. Expected all resolver arguments to have an explicit type annotation. " + wording().name + " needs to be able to see the type of the arguments to generate an executable GraphQL schema.";
 }
 
 export function multipleResolverTypeLiterals() {
-  return "Unexpected multiple resolver parameters typed with an object literal. Grats assumes a resolver parameter typed with object literals describes the GraphQL arguments. Therefore only one such parameter is permitted.";
+  return "Unexpected multiple resolver parameters typed with an object literal. " + wording().name + " assumes a resolver parameter typed with object literals describes the GraphQL arguments. Therefore only one such parameter is permitted.";
 }
 
 export function argIsNotProperty() {
-  return "Expected GraphQL field argument type to be a property signature. For example: `{ someField: string }`. Grats needs to be able to see the type of the arguments to generate a GraphQL schema.";
+  return "Expected GraphQL field argument type to be a property signature. For example: `{ someField: string }`. " + wording().name + " needs to be able to see the type of the arguments to generate a GraphQL schema.";
 }
 
 export function argNameNotLiteral() {
-  return "Expected GraphQL field argument names to be a literal. For example: `{ someField: string }`. Grats needs to be able to see the type of the arguments to generate a GraphQL schema.";
+  return "Expected GraphQL field argument names to be a literal. For example: `{ someField: string }`. " + wording().name + " needs to be able to see the type of the arguments to generate a GraphQL schema.";
 }
 
 export function argNotTyped() {
-  return "Expected GraphQL field argument to have an explicit type annotation. For example: `{ someField: string }`. Grats needs to be able to see the type of the arguments to generate a GraphQL schema.";
+  return "Expected GraphQL field argument to have an explicit type annotation. For example: `{ someField: string }`. " + wording().name + " needs to be able to see the type of the arguments to generate a GraphQL schema.";
 }
 
 export function enumTagOnInvalidNode() {
@@ -239,23 +237,23 @@ export function enumTagOnInvalidNode() {
 }
 
 export function enumVariantNotStringLiteral() {
-  return `Expected \`@${ENUM_TAG}\` enum members to be string literal types. For example: \`'foo'\`. Grats needs to be able to see the concrete value of the enum member to generate the GraphQL schema.`;
+  return `Expected \`@${ENUM_TAG}\` enum members to be string literal types. For example: \`'foo'\`. ${wording().name} needs to be able to see the concrete value of the enum member to generate the GraphQL schema.`;
 }
 
 export function enumVariantMissingInitializer() {
-  return `Expected \`@${ENUM_TAG}\` enum members to have string literal initializers. For example: \`FOO = 'foo'\`. In GraphQL enum values are strings, and Grats needs to be able to see the concrete value of the enum member to generate the GraphQL schema.`;
+  return `Expected \`@${ENUM_TAG}\` enum members to have string literal initializers. For example: \`FOO = 'foo'\`. In GraphQL enum values are strings, and ${wording().name} needs to be able to see the concrete value of the enum member to generate the GraphQL schema.`;
 }
 
 export function gqlEntityMissingName() {
-  return "Expected GraphQL entity to have a name. Grats uses the name of the entity to derive the name of the GraphQL construct.";
+  return "Expected GraphQL entity to have a name. " + wording().name + " uses the name of the entity to derive the name of the GraphQL construct.";
 }
 
 export function methodMissingType() {
-  return "Expected GraphQL field methods to have an explicitly defined return type. Grats needs to be able to see the type of the field to generate its type in the GraphQL schema.";
+  return "Expected GraphQL field methods to have an explicitly defined return type. " + wording().name + " needs to be able to see the type of the field to generate its type in the GraphQL schema.";
 }
 
 export function wrapperMissingTypeArg(wrapperTypeName: string) {
-  return `Expected \`${wrapperTypeName}\` type to have exactly one type argument. Grats needs to be able to see the inner type in order to generate a GraphQL schema.`;
+  return `Expected \`${wrapperTypeName}\` type to have exactly one type argument. ${wording().name} needs to be able to see the inner type in order to generate a GraphQL schema.`;
 }
 
 export function invalidWrapperOnInputType(wrapperName: string) {
@@ -263,11 +261,11 @@ export function invalidWrapperOnInputType(wrapperName: string) {
 }
 
 export function cannotResolveSymbolForDescription() {
-  return "Expected TypeScript to be able to resolve this GraphQL entity to a symbol. Is it possible that this type is not defined in this file? Grats needs to follow type references to their declaration in order to determine which GraphQL name is being referenced.";
+  return "Expected TypeScript to be able to resolve this GraphQL entity to a symbol. Is it possible that this type is not defined in this file? " + wording().name + " needs to follow type references to their declaration in order to determine which GraphQL name is being referenced.";
 }
 
 export function propertyFieldMissingType() {
-  return "Expected GraphQL field to have an explicitly defined type annotation. Grats needs to be able to see the type of the field to generate a field's type in the GraphQL schema.";
+  return "Expected GraphQL field to have an explicitly defined type annotation. " + wording().name + " needs to be able to see the type of the field to generate a field's type in the GraphQL schema.";
 }
 
 export function expectedOneNonNullishType() {
@@ -280,7 +278,7 @@ export function ambiguousNumberType(libraryImport: string) {
 }
 
 export function ambiguousNumberLiteralType(libraryImport: string) {
-  return `Unexpected numeric literal type. GraphQL supports both Int and Float. To ensure Grats infers the correct type, use the \`Int\` or \`Float\` type from \`${libraryImport}\` instead. e.g. \`import type { Int, Float } from "${libraryImport}";\`.`;
+  return `Unexpected numeric literal type. GraphQL supports both Int and Float. To ensure ${wording().name} infers the correct type, use the \`Int\` or \`Float\` type from \`${libraryImport}\` instead. e.g. \`import type { Int, Float } from "${libraryImport}";\`.`;
 }
 
 export function literalTypeInInputPosition() {
@@ -288,40 +286,40 @@ export function literalTypeInInputPosition() {
 }
 
 export function defaultValueIsNotLiteral() {
-  return 'Expected GraphQL field argument default values to be a literal. Grats interprets argument defaults as GraphQL default values, which must be literals. For example: `10` or `"foo"`.';
+  return 'Expected GraphQL field argument default values to be a literal. ' + wording().name + ' interprets argument defaults as GraphQL default values, which must be literals. For example: `10` or `"foo"`.';
 }
 
 export function defaultArgElementIsNotAssignment() {
-  return "Expected property to be a default assignment. For example: `{ first = 10}`. Grats needs to extract a literal GraphQL value here, and that requires Grats being able to see the literal value in the source code.";
+  return "Expected property to be a default assignment. For example: `{ first = 10}`. " + wording().name + " needs to extract a literal GraphQL value here, and that requires " + wording().name + " being able to see the literal value in the source code.";
 }
 
 export function defaultArgPropertyMissingName() {
-  return "Expected object literal property to have a name. Grats needs to extract a literal value here, and that requires Grats being able to see the literal value and its field name in the source code.";
+  return "Expected object literal property to have a name. " + wording().name + " needs to extract a literal value here, and that requires " + wording().name + " being able to see the literal value and its field name in the source code.";
 }
 
 export function defaultArgPropertyMissingInitializer() {
-  return "Expected object literal property to have an initializer. For example: `{ offset = 10}`. Grats needs to extract a literal GraphQL value here, and that requires Grats being able to see the literal value in the source code.";
+  return "Expected object literal property to have an initializer. For example: `{ offset = 10}`. " + wording().name + " needs to extract a literal GraphQL value here, and that requires " + wording().name + " being able to see the literal value in the source code.";
 }
 
 export function unsupportedTypeLiteral() {
-  return `Unexpected type literal. Grats expects types in GraphQL positions to be scalar types, or reference a named GraphQL type directly. You may want to define a named GraphQL type elsewhere and reference it here.`;
+  return `Unexpected type literal. ${wording().name} expects types in GraphQL positions to be scalar types, or reference a named GraphQL type directly. You may want to define a named GraphQL type elsewhere and reference it here.`;
 }
 
 export function unknownGraphQLType() {
-  return `Unknown GraphQL type. Grats does not know how to map this type to a GraphQL type. You may want to define a named GraphQL type elsewhere and reference it here. If you think Grats should be able to infer a GraphQL type from this type, please file an issue.`;
+  return `Unknown GraphQL type. ${wording().name} does not know how to map this type to a GraphQL type. You may want to define a named GraphQL type elsewhere and reference it here. If you think ${wording().name} should be able to infer a GraphQL type from this type, please file an issue.`;
 }
 
 export function pluralTypeMissingParameter() {
-  return `Expected wrapper type reference to have type arguments. Grats needs to be able to see the return type in order to generate a GraphQL schema.`;
+  return `Expected wrapper type reference to have type arguments. ${wording().name} needs to be able to see the return type in order to generate a GraphQL schema.`;
 }
 
 export function expectedNameIdentifier() {
-  return "Expected a name identifier. Grats expected to find a name here which it could use to derive the GraphQL name.";
+  return "Expected a name identifier. " + wording().name + " expected to find a name here which it could use to derive the GraphQL name.";
 }
 
 // TODO: Add code action
 export function killsParentOnExceptionWithWrongConfig() {
-  return `Unexpected \`@${KILLS_PARENT_ON_EXCEPTION_TAG}\` tag. \`@${KILLS_PARENT_ON_EXCEPTION_TAG}\` is only supported when the Grats config option \`nullableByDefault\` is enabled in your \`tsconfig.json\`.`;
+  return `Unexpected \`@${KILLS_PARENT_ON_EXCEPTION_TAG}\` tag. \`@${KILLS_PARENT_ON_EXCEPTION_TAG}\` is only supported when the ${wording().name} config option \`nullableByDefault\` is enabled in your \`tsconfig.json\`.`;
 }
 
 // TODO: Add code action
@@ -338,9 +336,9 @@ export function mergedInterfaces() {
   return [
     `Unexpected merged interface.`,
     `If an interface is declared multiple times in a scope, TypeScript merges them.`,
-    `To avoid ambiguity Grats does not support using merged interfaces as GraphQL definitions.`,
+    `To avoid ambiguity ${wording().name} does not support using merged interfaces as GraphQL definitions.`,
     `Consider using a unique name for your TypeScript interface and renaming it.\n\n`,
-    `Learn more: ${DOC_URLS.mergedInterfaces}`,
+    `Learn more: ${DOC_URLS().mergedInterfaces}`,
   ].join(" ");
 }
 
@@ -359,7 +357,7 @@ export function implementsTagOnTypeAlias() {
 
 // TODO: Add code action
 export function duplicateTag(tagName: string) {
-  return `Unexpected duplicate \`@${tagName}\` tag. Grats does not accept multiple instances of the same tag.`;
+  return `Unexpected duplicate \`@${tagName}\` tag. ${wording().name} does not accept multiple instances of the same tag.`;
 }
 
 export function duplicateInterfaceTag() {
@@ -370,19 +368,19 @@ export function duplicateInterfaceTag() {
 export function parameterWithoutModifiers() {
   return [
     `Expected \`@${FIELD_TAG}\` constructor parameter to be a parameter property. This requires a modifier such as \`public\` or \`readonly\` before the parameter name.\n\n`,
-    `Learn more: ${DOC_URLS.parameterProperties}`,
+    `Learn more: ${DOC_URLS().parameterProperties}`,
   ].join("");
 }
 
 export function parameterPropertyNotPublic() {
   return [
     `Expected \`@${FIELD_TAG}\` parameter property to be public. Valid modifiers for \`@${FIELD_TAG}\` parameter properties are  \`public\` and \`readonly\`.\n\n`,
-    `Learn more: ${DOC_URLS.parameterProperties}`,
+    `Learn more: ${DOC_URLS().parameterProperties}`,
   ].join("");
 }
 
 export function parameterPropertyMissingType() {
-  return `Expected \`@${FIELD_TAG}\` parameter property to have an explicit type annotation. Grats needs to be able to see the type of the parameter property to generate a GraphQL schema.`;
+  return `Expected \`@${FIELD_TAG}\` parameter property to have an explicit type annotation. ${wording().name} needs to be able to see the type of the parameter property to generate a GraphQL schema.`;
 }
 
 export function invalidTypePassedToFieldFunction() {
@@ -390,29 +388,29 @@ export function invalidTypePassedToFieldFunction() {
 }
 
 export function unresolvedTypeReference() {
-  return "Unable to resolve type reference. In order to generate a GraphQL schema, Grats needs to determine which GraphQL type is being referenced. This requires being able to resolve type references to their `@gql` annotated declaration. However this reference could not be resolved. Is it possible that this type is not defined in this file?";
+  return "Unable to resolve type reference. In order to generate a GraphQL schema, " + wording().name + " needs to determine which GraphQL type is being referenced. This requires being able to resolve type references to their `@gql` annotated declaration. However this reference could not be resolved. Is it possible that this type is not defined in this file?";
 }
 
 export function expectedTypeAnnotationOnContext() {
-  return "Expected context parameter to have an explicit type annotation. Grats validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
+  return "Expected context parameter to have an explicit type annotation. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
 }
 
 export function expectedTypeAnnotationOfReferenceOnContext() {
-  return "Expected context parameter's type to be a type reference. Grats validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
+  return "Expected context parameter's type to be a type reference. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
 }
 
 export function expectedTypeAnnotationOnContextToBeResolvable() {
   // TODO: Provide guidance?
   // TODO: I don't think we have a test case that triggers this error.
-  return "Unable to resolve context parameter type. Grats validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
+  return "Unable to resolve context parameter type. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
 }
 
 export function expectedTypeAnnotationOnContextToHaveDeclaration() {
-  return "Unable to locate the declaration of the context parameter's type. Grats validates that your context parameter is type-safe by checking all context values reference the same type declaration. Did you forget to import or define this type?";
+  return "Unable to locate the declaration of the context parameter's type. " + wording().name + " validates that your context parameter is type-safe by checking all context values reference the same type declaration. Did you forget to import or define this type?";
 }
 
 export function unexpectedParamSpreadForResolverParam() {
-  return "Unexpected spread argument in resolver. Grats expects all resolver arguments to be a single, explicitly-typed argument.";
+  return "Unexpected spread argument in resolver. " + wording().name + " expects all resolver arguments to be a single, explicitly-typed argument.";
 }
 
 export function resolverParamIsUnknown() {
@@ -430,7 +428,7 @@ export function unexpectedResolverParamType() {
 }
 
 export function multipleContextTypes() {
-  return "Context argument's type does not match. Grats expects all resolvers that read the context argument to use the same type for that argument. Did you use the incorrect type in one of your resolvers?";
+  return "Context argument's type does not match. " + wording().name + " expects all resolvers that read the context argument to use the same type for that argument. Did you use the incorrect type in one of your resolvers?";
 }
 
 export function graphQLNameHasLeadingNewlines(
@@ -445,11 +443,11 @@ export function graphQLTagNameHasWhitespace(tagName: string): string {
 }
 
 export function subscriptionFieldNotAsyncIterable() {
-  return "Expected fields on `Subscription` to return an `AsyncIterable` or an Effect `Stream.Stream`. Fields on `Subscription` model a subscription, which is a stream of events. Grats expects fields on `Subscription` to return an `AsyncIterable` or a `Stream.Stream` which can be used to model this stream.";
+  return "Expected fields on `Subscription` to return an `AsyncIterable` or an Effect `Stream.Stream`. Fields on `Subscription` model a subscription, which is a stream of events. " + wording().name + " expects fields on `Subscription` to return an `AsyncIterable` or a `Stream.Stream` which can be used to model this stream.";
 }
 
 export function operationTypeNotUnknown() {
-  return "Operation types `Query`, `Mutation`, and `Subscription` must be defined as type aliases of `unknown`. E.g. `type Query = unknown`. This is because GraphQL servers do not have an agreed upon way to produce root values, and Grats errs on the side of safety. If you are trying to implement dependency injection, consider using the `context` argument passed to each resolver instead. If you have a strong use case for a concrete root value, please file an issue.";
+  return "Operation types `Query`, `Mutation`, and `Subscription` must be defined as type aliases of `unknown`. E.g. `type Query = unknown`. This is because GraphQL servers do not have an agreed upon way to produce root values, and " + wording().name + " errs on the side of safety. If you are trying to implement dependency injection, consider using the `context` argument passed to each resolver instead. If you have a strong use case for a concrete root value, please file an issue.";
 }
 
 export function expectedNullableArgumentToBeOptional() {
@@ -457,15 +455,15 @@ export function expectedNullableArgumentToBeOptional() {
 }
 
 export function gqlTagInLineComment() {
-  return `Unexpected Grats tag in line (\`//\`) comment. Grats looks for tags in JSDoc-style block comments. e.g. \`/** @gqlType */\`. For more information see: ${DOC_URLS.commentSyntax}`;
+  return `Unexpected ${wording().name} tag in line (\`//\`) comment. ${wording().name} looks for tags in JSDoc-style block comments. e.g. \`/** @gqlType */\`. For more information see: ${DOC_URLS().commentSyntax}`;
 }
 
 export function gqlTagInNonJSDocBlockComment() {
-  return `Unexpected Grats tag in non-JSDoc-style block comment. Grats only looks for tags in JSDoc-style block comments which start with \`/**\`. For more information see: ${DOC_URLS.commentSyntax}`;
+  return `Unexpected ${wording().name} tag in non-JSDoc-style block comment. ${wording().name} only looks for tags in JSDoc-style block comments which start with \`/**\`. For more information see: ${DOC_URLS().commentSyntax}`;
 }
 
 export function gqlTagInDetachedJSDocBlockComment() {
-  return `Unexpected Grats tag in detached docblock. Grats was unable to determine which TypeScript declaration this docblock is associated with. Moving the docblock to a position that is unambiguously "above" the relevant declaration may help. For more information see: ${DOC_URLS.commentSyntax}`;
+  return `Unexpected ${wording().name} tag in detached docblock. ${wording().name} was unable to determine which TypeScript declaration this docblock is associated with. Moving the docblock to a position that is unambiguously "above" the relevant declaration may help. For more information see: ${DOC_URLS().commentSyntax}`;
 }
 
 export function gqlFieldTagOnInputType() {
@@ -492,10 +490,10 @@ export function nonGraphQLGenericType(
 }
 
 export function genericTypeUsedAsUnionMember(): string {
-  return `Unexpected generic type used as union member. Generic type may not currently be used as members of a union. Grats requires that all union members define a \`__typename\` field typed as a string literal matching the type's name. Since generic types are synthesized into multiple types with different names, Grats cannot ensure they have a correct \`__typename\` property and thus cannot be used as members of a union.`;
+  return `Unexpected generic type used as union member. Generic type may not currently be used as members of a union. ${wording().name} requires that all union members define a \`__typename\` field typed as a string literal matching the type's name. Since generic types are synthesized into multiple types with different names, ${wording().name} cannot ensure they have a correct \`__typename\` property and thus cannot be used as members of a union.`;
 }
 export function genericTypeImplementsInterface(): string {
-  return `Unexpected \`implements\` on generic \`${TYPE_TAG}\`. Generic types may not currently declare themselves as implementing interfaces. Grats requires that all types which implement an interface define a \`__typename\` field typed as a string literal matching the type's name. Since generic types are synthesized into multiple types with different names, Grats cannot ensure they have a correct \`__typename\` property and thus declare themselves as interface implementors.`;
+  return `Unexpected \`implements\` on generic \`${TYPE_TAG}\`. Generic types may not currently declare themselves as implementing interfaces. ${wording().name} requires that all types which implement an interface define a \`__typename\` field typed as a string literal matching the type's name. Since generic types are synthesized into multiple types with different names, ${wording().name} cannot ensure they have a correct \`__typename\` property and thus declare themselves as interface implementors.`;
 }
 
 export function concreteTypenameImplementingInterfaceCannotBeResolved(
@@ -533,7 +531,7 @@ export function oneOfNotSupportedGraphql(
   requiredVersion: string,
   foundVersion: string,
 ): string {
-  return `OneOf input types are only supported in \`graphql@${requiredVersion}\` and later but Grats found \`graphql@${foundVersion}\`. Please upgrade your version of graphql-js in order to use this feature.`;
+  return `OneOf input types are only supported in \`graphql@${requiredVersion}\` and later but ${wording().name} found \`graphql@${foundVersion}\`. Please upgrade your version of graphql-js in order to use this feature.`;
 }
 
 export function oneOfNotOnUnion(): string {
@@ -573,7 +571,7 @@ export function exportedFieldVariableMultipleDeclarations(n: number): string {
 }
 
 export function fieldVariableNotTopLevelExported(): string {
-  return `Expected \`@${FIELD_TAG}\` to be an exported top-level declaration. Grats needs to import resolver functions into its generated schema module, so the resolver function must be exported from the module.`;
+  return `Expected \`@${FIELD_TAG}\` to be an exported top-level declaration. ${wording().name} needs to import resolver functions into its generated schema module, so the resolver function must be exported from the module.`;
 }
 
 export function fieldVariableIsNotArrowFunction(): string {
@@ -581,11 +579,11 @@ export function fieldVariableIsNotArrowFunction(): string {
 }
 
 export function positionalResolverArgDoesNotHaveName(): string {
-  return "Expected resolver argument to have a name. Grats needs to be able to see the name of the argument in order to derive a GraphQL argument name.";
+  return "Expected resolver argument to have a name. " + wording().name + " needs to be able to see the name of the argument in order to derive a GraphQL argument name.";
 }
 
 export function positionalArgAndArgsObject(): string {
-  return "Unexpected arguments object in resolver that is also using positional GraphQL arguments. Grats expects that either all GraphQL arguments will be defined in a single object, or that all GraphQL arguments will be defined using positional arguments. The two strategies may not be combined.";
+  return "Unexpected arguments object in resolver that is also using positional GraphQL arguments. " + wording().name + " expects that either all GraphQL arguments will be defined in a single object, or that all GraphQL arguments will be defined using positional arguments. The two strategies may not be combined.";
 }
 
 export function contextOrInfoUsedInGraphQLPosition(kind: "CONTEXT" | "INFO") {
@@ -598,11 +596,11 @@ export function typeWithNoFields(kind: string, typeName: string) {
 }
 
 export function noTypesDefined() {
-  return `Grats could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\nGrats looks for docblock tags in any TypeScript file included in your TypeScript project.`;
+  return `${wording().name} could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\nGrats looks for docblock tags in any TypeScript file included in your TypeScript project.`;
 }
 
 export function tsConfigNotFound(cwd: string) {
-  return `Grats: Could not find \`tsconfig.json\` searching in ${cwd}.\n\nSee https://www.typescriptlang.org/download/ for instructors on how to add TypeScript to your project. Then run \`npx tsc --init\` to create a \`tsconfig.json\` file.`;
+  return `${wording().name}: Could not find \`tsconfig.json\` searching in ${cwd}.\n\nSee https://www.typescriptlang.org/download/ for instructors on how to add TypeScript to your project. Then run \`npx tsc --init\` to create a \`tsconfig.json\` file.`;
 }
 
 export function cyclicDerivedContext() {
@@ -614,11 +612,11 @@ export function invalidDerivedContextArgType() {
 }
 
 export function missingReturnTypeForDerivedResolver() {
-  return 'Expected derived resolver\'s return type to be a named type alias, e.g. `: SomeType`. This is needed to allow Grats to "see" which type declaration to treat as the derived context type.';
+  return 'Expected derived resolver\'s return type to be a named type alias, e.g. `: SomeType`. This is needed to allow ' + wording().name + ' to "see" which type declaration to treat as the derived context type.';
 }
 
 export function derivedResolverInvalidReturnType() {
-  return "Expected derived resolver function's return type to be a type reference. Grats uses this type reference to determine which type to treat as a derived context type.";
+  return "Expected derived resolver function's return type to be a type reference. " + wording().name + " uses this type reference to determine which type to treat as a derived context type.";
 }
 
 export function directiveTagOnWrongNode() {
@@ -626,7 +624,7 @@ export function directiveTagOnWrongNode() {
 }
 
 export function directiveTagCommentNotText() {
-  return "Expected Grats JSDoc tag value to be simple text.";
+  return "Expected " + wording().name + " JSDoc tag value to be simple text.";
 }
 
 export function specifiedByDeprecated() {
@@ -646,11 +644,11 @@ export function directiveArgumentNotObject() {
 }
 
 export function scalarNotExported(): string {
-  return "Expected custom scalar to be an exported type. Grats needs to import this type to build types for the coercion functions.";
+  return "Expected custom scalar to be an exported type. " + wording().name + " needs to import this type to build types for the coercion functions.";
 }
 
 export function enumNotExported(): string {
-  return "Expected enum to be exported when `tsClientEnums` is configured. Grats needs to import enum types to build the enums module.";
+  return "Expected enum to be exported when `tsClientEnums` is configured. " + wording().name + " needs to import enum types to build the enums module.";
 }
 
 export function typeAliasEnumNotSupportedWithEmitEnums(): string {

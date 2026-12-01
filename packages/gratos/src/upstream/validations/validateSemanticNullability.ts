@@ -14,6 +14,7 @@ import { err, ok } from "../utils/Result.ts";
 import { type GratsConfig } from "../gratsConfig.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
 import { astNode } from "../utils/helpers.ts";
+import { wording } from "../../effect/wording.ts";
 
 /**
  * Ensure that all semantically non-nullable fields on an interface are also
@@ -51,7 +52,7 @@ export function validateSemanticNullability(
         const implementorField = implementor.getFields()[interfaceField.name];
         if (implementorField == null) {
           throw new Error(
-            "Expected implementorField to be defined. We expected this to be caught by graphql-js validation. This is a bug in Grats. Please report it.",
+            "Expected implementorField to be defined. We expected this to be caught by graphql-js validation. This is a bug in " + wording().name + ". Please report it.",
           );
         }
         const typeSemanticNonNull = findSemanticNonNull(implementorField);

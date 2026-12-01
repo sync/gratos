@@ -28,7 +28,7 @@ export type GqlScalar<TInternal> = {
   /**
    * Converts `TInternal` returned by a resolver to `TExternal`.
    *
-   * _TypeScript/Grats confirm that all resolvers return `TInternal` type.
+   * _TypeScript/Gratos confirm that all resolvers return `TInternal` type.
    *
    * However, the GraphQL spec says all values should be typechecked at runtime,
    * so if you think there your TypeScript typing is not fully sound, you can
