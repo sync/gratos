@@ -5,10 +5,18 @@
 // never cached either.
 import { readdirSync } from "node:fs";
 
+import { Effect, Layer } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { getRequest } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { cacheControlFor, IMMUTABLE, NO_STORE, SHORT } from "../src/host/caching.ts";
+import {
+  cacheControlFor,
+  cachingMiddleware,
+  IMMUTABLE,
+  NO_STORE,
+  SHORT,
+} from "../src/host/caching.ts";
 import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { appDir, serve } from "./support/serve.ts";
@@ -137,5 +145,48 @@ describe("cacheControlFor", () => {
     expect(
       cacheControlFor("GET", "/__manifest", 200, { "cache-control": "public, max-age=5" }),
     ).toBe("public, max-age=5");
+  });
+});
+
+/**
+ * A page that sets a cookie, as documentRoute answers it: HttpServerResponse.fromWeb(React Router's
+ * Response), which moves Set-Cookie out of the headers into response.cookies.
+ */
+const withCookie = (extra: Readonly<Record<string, string>> = {}) =>
+  Effect.succeed(
+    HttpServerResponse.fromWeb(
+      new Response("<!doctype html>", {
+        headers: { "content-type": "text/html", "set-cookie": "session=1; Path=/", ...extra },
+      }),
+    ),
+  );
+
+describe("cachingMiddleware", () => {
+  it("never caches a response that sets a cookie, as a Web Response converted by fromWeb", async () => {
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        cachingMiddleware,
+        HttpRouter.add("GET", "/docs/page", withCookie()),
+        HttpRouter.add(
+          "GET",
+          "/docs/cached",
+          withCookie({ "cache-control": "public, max-age=600" }),
+        ),
+        HttpRouter.add("GET", "/assets/x-1.js", withCookie()),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      for (const path of ["/docs/page", "/docs/cached", "/assets/x-1.js"]) {
+        const response = await handler(new Request(`http://localhost${path}`));
+        expect(response.headers.get("set-cookie")).toBe("session=1; Path=/");
+        expect({ path, cacheControl: response.headers.get("cache-control") }).toEqual({
+          path,
+          cacheControl: NO_STORE,
+        });
+      }
+    } finally {
+      await dispose();
+    }
   });
 });
