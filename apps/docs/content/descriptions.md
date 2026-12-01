@@ -71,4 +71,4 @@ enum GreetingStyle {
 }
 ```
 
-has lost both descriptions. To describe enum values, define the enum with a TypeScript `enum` (see [Enums](/docs/enums)).
+has lost both descriptions. To describe enum values, define the enum with a TypeScript `enum` (see [Enums](/docs/enums)), which needs a transpiler: Node's type stripping rejects it.

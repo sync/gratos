@@ -62,6 +62,8 @@ enum MyEnum {
 
 This is because we rely on the TypeScript compiler to tell us which docblocks are "attached" to a given AST node, and TypeScript doesn't see those comments as attached to anything. We could explore implementing our own comment attachment in the future, but it is a difficult problem.
 
+To describe or deprecate enum values, define the enum with a TypeScript `enum` declaration instead, whose members carry their docblocks (see [Enums](/docs/enums)). A TypeScript enum needs a transpiler: Node's type stripping rejects it.
+
 ## Alternate comment types
 
 It would be nice if Gratos supported other kinds of comments, such as regular block comments (with one `*`) or line comments (starting with two slashes). But it can't.
