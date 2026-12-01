@@ -12,6 +12,8 @@
 //
 // While a client navigation is pending, the current page stays on screen (each clientLoader waits
 // for the next page's initial payload, app/relay/preloaded.ts) and a slim bar runs along the top.
+// A navigation an old tab cannot make after a deploy shows a notice below the header instead
+// (app/components/staleBuild.tsx).
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import {
@@ -34,6 +36,7 @@ import displayFont from "@fontsource-variable/bricolage-grotesque/files/bricolag
 import { DrawerDialog, DrawerProvider, MenuButton } from "./components/drawer.tsx";
 import { Logo } from "./components/logo.tsx";
 import { platformScript, SearchPalette } from "./components/searchPalette.tsx";
+import { StaleBuildNotice } from "./components/staleBuild.tsx";
 import { ThemeControl, themeScript } from "./components/theme.tsx";
 import stylesheet from "./styles/site.css?url";
 import { GITHUB, VERSION } from "./site.ts";
@@ -151,6 +154,7 @@ export function Layout({ children }: { readonly children: ReactNode }) {
         <DrawerProvider>
           <NavigationProgress />
           <Header />
+          <StaleBuildNotice />
           <DrawerDialog
             header={
               <Link to="/" className="site-logo" aria-label="Gratos">

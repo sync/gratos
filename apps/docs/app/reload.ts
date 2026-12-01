@@ -8,6 +8,15 @@
 // instance still serving it during a deploy's overlap); a page of a later build may, for a later
 // deploy. Every access is in a try/catch, and with storage blocked nothing reloads at all, so it
 // can never loop.
+//
+// The load asks for a fresh document: the address carries `_reload=<token>`, which the server
+// ignores and the client removes before it hydrates (withoutReloadParam). Without it, the browser
+// may answer with the old build's page from its HTTP cache (pages are cached for 60 s), and the
+// one reload the guard allows would be spent on the old build.
+//
+// When the guard refuses a navigation whose route chunks are gone, the navigation never starts
+// (React Router would import the chunk and reload the page it leaves, unguarded): the page shows
+// a notice with a link that loads the target (refusedNavigation, app/components/staleBuild.tsx).
 import { matchRoutes } from "react-router";
 import type { ClientInstrumentation, RouteObject } from "react-router";
 
@@ -22,6 +31,29 @@ declare global {
 
 /** The sessionStorage key: the build version that last reloaded. */
 export const RELOAD_KEY = "gratos-docs-reloaded-build";
+
+/** The query parameter that makes a reload's document request miss the HTTP cache. */
+export const RELOAD_PARAM = "_reload";
+
+/** `href` with a fresh RELOAD_PARAM: a document request no cache can answer. */
+export const freshHref = (href: string, token = Date.now().toString(36)): string => {
+  const url = new URL(href);
+  url.searchParams.set(RELOAD_PARAM, token);
+  return url.href;
+};
+
+/**
+ * The address `href` stands for without RELOAD_PARAM (path, query and hash), or undefined when it
+ * has none: what the client puts back in the address bar before it hydrates.
+ */
+export const withoutReloadParam = (href: string): string | undefined => {
+  const url = new URL(href);
+  if (!url.searchParams.has(RELOAD_PARAM)) {
+    return undefined;
+  }
+  url.searchParams.delete(RELOAD_PARAM);
+  return `${url.pathname}${url.search}${url.hash}`;
+};
 
 /** The code trustedDocuments() answers a retired documentId with. */
 export const STALE_DOCUMENT = "PERSISTED_DOCUMENT_NOT_FOUND";
@@ -166,14 +198,46 @@ export const missingModules = (pathname: string): ReadonlyArray<string> => {
     .flatMap((route) => route.modules);
 };
 
-/** The browser's guard: sessionStorage, this build's version, a document load. */
+/** The browser's guard: sessionStorage, this build's version, a fresh document load. */
 export const reloadOnce = reloadOnceWith({
   storage: () => window.sessionStorage,
   version: buildVersion,
   load: (href) => {
-    window.location.assign(href);
+    window.location.assign(freshHref(href));
   },
 });
+
+/**
+ * The target of the last navigation the guard refused to load as a document (its chunks are gone,
+ * and this build has reloaded already), until the next navigation starts: the page shows a notice
+ * with a link to it (app/components/staleBuild.tsx).
+ */
+let refused: string | undefined;
+const listeners = new Set<() => void>();
+
+const setRefused = (href: string | undefined): void => {
+  if (refused === href) {
+    return;
+  }
+  refused = href;
+  for (const listener of listeners) {
+    listener();
+  }
+};
+
+/** The refused navigation's target, for useSyncExternalStore. */
+export const refusedNavigation = {
+  subscribe: (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  get: (): string | undefined => refused,
+};
+
+/** A promise that never settles: a navigation that never starts. */
+const never = () => new Promise<never>(() => {});
 
 /** The address the router is navigating to, while a navigation runs. */
 let pending: string | undefined;
@@ -195,8 +259,11 @@ const loads = async (url: string): Promise<boolean> => {
  * Router instrumentation for the client: each navigation records its target (where a stale
  * documentId reloads to), and first loads the route chunks it needs that this page lacks. A chunk
  * that fails to load (a deploy renamed it) loads the target as a new document, once per build,
- * and the navigation never starts: React Router would otherwise reload the page it leaves, with
- * no guard. When the guard forbids it, the navigation goes on, and React Router does what it does.
+ * and the navigation never starts: React Router would otherwise import the chunk again and reload
+ * the page it leaves, with no guard. When the guard forbids the load, the navigation never starts
+ * either, and the page shows a notice with a link to the target (refusedNavigation). React Router
+ * runs a navigation whose instrumentation returns without running it, so a navigation that must
+ * not start is held instead, for good.
  */
 export const reloadInstrumentation: ClientInstrumentation = {
   router: (router) => {
@@ -208,11 +275,17 @@ export const reloadInstrumentation: ClientInstrumentation = {
         }
         const target = new URL(info.to, window.location.href);
         pending = target.href;
+        setRefused(undefined);
         try {
           const results = await Promise.all(missingModules(target.pathname).map(loads));
-          if (results.includes(false) && reloadOnce(target.href)) {
-            // The page is unloading: the navigation never starts.
-            await new Promise<never>(() => {});
+          if (results.includes(false)) {
+            if (!reloadOnce(target.href)) {
+              // The guard refused: a known failed import never reaches React Router's loader.
+              pending = undefined;
+              setRefused(target.href);
+            }
+            // The page is unloading, or shows the notice: the navigation never starts.
+            await never();
           }
           await navigate();
         } finally {

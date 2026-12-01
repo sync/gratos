@@ -9,11 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createFetch } from "../app/relay/fetchGraphQL.ts";
 import {
+  freshHref,
   isStaleDocument,
   missingModules,
   RELOAD_KEY,
+  RELOAD_PARAM,
   reloadOnceWith,
   STALE_DOCUMENT,
+  withoutReloadParam,
 } from "../app/reload.ts";
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 
@@ -68,6 +71,20 @@ describe("reloadOnce", () => {
     expect(reload("https://gratos.dev/")).toBe(false);
     expect(reload("https://gratos.dev/")).toBe(false);
     expect(loads).toEqual([]);
+  });
+});
+
+describe("a fresh document load", () => {
+  it("adds a token no HTTP cache holds, and the client removes it before it hydrates", () => {
+    const href = freshHref("https://gratos.dev/search?q=relay#results", "k1");
+    expect(href).toBe(`https://gratos.dev/search?q=relay&${RELOAD_PARAM}=k1#results`);
+    expect(freshHref("https://gratos.dev/changelog")).not.toBe(
+      freshHref("https://gratos.dev/changelog", "earlier"),
+    );
+    expect(withoutReloadParam(href)).toBe("/search?q=relay#results");
+    expect(withoutReloadParam(freshHref("https://gratos.dev/changelog", "k2"))).toBe("/changelog");
+    // An address without it is left alone.
+    expect(withoutReloadParam("https://gratos.dev/search?q=relay")).toBeUndefined();
   });
 });
 
