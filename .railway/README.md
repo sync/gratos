@@ -30,22 +30,25 @@ project token for `preview`) as `RAILWAY_TOKEN`:
 4. It waits, up to 15 minutes, until the domain's `/healthz` reports the uploaded commit and
    `/docs/relay` answers (as production does, below).
 
-**Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed on
-a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head: its
-first job checks that the commit is still `main`'s head, and a late ci run for an older commit
-stops there. Deploys are serialized: every run of the workflow waits in one shared concurrency
-group, `docs-production`, with `queue: max` and `cancel-in-progress: false`, so one runs at a
-time and none is cancelled or replaced (GitHub keeps up to 100 runs waiting, first in, first out,
-though it does not guarantee the order; without `queue`, a group holds one pending run and a newer
-one cancels it). The deploy job checks its commit again once its run has left the queue, right
-after the plan, immediately before the apply, and immediately before the upload, and a commit
-that is no longer `main`'s head stops there, before it changes Railway; the run for the new head
-deploys. A run that starts first finishes, apply and upload included, before the newer run
-starts and replaces it, so `main` moving during a run's plan, apply or upload is harmless, and no
-older upload can reach Railway after a newer deploy. There is no manual trigger, so every deploy
-follows a passing ci run of its exact commit; to deploy again, re-run the `docs-production` run
-of `main`'s head (`gh run rerun <run id>`: a re-run keeps its event and its group, so the same
-checks apply). It uses the secret `RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
+**Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed
+on a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head:
+its first job checks that the commit is still `main`'s head, and a late ci run for an older
+commit stops there. Deploys are serialized: every run of the workflow waits in one shared
+concurrency group, `docs-production`, with `queue: max` and `cancel-in-progress: false`, so one
+runs at a time and none is cancelled or replaced (GitHub keeps up to 100 runs waiting, first in,
+first out, though it does not guarantee the order; without `queue`, a group holds one pending
+run and a newer one cancels it). Once 100 runs are pending, GitHub cancels each new arrival, and
+that can be the run for `main`'s head: then nothing deploys the head until its run is re-run
+(`gh run rerun <run id>`) once the queue has room. The deploy job checks its commit again once
+its run has left the queue, right after the plan, immediately before the apply, and immediately
+before the upload, and a commit that is no longer `main`'s head stops there, before it changes
+Railway; the run for the new head deploys. A run that starts first finishes, apply and upload
+included, before the newer run starts and replaces it, so `main` moving during a run's plan,
+apply or upload is harmless, and no older upload can reach Railway after a newer deploy. There
+is no manual trigger, so every deploy follows a passing ci run of its exact commit; to deploy
+again, re-run the `docs-production` run of `main`'s head (`gh run rerun <run id>`: a re-run
+keeps its event and its group, so the same checks apply). It uses the secret
+`RAILWAY_TOKEN_PRODUCTION` (a project token for `production`):
 
 1. `railway config plan` (read-only, for the log), then the head check, then
    `railway config apply --yes`, as above. In production the file also declares the custom
