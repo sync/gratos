@@ -1,7 +1,7 @@
 {
   "name": "gratos",
   "version": "0.3.0",
-  "description": "Grats, the GraphQL server generator for TypeScript, on the TypeScript 7 API and taught to read Effect return types.",
+  "description": "The code-first GraphQL server generator for TypeScript, on the TypeScript 7 API and taught to read Effect return types, based on Grats.",
   "keywords": [
     "code-first",
     "compiler",

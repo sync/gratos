@@ -1,10 +1,10 @@
 // A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the three fixture suites
 // (config parser, schema fixtures, integration fixtures). The transformers follow upstream
 // closely, so the committed `.expected.md` snapshots stay the source of truth.
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Predicate, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import {
   buildASTSchema,
   graphql,
@@ -21,7 +21,7 @@ import {
   ScriptTarget,
   version as tsVersion,
 } from "#typescript";
-import { vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
 import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
@@ -34,6 +34,8 @@ import {
 } from "../src/upstream/printSchema.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/upstream/publicDirectives.ts";
 import { ReportableDiagnostics } from "../src/upstream/utils/DiagnosticError.ts";
+import { decodeGratsConfig } from "../src/effect/config.ts";
+import { GRATOS_WORDING, UPSTREAM_WORDING, withUpstreamWording } from "../src/effect/wording.ts";
 
 import { defineFixtureSuite } from "./support/fixtureRunner.ts";
 import type { TransformerResult } from "./support/fixtureRunner.ts";
@@ -272,7 +274,9 @@ defineFixtureSuite({
   testFilePattern: /\.ts$/,
   ignoreFilePattern: null,
   skipReason: tsVersionSkipReason,
-  transformer: schemaFixtureTransformer(fixturesDir),
+  // Vendored snapshots quote upstream's messages: build them with upstream's wording.
+  transformer: (code, fileName) =>
+    withUpstreamWording(() => schemaFixtureTransformer(fixturesDir)(code, fileName)),
 });
 
 defineFixtureSuite({
@@ -308,39 +312,43 @@ defineFixtureSuite({
     const filePath = join(integrationFixturesDir, fileName);
     const schemaPath = join(dirname(filePath), "schema.ts");
 
-    const parsedOptionsResult = validateGratsOptions({
-      options: {
-        ...FIXTURE_COMPILER_OPTIONS,
-        rootDir: packageDir,
-        outDir: "dist",
-        configFilePath: "tsconfig.json",
-      },
-      raw: { grats: config },
-      errors: [],
-      fileNames: [filePath, typesFile],
-    });
-    if (parsedOptionsResult.kind === "ERROR") {
-      throw new Error(
-        ReportableDiagnostics.fromDiagnostics(
-          parsedOptionsResult.err,
-        ).formatDiagnosticsWithContext(),
-      );
-    }
-    const parsedOptions = parsedOptionsResult.value;
-    const schemaResult = buildSchemaAndDocResult(parsedOptions);
-    if (schemaResult.kind === "ERROR") {
-      throw new Error(
-        ReportableDiagnostics.fromDiagnostics(schemaResult.err).formatDiagnosticsWithContext(),
-      );
-    }
-    const { schema, doc, resolvers } = schemaResult.value;
+    // A vendored suite: its synchronous build runs with upstream's wording (see the fixtures suite).
+    const { doc } = withUpstreamWording(() => {
+      const parsedOptionsResult = validateGratsOptions({
+        options: {
+          ...FIXTURE_COMPILER_OPTIONS,
+          rootDir: packageDir,
+          outDir: "dist",
+          configFilePath: "tsconfig.json",
+        },
+        raw: { grats: config },
+        errors: [],
+        fileNames: [filePath, typesFile],
+      });
+      if (parsedOptionsResult.kind === "ERROR") {
+        throw new Error(
+          ReportableDiagnostics.fromDiagnostics(
+            parsedOptionsResult.err,
+          ).formatDiagnosticsWithContext(),
+        );
+      }
+      const parsedOptions = parsedOptionsResult.value;
+      const schemaResult = buildSchemaAndDocResult(parsedOptions);
+      if (schemaResult.kind === "ERROR") {
+        throw new Error(
+          ReportableDiagnostics.fromDiagnostics(schemaResult.err).formatDiagnosticsWithContext(),
+        );
+      }
+      const { schema, doc, resolvers } = schemaResult.value;
 
-    writeFileSync(schemaPath, codegen(schema, resolvers, parsedOptions.raw.grats, schemaPath));
-    const enumsFile = parsedOptions.raw.grats.tsClientEnums;
-    if (enumsFile !== null) {
-      const enumsPath = join(dirname(filePath), enumsFile);
-      writeFileSync(enumsPath, printEnumsModule(schema, parsedOptions.raw.grats, enumsPath));
-    }
+      writeFileSync(schemaPath, codegen(schema, resolvers, parsedOptions.raw.grats, schemaPath));
+      const enumsFile = parsedOptions.raw.grats.tsClientEnums;
+      if (enumsFile !== null) {
+        const enumsPath = join(dirname(filePath), enumsFile);
+        writeFileSync(enumsPath, printEnumsModule(schema, parsedOptions.raw.grats, enumsPath));
+      }
+      return { doc };
+    });
 
     const server = decodeIntegrationServer(await import(filePath));
     const schemaModule: unknown = await import(schemaPath);
@@ -404,3 +412,107 @@ function formatDiagnosticsWithContext(_code: string, diagnostics: ReportableDiag
   );
   return markdown;
 }
+
+/** A diagnostic's text: its message chain and related information, flattened. */
+const messagesOf = (diagnostic: {
+  readonly messageText: string | DiagnosticChain;
+  readonly relatedInformation?: ReadonlyArray<{ readonly messageText: string | DiagnosticChain }>;
+}): Array<string> => {
+  const chain = (text: string | DiagnosticChain): Array<string> =>
+    typeof text === "string"
+      ? [text]
+      : [text.messageText, ...(text.next ?? []).flatMap((next) => chain(next))];
+  return [
+    ...chain(diagnostic.messageText),
+    ...(diagnostic.relatedInformation ?? []).flatMap((related) => chain(related.messageText)),
+  ];
+};
+interface DiagnosticChain {
+  readonly messageText: string;
+  readonly next?: ReadonlyArray<DiagnosticChain> | undefined;
+}
+
+/** What a shipped message may never say: upstream's name, its site or its repository. */
+const UPSTREAM_WORDS = /\bGrats\b|grats\.capt\.dev|captbaritone/;
+
+/**
+ * Every message a schema or integration fixture builds, vendored or Gratos', under Gratos'
+ * wording and the default libraryImport: the diagnostics' own text, never the formatted report,
+ * which quotes fixture source such as `GratsContext`. A throw (an invariant) counts too.
+ */
+const shippedMessagesOf = (path: string, code: string): Array<string> => {
+  const overrides = { nullableByDefault: true, ...configOverridesOf(code) };
+  const parsed = validateGratsOptions({
+    options: { ...FIXTURE_COMPILER_OPTIONS },
+    raw: { grats: overrides },
+    errors: [],
+    fileNames: [path, typesFile],
+  });
+  if (parsed.kind === "ERROR") {
+    // The vendored validator's messages ("Unknown Grats config option") are not shipped: users'
+    // configs go through decodeGratsConfig, whose rejection is the message they see.
+    const decoded = decodeGratsConfig(JSON.stringify({ gratos: overrides }));
+    return Result.isFailure(decoded) ? [decoded.failure] : ["decodeGratsConfig accepted it"];
+  }
+  try {
+    const result = buildSchemaAndDocResultWithHost(
+      parsed.value,
+      createCompilerHost(parsed.value.options, true),
+    );
+    return result.kind === "ERROR" ? result.err.flatMap(messagesOf) : [];
+  } catch (error) {
+    return [messageOf(error)];
+  }
+};
+
+describe("Gratos' wording on every fixture", () => {
+  const suites = [
+    { dir: fixturesDir, pattern: /\.ts$/ },
+    { dir: ts7FixturesDir, pattern: /\.ts$/ },
+    { dir: effectFixturesDir, pattern: /\.ts$/ },
+    { dir: integrationFixturesDir, pattern: /index\.ts$/ },
+  ];
+  const files = suites.flatMap(({ dir, pattern }) =>
+    readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((file) => pattern.test(file) && !file.endsWith(".expected.md"))
+      .map((file) => join(dir, file)),
+  );
+
+  // The wording does not depend on TypeScript: one run is enough, and TypeScript 5's (the parity
+  // run, vitest.parity.config.ts) builds every fixture several times slower.
+  it.skipIf(!tsVersion.startsWith("7."))(
+    "builds every fixture's messages without upstream's words",
+    () => {
+      const found: Array<string> = [];
+      let messages = 0;
+      for (const path of files) {
+        const code = readFileSync(path, "utf8");
+        if (tsVersionSkipReason(code) !== undefined || variantSkipReason(path) !== undefined) {
+          continue;
+        }
+        for (const message of shippedMessagesOf(path, code)) {
+          messages++;
+          if (UPSTREAM_WORDS.test(message)) {
+            found.push(`${path}: ${message}`);
+          }
+        }
+      }
+      // The sweep reaches the vendored messages that named Grats (hundreds of diagnostics).
+      expect(messages).toBeGreaterThan(200);
+      expect(found).toEqual([]);
+    },
+  );
+
+  it("names Gratos where the same fixture under upstream's wording names Grats", () => {
+    const path = join(fixturesDir, "comments", "lineCommentWrongCasing.invalid.ts");
+    const code = readFileSync(path, "utf8");
+    const ours = shippedMessagesOf(path, code).join("\n");
+    const theirs = withUpstreamWording(() => shippedMessagesOf(path, code)).join("\n");
+    expect(theirs).toMatch(/\bGrats\b/);
+    expect(ours).toBe(
+      theirs
+        .replaceAll(/\bGrats\b/g, "Gratos")
+        .replaceAll(UPSTREAM_WORDING.docs.commentSyntax, GRATOS_WORDING.docs.commentSyntax),
+    );
+  });
+});

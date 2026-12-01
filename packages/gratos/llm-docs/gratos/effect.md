@@ -15,13 +15,14 @@ that file by `examples/orders/test/docs.test.ts`.
 
 ## Return types
 
-What the compiler accepts in a Grats model:
+What the compiler accepts in a model:
 
-| Resolver returns                      | GraphQL field type      | Where                                             |
-| ------------------------------------- | ----------------------- | ------------------------------------------------- |
-| `Effect.Effect<A, E, R>`              | `A` (like `Promise<A>`) | any field except a `Subscription` field           |
-| `Stream.Stream<A, E, R>`              | `A`, one event per item | `@gqlSubscriptionField` only                      |
-| `A`, `Promise<A>`, `AsyncIterable<A>` | as in Grats             | as in Grats (`AsyncIterable<A>` on subscriptions) |
+| Resolver returns                      | GraphQL field type      | Where                                                   |
+| ------------------------------------- | ----------------------- | ------------------------------------------------------- |
+| `Effect.Effect<A, E, R>`              | `A` (like `Promise<A>`) | any field except a `Subscription` field                 |
+| `Stream.Stream<A, E, R>`              | `A`, one event per item | `@gqlSubscriptionField` only                            |
+| `A`, `Promise<A>`                     | `A`                     | any field except a `Subscription` field                 |
+| `AsyncIterable<A>`                    | `A`, one event per item | `@gqlSubscriptionField` (on other fields, a list of `A`) |
 
 A `Subscription` field never returns an `Effect.Effect`, not even `Effect.Effect<AsyncIterable<A>>`
 or `Effect.Effect<Stream.Stream<A>>`: the compiler rejects it and asks for the `Stream.Stream`
@@ -54,10 +55,10 @@ Rules the compiler enforces:
 The runtime is more lenient than the compiler, for hand-written schemas passed to `effectSchema`:
 a `resolve` may return an Effect, an `Exit`, a plain value or a Promise of any of them (the
 Effect it resolves to is run), and a `subscribe` may return a `Stream`, an `AsyncIterable`, or
-an Effect or Promise of either. In a Grats model, keep to the table above.
+an Effect or Promise of either. In a model the compiler reads, keep to the table above.
 
-Every method field gets its own explicit `resolve` in the generated schema (Grats would use the
-default resolver for some), and arguments are passed positionally, in your parameter order:
+Every method field gets its own explicit `resolve` in the generated schema (never graphql-js'
+default resolver), and arguments are passed positionally, in your parameter order:
 
 ```ts file=examples/orders/src/generated/schema.ts
                     resolve(_source, args, context) {
@@ -67,16 +68,16 @@ default resolver for some), and arguments are passed positionally, in your param
 
 Generated markers, in the field's `extensions.gratos`:
 
-- `semanticNonNull: true` on an Effect-returning field under `strictSemanticNullability`. Grats'
-  `assertNonNull` cannot see inside an Effect, so the Effect layer checks the unwrapped value: a
+- `semanticNonNull: true` on an Effect-returning field under `strictSemanticNullability`. The
+  generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the unwrapped value: a
   null success becomes a field error ("Cannot return null for semantically non-nullable
-  field."). A subscription keeps Grats' `assertNonNull` on its per-event `resolve`, so a null
+  field."). A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null
   item is one event with an error and the subscription carries on.
 - `jit: false` on a field whose resolver declares a `GqlInfo` parameter: `jit()` keeps every
   operation that selects it on graphql-js (graphql-jit's `info` has no `getAbortSignal()`).
 
-The generated `schema.ts` imports Grats' types from `gratos` (the `libraryImport`
-option). The CLI is `gratos` (`gratos --check` writes nothing and fails when the committed files
+The generated `schema.ts` imports the schema's types (`GqlScalar`) from `gratos` (the
+`libraryImport` option). The CLI is `gratos` (`gratos --check` writes nothing and fails when the committed files
 are stale).
 
 ## The Effect layer

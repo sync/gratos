@@ -16,9 +16,9 @@ interface Node {
 ### Error Report
 
 ```text
-test/ts7Fixtures/interfaces/InterfaceMergedIntoNode.invalid.ts5.ts:3:11 - error: Unexpected merged interface. If an interface is declared multiple times in a scope, TypeScript merges them. To avoid ambiguity Grats does not support using merged interfaces as GraphQL definitions. Consider using a unique name for your TypeScript interface and renaming it.
+test/ts7Fixtures/interfaces/InterfaceMergedIntoNode.invalid.ts5.ts:3:11 - error: Unexpected merged interface. If an interface is declared multiple times in a scope, TypeScript merges them. To avoid ambiguity Gratos does not support using merged interfaces as GraphQL definitions. Consider using a unique name for your TypeScript interface and renaming it.
 
- Learn more: https://grats.capt.dev/docs/docblock-tags/interfaces/#merged-interfaces
+ Learn more: https://gratos.dev/docs/interfaces#merged-interfaces
 
 3 interface Node {
             ~~~~

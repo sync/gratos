@@ -547,11 +547,11 @@ const reportsTypeScriptErrors = (raw: unknown): boolean => {
   if (raw === null || typeof raw !== "object") {
     return false;
   }
-  const grats: unknown = Reflect.get(raw, "grats");
+  const gratos: unknown = Reflect.get(raw, "gratos");
   return (
-    grats !== null &&
-    typeof grats === "object" &&
-    Reflect.get(grats, "reportTypeScriptTypeErrors") === true
+    gratos !== null &&
+    typeof gratos === "object" &&
+    Reflect.get(gratos, "reportTypeScriptTypeErrors") === true
   );
 };
 

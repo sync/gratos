@@ -27,7 +27,7 @@ export const unused: Fx.Effect<string> | undefined = undefined;
 ### Error Report
 
 ```text
-test/effectFixtures/wrappers/RenamedImportShadowedAcrossMergedAugmentationNoHint.invalid.ts:13:11 - error: Expected a name identifier. Grats expected to find a name here which it could use to derive the GraphQL name.
+test/effectFixtures/wrappers/RenamedImportShadowedAcrossMergedAugmentationNoHint.invalid.ts:13:11 - error: Expected a name identifier. Gratos expected to find a name here which it could use to derive the GraphQL name.
 
 13     name: Fx.Effect<string>;
              ~~~~~~~~~

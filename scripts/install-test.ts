@@ -340,7 +340,7 @@ const TSCONFIG = {
     erasableSyntaxOnly: true,
   },
   include: ["src/**/*.ts"],
-  grats: {
+  gratos: {
     graphqlSchema: "./src/generated/schema.graphql",
     tsSchema: "./src/generated/schema.ts",
     importModuleSpecifierEnding: ".ts",

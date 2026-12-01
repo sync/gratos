@@ -293,14 +293,14 @@ describe("generate", () => {
     }).pipe(Effect.provide(memoryFileSystem({ [missing]: smokeConfig }).layer));
   });
 
-  it.effect("decodes the grats config with Schema: an unknown option is a ConfigError", () => {
+  it.effect("decodes the gratos config with Schema: an unknown option is a ConfigError", () => {
     const fs = memoryFileSystem({
-      [smokeTsconfig]: JSON.stringify({ grats: { graphqlSchema: "./a.graphql", colour: true } }),
+      [smokeTsconfig]: JSON.stringify({ gratos: { graphqlSchema: "./a.graphql", colour: true } }),
     });
     return Effect.gen(function* () {
       const error = yield* Effect.flip(Effect.scoped(generate(smokeTsconfig)));
       assert.instanceOf(error, ConfigError);
-      expect(error.message).toContain("its `grats` config is invalid");
+      expect(error.message).toContain("its `gratos` config is invalid");
       expect(error.message).toContain("colour");
       expect(fs.writes).toEqual([]);
     }).pipe(Effect.provide(fs.layer));
@@ -498,7 +498,7 @@ describe("generate", () => {
   }
 
   it.effect("reports a tsconfig that is not JSON with comments as a ConfigError", () => {
-    const fs = memoryFileSystem({ [smokeTsconfig]: '{ "grats": { ' });
+    const fs = memoryFileSystem({ [smokeTsconfig]: '{ "gratos": { ' });
     return Effect.gen(function* () {
       const error = yield* Effect.flip(Effect.scoped(generate(smokeTsconfig)));
       assert.instanceOf(error, ConfigError);

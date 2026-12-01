@@ -26,6 +26,16 @@ const project = (files: Record<string, string>): string => {
   return directory;
 };
 
+/** Whether a tsconfig whose `key` asks for TypeScript type errors still blanks third-party code. */
+const blanksThirdPartyWith = (key: string): boolean => {
+  const directory = project({
+    "tsconfig.json": JSON.stringify({ [key]: { reportTypeScriptTypeErrors: true } }),
+    "a.ts": "export const a = 1;\n",
+  });
+  return getParsedCommandLineOfConfigFile(join(directory, "tsconfig.json")).program.session
+    .blankThirdParty;
+};
+
 afterAll(() => {
   closeDefaultSessions();
   for (const directory of directories) {
@@ -382,7 +392,7 @@ describe("getParsedCommandLineOfConfigFile", () => {
 
   it("reports a tsconfig syntax error at its place instead of throwing", () => {
     const text =
-      '{\n  "grats": { "reportTypeScriptTypeErrors": true },\n  "compilerOptions" { "strict": true }\n}\n';
+      '{\n  "gratos": { "reportTypeScriptTypeErrors": true },\n  "compilerOptions" { "strict": true }\n}\n';
     const directory = project({ "tsconfig.json": text, "a.ts": "export const a = 1;\n" });
     const parsed = getParsedCommandLineOfConfigFile(join(directory, "tsconfig.json"));
     expect(parsed.errors.map((error) => error.code)).toEqual([1005]);
@@ -392,26 +402,31 @@ describe("getParsedCommandLineOfConfigFile", () => {
         '3   "compilerOptions" { "strict": true }\n' +
         `${" ".repeat(22)}~\n`,
     );
-    // The partial `grats` key of a config with syntax errors is not read.
+    // The partial `gratos` key of a config with syntax errors is not read.
     expect(parsed.raw).toBeUndefined();
     expect(parsed.program.session.blankThirdParty).toBe(true);
   });
 
+  it("reads reportTypeScriptTypeErrors from the gratos key, not the old grats key", () => {
+    expect(blanksThirdPartyWith("gratos")).toBe(false);
+    expect(blanksThirdPartyWith("grats")).toBe(true);
+  });
+
   it("reads a tsconfig that starts with a byte order mark", () => {
     const directory = project({
-      "tsconfig.json": `\uFEFF${JSON.stringify({ grats: { tsSchema: "./schema.ts" } })}`,
+      "tsconfig.json": `\uFEFF${JSON.stringify({ gratos: { tsSchema: "./schema.ts" } })}`,
       "a.ts": "export const a = 1;\n",
     });
     const parsed = getParsedCommandLineOfConfigFile(join(directory, "tsconfig.json"));
     expect(parsed.errors).toEqual([]);
-    expect(parsed.raw).toEqual({ grats: { tsSchema: "./schema.ts" } });
+    expect(parsed.raw).toEqual({ gratos: { tsSchema: "./schema.ts" } });
     expect(parsed.fileNames).toEqual([join(directory, "a.ts")]);
   });
 
   for (const encoding of ["utf16le", "utf16be"] as const) {
     it(`reads a ${encoding} tsconfig with a byte order mark, as TypeScript 5 does`, () => {
       const text = JSON.stringify(
-        { grats: { tsSchema: "./schema.ts" }, compilerOptions: { target: "es1" } },
+        { gratos: { tsSchema: "./schema.ts" }, compilerOptions: { target: "es1" } },
         null,
         2,
       );
@@ -423,7 +438,7 @@ describe("getParsedCommandLineOfConfigFile", () => {
       writeFileSync(join(directory, "tsconfig.json"), bytes);
       const parsed = getParsedCommandLineOfConfigFile(join(directory, "tsconfig.json"));
       expect(parsed.raw).toEqual({
-        grats: { tsSchema: "./schema.ts" },
+        gratos: { tsSchema: "./schema.ts" },
         compilerOptions: { target: "es1" },
       });
       expect(parsed.fileNames).toEqual([join(directory, "a.ts")]);

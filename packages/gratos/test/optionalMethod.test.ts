@@ -40,7 +40,7 @@ describe("an optional method field", () => {
           noEmit: true,
         },
         include: ["*.ts"],
-        grats: {
+        gratos: {
           graphqlSchema: "./schema.graphql",
           tsSchema: "./schema.ts",
           importModuleSpecifierEnding: ".ts",

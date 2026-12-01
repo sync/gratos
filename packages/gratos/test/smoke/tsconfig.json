@@ -15,7 +15,7 @@
     "erasableSyntaxOnly": true
   },
   "include": ["models/**/*.ts", "schema.ts", "query.ts"],
-  "grats": {
+  "gratos": {
     "graphqlSchema": "./schema.graphql",
     "tsSchema": "./schema.ts",
     "importModuleSpecifierEnding": ".ts",

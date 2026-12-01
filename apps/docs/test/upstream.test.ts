@@ -74,15 +74,10 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
       /Grats' \[[^\]]+\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g,
     why: "a link to a page or an example of Grats itself",
   },
-  { pattern: /`"grats"` key|"grats":|`grats` key/g, why: "the tsconfig key, which stays `grats`" },
   {
     pattern:
       /extensions\.grats|grats\.directives|\bgrats: \{|under a `grats` key|The key stays `grats`/g,
     why: "the namespace of a field's directives in its extensions, which stays `grats`",
-  },
-  {
-    pattern: /based on Grats, https:\/\/grats\.capt\.dev/g,
-    why: "the default header of the generated files",
   },
   { pattern: /\bGRATS_DEV\b/g, why: "the example app's environment variable" },
   { pattern: /`printGratsSDL`/g, why: "the compiler's SDL printer, vendored under its own name" },
@@ -91,7 +86,8 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
     why: "quoted history: whose principles these are",
   },
   {
-    pattern: /Gratos runs Grats' own fixtures, vendored unchanged/g,
+    pattern:
+      /Gratos runs Grats' own fixtures beside its own|Their snapshots are Grats', with Grats' messages/g,
     why: "quoted history: the tests Gratos inherits",
   },
   {
@@ -105,10 +101,7 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
   },
 ];
 
-/**
- * Each counterexample, and the error gratos rejects it with (the reason its page gives). The CLI's
- * messages are upstream's, so they name Grats.
- */
+/** Each counterexample, and the error gratos rejects it with (the reason its page gives). */
 const REJECTED = new Map([
   ["inferred-type.ts", "Expected GraphQL field to have an explicit return type."],
   ["method-wrapper.ts", "Expected GraphQL field to have an explicitly defined type annotation."],
@@ -136,12 +129,21 @@ const SAYS_REMOVED: ReadonlyArray<RegExp> = [
   /`gratos` has no editor plugin/g,
 ];
 
-/** The text of a page that may not say "grats": no upstream link, no allowed use. */
-const checkedText = (text: string): string =>
-  ALLOWED.reduce((rest, { pattern }) => rest.replaceAll(pattern, ""), text).replaceAll(
-    UPSTREAM_LINK,
-    "]()",
-  );
+/** The migration line on the pages that show the key: an exact sentence, on those pages only. */
+const KEY_MIGRATION =
+  "Before 0.4.0, the key was `grats`: on an earlier version, keep `grats` until you upgrade, then rename it.";
+const MIGRATION_LINES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
+  ["configuration", [KEY_MIGRATION]],
+  ["getting-started", [KEY_MIGRATION]],
+  ["strict-semantic-nullability", [KEY_MIGRATION]],
+]);
+
+/** The text of a page that may not say the old name: no upstream link, no allowed use. */
+const checkedText = (slug: string, text: string): string =>
+  ALLOWED.reduce(
+    (rest, { pattern }) => rest.replaceAll(pattern, ""),
+    (MIGRATION_LINES.get(slug) ?? []).reduce((rest, line) => rest.replaceAll(line, ""), text),
+  ).replaceAll(UPSTREAM_LINK, "]()");
 
 /** Each line of `text` where `pattern` matches, with its line number. */
 const linesMatching = (text: string, pattern: RegExp): Array<string> =>
@@ -177,7 +179,7 @@ describe.each(adaptedSlugs)("%s", (slug) => {
   const text = read(slug);
 
   it('never says "grats" where it means Gratos', () => {
-    expect(linesMatching(checkedText(text), /grats/i)).toEqual([]);
+    expect(linesMatching(checkedText(slug, text), /grats/i)).toEqual([]);
   });
 
   it("documents no removed CLI feature", () => {
@@ -186,6 +188,13 @@ describe.each(adaptedSlugs)("%s", (slug) => {
       .reduce((page, pattern) => page.replaceAll(pattern, ""), text)
       .replaceAll(UPSTREAM_LINK, "]()");
     expect(REMOVED.flatMap((pattern) => linesMatching(rest, pattern))).toEqual([]);
+  });
+});
+
+describe("the migration lines", () => {
+  it.each([...MIGRATION_LINES])("appear once each on %s", (slug, lines) => {
+    const text = read(slug);
+    expect(lines.map((line) => text.split(line).length - 1)).toEqual(lines.map(() => 1));
   });
 });
 
@@ -229,7 +238,7 @@ describe("the counterexamples", () => {
       JSON.stringify({
         compilerOptions: { strict: true, module: "nodenext", target: "esnext", types: [] },
         include: ["*.ts"],
-        grats: { graphqlSchema: "./schema.graphql", tsSchema: "./schema.ts" },
+        gratos: { graphqlSchema: "./schema.graphql", tsSchema: "./schema.ts" },
       }),
     );
     const result = await run(join(appDir, "node_modules/.bin/gratos"), [
