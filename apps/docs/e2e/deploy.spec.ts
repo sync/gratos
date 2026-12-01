@@ -8,7 +8,8 @@
 // the cache; the page then works, client navigation included. When the guard has spent its
 // reload, a navigation that needs a missing chunk never starts, and the page says so. Both hold
 // for a route the page has not visited, its discovery sent to build B: every route is in the
-// page's manifest, so the page never asks React Router's server for one. Skipped without
+// page's manifest, so the page never asks React Router's server for one. A click superseded by a
+// Back, whose chunk fails only after it, loads nothing and shows nothing. Skipped without
 // DOCS_URL_B (CI's docs-e2e job sets it).
 import { createServer, request as httpRequest } from "node:http";
 
