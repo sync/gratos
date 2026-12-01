@@ -39,7 +39,7 @@ export function getSchema(): GraphQLSchema {
                     name: "getAllUsers",
                     type: new GraphQLList(new GraphQLNonNull(UserType)),
                     extensions: {
-                        grats: {
+                        gratos: {
                             directives: [{
                                     name: "assert",
                                     args: {

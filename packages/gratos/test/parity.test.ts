@@ -7,7 +7,7 @@
 //
 // The generated schema.ts is compared live too, byte for byte, with Gratos' codegen deltas
 // (src/effect/codegen.ts: explicit method and Effect property resolvers, the jit and
-// semanticNonNull markers) turned off through the internal withUpstreamCodegen switch. Each delta
+// semanticNonNull markers, and the directives' `gratos` namespace) turned off through the internal withUpstreamCodegen switch. Each delta
 // is then attributed: turned on alone, it changes exactly the fixtures it applies to, it adds one
 // node per field it applies to, and with exactly those nodes undone the output is the oracle's
 // byte for byte again (so an unrelated edit inside an attributed fixture still fails). The
@@ -26,10 +26,11 @@ import {
   findBreakingChanges,
   findDangerousChanges,
   isObjectType,
+  Kind,
   parse,
   print,
 } from "graphql";
-import type { GraphQLSchema } from "graphql";
+import type { ConstDirectiveNode, DocumentNode, GraphQLSchema } from "graphql";
 import { printExecutableSchema as oraclePrintExecutableSchema } from "grats-upstream/dist/src/printSchema.js";
 import { buildSchemaAndDocResult as oracleBuildSchemaAndDocResult } from "grats-upstream/dist/src/lib.js";
 import { validateGratsOptions as oracleValidateGratsOptions } from "grats-upstream/dist/src/gratsConfig.js";
@@ -158,7 +159,8 @@ const LedgerChanges = Schema.Struct({ changes: Schema.Record(Schema.String, Sche
 /** Fixtures whose schema.ts each codegen delta changes (counted from the run, set deliberately). */
 const METHOD_RESOLVER_FIXTURES = 60;
 const JIT_MARKER_FIXTURES = 3;
-const CHANGED_FIXTURES = 63;
+const DIRECTIVES_NAMESPACE_FIXTURES = 10;
+const CHANGED_FIXTURES = 73;
 
 const changedVendoredFiles = Object.keys(
   Schema.decodeUnknownSync(LedgerChanges)(
@@ -177,6 +179,74 @@ const resolverFields = (
       resolver: field.resolver,
     })),
   );
+
+/**
+ * The directives codegen writes in an element's `extensions` (schemaCodegen's extensions()): not
+ * the built-in ones, which GraphQLSchema represents itself, and not semanticNonNull.
+ */
+const EXTENSION_EXCLUDED_DIRECTIVES = new Set([
+  "skip",
+  "include",
+  "deprecated",
+  "specifiedBy",
+  "oneOf",
+  SEMANTIC_NON_NULL_DIRECTIVE,
+]);
+
+/**
+ * Every schema element whose directive annotations codegen writes in its `extensions` (types,
+ * fields, arguments, enum values, input fields), each as the names of those directives in order.
+ */
+const annotatedElements = (doc: DocumentNode): Array<string> => {
+  const elements: Array<string> = [];
+  const annotated = (node: { readonly directives?: ReadonlyArray<ConstDirectiveNode> }) => {
+    const names = (node.directives ?? [])
+      .map((directive) => directive.name.value)
+      .filter((name) => !EXTENSION_EXCLUDED_DIRECTIVES.has(name));
+    if (names.length > 0) {
+      elements.push(`directives: ${names.join(", ")}`);
+    }
+  };
+  for (const definition of doc.definitions) {
+    switch (definition.kind) {
+      case Kind.OBJECT_TYPE_DEFINITION:
+      case Kind.INTERFACE_TYPE_DEFINITION:
+        annotated(definition);
+        for (const field of definition.fields ?? []) {
+          annotated(field);
+          for (const argument of field.arguments ?? []) {
+            annotated(argument);
+          }
+        }
+        break;
+      case Kind.INPUT_OBJECT_TYPE_DEFINITION:
+        annotated(definition);
+        for (const field of definition.fields ?? []) {
+          annotated(field);
+        }
+        break;
+      case Kind.ENUM_TYPE_DEFINITION:
+        annotated(definition);
+        for (const value of definition.values ?? []) {
+          annotated(value);
+        }
+        break;
+      case Kind.UNION_TYPE_DEFINITION:
+      case Kind.SCALAR_TYPE_DEFINITION:
+        annotated(definition);
+        break;
+      case Kind.DIRECTIVE_DEFINITION:
+        // A directive definition's arguments go through codegen's argMap too.
+        for (const argument of definition.arguments ?? []) {
+          annotated(argument);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return elements;
+};
 
 /** Upstream's isDefaultResolverSignature for a method: upstream emits no resolve for it. */
 const isUpstreamDefaultMethod = (fieldName: string, resolver: ResolverDefinition): boolean =>
@@ -238,6 +308,8 @@ const appliesTo: Record<CodegenDelta, (mine: ReturnType<typeof ours>) => boolean
   // An Effect.Effect resolver or property: upstream fixtures have none.
   effectSemanticNonNull: () => false,
   effectResolvers: () => false,
+  // An element with a directive annotation, in a schema.ts with type configs.
+  directivesNamespace: (mine) => !mine.emitsResolverMap && annotatedElements(mine.doc).length > 0,
 };
 
 /**
@@ -261,6 +333,7 @@ const expectedNodes: Record<CodegenDelta, (mine: ReturnType<typeof ours>) => Arr
         ),
   effectSemanticNonNull: () => [],
   effectResolvers: () => [],
+  directivesNamespace: (mine) => (mine.emitsResolverMap ? [] : annotatedElements(mine.doc)),
 };
 
 // A delta's nodes as codegen prints them, preceded by the comma it adds to the property before
@@ -274,6 +347,15 @@ const JIT_MARKER =
   /,\n( +)extensions: \{\n\1 {4}gratos: \{\n\1 {8}jit: false\n\1 {4}\}\n\1\}(,?)(?=\n)/g;
 /** One jit marker block with its leading comma (and its trailing one, when present). */
 const JIT_MARKER_BLOCK = new RegExp(JIT_MARKER.source);
+/** Directives in the `gratos` namespace: upstream writes `grats` there. */
+const DIRECTIVES_NAMESPACE = /^( +)gratos: \{\n\1 {4}directives: \[/gm;
+/**
+ * The name of each directive entry of an `extensions` directive list whose namespace object is at
+ * `indent`: at exactly the entries' depth, whether the printer puts one entry on the list's line
+ * (`[{`) or each on its own (a directive argument holding objects with a `name` is deeper).
+ */
+const directiveEntry = (indent: string): RegExp =>
+  new RegExp(`\\n${indent} {12}name: "(\\w+)"`, "g");
 const GRAPHQL_IMPORT = /^import \{ (.*) \} from "graphql";$/m;
 const TYPE_CONFIG = /= new GraphQL\w+Type\(\{\n +name: "(\w+)",$/gm;
 
@@ -370,6 +452,19 @@ const undoDelta = (delta: CodegenDelta, ts: string, oracleTs: string): UndoneDel
         }),
         nodes,
       };
+    case "directivesNamespace":
+      return {
+        ts: ts.replaceAll(DIRECTIVES_NAMESPACE, (_match, indent: string, offset: number) => {
+          // The directive list ends where the namespace object does.
+          const end = ts.indexOf(`\n${indent}}`, offset);
+          const names = [...ts.slice(offset, end).matchAll(directiveEntry(indent))].map(
+            (entry) => entry[1],
+          );
+          nodes.push(`directives: ${names.join(", ")}`);
+          return `${indent}grats: {\n${indent}    directives: [`;
+        }),
+        nodes,
+      };
     case "effectSemanticNonNull":
     case "effectResolvers":
       return { ts, nodes };
@@ -419,6 +514,7 @@ const DELTAS: ReadonlyArray<CodegenDelta> = [
   "jitMarker",
   "effectSemanticNonNull",
   "effectResolvers",
+  "directivesNamespace",
 ];
 
 /** Per delta, the fixtures whose schema.ts it changes; filled by the per-fixture tests. */
@@ -427,6 +523,7 @@ const changedBy: Record<CodegenDelta | "any", Set<string>> = {
   jitMarker: new Set(),
   effectSemanticNonNull: new Set(),
   effectResolvers: new Set(),
+  directivesNamespace: new Set(),
   any: new Set(),
 };
 
@@ -540,19 +637,27 @@ describe("parity with grats@0.0.36", () => {
   it("attributes every schema.ts difference to a codegen delta", () => {
     // The shipped output differs from upstream's exactly on the union of the deltas' fixtures.
     expect([...changedBy.any].toSorted()).toEqual(
-      [...new Set([...changedBy.methodResolvers, ...changedBy.jitMarker])].toSorted(),
+      [
+        ...new Set([
+          ...changedBy.methodResolvers,
+          ...changedBy.jitMarker,
+          ...changedBy.directivesNamespace,
+        ]),
+      ].toSorted(),
     );
     expect({
       methodResolvers: changedBy.methodResolvers.size,
       jitMarker: changedBy.jitMarker.size,
       effectSemanticNonNull: changedBy.effectSemanticNonNull.size,
       effectResolvers: changedBy.effectResolvers.size,
+      directivesNamespace: changedBy.directivesNamespace.size,
       any: changedBy.any.size,
     }).toEqual({
       methodResolvers: METHOD_RESOLVER_FIXTURES,
       jitMarker: JIT_MARKER_FIXTURES,
       effectSemanticNonNull: 0,
       effectResolvers: 0,
+      directivesNamespace: DIRECTIVES_NAMESPACE_FIXTURES,
       any: CHANGED_FIXTURES,
     });
   });

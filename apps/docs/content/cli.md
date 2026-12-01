@@ -13,10 +13,10 @@ Gratos' interface is a command-line tool, `gratos`, that extracts your project's
 
 ### Watch mode
 
-`gratos` has no `--watch`: TypeScript 7 does not expose the watch API it would need. To rebuild as you work, restart your app on every save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry, which regenerates the schema before it loads the app. A save then gives you a fresh schema and a restarted server. The example app's `dev` script does both (`GRATS_DEV=1` turns on the `gratos/dev` boot):
+`gratos` has no `--watch`: TypeScript 7 does not expose the watch API it would need. To rebuild as you work, restart your app on every save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry, which regenerates the schema before it loads the app. A save then gives you a fresh schema and a restarted server. The example app's `dev` script does both (`GRATOS_DEV=1` turns on the `gratos/dev` boot):
 
 ```json file=examples/orders/package.json
-"dev": "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+"dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
 ```
 
 A restart drops whatever the process held in memory: open subscriptions end, and caches start empty. [The development loop](/docs/effect#the-development-loop) shows the boot, and what the app serves while the models do not build.

@@ -1,6 +1,6 @@
 // The dev boot step (src/dev.ts, docs/plan.html M6) on a copy of the smoke fixture: it writes
 // only the generated files that changed, loads the schema module only once they are written,
-// and turns every failure into a GratsDevError that answers 500 GRATS_ERROR with the
+// and turns every failure into a GratosDevError that answers 500 GRATOS_ERROR with the
 // diagnostics. The `pnpm dev` loop itself is tested on the real process in examples/orders.
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync, statSync, utimesSync } from "node:fs";
@@ -12,7 +12,7 @@ import { NodeServices } from "@effect/platform-node";
 import { assert, describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Result } from "effect";
 
-import { devSchema, GRATS_ERROR, loadSchema } from "../src/dev.ts";
+import { devSchema, GRATOS_ERROR, loadSchema } from "../src/dev.ts";
 import { smokeCopy } from "./support/scratch.ts";
 
 const committedTs = readFileSync(join(import.meta.dirname, "smoke", "schema.ts"), "utf8");
@@ -81,7 +81,7 @@ describe("devSchema", () => {
         }),
       );
       expect(loads).toBe(0);
-      expect(error._tag).toBe("GratsDevError");
+      expect(error._tag).toBe("GratosDevError");
       expect(error.message).toMatch(
         /^Gratos could not build the schema: Unable to resolve type reference\./,
       );
@@ -93,7 +93,7 @@ describe("devSchema", () => {
       // The terminal gets the diagnostics with their source context.
       expect(lines[0]).toContain("quantity: Map<string, Int>;");
       expect(lines[1]).toMatch(
-        /^Gratos: every request answers 500 GRATS_ERROR until the next good save/,
+        /^Gratos: every request answers 500 GRATOS_ERROR until the next good save/,
       );
 
       const response = error.response();
@@ -106,7 +106,7 @@ describe("devSchema", () => {
         errors: [
           {
             message: error.message,
-            extensions: { code: GRATS_ERROR, diagnostics: error.diagnostics },
+            extensions: { code: GRATOS_ERROR, diagnostics: error.diagnostics },
           },
         ],
       });
@@ -116,7 +116,7 @@ describe("devSchema", () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.ensuring(Effect.sync(project.remove)));
   });
 
-  it.effect("fails with a GratsDevError when the schema module cannot be loaded", () => {
+  it.effect("fails with a GratosDevError when the schema module cannot be loaded", () => {
     const project = smokeCopy("dev-load");
     const { log } = silent();
     return Effect.gen(function* () {
@@ -176,7 +176,7 @@ describe("devSchema", () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.ensuring(Effect.sync(project.remove)));
   });
 
-  it.effect("fails with a GratsDevError when the tsconfig is missing", () => {
+  it.effect("fails with a GratosDevError when the tsconfig is missing", () => {
     const { log } = silent();
     return Effect.gen(function* () {
       const missing = join(import.meta.dirname, "missing", "tsconfig.json");
@@ -186,7 +186,7 @@ describe("devSchema", () => {
     }).pipe(Effect.provide(NodeServices.layer));
   });
 
-  it.effect("fails with a GratsDevError that says to rename an old grats key", () => {
+  it.effect("fails with a GratosDevError that says to rename an old grats key", () => {
     const { log } = silent();
     const project = smokeCopy("dev-grats-key");
     return Effect.gen(function* () {
@@ -201,7 +201,7 @@ describe("devSchema", () => {
     }).pipe(Effect.provide(NodeServices.layer), Effect.ensuring(Effect.sync(project.remove)));
   });
 
-  it.effect("turns a defect into a GratsDevError", () => {
+  it.effect("turns a defect into a GratosDevError", () => {
     const { log } = silent();
     return Effect.gen(function* () {
       // Not a file URL: reading its path throws inside the boot step, a defect.
@@ -263,18 +263,18 @@ const throwing = (line: string) => {
 };
 
 describe("devSchema's error report", () => {
-  it.effect("keeps the original GratsDevError when the logger throws", () =>
+  it.effect("keeps the original GratosDevError when the logger throws", () =>
     Effect.gen(function* () {
       const missing = join(import.meta.dirname, "missing", "tsconfig.json");
       const error = yield* Effect.flip(
         devSchema({ tsconfig: missing, load: async () => 1, log: throwing }),
       );
-      expect(error._tag).toBe("GratsDevError");
+      expect(error._tag).toBe("GratosDevError");
       expect(error.message).toContain("Could not read");
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it("resolves loadSchema with the original GratsDevError when the logger throws", async () => {
+  it("resolves loadSchema with the original GratosDevError when the logger throws", async () => {
     const project = smokeCopy("dev-logger");
     const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -346,7 +346,7 @@ describe("loadSchema", () => {
         log: () => {},
       });
       assert(Result.isFailure(bad));
-      expect(bad.failure._tag).toBe("GratsDevError");
+      expect(bad.failure._tag).toBe("GratosDevError");
     } finally {
       project.remove();
     }

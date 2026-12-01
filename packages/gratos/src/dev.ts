@@ -1,14 +1,14 @@
 // gratos/dev: the dev boot step (docs/plan.html M6).
 //
-// `pnpm dev` runs the app under `GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services
-// src/server.ts`, and the server imports this entry lazily, only when GRATS_DEV=1, so a
+// `pnpm dev` runs the app under `GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services
+// src/server.ts`, and the server imports this entry lazily, only when GRATOS_DEV=1, so a
 // production start never loads the compiler (or TypeScript). On boot, loadSchema() runs
 // generate() for the app's tsconfig, which writes only the generated files whose content changed
 // (src/generated/ is not watched, so writing it never restarts the process), and then imports
 // the generated schema module (and the app's wiring) through the app's own `load` callback.
 //
 // When the models do not build, loadSchema() does not throw: it returns a failed Result whose
-// GratsDevError answers every request with a 500 and `extensions.code: "GRATS_ERROR"` plus the
+// GratosDevError answers every request with a 500 and `extensions.code: "GRATOS_ERROR"` plus the
 // diagnostics, so the server still starts. --watch-path watches folders, not the import graph,
 // so the next good save restarts it. Each restart is a fresh process: the server's caches (APQ,
 // JIT) and its open subscriptions start over.
@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
 import { Cause, Effect, Predicate } from "effect";
 
-import { GRATS_ERROR, GratsDevError } from "./devApi.ts";
+import { GRATOS_ERROR, GratosDevError } from "./devApi.ts";
 import type {
   DevDiagnostic,
   DevOptions,
@@ -32,9 +32,9 @@ import { diagnosticPosition, flattenDiagnosticMessageText } from "./ts/diagnosti
 const pathOf = (tsconfig: string | URL): string =>
   typeof tsconfig === "string" ? resolve(tsconfig) : fileURLToPath(tsconfig);
 
-const devError = (error: GratsError): GratsDevError => {
+const devError = (error: GratsError): GratosDevError => {
   if (error._tag !== "DiagnosticsError") {
-    return new GratsDevError({
+    return new GratosDevError({
       message: error.message,
       diagnostics: [{ message: error.message }],
       formatted: error.message,
@@ -53,7 +53,7 @@ const devError = (error: GratsError): GratsDevError => {
   });
   const [first] = diagnostics;
   const more = diagnostics.length > 1 ? ` (and ${diagnostics.length - 1} more)` : "";
-  return new GratsDevError({
+  return new GratosDevError({
     message: `Gratos could not build the schema: ${first?.message ?? "unknown error"}${more}`,
     diagnostics,
     formatted: error.formatted,
@@ -78,7 +78,7 @@ const filePathOf = (where: string): string | undefined => {
   }
 };
 
-const loadError = (cause: unknown): GratsDevError => {
+const loadError = (cause: unknown): GratosDevError => {
   const message = `Gratos could not load the app: ${String(cause)}`;
   const stack = Predicate.isError(cause) ? cause.stack : undefined;
   const [, where, line] = (stack === undefined ? null : NODE_ERROR_SOURCE.exec(stack)) ?? [];
@@ -88,7 +88,7 @@ const loadError = (cause: unknown): GratsDevError => {
     file === undefined || line === undefined
       ? { message: String(cause) }
       : { message: String(cause), file: relative(process.cwd(), file), line: Number(line) };
-  return new GratsDevError({
+  return new GratosDevError({
     message,
     diagnostics: [diagnostic],
     // The terminal gets Node's own report (with the source line), or the stack.
@@ -96,9 +96,9 @@ const loadError = (cause: unknown): GratsDevError => {
   });
 };
 
-const unexpectedError = (cause: Cause.Cause<never>): GratsDevError => {
+const unexpectedError = (cause: Cause.Cause<never>): GratosDevError => {
   const formatted = Cause.pretty(cause);
-  return new GratsDevError({
+  return new GratosDevError({
     message: "Gratos failed unexpectedly while building the schema.",
     diagnostics: [{ message: formatted }],
     formatted,
@@ -117,7 +117,7 @@ const toStderr = (line: string): void => {
 
 /**
  * The boot step as an Effect: generate() for `options.tsconfig` (writing only the files whose
- * content changed), then `options.load()`. Every failure, a defect included, is a GratsDevError,
+ * content changed), then `options.load()`. Every failure, a defect included, is a GratosDevError,
  * so the caller can always start a server.
  */
 export const devSchema: typeof declaredDevSchema = (options) => {
@@ -154,7 +154,7 @@ export const devSchema: typeof declaredDevSchema = (options) => {
       Effect.sync(() => {
         log(error.formatted);
         log(
-          `Gratos: every request answers 500 ${GRATS_ERROR} until the next good save (${elapsed()}).`,
+          `Gratos: every request answers 500 ${GRATOS_ERROR} until the next good save (${elapsed()}).`,
         );
       }).pipe(
         // `log` falls back to stderr itself; should stderr fail too, the error is still kept.
@@ -165,11 +165,11 @@ export const devSchema: typeof declaredDevSchema = (options) => {
 };
 
 /**
- * Runs the boot step on Node's file system: the generated schema module, or the GratsDevError
+ * Runs the boot step on Node's file system: the generated schema module, or the GratosDevError
  * a server answers every request with. It never rejects.
  */
 export const loadSchema: typeof declaredLoadSchema = (options) =>
   Effect.runPromise(devSchema(options).pipe(Effect.result, Effect.provide(NodeServicesLayer)));
 
-export { GRATS_ERROR, GratsDevError };
+export { GRATOS_ERROR, GratosDevError };
 export type { DevDiagnostic, DevOptions };

@@ -1,4 +1,4 @@
-// A production start (no watch, no GRATS_DEV) never loads TypeScript or the dev boot step
+// A production start (no watch, no GRATOS_DEV) never loads TypeScript or the dev boot step
 // (docs/plan.html M6 "Done when"): every module the server process resolves is recorded, and
 // `typescript` is absent. The same recording of a dev boot finds both, so the recording works.
 // Without OTEL_EXPORTER_OTLP_ENDPOINT, it loads no OTLP exporter either (F6).
@@ -76,7 +76,7 @@ describe("a production start", () => {
     // Without --watch-path, on a copy (the boot step may write src/generated/).
     const app = copyApp();
     try {
-      const urls = await modulesOf("dev", app.dir, { GRATS_DEV: "1" });
+      const urls = await modulesOf("dev", app.dir, { GRATOS_DEV: "1" });
       expect(urls.some(isTypescript)).toBe(true);
       expect(urls.some(isDevEntry)).toBe(true);
     } finally {

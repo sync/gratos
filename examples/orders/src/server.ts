@@ -1,11 +1,11 @@
 // The orders server on NodeHttpServer: `pnpm start` (production) or `pnpm dev` (live rebuild).
 //
-// `pnpm dev` runs this file under `GRATS_DEV=1 node --watch-path=src/models
-// --watch-path=src/services`: GRATS_DEV is explicit because Node removes --watch and --watch-path
+// `pnpm dev` runs this file under `GRATOS_DEV=1 node --watch-path=src/models
+// --watch-path=src/services`: GRATOS_DEV is explicit because Node removes --watch and --watch-path
 // from the child's process.execArgv. In dev, the boot step from gratos/dev, imported
 // only then, regenerates src/generated/ from the models, then loads the app: the generated schema
 // module and the wiring in graphql.ts (which imports the services). When either does not build or
-// load, every request, on any path, answers 500 GRATS_ERROR with the diagnostics until the next
+// load, every request, on any path, answers 500 GRATOS_ERROR with the diagnostics until the next
 // good save restarts the process. This file therefore imports nothing from the watched folders.
 // A production start loads the same two modules and never loads the compiler or TypeScript.
 //
@@ -13,7 +13,7 @@
 // (src/tracing.ts). Without it, the exporter is never loaded.
 import { createServer as createHttpServer } from "node:http";
 
-import type { GratsDevError } from "gratos/dev";
+import type { GratosDevError } from "gratos/dev";
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Config, Effect, Layer, Result } from "effect";
 import type { FileSystem } from "effect";
@@ -21,7 +21,7 @@ import { FetchHttpClient, HttpServer, HttpServerResponse } from "effect/http";
 
 import { tracingLayer } from "./tracing.ts";
 
-const dev = process.env["GRATS_DEV"] === "1";
+const dev = process.env["GRATOS_DEV"] === "1";
 
 /** The OTLP tracer when OTEL_EXPORTER_OTLP_ENDPOINT is set, posting with fetch; otherwise none. */
 const tracing = tracingLayer().pipe(Layer.provide(FetchHttpClient.layer));
@@ -42,7 +42,11 @@ const loadApp = async () => {
 type AppLayer = Awaited<ReturnType<typeof loadApp>>;
 
 /** The app, or (in dev) why the models or the app do not build or load. */
-const app: Effect.Effect<Result.Result<AppLayer, GratsDevError>, never, FileSystem.FileSystem> = dev
+const app: Effect.Effect<
+  Result.Result<AppLayer, GratosDevError>,
+  never,
+  FileSystem.FileSystem
+> = dev
   ? Effect.promise(() => import("gratos/dev")).pipe(
       Effect.flatMap((gratos) =>
         gratos.devSchema({ tsconfig: new URL("tsconfig.json", import.meta.url), load: loadApp }),
@@ -52,7 +56,7 @@ const app: Effect.Effect<Result.Result<AppLayer, GratsDevError>, never, FileSyst
   : Effect.map(Effect.promise(loadApp), Result.succeed);
 
 /**
- * The app, or GRATS_ERROR for every request: served by the HTTP server itself, with no router, so
+ * The app, or GRATOS_ERROR for every request: served by the HTTP server itself, with no router, so
  * no path (not even one the router could not decode, such as `/%FF`) misses it.
  */
 const appLayer = Layer.unwrap(

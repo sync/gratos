@@ -13,8 +13,12 @@
 //   with the `semanticNonNull` marker, check its success value; a field without a resolve would
 //   hand the unrun Effect to graphql-js.
 //
-// The markers merge into the one `extensions` object upstream emits for directives
-// (`{ grats: { directives } }`), so no field ever gets a second `extensions` property.
+// - "directivesNamespace" (docs/plan.html, "Gratos names", N2): the directive annotations of
+//   every schema element go in `extensions.gratos.directives`, where upstream writes them under
+//   its own `grats` key.
+//
+// The markers merge into the one `extensions` object that carries the directives
+// (`{ gratos: { directives, ...markers } }`), so no field ever gets a second `extensions` property.
 //
 // withUpstreamCodegen is an internal switch, not a config option: it turns the deltas off so the
 // parity test can compare generated code with grats@0.0.36 byte for byte.
@@ -28,13 +32,15 @@ export type CodegenDelta =
   | "methodResolvers"
   | "jitMarker"
   | "effectSemanticNonNull"
-  | "effectResolvers";
+  | "effectResolvers"
+  | "directivesNamespace";
 
 export const ALL_CODEGEN_DELTAS: ReadonlySet<CodegenDelta> = new Set([
   "methodResolvers",
   "jitMarker",
   "effectSemanticNonNull",
   "effectResolvers",
+  "directivesNamespace",
 ]);
 
 let enabledDeltas: ReadonlySet<CodegenDelta> = ALL_CODEGEN_DELTAS;
@@ -128,3 +134,10 @@ export const gratosFieldMarkers = (
   }
   return usesInfo ? { jit: false } : { semanticNonNull: true };
 };
+
+/**
+ * The key of a schema element's `extensions` that holds its directive annotations: `gratos`
+ * (beside Gratos' markers), or upstream's `grats` with the directivesNamespace delta off.
+ */
+export const directivesNamespace = (): "gratos" | "grats" =>
+  isCodegenDeltaEnabled("directivesNamespace") ? "gratos" : "grats";

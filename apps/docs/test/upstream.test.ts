@@ -74,12 +74,6 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
       /Grats' \[[^\]]+\]\(https:\/\/(?:grats\.capt\.dev|github\.com\/captbaritone)\/[^)]*\)/g,
     why: "a link to a page or an example of Grats itself",
   },
-  {
-    pattern:
-      /extensions\.grats|grats\.directives|\bgrats: \{|under a `grats` key|The key stays `grats`/g,
-    why: "the namespace of a field's directives in its extensions, which stays `grats`",
-  },
-  { pattern: /\bGRATS_DEV\b/g, why: "the example app's environment variable" },
   { pattern: /`printGratsSDL`/g, why: "the compiler's SDL printer, vendored under its own name" },
   {
     pattern: /Gratos keeps the design principles of Grats, which its author set out for it\./g,
@@ -89,10 +83,6 @@ const ALLOWED: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string }>
     pattern:
       /Gratos runs Grats' own fixtures beside its own|Their snapshots are Grats', with Grats' messages/g,
     why: "quoted history: the tests Gratos inherits",
-  },
-  {
-    pattern: /code written against Grats' generated schemas keeps working/g,
-    why: "compatibility with the schemas Grats generates",
   },
   {
     pattern:
@@ -129,13 +119,17 @@ const SAYS_REMOVED: ReadonlyArray<RegExp> = [
   /`gratos` has no editor plugin/g,
 ];
 
-/** The migration line on the pages that show the key: an exact sentence, on those pages only. */
+/** The migration lines: each an exact sentence, allowed on its pages only. */
 const KEY_MIGRATION =
   "Before 0.4.0, the key was `grats`: on an earlier version, keep `grats` until you upgrade, then rename it.";
+/** The migration line beside the code that reads directives: where they were before 0.4.0. */
+const DIRECTIVES_MIGRATION = "Before 0.4.0, directives were under `extensions.grats`.";
 const MIGRATION_LINES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
   ["configuration", [KEY_MIGRATION]],
   ["getting-started", [KEY_MIGRATION]],
   ["strict-semantic-nullability", [KEY_MIGRATION]],
+  ["permissions", [DIRECTIVES_MIGRATION]],
+  ["directive-annotations", [DIRECTIVES_MIGRATION]],
 ]);
 
 /** The text of a page that may not say the old name: no upstream link, no allowed use. */

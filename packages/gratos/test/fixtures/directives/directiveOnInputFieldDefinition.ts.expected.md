@@ -45,7 +45,7 @@ export function getSchema(): GraphQLSchema {
                     name: "myField",
                     type: new GraphQLNonNull(GraphQLString),
                     extensions: {
-                        grats: {
+                        gratos: {
                             directives: [{
                                     name: "max",
                                     args: {

@@ -9,7 +9,7 @@
 // keep their caches in this process's memory only, so each dev restart starts them over.
 //
 // The server imports this module dynamically, with the generated schema: in dev, inside the boot
-// step's error boundary, so a service that does not load answers GRATS_ERROR like a broken model.
+// step's error boundary, so a service that does not load answers GRATOS_ERROR like a broken model.
 import {
   apq,
   createServer,

@@ -18,7 +18,7 @@ Any contributor can then regenerate the schema by running `npm run codegen`.
 To regenerate the schema as you work, restart your app on every change with `node --watch-path`, and boot it through the `gratos/dev` entry, which regenerates the schema before it loads the app (see [The development loop](/docs/effect#the-development-loop)). The example app's `dev` script:
 
 ```json file=examples/orders/package.json
-"dev": "GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+"dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
 ```
 
 `--watch-path` watches only the paths it lists, and turns off watching of the entry point and its imports. This script restarts on a change under `src/models` or `src/services`, but not on an edit of `src/server.ts`. To restart on that too, add the server's file to the watched paths: `--watch-path=src/server.ts`.

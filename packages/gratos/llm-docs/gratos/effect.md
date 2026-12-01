@@ -305,10 +305,10 @@ itself: its `Exit` carries a stack annotation, so it is not equal to a fresh `Ex
 
 ## The dev loop
 
-`pnpm dev` runs `GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services
+`pnpm dev` runs `GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services
 --watch-preserve-output src/server.ts`. On boot, the lazy `gratos/dev` step regenerates
 the schema (writing only changed files) and loads the app; when the models do not build, the
-server still starts and every request answers 500 `GRATS_ERROR` with the diagnostics until the
+server still starts and every request answers 500 `GRATOS_ERROR` with the diagnostics until the
 next good save. A save restarts the process (budget: 2 s from save to first good response),
 which resets the APQ and JIT caches and drops open SSE subscriptions. A production start never loads the
 compiler or TypeScript.
