@@ -6,7 +6,8 @@
 // after the static files of build/client in production; /__probe serves the resolvers' recorded
 // ends, and /__search-gate holds and releases the search's second stage, when the probe is on
 // (the browser tests); /healthz answers Railway's deploy check once the server build loads, with
-// the deployed commit (`{ "commit": "<sha>" }`, "unknown" outside a deploy: src/host/commit.ts).
+// the deployment (`{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }`, "unknown" for both
+// outside a deploy: src/host/deployment.ts).
 // Every response gets its Cache-Control header (src/host/caching.ts). The caller provides the
 // services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
@@ -26,7 +27,8 @@ import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
 import { cachingMiddleware } from "./caching.ts";
-import { UNKNOWN_COMMIT } from "./commit.ts";
+import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
+import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
@@ -56,8 +58,8 @@ export interface HostOptions {
    * subscriptions (`control.closeStreams()`) when it shuts down.
    */
   readonly onServer?: ((server: Server) => void) | undefined;
-  /** The commit /healthz reports (src/host/commit.ts). Default UNKNOWN_COMMIT. */
-  readonly commit?: string | undefined;
+  /** The deployment /healthz reports (src/host/deployment.ts). Default UNKNOWN_DEPLOYMENT. */
+  readonly deployment?: Deployment | undefined;
 }
 
 /**
@@ -101,7 +103,8 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           : yield* HttpStaticServer.make({ root: options.staticRoot, index: undefined });
       const probe = yield* Probe;
       const gate = yield* SearchGate;
-      const healthz = HttpServerResponse.jsonUnsafe({ commit: options.commit ?? UNKNOWN_COMMIT });
+      const { commit, deploy } = options.deployment ?? UNKNOWN_DEPLOYMENT;
+      const healthz = HttpServerResponse.jsonUnsafe({ commit, deploy });
       /** A static file when there is one, else React Router. */
       const pages = (
         request: HttpServerRequest.HttpServerRequest,
@@ -129,8 +132,8 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         // Every response's Cache-Control (a global middleware, whatever its place here).
         cachingMiddleware,
         // Railway's deploy check: the new instance takes traffic once its server build loads.
-        // Its commit tells the deploy workflow which build answers (docs-production.yml waits
-        // for its own).
+        // Its commit and deploy id tell the deploy workflow which upload answers
+        // (docs-production.yml waits for its own).
         HttpRouter.add(
           "GET",
           "/healthz",

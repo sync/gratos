@@ -4,16 +4,17 @@
 // job checks that its commit is still main's head immediately before each step that changes
 // Railway (the apply, right after the plan, and the upload), so a run that leaves the queue after
 // a newer commit's stops before it changes anything. The run ends only once gratos.dev's /healthz
-// reports its commit, which the upload carries (apps/docs/deploy-commit.txt, src/host/commit.ts):
-// `railway up --ci` can exit 0 before its deployment's verdict. The workflow is read as text,
-// step by step (actionlint and action-validator predate `queue` and reject it:
+// reports its commit and its run's deploy id, which the upload carries (apps/docs/deploy.json,
+// src/host/deployment.ts): `railway up --ci` can exit 0 before its deployment's verdict, and on a
+// re-run of the live commit, the old instance already reports that commit. The workflow is read
+// as text, step by step (actionlint and action-validator predate `queue` and reject it:
 // .railway/README.md).
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { COMMIT_FILE } from "../src/host/commit.ts";
+import { DEPLOYMENT_FILE } from "../src/host/deployment.ts";
 
 const root = new URL("../../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), "utf8");
@@ -21,8 +22,11 @@ const read = (path: string): string => readFileSync(new URL(path, root), "utf8")
 const workflow = read(".github/workflows/docs-production.yml");
 const preview = read(".github/workflows/docs-preview.yml");
 
-/** The commit file, from the repository's root. */
-const commitFile = `apps/docs/${COMMIT_FILE}`;
+/** The deployment file, from the repository's root. */
+const deploymentFile = `apps/docs/${DEPLOYMENT_FILE}`;
+
+/** The run's deploy id, unique to each run and each re-run of it. */
+const DEPLOY_ENV = "DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}";
 
 /** The text of a top-level job (`  <name>:` up to the next job). */
 const job = (name: string, text = workflow): string => {
@@ -100,56 +104,68 @@ describe("docs-production.yml", () => {
   });
 });
 
-/** The commit the step writes into the upload, before `railway up` in the same script. */
-const writesCommitBeforeUpload = (step: string, commit: string) => {
-  const write = step.indexOf(`printf '%s\\n' "${commit}" > ${commitFile}`);
+/**
+ * The step writes the deployment (`commit`, its commit; the run's deploy id) into the upload,
+ * before `railway up` in the same script.
+ */
+const writesDeploymentBeforeUpload = (step: string, commit: string) => {
+  expect(step).toContain(DEPLOY_ENV);
+  const write = step.indexOf(
+    `jq -n --arg commit "${commit}" --arg deploy "$DEPLOY" '{$commit, $deploy}' > ${deploymentFile}`,
+  );
   expect(write, step).toBeGreaterThan(-1);
   expect(step.indexOf("railway up ")).toBeGreaterThan(write);
 };
 
-/** The step polls `url`/healthz until it reports $COMMIT, and /docs/relay answers, for 15 min. */
-const waitsForCommit = (step: string, url: string) => {
+/**
+ * The step polls `url`/healthz until it reports both $COMMIT and $DEPLOY (the commit alone would
+ * pass at once on a re-run of the live commit), and /docs/relay answers, for 15 minutes.
+ */
+const waitsForDeployment = (step: string, url: string) => {
+  expect(step).toContain(DEPLOY_ENV);
   expect(step).toContain(`curl -fsS --max-time 10 "${url}/healthz"`);
-  expect(step).toContain("jq -r .commit");
+  expect(step).toContain(`jq -r '"\\(.commit) \\(.deploy)"'`);
   expect(step).toContain(
-    `if [ "$served" = "$COMMIT" ] && curl -fsS --max-time 10 -o /dev/null "${url}/docs/relay"; then`,
+    `if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "${url}/docs/relay"; then`,
   );
+  expect(step).not.toContain("jq -r .commit");
   expect(step).toContain("deadline=$((SECONDS + 900))");
   expect(step).toMatch(
-    /if \[ "\$SECONDS" -ge "\$deadline" \]; then\n.*not \$COMMIT.*\n\s+exit 1\n/,
+    /if \[ "\$SECONDS" -ge "\$deadline" \]; then\n.*not \$COMMIT \$DEPLOY.*\n\s+exit 1\n/,
   );
   expect(step).toContain("timeout-minutes: 20");
 };
 
-describe("the deployed commit", () => {
-  it("ends the deploy only once gratos.dev serves the uploaded commit", () => {
+describe("the deployed commit and deploy id", () => {
+  it("ends the deploy only once gratos.dev serves this run's upload", () => {
     const all = steps(job("deploy"));
     const upload = stepWith(all, "railway up ");
     const deploy = all[upload] ?? "";
     expect(deploy).toContain("COMMIT: ${{ github.event.workflow_run.head_sha }}");
     expect(deploy).toContain('test "$(git rev-parse HEAD)" = "$COMMIT"');
-    writesCommitBeforeUpload(deploy, "$COMMIT");
-    // The last step, right after the upload, under the same head check, for the same commit.
+    writesDeploymentBeforeUpload(deploy, "$COMMIT");
+    // The last step, right after the upload, under the same head check, for the same commit and
+    // the same run.
     expect(all).toHaveLength(upload + 2);
     const check = all[upload + 1] ?? "";
     expect(check).toContain("if: steps.deploy-head.outputs.deploy == 'true'");
     expect(check).toContain("COMMIT: ${{ github.event.workflow_run.head_sha }}");
-    waitsForCommit(check, "$SITE_URL");
+    waitsForDeployment(check, "$SITE_URL");
     // The job outlasts the upload's build and the check's 15 minutes.
     expect(job("deploy")).toContain("timeout-minutes: 45");
   });
 
-  it("waits for its own commit in the preview too", () => {
+  it("waits for its own upload in the preview too", () => {
     const all = steps(job("deploy", preview));
     const upload = stepWith(all, "railway up ");
     const deploy = all[upload] ?? "";
     expect(idOf(deploy)).toBe("deploy");
     expect(deploy).toContain("commit=$(git rev-parse HEAD)");
-    writesCommitBeforeUpload(deploy, "$commit");
+    writesDeploymentBeforeUpload(deploy, "$commit");
     expect(deploy).toContain('echo "commit=$commit" >> "$GITHUB_OUTPUT"');
     const check = all[stepWith(all, '"$URL/healthz"')] ?? "";
     expect(check).toContain("COMMIT: ${{ steps.deploy.outputs.commit }}");
-    waitsForCommit(check, "$URL");
+    waitsForDeployment(check, "$URL");
   });
 
   it("is uploaded and copied into the image, and never committed", () => {
@@ -159,7 +175,7 @@ describe("the deployed commit", () => {
     const ignoredBy = (excludes: string): boolean => {
       const { status, stderr } = spawnSync(
         "git",
-        ["-c", `core.excludesFile=${excludes}`, "check-ignore", "--no-index", "-q", commitFile],
+        ["-c", `core.excludesFile=${excludes}`, "check-ignore", "--no-index", "-q", deploymentFile],
         { cwd: root, encoding: "utf8" },
       );
       // 0: ignored, 1: not ignored; anything else is git failing.
@@ -174,14 +190,16 @@ describe("the deployed commit", () => {
         expect(ignoredBy(file), file).toBe(false);
       }
     }
-    const tracked = execFileSync("git", ["ls-files", "--", commitFile], {
+    const tracked = execFileSync("git", ["ls-files", "--", deploymentFile], {
       cwd: root,
       encoding: "utf8",
     });
     expect(tracked).toBe("");
     // The build stage keeps it when it is there, and the runtime copies what it kept.
     const dockerfile = read("Dockerfile");
-    expect(dockerfile).toContain(`if [ -f ${commitFile} ]; then cp ${commitFile} /deploy/; fi`);
+    expect(dockerfile).toContain(
+      `if [ -f ${deploymentFile} ]; then cp ${deploymentFile} /deploy/; fi`,
+    );
     expect(dockerfile).toContain("COPY --from=build /deploy/ apps/docs/");
   });
 });

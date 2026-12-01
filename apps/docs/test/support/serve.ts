@@ -15,6 +15,7 @@ import type { ServerBuild } from "react-router";
 import { getSchema } from "../../src/generated/schema.ts";
 import type { Services } from "../../src/graphql.ts";
 import { routesLayer } from "../../src/host/app.ts";
+import type { Deployment } from "../../src/host/deployment.ts";
 import { asServerBuild } from "../../src/host/documents.ts";
 import { Content } from "../../src/services/Content.ts";
 import type { ContentIndex } from "../../src/services/Content.ts";
@@ -47,8 +48,8 @@ export interface ServeOptions {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default: the host's. */
   readonly playgroundMaxResponseBytes?: number | undefined;
-  /** The commit /healthz reports. Default: the host's, "unknown". */
-  readonly commit?: string | undefined;
+  /** The deployment /healthz reports. Default: the host's, "unknown" for both. */
+  readonly deployment?: Deployment | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -80,7 +81,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
       staticRoot: new URL("build/client", appDir).pathname,
       documents: options.documents,
       playgroundMaxResponseBytes: options.playgroundMaxResponseBytes,
-      commit: options.commit,
+      deployment: options.deployment,
       report: (error) => {
         reported.push(error);
       },

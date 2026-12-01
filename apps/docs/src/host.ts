@@ -12,8 +12,8 @@
 // The app listens on PORT (default 3000) and HOST (default 127.0.0.1; 0.0.0.0 in the container).
 // DOCS_BUILD_DIR and DOCS_PERSISTED_DOCUMENTS serve another build and its documents (the deploy
 // test's next build, scripts/next-build.ts); by default, apps/docs/build and the generated map.
-// /healthz reports the commit in apps/docs/deploy-commit.txt, which only a deploy writes
-// (src/host/commit.ts).
+// /healthz reports the commit and the deploy id in apps/docs/deploy.json, which only a deploy
+// writes (src/host/deployment.ts).
 //
 // Traces go over OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set (src/tracing.ts), else nowhere.
 //
@@ -42,7 +42,7 @@ import type { ServerBuild } from "react-router";
 
 import { getSchema } from "./generated/schema.ts";
 import { defaultServices, routesLayer } from "./host/app.ts";
-import { COMMIT_FILE, readCommit } from "./host/commit.ts";
+import { DEPLOYMENT_FILE, readDeployment } from "./host/deployment.ts";
 import { asServerBuild } from "./host/documents.ts";
 import { persistedDocuments } from "./host/persisted.ts";
 import { tracingLayer } from "./tracing.ts";
@@ -103,7 +103,7 @@ const production = Layer.unwrap(
       staticRoot: fileURLToPath(new URL("client", buildDir)),
       documents: documentsFile === undefined ? undefined : persistedDocuments(documentsFile),
       probe,
-      commit: readCommit(new URL(COMMIT_FILE, appRoot)),
+      deployment: readDeployment(new URL(DEPLOYMENT_FILE, appRoot)),
       onServer: (server) => {
         servers.push(server);
       },
