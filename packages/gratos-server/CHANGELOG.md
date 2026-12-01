@@ -1,5 +1,15 @@
 # gratos-server
 
+## 0.3.0
+
+### Minor Changes
+
+- [#37](https://github.com/sync/gratos/pull/37) [`f6df1e5`](https://github.com/sync/gratos/commit/f6df1e563cc2017013ec1e83e13dbfd922ab5f4c) Thanks [@sync](https://github.com/sync)! - `control.closeStreams()` ends every subscription for a shutdown, so a deploy does not wait for open streams. An open subscription stream ends cleanly without `event: complete` (its client subscribes again) and its source is stopped; a subscription whose source setup is still pending, and every new one, gets a 503 with the code `SERVER_SHUTTING_DOWN` at once, without its setup running or being waited for. One-shot SSE answers, a stream whose source has already failed (it still sends that error and `complete`), and every other request are left alone. `control.closingStreams()` says whether it was called. The Effect layer records these ends as `RequestEnded`, not as a client abort.
+
+### Patch Changes
+
+- [#40](https://github.com/sync/gratos/pull/40) [`a3b31dd`](https://github.com/sync/gratos/commit/a3b31dd1de49316c5f652da641ae90795605c109) Thanks [@sync](https://github.com/sync)! - The packages' npm pages link to the documentation at https://gratos.dev, and list keywords and the issue tracker.
+
 ## 0.2.0
 
 ### Minor Changes
