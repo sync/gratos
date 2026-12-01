@@ -25,6 +25,8 @@ What the compiler accepts in a model:
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `A`, one event per item | a `Subscription` field                  |
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `[A]`, a list           | any other field                         |
 
+A list field that returns an `AsyncIterable` works on graphql-js, but not once the `jit()` ([server.md](./server.md)) plugin compiles its operation: graphql-jit reads lists only through `Symbol.iterator`, and fails the field with "Expected Iterable". With `jit()`, return an array there, or keep the field on graphql-js with `jit({ isSafe })`.
+
 A `Subscription` field never returns an `Effect.Effect`, not even `Effect.Effect<AsyncIterable<A>>`
 or `Effect.Effect<Stream.Stream<A>>`: the compiler rejects it and asks for the `Stream.Stream`
 itself. A source that needs an Effect to set up is a Stream built from it (`Stream.unwrap`, or
