@@ -11,6 +11,7 @@
 // into the client build as a static file, which the host serves before React Router, and served
 // by Vite's middleware in dev.
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { reactRouter } from "@react-router/dev/vite";
 import babel from "@rolldown/plugin-babel";
@@ -82,7 +83,7 @@ export default defineConfig({
         [
           "babel-plugin-relay",
           {
-            artifactDirectory: new URL("src/generated/relay", import.meta.url).pathname,
+            artifactDirectory: fileURLToPath(new URL("src/generated/relay", import.meta.url)),
             eagerEsModules: true,
           },
         ],

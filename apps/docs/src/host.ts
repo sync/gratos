@@ -31,7 +31,7 @@
 // 3. the routes' drain (no mutation on this site), then the services and the tracer's last
 //    export.
 import { createServer as createHttpServer } from "node:http";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
 
 import { NodeHttpPlatform, NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
@@ -43,6 +43,7 @@ import type { ServerBuild } from "react-router";
 import { getSchema } from "./generated/schema.ts";
 import { defaultServices, routesLayer } from "./host/app.ts";
 import { DEPLOYMENT_FILE, readDeployment } from "./host/deployment.ts";
+import { buildDirectory } from "./host/buildDirectory.ts";
 import { asServerBuild } from "./host/documents.ts";
 import { persistedDocuments } from "./host/persisted.ts";
 import { tracingLayer } from "./tracing.ts";
@@ -89,9 +90,7 @@ const listenConfig = Effect.gen(function* () {
 const production = Layer.unwrap(
   Effect.gen(function* () {
     const { port, host } = yield* listenConfig;
-    const buildDir = pathToFileURL(
-      `${process.env["DOCS_BUILD_DIR"] ?? new URL("build", appRoot).pathname}/`,
-    );
+    const buildDir = buildDirectory(process.env["DOCS_BUILD_DIR"], appRoot);
     const documentsFile = process.env["DOCS_PERSISTED_DOCUMENTS"];
     const buildUrl = new URL("server/index.js", buildDir).href;
     let build: Promise<ServerBuild> | undefined;
@@ -142,7 +141,7 @@ const development = Effect.gen(function* () {
     Effect.promise(async () => {
       const { createServer } = await import("vite");
       return createServer({
-        root: appRoot.pathname,
+        root: fileURLToPath(appRoot),
         appType: "custom",
         server: { middlewareMode: true, hmr: { server: httpServer } },
       });
