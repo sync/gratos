@@ -10,13 +10,16 @@
 // - subscriptions: one search subscription after another (the site's persisted
 //   searchPaletteSubscription, as the palette sends it), each read to its end: `complete`, ended
 //   without `event: complete` (closeStreams() ended it: the client subscribes again), a 503
-//   SERVER_SHUTTING_DOWN (the old instance refused it: the client subscribes again), or a failure.
+//   SERVER_SHUTTING_DOWN (the old instance refused it: the client subscribes again), or a failure
+//   (a status other than 200, or a `next` payload with GraphQL errors, even before `complete`:
+//   scripts/subscriptionOutcome.ts).
 // It prints each change of build as it happens, then a summary, and exits non-zero when a page
 // failed or a subscription failed (an end without complete, and a 503, are what a deploy is
 // expected to cause, and the client recovers from both).
 import { getRequest } from "relay-runtime";
 
 import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
+import { subscriptionOutcome } from "./subscriptionOutcome.ts";
 
 const base = process.env["DOCS_URL"] ?? "http://127.0.0.1:3000";
 const seconds = Number(process.env["DEPLOY_CHECK_SECONDS"] ?? "600");
@@ -80,21 +83,22 @@ const subscriptionLoop = async () => {
         }),
         signal: AbortSignal.timeout(30_000),
       });
-      const text = await response.text();
-      if (response.status === 503 && text.includes("SERVER_SHUTTING_DOWN")) {
-        subscriptions.shuttingDown += 1;
-        process.stdout.write(`${stamp()} subscriptions: 503 SERVER_SHUTTING_DOWN\n`);
-      } else if (response.status !== 200) {
-        subscriptions.failures.push(`${stamp()} HTTP ${response.status}`);
-      } else if (text.includes("PERSISTED_DOCUMENT_NOT_FOUND")) {
-        subscriptions.failures.push(
-          `${stamp()} documentId not trusted: this checkout is not the deployed build`,
-        );
-      } else if (text.includes("event: complete")) {
-        subscriptions.completed += 1;
-      } else {
-        subscriptions.endedEarly += 1;
-        process.stdout.write(`${stamp()} subscriptions: ended without event: complete\n`);
+      const outcome = subscriptionOutcome(response.status, await response.text());
+      switch (outcome.kind) {
+        case "shuttingDown":
+          subscriptions.shuttingDown += 1;
+          process.stdout.write(`${stamp()} subscriptions: 503 SERVER_SHUTTING_DOWN\n`);
+          break;
+        case "failed":
+          subscriptions.failures.push(`${stamp()} ${outcome.reason}`);
+          break;
+        case "completed":
+          subscriptions.completed += 1;
+          break;
+        case "endedEarly":
+          subscriptions.endedEarly += 1;
+          process.stdout.write(`${stamp()} subscriptions: ended without event: complete\n`);
+          break;
       }
     } catch (error) {
       subscriptions.failures.push(`${stamp()} ${String(error)}`);
