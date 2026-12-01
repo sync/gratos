@@ -4,8 +4,8 @@
 // never retries). One document request's trace holds its HTTP span, the SSR render, the loader's
 // in-process query and the resolvers, under one trace id, sent with the service name gratos-docs
 // and the OTEL_EXPORTER_OTLP_HEADERS headers. Without the endpoint, nothing is exported.
-import { ConfigProvider, Duration, Effect, Layer, Logger, Schema } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { Cause, ConfigProvider, Duration, Effect, Layer, Logger, Schema } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseOtlpHeaders, tracingLayer } from "../src/tracing.ts";
@@ -46,20 +46,69 @@ const recordingClient = () => {
   return { exports, layer: Layer.succeed(HttpClient.HttpClient, client) };
 };
 
-/** The site served with the host's tracer, reading `env` instead of the process's environment. */
-const serveTraced = async (env: Record<string, string>) => {
-  const client = recordingClient();
+/**
+ * A Fetch-backed HttpClient, as the host's (FetchHttpClient.layer), whose fetch builds the Web
+ * Request (so Fetch's own header checks run, and throw as fetch() would) and answers 400.
+ */
+const fetchClient = () => {
+  const exports: Array<Export> = [];
+  const layer = FetchHttpClient.layer.pipe(
+    Layer.provide(
+      Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {
+        const request = new Request(input, init);
+        exports.push({
+          url: request.url,
+          headers: Object.fromEntries(request.headers),
+          body: await request.text(),
+        });
+        return new Response("no", { status: 400 });
+      }),
+    ),
+  );
+  return { exports, layer };
+};
+
+/** An HttpClient whose every request fails in transport, with a cause that holds `secret`. */
+const failingClient = (secret: string) => {
+  const exports: Array<Export> = [];
+  const client = HttpClient.make((request, url) =>
+    Effect.suspend(() => {
+      exports.push({ url: url.href, headers: { ...request.headers }, body: undefined });
+      return Effect.fail(
+        new HttpClientError.HttpClientError({
+          reason: new HttpClientError.TransportError({
+            request,
+            cause: new TypeError(`fetch failed for ${secret}`),
+          }),
+        }),
+      );
+    }),
+  );
+  return { exports, layer: Layer.succeed(HttpClient.HttpClient, client) };
+};
+
+/**
+ * The site served with the host's tracer, reading `env` instead of the process's environment, and
+ * posting through `client` (default: recordingClient), waiting at most `shutdownTimeout` for the
+ * last export. Each log line is recorded as a logger that
+ * prints it would: its message, then its cause, pretty-printed.
+ */
+const serveTraced = async (
+  env: Record<string, string>,
+  client: {
+    readonly exports: Array<Export>;
+    readonly layer: Layer.Layer<HttpClient.HttpClient>;
+  } = recordingClient(),
+  shutdownTimeout: Duration.Input = "1 second",
+) => {
   const logged: Array<string> = [];
-  const tracing = tracingLayer({
-    exportInterval: Duration.infinity,
-    shutdownTimeout: "1 second",
-  }).pipe(
+  const tracing = tracingLayer({ exportInterval: Duration.infinity, shutdownTimeout }).pipe(
     Layer.provide(client.layer),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
     Layer.provide(
       Logger.layer([
-        Logger.make(({ message }) => {
-          logged.push(JSON.stringify(message));
+        Logger.make(({ message, cause }) => {
+          logged.push(`${JSON.stringify(message)}\n${Cause.pretty(cause)}`);
         }),
       ]),
     ),
@@ -157,6 +206,57 @@ describe("the host's OTLP tracer", () => {
   });
 });
 
+describe("the tracer's secrets", () => {
+  const secret = "synthetic-key-0123456789";
+  // A failing export is retried three times, a second apart, before the exporter logs it.
+  const retried = "10 seconds";
+
+  it("refuses a header whose decoded value holds a line break, by its position: no exporter, and the key never logged", async () => {
+    const client = fetchClient();
+    const { served, exports, logged } = await serveTraced(
+      {
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+        OTEL_EXPORTER_OTLP_HEADERS: `a=1,x-honeycomb-team=${secret}%0Aextra`,
+      },
+      client,
+      retried,
+    );
+    // The site still serves.
+    const response = await fetch(`${served.origin}/docs/relay`);
+    expect(response.status).toBe(200);
+    await response.text();
+    await served.close();
+    expect(exports).toEqual([]);
+    expect(logged.join("\n")).toContain(
+      "OTEL_EXPORTER_OTLP_HEADERS: the value of entry 2 is not a valid header value",
+    );
+    for (const line of logged) {
+      expect(line).not.toContain(secret);
+    }
+  });
+
+  it("never logs a header value through a transport error", async () => {
+    const client = failingClient(secret);
+    const { served, exports, logged } = await serveTraced(
+      {
+        OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.test",
+        OTEL_EXPORTER_OTLP_HEADERS: `x-honeycomb-team=${secret}`,
+      },
+      client,
+      retried,
+    );
+    const response = await fetch(`${served.origin}/docs/relay`);
+    await response.text();
+    await served.close();
+    // The export was attempted, with the header, and failed.
+    expect(exports[0]?.headers["x-honeycomb-team"]).toBe(secret);
+    expect(logged.join("\n")).toContain("Disabling exporter");
+    for (const line of logged) {
+      expect(line).not.toContain(secret);
+    }
+  });
+});
+
 describe("parseOtlpHeaders", () => {
   it("reads key=value entries, trimmed and percent-decoded", () => {
     expect(parseOtlpHeaders("x-honeycomb-team=abc")).toEqual([["x-honeycomb-team", "abc"]]);
@@ -173,6 +273,18 @@ describe("parseOtlpHeaders", () => {
     );
     expect(() => parseOtlpHeaders("a=1,b=%E0%A4%A")).toThrow(
       "OTEL_EXPORTER_OTLP_HEADERS: the value of entry 2 is not percent-encoded.",
+    );
+    expect(() => parseOtlpHeaders("a=1,b=x%0Dy")).toThrow(
+      "OTEL_EXPORTER_OTLP_HEADERS: the value of entry 2 is not a valid header value.",
+    );
+    expect(() => parseOtlpHeaders("a=1,b=x%00y")).toThrow(
+      "OTEL_EXPORTER_OTLP_HEADERS: the value of entry 2 is not a valid header value.",
+    );
+    expect(() => parseOtlpHeaders("bad name=1")).toThrow(
+      "OTEL_EXPORTER_OTLP_HEADERS: the name of entry 1 is not a valid header name.",
+    );
+    expect(() => parseOtlpHeaders("x\ny=1")).toThrow(
+      "OTEL_EXPORTER_OTLP_HEADERS: the name of entry 1 is not a valid header name.",
     );
     try {
       parseOtlpHeaders("secret-value");

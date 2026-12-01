@@ -4,15 +4,21 @@
 // production, a Railway variable). Each request's trace then goes to <endpoint>/v1/traces as
 // JSON, under the service name `gratos-docs`, with the headers of OTEL_EXPORTER_OTLP_HEADERS
 // (`x-honeycomb-team=<key>`, OpenTelemetry's `key=value,key=value` format, values
-// percent-decoded). The headers are read as a secret: they are never logged, and a malformed
-// entry is refused by its position, never echoed.
+// percent-decoded). The headers are read as a secret, and never logged:
+//
+// - each entry's name must be an HTTP token and its decoded value a valid header value (no line
+//   break, no NUL), checked before the exporter is made: a malformed entry is reported by its
+//   position, never echoed, and the site runs without the exporter (Fetch would otherwise throw
+//   on the value, and its error, which quotes it, would reach the exporter's warning);
+// - the exporter's transport errors are scrubbed before it logs them: no cause, no description
+//   and no headers, only the method and URL (sanitizedClient).
 //
 // Without the endpoint (dev, CI, the preview) this layer is empty and the exporter is never
 // loaded: its modules are imported only once the variable is set, so a production start without
 // it pays nothing (test/production.test.ts).
 import { Config, Effect, Layer, Option, Redacted } from "effect";
 import type { Duration } from "effect";
-import type { HttpClient } from "effect/http";
+import { HttpClient, HttpClientError, HttpClientRequest, HttpMethod } from "effect/http";
 
 /** The service name every span is exported under. */
 export const SERVICE_NAME = "gratos-docs";
@@ -39,9 +45,17 @@ export class InvalidOtlpHeaders extends Error {
 /** The exporter's extra request headers: each lower-cased name with its value. */
 export type OtlpHeaders = ReadonlyArray<readonly [name: string, value: string]>;
 
+/** An HTTP header name: a token (RFC 9110). */
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** An HTTP header value (RFC 9110 field-value): no control character but a tab. */
+const FIELD_VALUE = /^[\t\u0020-\u007E\u0080-\u00FF]*$/;
+
 /**
  * OTEL_EXPORTER_OTLP_HEADERS as a header record: `key=value` entries, comma separated, each
- * trimmed, the value percent-decoded (the OpenTelemetry exporter specification).
+ * trimmed, the value percent-decoded (the OpenTelemetry exporter specification). Each name must be
+ * a header name and each decoded value a header value; an entry that is not is refused by its
+ * position.
  */
 export const parseOtlpHeaders = (text: string): OtlpHeaders => {
   const headers: Array<readonly [name: string, value: string]> = [];
@@ -64,13 +78,94 @@ export const parseOtlpHeaders = (text: string): OtlpHeaders => {
         `OTEL_EXPORTER_OTLP_HEADERS: the value of entry ${index + 1} is not percent-encoded.`,
       );
     }
+    if (!TOKEN.test(key)) {
+      throw new InvalidOtlpHeaders(
+        `OTEL_EXPORTER_OTLP_HEADERS: the name of entry ${index + 1} is not a valid header name.`,
+      );
+    }
+    if (!FIELD_VALUE.test(value)) {
+      throw new InvalidOtlpHeaders(
+        `OTEL_EXPORTER_OTLP_HEADERS: the value of entry ${index + 1} is not a valid header value.`,
+      );
+    }
     headers.push([key.toLowerCase(), value]);
   }
   return headers;
 };
 
+/** The headers, or the message of the entry that does not parse (by position, never its value). */
+const parseHeaders = (text: string): OtlpHeaders | string => {
+  try {
+    return parseOtlpHeaders(text);
+  } catch (error) {
+    // parseOtlpHeaders throws only InvalidOtlpHeaders, whose message never holds the value.
+    return Error.isError(error) ? error.message : "OTEL_EXPORTER_OTLP_HEADERS does not parse.";
+  }
+};
+
 /**
- * The OTLP tracer when OTEL_EXPORTER_OTLP_ENDPOINT is set, otherwise nothing. The host provides it
+ * `error` without what may hold a header value: its cause (Fetch's TypeError quotes the value it
+ * refused), its description and its request's headers. The reason keeps its kind, its request's
+ * method and URL, and its response, so the exporter still retries what is transient.
+ */
+const scrub = (error: HttpClientError.HttpClientError): HttpClientError.HttpClientError => {
+  const { reason } = error;
+  const { method, url } = reason.request;
+  // The exporter only posts.
+  const request = HttpClientRequest.make(HttpMethod.isHttpMethod(method) ? method : "POST")(url);
+  const description = "details withheld: they may hold a header value";
+  switch (reason._tag) {
+    case "TransportError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.TransportError({ request, description }),
+      });
+    case "EncodeError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.EncodeError({ request, description }),
+      });
+    case "InvalidUrlError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.InvalidUrlError({ request, description }),
+      });
+    case "StatusCodeError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.StatusCodeError({
+          request,
+          response: reason.response,
+          description,
+        }),
+      });
+    case "DecodeError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.DecodeError({
+          request,
+          response: reason.response,
+          description,
+        }),
+      });
+    case "EmptyBodyError":
+      return new HttpClientError.HttpClientError({
+        reason: new HttpClientError.EmptyBodyError({
+          request,
+          response: reason.response,
+          description,
+        }),
+      });
+  }
+};
+
+/** The HttpClient the exporter posts through: the given one, its errors scrubbed (see scrub). */
+const sanitizedClient = Layer.effect(
+  HttpClient.HttpClient,
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+    return HttpClient.transform(client, (response) => Effect.mapError(response, scrub));
+  }),
+);
+
+/**
+ * The OTLP tracer when OTEL_EXPORTER_OTLP_ENDPOINT is set, otherwise nothing; nothing either when
+ * OTEL_EXPORTER_OTLP_HEADERS is malformed, which is logged by the entry's position. The host provides it
  * with the services, so the last export runs after the drain; it posts through the HttpClient it
  * is given (`FetchHttpClient.layer` in src/host.ts).
  */
@@ -84,13 +179,15 @@ export const tracingLayer = (
         return Layer.empty;
       }
       const secret = yield* Config.option(Config.Redacted("OTEL_EXPORTER_OTLP_HEADERS"));
-      const headers = Option.isNone(secret)
-        ? []
-        : yield* Effect.try({
-            try: () => parseOtlpHeaders(Redacted.value(secret.value)),
-            // InvalidOtlpHeaders, whose message never holds the value.
-            catch: (error) => error,
-          });
+      let headers: OtlpHeaders = [];
+      if (Option.isSome(secret)) {
+        const parsed = parseHeaders(Redacted.value(secret.value));
+        if (typeof parsed === "string") {
+          yield* Effect.logError(`${parsed} Traces are not exported.`);
+          return Layer.empty;
+        }
+        headers = parsed;
+      }
       const { OtlpSerialization, OtlpTracer } = yield* Effect.promise(
         () => import("effect/observability"),
       );
@@ -100,6 +197,6 @@ export const tracingLayer = (
         resource: { serviceName: SERVICE_NAME },
         exportInterval: options.exportInterval,
         shutdownTimeout: options.shutdownTimeout,
-      }).pipe(Layer.provide(OtlpSerialization.layerJson));
+      }).pipe(Layer.provide([OtlpSerialization.layerJson, sanitizedClient]));
     }).pipe(Effect.orDie),
   );

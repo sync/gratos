@@ -60,7 +60,10 @@ once, in the dashboard, before the first production run:
 The traces' variables are set on the production `docs` service by hand, never in this file or in
 GitHub: `OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io` and
 `OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<key>`. Set them before the first production apply:
-the file keeps them as they are (`preserve()`). Without them the site exports nothing.
+the file keeps them as they are (`preserve()`). Without them the site exports nothing. A
+malformed header list (an entry that is not `key=value`, or a value with a line break once
+percent-decoded) is logged at startup by the entry's position, never its value, and the site then
+runs without exporting.
 
 By hand, from the repository root, with an environment's token or after `railway login` and
 `railway link` (project `gratos`, environment `preview` or `production`):
