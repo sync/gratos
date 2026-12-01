@@ -53,7 +53,7 @@ export const GratsConfigSchema = Schema.Struct({
 const Tsconfig = Schema.Struct({ gratos: Schema.optionalKey(Schema.Unknown) });
 
 /** The problem a tsconfig with a `grats` key gets: the key Gratos read before 0.4.0. */
-export const RENAMED_KEY_PROBLEM =
+const RENAMED_KEY_PROBLEM =
   "its `grats` key is no longer read: rename it to `gratos` (Gratos 0.4.0 renamed the key)";
 
 /** Upstream's defaults, decoded once: a spec key the schema lacks fails here. */

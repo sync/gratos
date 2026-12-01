@@ -186,6 +186,21 @@ describe("devSchema", () => {
     }).pipe(Effect.provide(NodeServices.layer));
   });
 
+  it.effect("fails with a GratsDevError that says to rename an old grats key", () => {
+    const { log } = silent();
+    const project = smokeCopy("dev-grats-key");
+    return Effect.gen(function* () {
+      const tsconfig = project.path("tsconfig.json");
+      project.write(
+        "tsconfig.json",
+        readFileSync(tsconfig, "utf8").replace('"gratos":', '"grats":'),
+      );
+      const error = yield* Effect.flip(devSchema({ tsconfig, load: async () => 1, log }));
+      expect(error.diagnostics).toEqual([{ message: error.message }]);
+      expect(error.message).toContain("its `grats` key is no longer read: rename it to `gratos`");
+    }).pipe(Effect.provide(NodeServices.layer), Effect.ensuring(Effect.sync(project.remove)));
+  });
+
   it.effect("turns a defect into a GratsDevError", () => {
     const { log } = silent();
     return Effect.gen(function* () {

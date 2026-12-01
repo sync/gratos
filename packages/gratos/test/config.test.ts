@@ -13,7 +13,6 @@ import {
   GRATOS_DEFAULT_HEADERS,
   GratsConfigInput,
   GratsConfigSchema,
-  RENAMED_KEY_PROBLEM,
 } from "../src/effect/config.ts";
 import { GratsConfigSpec } from "../src/upstream/configSpec.ts";
 import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
@@ -115,13 +114,12 @@ describe("gratos config schema", () => {
     ];
     for (const [name, text] of cases) {
       it(`as ${name}`, () => {
-        expect(decodeGratsConfig(text)).toEqual(Result.fail(RENAMED_KEY_PROBLEM));
+        const decoded = decodeGratsConfig(text);
+        expect(Result.isFailure(decoded) ? decoded.failure : "accepted").toBe(
+          "its `grats` key is no longer read: rename it to `gratos` (Gratos 0.4.0 renamed the key)",
+        );
       });
     }
-
-    it("says to rename it", () => {
-      expect(RENAMED_KEY_PROBLEM).toContain("rename it to `gratos`");
-    });
 
     it("reads a nested `grats` property as nothing special", () => {
       const decoded = decodeGratsConfig('{ "compilerOptions": { "grats": 1 }, "gratos": {} }');

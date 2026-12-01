@@ -64,6 +64,43 @@ describe("wording()", () => {
   });
 });
 
+/** Everything Errors.ts exports: its message functions, and issueUrl. */
+const exported = Object.values(await import("../src/upstream/Errors.ts"));
+
+/** The placeholder arguments each message function of Errors.ts is called with. */
+const PLACEHOLDERS: ReadonlyArray<string> = ["x", "y", "z", "w"];
+
+/**
+ * Every message Errors.ts builds, each exported function called with placeholder arguments, so a
+ * message no fixture reaches (noTypesDefined, say) is checked too. Functions that need other
+ * arguments throw and are skipped.
+ */
+const everyMessage = (): Array<string> =>
+  exported.flatMap((value) => {
+    if (typeof value !== "function") {
+      return [];
+    }
+    try {
+      const message: unknown = Function.prototype.apply.call(value, undefined, PLACEHOLDERS);
+      return typeof message === "string" ? [message] : [];
+    } catch {
+      return [];
+    }
+  });
+
+describe("Errors.ts", () => {
+  it("names Gratos in every message it builds, and Grats only under upstream's wording", () => {
+    const ours = everyMessage();
+    expect(ours.length).toBeGreaterThan(100);
+    expect(ours.filter((message) => /\bGrats\b|grats\.capt|captbaritone/.test(message))).toEqual(
+      [],
+    );
+    expect(
+      withUpstreamWording(everyMessage).filter((message) => /\bGrats\b/.test(message)).length,
+    ).toBeGreaterThan(50);
+  });
+});
+
 describe("the internal-error messages", () => {
   it("invariant names Gratos", () => {
     const message = thrown(() => invariant(false, "a broken promise"));
