@@ -10,6 +10,8 @@ imports `effect`; the Effect layer is the `gratos-server/effect` entry. `jit()` 
 `gratos-server/jit` entry, so the core never loads `graphql-jit` unless the app imports
 it.
 
+The documentation is at [gratos.dev](https://gratos.dev/docs/server).
+
 ```sh
 npm install gratos-server graphql
 npm install effect        # for the Effect layer (/effect)

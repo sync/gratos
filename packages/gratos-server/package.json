@@ -2,6 +2,21 @@
   "name": "gratos-server",
   "version": "0.2.0",
   "description": "A small, plugin-based GraphQL-over-HTTP server core for Web Request and Response, with an Effect layer.",
+  "keywords": [
+    "defer",
+    "effect",
+    "graphql",
+    "graphql-over-http",
+    "graphql-server",
+    "persisted-queries",
+    "server-sent-events",
+    "stream",
+    "subscriptions"
+  ],
+  "homepage": "https://gratos.dev/docs/server",
+  "bugs": {
+    "url": "https://github.com/sync/gratos/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

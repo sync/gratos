@@ -2,6 +2,19 @@
   "name": "gratos",
   "version": "0.2.0",
   "description": "Grats, the GraphQL server generator for TypeScript, on the TypeScript 7 API and taught to read Effect return types.",
+  "keywords": [
+    "code-first",
+    "compiler",
+    "effect",
+    "graphql",
+    "grats",
+    "schema",
+    "typescript"
+  ],
+  "homepage": "https://gratos.dev/docs/getting-started",
+  "bugs": {
+    "url": "https://github.com/sync/gratos/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
