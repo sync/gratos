@@ -100,7 +100,7 @@ head that `/healthz` reported, then the repository secret deleted and a second d
 The maintainer does this, and an agent never changes repo settings; that time was a one-time
 exception, done by an agent at the maintainer's explicit request. The workflow works before,
 during and after the steps, since a job reads an environment's secret first and the repository's
-otherwise. To set it up again (a new repository, say):
+otherwise. To set it up again in this repository (after the environment was deleted, say):
 
 1. In **Settings → Environments**, create the environment `production` (or keep the one the
    first run created; a run creates a missing environment with no rules).
