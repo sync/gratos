@@ -1,5 +1,5 @@
 // Test schemas: SDL plus resolvers and field extensions attached to the built schema, the shape
-// Grats generates (one explicit resolve per method field, `extensions.gratos` markers).
+// Gratos generates (one explicit resolve per method field, `extensions.gratos` markers).
 import { buildSchema, isInterfaceType, isObjectType } from "graphql";
 import type {
   GraphQLField,

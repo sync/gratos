@@ -1,4 +1,4 @@
-// The M5 test app: Grats models whose generated schema the Effect layer runs (docs/plan.html M5
+// The M5 test app: Gratos models whose generated schema the Effect layer runs (docs/plan.html M5
 // "Done when": the generated strictSemanticNullability subscription, the async derived context,
 // and the real wiring of the shutdown regression test). `pnpm codegen` regenerates
 // src/generated/; `codegen:check` fails when it is stale.

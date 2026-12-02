@@ -36,7 +36,7 @@ import { basicSchema, makeSchema } from "./support/schema.ts";
 const NO_JIT = { gratos: { jit: false } };
 const seven: Executor = () => ({ data: { count: 7 } });
 
-/** A schema shaped like Grats output: fields whose resolver takes GqlInfo carry the jit marker. */
+/** A schema shaped like Gratos output: fields whose resolver takes GqlInfo carry the jit marker. */
 const markedSchema = (calls: Record<string, number>, cleanups: Array<string>) => {
   const count = (name: string) => {
     calls[name] = (calls[name] ?? 0) + 1;
@@ -310,7 +310,7 @@ describe("jit({ after })", () => {
 
 describe("default resolvers under jit", () => {
   // jit keeps graphql-jit's inlined property reads (src/plugins/jit.ts): a function-valued field
-  // without a resolver is read as a value. Grats schemas never rely on that (spec §8 gives every
+  // without a resolver is read as a value. Gratos schemas never rely on that (spec §8 gives every
   // method field a resolve); a hand-written schema keeps such fields on graphql-js with isSafe.
   it("keeps a function-valued root field correct when isSafe sends it to graphql-js", async () => {
     const phases = jitPhases();

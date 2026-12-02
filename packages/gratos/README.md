@@ -26,7 +26,7 @@ purpose. The package is ESM only and needs Node 26.13 or later.
   the plugins (`gratos-server`).
 - The rest of [`llm-docs/`](https://github.com/sync/gratos/tree/main/packages/gratos/llm-docs) is upstream Grats' documentation, unchanged.
 
-Models import Grats' types from this package:
+Models import the schema's types from this package:
 
 ```ts file=examples/orders/src/models/Order.ts
 import type { Float, ID, Int } from "gratos";

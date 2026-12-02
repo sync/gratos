@@ -107,7 +107,7 @@ export function missingLabel(): Effect.Effect<string> {
   return admitsNull(NULL) ? Effect.succeed(NULL) : Effect.die("unreachable");
 }
 
-/** Uses the async derived context: Grats wraps the Effect in a Promise. */
+/** Uses the async derived context: Gratos wraps the Effect in a Promise. */
 /** @gqlQueryField */
 export function greeting(viewer: Viewer): Effect.Effect<string> {
   return Effect.succeed(`hello ${viewer.name}`).pipe(Effect.delay("1 millis"));
@@ -138,7 +138,7 @@ export function labels(): Stream.Stream<string> {
   return admitsNull(NULL) ? Stream.make(NULL, "o-1:open") : Stream.empty;
 }
 
-/** Uses the async derived context: Grats wraps the Stream in a Promise. */
+/** Uses the async derived context: Gratos wraps the Stream in a Promise. */
 /** @gqlSubscriptionField */
 export function greetings(viewer: Viewer): Stream.Stream<string> {
   return Stream.make(`hello ${viewer.name}`, `bye ${viewer.name}`);

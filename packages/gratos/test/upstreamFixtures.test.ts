@@ -72,7 +72,7 @@ const err = (error: Markdown | string): TransformerResult => ({ kind: "ERROR", e
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** A fixture may start with `// {…}`: Grats config overrides plus an optional `tsVersion` gate. */
+/** A fixture may start with `// {…}`: compiler config overrides plus an optional `tsVersion` gate. */
 const FixtureHeader = Schema.Struct({ tsVersion: Schema.optional(Schema.String) });
 const decodeFixtureHeader = Schema.decodeUnknownSync(FixtureHeader);
 const headerJsonOf = (code: string): string | null => {
@@ -85,7 +85,7 @@ const tsVersionGateOf = (code: string): string | undefined => {
 };
 const ConfigOverrides = Schema.Record(Schema.String, Schema.Unknown);
 const decodeConfigOverrides = Schema.decodeUnknownSync(ConfigOverrides);
-/** The header's Grats config overrides, without the test-only `tsVersion` key. */
+/** The header's compiler config overrides, without the test-only `tsVersion` key. */
 const configOverridesOf = (code: string) => {
   const json = headerJsonOf(code);
   return decodeConfigOverrides(

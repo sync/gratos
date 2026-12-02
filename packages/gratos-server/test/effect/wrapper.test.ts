@@ -115,7 +115,7 @@ const resolvers = (overrides: Overrides) => ({
 
 /**
  * makeSchema attaches `resolve`; on Subscription it is the source resolver, so it becomes
- * `subscribe`, and each event is resolved as itself (as Grats generates it).
+ * `subscribe`, and each event is resolved as itself (as Gratos generates it).
  */
 const asSubscriptions = (schema: GraphQLSchema): GraphQLSchema => {
   for (const field of Object.values(schema.getSubscriptionType()?.getFields() ?? {})) {

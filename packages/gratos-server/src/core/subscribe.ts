@@ -16,7 +16,8 @@
 // iterator never gets `return()` and the core never sees it. The client still gets a quiet 499.
 // A source whose setup acquires something must release it itself: watch info.getAbortSignal()
 // and close what it set up if the signal has aborted by then (test/subscriptions.test.ts,
-// selfCleaningSetup). graphql is not patched; an upstream fix is a follow-up.
+// selfCleaningSetup). graphql is not patched. graphql-js fixed it after 17.1.0
+// (https://github.com/graphql/graphql-js/pull/5042), in no release yet.
 import {
   createSourceEventStream,
   executeSubscriptionEvent,

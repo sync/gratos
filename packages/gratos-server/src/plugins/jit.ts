@@ -7,7 +7,7 @@
 // - a variable's type contains a @oneOf input, directly or nested (graphql-jit 0.10.1 accepts
 //   empty, null-valued and multi-field oneOf inputs that graphql-js rejects);
 // - the selection, including the fragments it reaches, touches a field marked
-//   `extensions: { gratos: { jit: false } }` (Grats marks every resolver that takes a GqlInfo,
+//   `extensions: { gratos: { jit: false } }` (Gratos marks every resolver that takes a GqlInfo,
 //   since graphql-jit's info has no getAbortSignal()), or a field `isSafe` rejects. Abstract types
 //   are checked on every possible concrete type.
 // The use count and the compiled query live per operation (`operationKey`), so a document holding
@@ -19,7 +19,7 @@
 // Default resolvers: graphql-jit reads a field without a resolver as a plain property, where
 // graphql-js' default resolver calls a function-valued property with (args, context, info). jit
 // keeps graphql-jit's inlined reads, so it assumes every function-valued field has its own
-// resolver. Grats schemas always do: a method field gets an explicit `resolve` (spec §8). A
+// resolver. Gratos schemas always do: a method field gets an explicit `resolve` (spec §8). A
 // hand-written schema that relies on function properties, such as `rootValue: { hello: () => "hi" }`,
 // must keep those fields on graphql-js with `isSafe`, or not use jit.
 import {

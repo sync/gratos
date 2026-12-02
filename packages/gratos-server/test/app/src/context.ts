@@ -1,4 +1,4 @@
-// The request context, and an async derived context (which makes Grats generate async
+// The request context, and an async derived context (which makes Gratos generate async
 // adapters, so an Effect or a Stream reaches the Effect layer inside a Promise).
 import type { Guard } from "../../../src/effect/index.ts";
 import type { AppError } from "./errors.ts";

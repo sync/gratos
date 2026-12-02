@@ -1,5 +1,5 @@
 // Runs the gratos CLI on every model sample of the docs (content/samples/<name>/, each with the
-// `grats` config in its tsconfig.json), so each one's generated schema (generated/schema.graphql,
+// `gratos` config in its tsconfig.json), so each one's generated schema (generated/schema.graphql,
 // and generated/schema.ts) is what the CLI writes. The pages show that schema beside the sample,
 // and test/content.test.ts checks both. `--check` passes the CLI's own --check: it writes nothing,
 // and fails when a sample's generated files are stale. The samples run a few at a time (one CLI

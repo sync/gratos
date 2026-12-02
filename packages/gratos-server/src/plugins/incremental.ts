@@ -1,9 +1,9 @@
-// incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Grats never emits these
-// directives, so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective to the schema at
-// startup (onServer + replaceSchema). Once the schema has them, the core's default executor is the
-// incremental executor of the negotiated format (plain `execute()` throws on such a schema), and
-// incremental results go out as multipart/mixed in that format: deferSpec=20220824
-// (`legacyExecuteIncrementally`, the default) or incrementalSpec=v0.2
+// incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Gratos does not add these
+// directives itself, so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective, the ones
+// the schema lacks, to it at startup (onServer + replaceSchema). Once the schema has them, the
+// core's default executor is the incremental executor of the negotiated format (plain `execute()`
+// throws on such a schema), and incremental results go out as multipart/mixed in that format:
+// deferSpec=20220824 (`legacyExecuteIncrementally`, the default) or incrementalSpec=v0.2
 // (`experimentalExecuteIncrementally`, graphql 17's own, which runs a field selected both deferred
 // and not once).
 //

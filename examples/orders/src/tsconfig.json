@@ -1,5 +1,5 @@
 // The app's own tsconfig, which `gratos` and the dev boot step (`pnpm dev`) read: the models and
-// services, with the `grats` key. It is self-contained (it extends nothing), so the dev-loop
+// services, with the `gratos` key. It is self-contained (it extends nothing), so the dev-loop
 // tests run a copy of src/ on its own. The package's tsconfig.json typechecks everything
 // (src/, test/) under the repo's stricter base.
 {

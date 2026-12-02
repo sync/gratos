@@ -225,7 +225,7 @@ describe("gratos CLI", () => {
     });
   });
 
-  it("exits 1 with Grats' diagnostics for an invalid project", () => {
+  it("exits 1 with Gratos' diagnostics for an invalid project", () => {
     const invalid = scratchProject("cli-invalid", {
       "tsconfig.json": JSON.stringify({
         compilerOptions: { strict: true, module: "nodenext", moduleResolution: "nodenext" },
