@@ -94,9 +94,13 @@ request and the branch for a push elsewhere. The production run passes: a `workf
 [Deployment branches and tags](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags),
 "matched against the `GITHUB_REF` of the workflow run", and
 [`workflow_run`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run),
-`GITHUB_REF`: "Default branch"). The maintainer does this once (an agent never changes repo
-settings); the workflow works before, during and after it, since a job reads an environment's
-secret first and the repository's otherwise:
+`GITHUB_REF`: "Default branch"). It was set up on 2026-12-02 (docs/plan.html, "Clean-up after
+0.4.0", O1): the environment's rule, then its secret, proved by a production deploy of `main`'s
+head that `/healthz` reported, then the repository secret deleted and a second deploy proved.
+The maintainer does this, and an agent never changes repo settings; that time was a one-time
+exception, done by an agent at the maintainer's explicit request. The workflow works before,
+during and after the steps, since a job reads an environment's secret first and the repository's
+otherwise. To set it up again (a new repository, say):
 
 1. In **Settings → Environments**, create the environment `production` (or keep the one the
    first run created; a run creates a missing environment with no rules).
