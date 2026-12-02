@@ -138,6 +138,13 @@ describe("cacheControlFor", () => {
     expect(cacheControlFor("HEAD", "/assets/x-1.js", 200, {})).toBe(IMMUTABLE);
   });
 
+  it("gives a 304 its 200's header, and a 206 or an error none", () => {
+    expect(cacheControlFor("GET", "/assets/x-1.js", 304, {})).toBe(IMMUTABLE);
+    expect(cacheControlFor("GET", "/favicon.svg", 304, {})).toBe(SHORT);
+    expect(cacheControlFor("GET", "/assets/x-1.js", 206, {})).toBe(NO_STORE);
+    expect(cacheControlFor("GET", "/assets/x-1.js", 404, {})).toBe(NO_STORE);
+  });
+
   it("overrides what a GraphQL route set, and keeps what another route set", () => {
     expect(cacheControlFor("POST", "/graphql", 200, { "cache-control": "no-cache" })).toBe(
       NO_STORE,

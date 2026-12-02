@@ -8,12 +8,19 @@
 // (the browser tests); /healthz answers Railway's deploy check once the server build loads, with
 // the deployment (`{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }`, "unknown" for both
 // outside a deploy: src/host/deployment.ts).
-// Every response gets its Cache-Control header (src/host/caching.ts). The caller provides the
+// Static files and documents are compressed when the request accepts it. Every response gets its
+// Cache-Control header (src/host/caching.ts). The caller provides the
 // services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
 // the in-process queries that run in a document's context, carry them.
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import {
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpStaticServer,
+} from "effect/http";
 import type { HttpServerError } from "effect/http";
 import { effectRouteLayer } from "gratos-server/effect";
 import type { Server } from "gratos-server";
@@ -140,7 +147,15 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           Effect.promise(() => options.load()).pipe(Effect.as(healthz)),
         ),
         HttpRouter.add("*", PLAYGROUND_PATH, playgroundRoute(playground)),
-        HttpRouter.add("*", "/*", pages),
+        // Static files and documents, compressed when the request accepts it (docs/plan.html "A
+        // compile playground", P2): Effect's defaults (br, gzip or deflate, by the request's
+        // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
+        // their streams are not wrapped.
+        HttpRouter.add(
+          "*",
+          "/*",
+          HttpMiddleware.compression()(Effect.flatMap(HttpServerRequest.HttpServerRequest, pages)),
+        ),
         options.probe === true
           ? HttpRouter.add(
               "GET",
