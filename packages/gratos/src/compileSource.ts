@@ -6,7 +6,7 @@
 // format host are written out below. The program has no lib files (`noLib`): the engine reads
 // Gratos' types by name, and does not report TypeScript's own errors unless the config asks for
 // them. The one declaration file a source needs is gratos' Types.ts, as the module `gratos`.
-import { relative, resolve } from "node:path";
+import { posix } from "node:path";
 
 import { Result } from "effect";
 
@@ -85,8 +85,9 @@ export const compileSource: typeof declaredCompileSource = (input: CompileInput)
   }
   const { config, warnings } = decoded.success;
   const sources = Object.entries(input.files).map(
-    // Normalized (`./models.ts` is `models.ts`), as TypeScript looks files up.
-    ([name, text]) => [resolve(ROOT, name), text] as const,
+    // Normalized (`./models.ts` is `models.ts`) and POSIX on every platform, as TypeScript looks
+    // files up.
+    ([name, text]) => [posix.resolve(ROOT, name), text] as const,
   );
   const files = new Map<string, string>([
     ...sources,
@@ -111,7 +112,7 @@ export const compileSource: typeof declaredCompileSource = (input: CompileInput)
   return {
     _tag: "Compiled",
     files: outputs(CONFIG_PATH, config, result.value).map((file) => ({
-      path: relative(ROOT, file.path),
+      path: posix.relative(ROOT, file.path),
       content: file.content,
     })),
     warnings,
