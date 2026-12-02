@@ -10,9 +10,14 @@
 //   uncompressed bytes; HEAD gets GET's headers;
 // - an Accept-Encoding longer than any browser sends is answered uncompressed, without parsing it,
 //   and still varies on it;
-// - /graphql is not compressed.
-import { readdirSync, readFileSync } from "node:fs";
+// - /graphql is not compressed;
+// - the compile playground's compiler is sent as the build's `.br` (src/host/precompressed.ts, P4)
+//   whenever Effect's compression would choose br, with the asset's type and ETag; every other
+//   answer for it is the same as for any asset.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { IncomingHttpHeaders } from "node:http";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 
@@ -20,6 +25,7 @@ import { getRequest } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { IMMUTABLE } from "../src/host/caching.ts";
+import { acceptsBrotli } from "../src/host/precompressed.ts";
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { appDir, serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
@@ -48,10 +54,11 @@ const send = (
     headers?: Record<string, string | Array<string>>;
     body?: string;
   } = {},
+  origin = served.origin,
 ): Promise<Answer> =>
   new Promise((resolve, reject) => {
     const outgoing = request(
-      `${served.origin}${path}`,
+      `${origin}${path}`,
       { method: options.method ?? "GET", headers: options.headers },
       (incoming) => {
         const chunks: Array<Buffer> = [];
@@ -98,6 +105,19 @@ const entryAsset = () => {
     throw new Error("no entry.client asset in build/client/assets");
   }
   return { path: `/assets/${name}`, bytes: readFileSync(new URL(name, assetsDir)) };
+};
+
+/** The compiler asset and its precompressed `.br` (scripts/precompress.ts). */
+const compilerAsset = () => {
+  const name = readdirSync(assetsDir).find((file) => /^compiler-[\w-]+\.js$/.test(file));
+  if (name === undefined) {
+    throw new Error("no compiler asset in build/client/assets");
+  }
+  return {
+    path: `/assets/${name}`,
+    bytes: readFileSync(new URL(name, assetsDir)),
+    brotli: readFileSync(new URL(`${name}.br`, assetsDir)),
+  };
 };
 
 describe("compressed responses", () => {
@@ -250,5 +270,103 @@ describe("compressed responses", () => {
     expect(answer.status).toBe(200);
     expect(answer.body.length).toBeGreaterThan(1024);
     expect(answer.headers["content-encoding"]).toBeUndefined();
+  });
+});
+
+describe("the precompressed compiler", () => {
+  it("chooses br as Effect's compression does", () => {
+    for (const [header, expected] of [
+      ["br", true],
+      ["gzip, deflate, br, zstd", true],
+      ["BR;Q=0.5", true],
+      ["*", true],
+      ["gzip, *;q=0.1", true],
+      ["br;q=0, *", false],
+      ["*;q=0", false],
+      ["gzip", false],
+      ["br;q=2", false],
+      ["br, ???", false],
+      [undefined, false],
+      [`br, ${"x".repeat(300)}`, false],
+    ] as const) {
+      expect(acceptsBrotli(header), String(header)).toBe(expected);
+    }
+  });
+
+  it("sends the build's .br to br and *, with the asset's type, weak ETag and caching", async () => {
+    const { path, bytes, brotli } = compilerAsset();
+    const plain = await send(path);
+    expect(plain.status).toBe(200);
+    expect(plain.body.equals(bytes)).toBe(true);
+    for (const accept of ["br", "*", "gzip, deflate, br, zstd"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const answer = await send(path, { method, headers: { "accept-encoding": accept } });
+        const label = `${method}, Accept-Encoding: ${accept}`;
+        expect(answer.status, label).toBe(200);
+        expect(answer.headers["content-encoding"], label).toBe("br");
+        expect(answer.headers["content-length"], label).toBe(String(brotli.length));
+        expect(answer.headers["content-type"], label).toBe(plain.headers["content-type"]);
+        expect(answer.headers.etag, label).toBe(plain.headers.etag);
+        expect(answer.headers["cache-control"], label).toBe(IMMUTABLE);
+        expect(variesOnEncoding(answer), label).toBe(true);
+        if (method === "GET") {
+          expect(answer.body.equals(brotli), label).toBe(true);
+          expect(brotliDecompressSync(answer.body).equals(bytes), label).toBe(true);
+        } else {
+          expect(answer.body.length, label).toBe(0);
+        }
+      }
+    }
+  });
+
+  it("answers everything else for the compiler as for any asset", async () => {
+    const { path, bytes, brotli } = compilerAsset();
+    const { etag } = (await send(path)).headers;
+    // Effect's own choice, on the fly: `*` without br is gzip.
+    for (const [accept, encoding] of [
+      ["gzip", "gzip"],
+      ["br;q=0, *", "gzip"],
+      ["identity", undefined],
+    ] as const) {
+      const answer = await send(path, { headers: { "accept-encoding": accept } });
+      const label = `Accept-Encoding: ${accept}`;
+      expect(answer.status, label).toBe(200);
+      expect(answer.headers["content-encoding"], label).toBe(encoding);
+      expect(decoded(answer).equals(bytes), label).toBe(true);
+    }
+    const ranged = await send(path, { headers: { "accept-encoding": "br", range: "bytes=0-99" } });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers["content-encoding"]).toBeUndefined();
+    expect(ranged.body.equals(bytes.subarray(0, 100))).toBe(true);
+    const revalidated = await send(path, {
+      headers: { "accept-encoding": "br", "if-none-match": etag ?? "" },
+    });
+    expect(revalidated.status).toBe(304);
+    expect(revalidated.body.length).toBe(0);
+    // An Accept-Encoding longer than MAX_ACCEPT_ENCODING: uncompressed, whatever it accepts.
+    const long = `br, ${Array.from({ length: 60 }, (_, i) => `x-${String(i)}`).join(", ")}`;
+    expect(long.length).toBeGreaterThan(256);
+    const overlong = await send(path, { headers: { "accept-encoding": long } });
+    expect(overlong.headers["content-encoding"]).toBeUndefined();
+    expect(overlong.body.equals(bytes)).toBe(true);
+    expect(brotli.length).toBeLessThan(bytes.length);
+  });
+
+  it("compresses the compiler on the fly when the build has no .br", async () => {
+    // A static root holding only the compiler asset, without its .br.
+    const { path, bytes } = compilerAsset();
+    const root = mkdtempSync(join(tmpdir(), "docs-no-br-"));
+    mkdirSync(join(root, "assets"));
+    writeFileSync(join(root, path), bytes);
+    const bare = await serve({ staticRoot: root });
+    try {
+      const answer = await send(path, { headers: { "accept-encoding": "br" } }, bare.origin);
+      expect(answer.status).toBe(200);
+      expect(answer.headers["content-encoding"]).toBe("br");
+      expect(decoded(answer).equals(bytes)).toBe(true);
+    } finally {
+      await bare.close();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

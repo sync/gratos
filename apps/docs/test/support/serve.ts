@@ -50,6 +50,8 @@ export interface ServeOptions {
   readonly playgroundMaxResponseBytes?: number | undefined;
   /** The deployment /healthz reports. Default: the host's, "unknown" for both. */
   readonly deployment?: Deployment | undefined;
+  /** The static files' directory. Default: the build's (build/client). */
+  readonly staticRoot?: string | undefined;
 }
 
 let build: Promise<ServerBuild> | undefined;
@@ -78,7 +80,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
     routesLayer(options.schema ?? getSchema(), {
       mode: "production",
       load: loadBuild,
-      staticRoot: new URL("build/client", appDir).pathname,
+      staticRoot: options.staticRoot ?? new URL("build/client", appDir).pathname,
       documents: options.documents,
       playgroundMaxResponseBytes: options.playgroundMaxResponseBytes,
       deployment: options.deployment,
