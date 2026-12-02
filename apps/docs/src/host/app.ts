@@ -33,7 +33,7 @@ import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
-import { cachingMiddleware } from "./caching.ts";
+import { cachingMiddleware, varyOnEncoding } from "./caching.ts";
 import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
@@ -161,10 +161,11 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
         // their streams are not wrapped. A longer Accept-Encoding than any browser sends is
         // answered uncompressed, without reaching Effect's parser, whose whitespace handling
-        // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces).
+        // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces); it
+        // still varies on Accept-Encoding, so a cache never gives it to another request.
         HttpRouter.add("*", "/*", (request) =>
           (request.headers["accept-encoding"]?.length ?? 0) > MAX_ACCEPT_ENCODING
-            ? pages(request)
+            ? Effect.map(pages(request), varyOnEncoding)
             : compressedPages,
         ),
         options.probe === true

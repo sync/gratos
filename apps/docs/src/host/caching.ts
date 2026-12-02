@@ -89,13 +89,26 @@ export const withWeakEtag = (
   if (etag === undefined) {
     return response;
   }
+  return HttpServerResponse.setHeader(
+    varyOnEncoding(response),
+    "etag",
+    etag.startsWith("W/") ? etag : `W/${etag}`,
+  );
+};
+
+/** The response with Accept-Encoding in its Vary header (added once, beside any other name). */
+export const varyOnEncoding = (
+  response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse => {
   const vary = response.headers["vary"];
-  const varies = vary?.split(",").some((name) => name.trim().toLowerCase() === "accept-encoding");
-  return HttpServerResponse.setHeaders(response, {
-    etag: etag.startsWith("W/") ? etag : `W/${etag}`,
-    vary:
-      varies === true ? vary : vary === undefined ? "Accept-Encoding" : `${vary}, Accept-Encoding`,
-  });
+  if (vary?.split(",").some((name) => name.trim().toLowerCase() === "accept-encoding") === true) {
+    return response;
+  }
+  return HttpServerResponse.setHeader(
+    response,
+    "vary",
+    vary === undefined ? "Accept-Encoding" : `${vary}, Accept-Encoding`,
+  );
 };
 
 /**

@@ -8,7 +8,8 @@
 //   Markdown, the favicon), so revalidating with a compressed answer's tag gets a 304 with its
 //   200's Vary and Cache-Control; an If-Range never matches a weak tag; a range request gets the
 //   uncompressed bytes; HEAD gets GET's headers;
-// - an Accept-Encoding longer than any browser sends is answered uncompressed, without parsing it;
+// - an Accept-Encoding longer than any browser sends is answered uncompressed, without parsing it,
+//   and still varies on it;
 // - /graphql is not compressed.
 import { readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -42,7 +43,11 @@ interface Answer {
 /** One request, its body as sent (never decoded). */
 const send = (
   path: string,
-  options: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  options: {
+    method?: string;
+    headers?: Record<string, string | Array<string>>;
+    body?: string;
+  } = {},
 ): Promise<Answer> =>
   new Promise((resolve, reject) => {
     const outgoing = request(
@@ -208,17 +213,23 @@ describe("compressed responses", () => {
     }
   });
 
-  it("answers an overlong Accept-Encoding uncompressed, at once", async () => {
+  it("answers an overlong Accept-Encoding uncompressed, still varying on it", async () => {
+    // A valid header that accepts gzip, longer than MAX_ACCEPT_ENCODING (256) only once its two
+    // lines are joined: Effect would compress it, the guard answers before Effect parses it.
+    const names = Array.from({ length: 30 }, (_, i) => `x-encoding-${i}`);
+    const lines = [`gzip, ${names.slice(0, 15).join(", ")}`, names.slice(15).join(", ")];
+    expect(lines.every((line) => line.length <= 256)).toBe(true);
+    expect(lines.join(", ").length).toBeGreaterThan(256);
     const { path, bytes } = entryAsset();
-    // Spaces inside one member: Effect's parser takes about 380 ms on 16 KB of them.
-    const accept = `br${" ".repeat(15_000)}x, gzip`;
-    const started = performance.now();
-    const answer = await send(path, { headers: { "accept-encoding": accept } });
-    const elapsed = performance.now() - started;
-    expect(answer.status).toBe(200);
-    expect(answer.headers["content-encoding"]).toBeUndefined();
-    expect(answer.body.equals(bytes)).toBe(true);
-    expect(elapsed).toBeLessThan(150);
+    for (const target of [path, "/docs/relay"]) {
+      const answer = await send(target, { headers: { "accept-encoding": lines } });
+      expect(answer.status, target).toBe(200);
+      expect(answer.headers["content-encoding"], target).toBeUndefined();
+      expect(variesOnEncoding(answer), target).toBe(true);
+      if (target === path) {
+        expect(answer.body.equals(bytes)).toBe(true);
+      }
+    }
   });
 
   it("never compresses /graphql", async () => {
