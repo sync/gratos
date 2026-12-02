@@ -8,16 +8,16 @@
 //   bound operations; never from the context value); when pollUnsafe already has its exit (a synchronous Effect),
 //   the value is returned with no Promise, else the fiber is tracked in the request scope until
 //   it completes (addObserver) and a Promise is returned.
-// A thenable (Grats' async adapters for an async derived context) keeps its fast path, but its
+// A thenable (Gratos' async adapters for an async derived context) keeps its fast path, but its
 // fulfilled value is classified the same way: an Effect is run, a Stream becomes the
 // single-iterator iterable. A subscription source may also be an Effect (or an Exit) of its
 // Stream or AsyncIterable: it is run through the same runner, then its value is classified. A
 // resolver that returns a tagged-error instance as data counts as an Effect (a Data.TaggedError
 // is yieldable): it fails with itself and goes through the mapper.
 //
-// Semantic non-null: Grats emits `extensions.gratos.semanticNonNull` instead of assertNonNull for
+// Semantic non-null: Gratos emits `extensions.gratos.semanticNonNull` instead of assertNonNull for
 // an Effect-returning resolve, and the wrapper checks the unwrapped value, raising the same error.
-// Stream items are not checked here: the subscription field's own resolve(payload) keeps Grats'
+// Stream items are not checked here: the subscription field's own resolve(payload) keeps Gratos'
 // assertNonNull, so a null item is one event with an error and the subscription carries on.
 import { Context, Effect, Exit, Predicate, Stream } from "effect";
 import type { Fiber, Tracer } from "effect";
@@ -86,7 +86,7 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-/** Reads `extensions.gratos.semanticNonNull`, the Grats marker for an Effect resolve. */
+/** Reads `extensions.gratos.semanticNonNull`, the Gratos marker for an Effect resolve. */
 const isSemanticNonNull = (field: GraphQLField<unknown, unknown>): boolean => {
   const gratos: unknown = field.extensions["gratos"];
   return Predicate.hasProperty(gratos, "semanticNonNull") && gratos.semanticNonNull === true;

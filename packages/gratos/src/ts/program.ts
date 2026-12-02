@@ -2,7 +2,7 @@
 //
 // TypeScript 7 opens programs only from a tsconfig. Programs built from a tsconfig that
 // getParsedCommandLineOfConfigFile read open that real tsconfig, with fast loading unless the
-// Grats config asks for TypeScript errors; with other roots or options, a virtual tsconfig
+// Gratos config asks for TypeScript errors; with other roots or options, a virtual tsconfig
 // beside it holds those roots and all of those options. Any other program (the fixture harness,
 // API users) gets a virtual tsconfig with explicit `files` and the given compiler options,
 // served by the session's readFile callback, and loads every file in full.
@@ -521,8 +521,8 @@ export const findConfigFile = (
 
 /**
  * The root tsconfig's JSON, read with comments and trailing commas allowed, or `undefined` when
- * it is not valid JSON with comments. Only this file is read: its top-level `grats` key is the
- * Grats config, with no `extends` merging (TypeScript 5's `raw` behaved the same way).
+ * it is not valid JSON with comments. Only this file is read: its top-level `gratos` key is the
+ * Gratos config, with no `extends` merging (TypeScript 5's `raw` behaved the same way).
  */
 const parseRawConfig = (configFile: string): { readonly raw: unknown } | undefined => {
   const errors: Array<ParseError> = [];
@@ -629,7 +629,7 @@ export const getParsedCommandLineOfConfigFile = (
 ): ParsedCommandLine => {
   const configPath = resolve(configFile);
   // A tsconfig with syntax errors is left to TypeScript, which reports them with their place as
-  // config diagnostics. Its partial `grats` key is never read.
+  // config diagnostics. Its partial `gratos` key is never read.
   const rawConfig = parseRawConfig(configPath);
   const session = parseSession;
   if (session !== null) {

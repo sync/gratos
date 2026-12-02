@@ -13,7 +13,7 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
 ## Renamed
 
 - **The package is `gratos`**, not `grats`. Depend on it under that name (in this
-  workspace, `"gratos": "workspace:*"`); models import Grats' types (`Int`, `Float`,
+  workspace, `"gratos": "workspace:*"`); models import the schema's types (`Int`, `Float`,
   `ID`, `GqlInfo`, `GqlScalar`) from it:
 
   ```ts file=examples/orders/src/models/Order.ts

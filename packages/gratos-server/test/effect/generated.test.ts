@@ -1,4 +1,4 @@
-// The Effect layer on a schema Grats generated (test/app), on standalone handle(Request), once per
+// The Effect layer on a schema Gratos generated (test/app), on standalone handle(Request), once per
 // executor (docs/plan.html M5 "Done when": semantic non-null for a generated
 // strictSemanticNullability subscription, Promise-wrapped Effects and Streams from an async
 // derived context, and the graphql 17.1 late-source case).

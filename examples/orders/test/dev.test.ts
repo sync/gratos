@@ -122,7 +122,7 @@ describe("pnpm dev", () => {
     const { app, dev } = await startDev();
     await firstGood(dev, ORDER, { order: { id: "o-1", status: "open" } }, BOOT_MS);
 
-    // A type Grats cannot map to GraphQL.
+    // A type Gratos cannot map to GraphQL.
     save(app, MODEL, (source) =>
       source.replace("  status: string;", "  status: Map<string, number>;"),
     );

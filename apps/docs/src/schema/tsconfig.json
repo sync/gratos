@@ -1,5 +1,5 @@
 // The schema's own tsconfig, which `gratos` reads: the models and the services they use, with
-// the `grats` key. The package's tsconfig.json typechecks everything under the repo's base.
+// the `gratos` key. The package's tsconfig.json typechecks everything under the repo's base.
 {
   "compilerOptions": {
     "target": "esnext",

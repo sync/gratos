@@ -1,4 +1,4 @@
-// incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Grats never emits these
+// incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Gratos never emits these
 // directives, so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective to the schema at
 // startup (onServer + replaceSchema). Once the schema has them, the core's default executor is the
 // incremental executor of the negotiated format (plain `execute()` throws on such a schema), and

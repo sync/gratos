@@ -650,8 +650,9 @@ describe("a standalone handle(Request): cancelling the body", () => {
 
   // graphql 17.1 drops a source whose setup (a Promise from the source resolver) finishes after
   // the client left, without calling its return(): the core never receives it. A source that
-  // must release what it set up watches info.getAbortSignal() (selfCleaningSetup). An upstream
-  // graphql-js fix is a follow-up; the core does not patch graphql.
+  // must release what it set up watches info.getAbortSignal() (selfCleaningSetup). graphql-js fixed
+  // it after 17.1.0 (https://github.com/graphql/graphql-js/pull/5042), in no release yet: this
+  // test fails on the first release that has the fix. The core does not patch graphql.
   it.each(
     schemas.flatMap(
       ([name, referenced]) =>

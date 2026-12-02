@@ -106,7 +106,7 @@ export const syntheticFixtureFiles = (): ReadonlyArray<FixtureFile> => {
 
 /**
  * The program's file statistics for `tsconfigPath`, read the way the compiler opens it (fast
- * loading unless its Grats config reports TypeScript errors). Closes the default sessions after.
+ * loading unless its Gratos config reports TypeScript errors). Closes the default sessions after.
  */
 export const fileStats = (tsconfigPath: string) => {
   const parsed = getParsedCommandLineOfConfigFile(tsconfigPath);
