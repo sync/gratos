@@ -5,6 +5,10 @@
 // config) compiles through it to the files the CLI, on TypeScript 7, generated and committed,
 // byte for byte; and a Gratos error comes back as the CLI's message. `pnpm test` builds the
 // bundle first (`pnpm run compiler`).
+//
+// The site's build (P3) emits that bundle as it is, under a hashed name (the page imports it with
+// `?url&no-inline`), and nothing else it builds holds TypeScript: no other asset, and not the
+// server build.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -56,5 +60,41 @@ describe("the compiler bundle", () => {
     expect(result._tag === "Failed" ? result.message : "").toContain(
       "models.ts:4:11 - error: Unable to resolve type reference.",
     );
+  });
+});
+
+/** TypeScript's own source: a name only its compiler API has. */
+const holdsTypeScript = (text: string) => text.includes("createSourceFile");
+
+/** Every script under `dir`, at any depth. */
+const scripts = (dir: string): Array<string> =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.m?js$/.test(name))
+    .map((name) => join(dir, name));
+
+describe("the site's build", () => {
+  const appDir = join(import.meta.dirname, "..");
+  const assetsDir = join(appDir, "build", "client", "assets");
+  const bundle = readFileSync(join(appDir, "app", "compile", "compiler.js"));
+
+  it("emits the compiler bundle as it is, under a hashed name", () => {
+    const emitted = readdirSync(assetsDir).filter((name) => /^compiler-[\w-]+\.js$/.test(name));
+    expect(emitted).toHaveLength(1);
+    expect(readFileSync(join(assetsDir, emitted[0] ?? "")).equals(bundle)).toBe(true);
+    expect(holdsTypeScript(bundle.toString("utf8"))).toBe(true);
+  });
+
+  it("puts TypeScript in no other asset, and not in the server build", () => {
+    // The one asset the test above checks byte for byte.
+    const compiler = new Set(
+      readdirSync(assetsDir)
+        .filter((name) => /^compiler-[\w-]+\.js$/.test(name))
+        .map((name) => join(assetsDir, name)),
+    );
+    const holding = [
+      ...scripts(join(appDir, "build", "client")).filter((path) => !compiler.has(path)),
+      ...scripts(join(appDir, "build", "server")),
+    ].filter((path) => holdsTypeScript(readFileSync(path, "utf8")));
+    expect(holding).toEqual([]);
   });
 });

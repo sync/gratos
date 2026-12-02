@@ -2371,6 +2371,63 @@ pre.shiki code {
   outline-offset: -2px;
 }
 
+/* The compile playground (/compile): the generated files in tabs, or Gratos' errors. */
+.playground-examples a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.compile-files {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.compile-tabs {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.375rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  background: var(--panel-strong);
+}
+
+.compile-tab {
+  padding: 0.375rem 0.75rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-small) var(--radius-small) 0 0;
+  background: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+.compile-tab[aria-selected="true"] {
+  border-color: var(--rule);
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.compile-errors {
+  border: 1px solid color-mix(in srgb, var(--crimson) 35%, var(--rule));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--crimson) 6%, var(--panel));
+}
+
+.playground-status[data-state="Failed"],
+.playground-status[data-state="timed-out"],
+.playground-status[data-state="unavailable"] {
+  color: var(--crimson);
+}
+
+.compile-retry {
+  margin-left: 0.25rem;
+}
+
 /* "Open in playground", beside Copy in a code block's caption. */
 .code-playground {
   flex: none;

@@ -75,6 +75,7 @@ const AXE_PAGES = [
   "/license",
   "/search?q=relay",
   "/playground",
+  "/compile",
 ];
 const WIDTHS = [1440, 390] as const;
 

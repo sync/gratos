@@ -1,8 +1,9 @@
 // The compile playground's worker (docs/plan.html "A compile playground", P1). It is the entry of
 // the compiler bundle (compiler.vite.config.ts writes it to compiler.js): in a worker it answers
 // each message ({ id, files }) with { id, result }, or { id, error } if the compile threw; a
-// message of any other shape gets no answer. It also exports `compile`, which
-// test/compiler.test.ts calls on the bundle itself; compiler.d.ts declares it for the typecheck.
+// message of any other shape gets no answer. Once loaded, it posts { ready: true }. It also
+// exports `compile`, which test/compiler.test.ts calls on the bundle itself; compiler.d.ts
+// declares it for the typecheck.
 import { Result, Schema } from "effect";
 import { compileSource } from "gratos/compile";
 import type { CompileResult } from "gratos/compile";
@@ -33,4 +34,6 @@ if ("WorkerGlobalScope" in globalThis) {
       self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
     }
   });
+  // Loaded: the page times a compile from here, never the download.
+  self.postMessage({ ready: true });
 }

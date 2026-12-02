@@ -1,5 +1,5 @@
-// The sidebar: the navigation's sections and their pages (Query.navigation), then the changelog
-// and the playground.
+// The sidebar: the navigation's sections and their pages (Query.navigation), then the changelog,
+// the playground and the compile playground.
 // Every docs route spreads `sidebar_navigation` into its own query, so the sidebar is part of the
 // route's one preloaded response (the SSR contract) and needs no request of its own.
 //
@@ -104,6 +104,11 @@ export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
           <li>
             <NavLink to="/playground" className="sidebar-link">
               Playground
+            </NavLink>
+          </li>
+          <li>
+            <NavLink to="/compile" className="sidebar-link">
+              Compile
             </NavLink>
           </li>
         </ul>

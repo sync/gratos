@@ -5,8 +5,8 @@
 // Lighthouse's default configuration is the mobile one, with simulated throttling. Each page runs
 // three times in Playwright's Chromium, and the median of each category's score must be 90 or more
 // for performance and for accessibility, on the home page, on the longest page (by its rendered
-// body: Relay) and on the playground. It prints every run's scores and the medians, and exits non-zero when a
-// median falls short.
+// body: Relay), on the playground and on the compile playground. It prints every run's scores and
+// the medians, and exits non-zero when a median falls short.
 import { createServer } from "node:net";
 
 import { chromium } from "@playwright/test";
@@ -17,6 +17,7 @@ const PAGES = [
   { name: "home", path: "/" },
   { name: "longest (Relay)", path: "/docs/relay" },
   { name: "playground", path: "/playground" },
+  { name: "compile playground", path: "/compile" },
 ] as const;
 const CATEGORIES = ["performance", "accessibility"] as const;
 const RUNS = 3;

@@ -19,7 +19,13 @@
       ]
     },
     "codegen": {
-      "outputs": ["$TURBO_EXTENDS$", "content/samples/*/generated/**"]
+      "outputs": [
+        "$TURBO_EXTENDS$",
+        "content/samples/*/generated/**",
+        "content/compile-examples/*/schema.graphql",
+        "content/compile-examples/*/schema.ts",
+        "src/generated/compile-examples.json"
+      ]
     },
     "content": {
       "inputs": [

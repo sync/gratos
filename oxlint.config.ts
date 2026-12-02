@@ -9,6 +9,8 @@ export default defineConfig({
     "**/src/generated/**",
     // The docs' model samples' generated schemas (gratos writes them: apps/docs/scripts/samples.ts).
     "apps/docs/content/samples/*/generated/**",
+    // The compile playground's examples' schemas (gratos writes them beside models.ts).
+    "apps/docs/content/compile-examples/*/schema.ts",
     "packages/gratos/llm-docs/**",
     "packages/gratos/src/upstream/**",
     "packages/gratos/test/fixtures/**",
@@ -33,6 +35,7 @@ export default defineConfig({
       // rules are off for them only; the docs' own samples and the rest of the app stay fully linted.
       files: [
         "apps/docs/content/samples/**",
+        "apps/docs/content/compile-examples/**",
         "apps/docs/content/snippets/**",
         "apps/docs/content/counterexamples/**",
       ],
