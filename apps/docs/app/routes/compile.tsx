@@ -201,10 +201,18 @@ function Editor({
     sessionOf().compile(field.current?.value ?? "");
   };
 
-  /** Writes the editor's text to the address, if it is still on the entry it was mounted on. */
-  const save = () => {
+  /**
+   * Writes the editor's text to the address, if it is still on the entry it was mounted on and,
+   * for a write scheduled `from` an address, still at that address (a fragment change can come
+   * in before its hashchange event).
+   */
+  const save = (from?: string) => {
     clearTimeout(saveTimer.current);
-    if (field.current === null || historyKey() !== entry.current) {
+    if (
+      field.current === null ||
+      historyKey() !== entry.current ||
+      (from !== undefined && window.location.href !== from)
+    ) {
       return;
     }
     saveToAddress(field.current.value);
@@ -225,7 +233,10 @@ function Editor({
     // An answer in flight is for the code being replaced.
     session.current?.edited();
     if (fragment.kind === "broken") {
-      // The example, as the message says, whatever the editor held.
+      // The example, as the message says, whatever the editor held; the worker that was compiling
+      // the code before ends (its deadline with it), and the next use starts a new one.
+      session.current?.stop();
+      session.current = undefined;
       if (field.current !== null) {
         field.current.value = source;
       }
@@ -322,7 +333,10 @@ function Editor({
               clearTimeout(debounce.current);
               debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
               clearTimeout(saveTimer.current);
-              saveTimer.current = setTimeout(save, DEBOUNCE_MS);
+              const from = window.location.href;
+              saveTimer.current = setTimeout(() => {
+                save(from);
+              }, DEBOUNCE_MS);
               onCustom(true);
             }}
           />

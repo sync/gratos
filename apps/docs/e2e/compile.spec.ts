@@ -283,6 +283,30 @@ test.describe("the code in the address", () => {
     await expect(examples(page).locator("[aria-current]")).toHaveCount(1);
   });
 
+  test("a broken link over a compile in flight ends that compile", async ({ page }) => {
+    // A worker that says it is ready, then never answers: the link's compile waits on it.
+    await page.route(COMPILER, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "self.postMessage({ ready: true });" }),
+    );
+    await open(page);
+    // A pasted link: React Router remounts the editor once (the new entry has no key), and the
+    // next pasted link reaches the same editor, through hashchange.
+    await page.evaluate(
+      (hash) => {
+        location.hash = hash;
+      },
+      `code=${encodeSource(committed("enum", "models.ts"))}`,
+    );
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
+    await page.evaluate(() => {
+      location.hash = "code=not+base64";
+    });
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    // Past the compile's 5 s deadline: it ended with its worker, and says nothing.
+    await page.waitForTimeout(6000);
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+  });
+
   test("a new fragment drops the last one's pending write", async ({ page }) => {
     await page.goto(codeHref("// linked\n"));
     await hydrated(page);
