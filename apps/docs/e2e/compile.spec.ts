@@ -60,9 +60,9 @@ test("the first focus loads the compiler, then compiles the example", async ({ p
   await page.waitForTimeout(500);
   expect(requested).toBe(false);
 
+  const request = page.waitForRequest(COMPILER);
   await editor(page).focus();
-  await expect(status(page)).toHaveText("Loading compiler…");
-  expect(requested).toBe(true);
+  await Promise.all([request, expect(status(page)).toHaveText("Loading compiler…")]);
   release();
   await compiled(page);
   expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));

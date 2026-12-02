@@ -85,10 +85,14 @@ describe("the site's build", () => {
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
+    // The one asset the test above checks byte for byte.
+    const compiler = new Set(
+      readdirSync(assetsDir)
+        .filter((name) => /^compiler-[\w-]+\.js$/.test(name))
+        .map((name) => join(assetsDir, name)),
+    );
     const holding = [
-      ...scripts(join(appDir, "build", "client")).filter(
-        (path) => !/[/\\]compiler-[\w-]+\.js$/.test(path),
-      ),
+      ...scripts(join(appDir, "build", "client")).filter((path) => !compiler.has(path)),
       ...scripts(join(appDir, "build", "server")),
     ].filter((path) => holdsTypeScript(readFileSync(path, "utf8")));
     expect(holding).toEqual([]);

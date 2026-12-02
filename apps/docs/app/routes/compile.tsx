@@ -53,9 +53,11 @@ const statusText = (status: Status): string => {
 
 /** Inserts `text` at the caret, as typing would (so undo works where the browser supports it). */
 const insertAtCaret = (field: HTMLTextAreaElement, text: string) => {
-  // execCommand is the one way to keep the field's undo history; setRangeText where it fails.
+  // execCommand is the one way to keep the field's undo history; setRangeText where it fails,
+  // which fires no input event: one is sent, so the edit compiles like any other.
   if (!document.execCommand("insertText", false, text)) {
     field.setRangeText(text, field.selectionStart, field.selectionEnd, "end");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
   }
 };
 
