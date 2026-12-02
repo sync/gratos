@@ -1,0 +1,6 @@
+{
+  "extends": "../../samples/tsconfig.base.json",
+  "include": ["models.ts"],
+  // The compile playground's config: Gratos' defaults, so the CLI writes the files the page shows.
+  "gratos": {}
+}

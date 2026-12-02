@@ -63,16 +63,17 @@ const idsOf = (html: string): Set<string> =>
 
 const index = readIndex();
 const docsPaths = index.pages.map((page) => `/docs/${page.slug}`);
-const SITE = ["/", ...docsPaths, "/changelog", "/license", "/playground"];
+const SITE = ["/", ...docsPaths, "/changelog", "/license", "/playground", "/compile"];
 
 describe("every page in the sidebar", () => {
-  it("is every page of the index, then the changelog and the playground", async () => {
+  it("is every page of the index, then the changelog and the two playgrounds", async () => {
     const { html } = await documentOf(docsPaths[0] ?? "/");
     const sidebar = /<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
     expect(linksOf(sidebar)).toEqual([
       ...index.sections.flatMap((section) => section.pages.map((slug) => `/docs/${slug}`)),
       "/changelog",
       "/playground",
+      "/compile",
     ]);
   });
 

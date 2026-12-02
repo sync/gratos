@@ -5,6 +5,10 @@
 // config) compiles through it to the files the CLI, on TypeScript 7, generated and committed,
 // byte for byte; and a Gratos error comes back as the CLI's message. `pnpm test` builds the
 // bundle first (`pnpm run compiler`).
+//
+// The site's build (P3) emits that bundle as it is, under a hashed name (the page imports it with
+// `?url&no-inline`), and nothing else it builds holds TypeScript: no other asset, and not the
+// server build.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -55,6 +59,36 @@ describe("the compiler bundle", () => {
     expect(result._tag).toBe("Failed");
     expect(result._tag === "Failed" ? result.message : "").toContain(
       "models.ts:4:11 - error: Unable to resolve type reference.",
+    );
+  });
+});
+
+/** TypeScript's own source: a name only its compiler API has. */
+const holdsTypeScript = (text: string) => text.includes("createSourceFile");
+
+describe("the site's build", () => {
+  const appDir = join(import.meta.dirname, "..");
+  const assetsDir = join(appDir, "build", "client", "assets");
+  const bundle = readFileSync(join(appDir, "app", "compile", "compiler.js"));
+
+  it("emits the compiler bundle as it is, under a hashed name", () => {
+    const emitted = readdirSync(assetsDir).filter((name) => /^compiler-[\w-]+\.js$/.test(name));
+    expect(emitted).toHaveLength(1);
+    expect(readFileSync(join(assetsDir, emitted[0] ?? "")).equals(bundle)).toBe(true);
+    expect(holdsTypeScript(bundle.toString("utf8"))).toBe(true);
+  });
+
+  it("puts TypeScript in no other asset, and not in the server build", () => {
+    const others = readdirSync(assetsDir).filter(
+      (name) => name.endsWith(".js") && !name.startsWith("compiler-"),
+    );
+    expect(others.length).toBeGreaterThan(10);
+    const holding = others.filter((name) =>
+      holdsTypeScript(readFileSync(join(assetsDir, name), "utf8")),
+    );
+    expect(holding).toEqual([]);
+    expect(holdsTypeScript(readFileSync(join(appDir, "build", "server", "index.js"), "utf8"))).toBe(
+      false,
     );
   });
 });

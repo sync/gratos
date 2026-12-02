@@ -1,0 +1,284 @@
+// The compile playground (docs/plan.html "A compile playground", P3): /compile compiles the
+// reader's models with Gratos, in their browser. Nothing they type reaches the server: a Web
+// Worker (app/compile/session.ts) runs P1's compiler bundle, the engine on TypeScript 5.9.2.
+//
+// The page opens with an example (?example=<name>, app/compile/examples.ts) and the files the CLI
+// generated for it, so its first paint, with or without JavaScript, needs no worker. The worker
+// starts on the editor's first focus, never on load; each edit compiles 300 ms after the last
+// keystroke. The output is text, in two tabs (schema.graphql, schema.ts), or Gratos' errors.
+//
+// The editor is the query playground's plain textarea: Tab indents two spaces, and Escape then
+// Tab leaves it.
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { Link, useLocation, useSearchParams } from "react-router";
+
+import { COMPILE_EXAMPLES, compileExample } from "../compile/examples.ts";
+import type { GeneratedFile } from "../compile/examples.ts";
+import { COMPILE_TIMEOUT_MS, CompileSession } from "../compile/session.ts";
+import type { SessionState } from "../compile/session.ts";
+
+/** How long after the last keystroke an edit compiles. */
+const DEBOUNCE_MS = 300;
+
+/** The page's URL for an example. */
+export const compileHref = (name: string): string =>
+  `/compile?${new URLSearchParams({ example: name }).toString()}`;
+
+/** What the output shows: the example's CLI files until the first compile, then the worker's. */
+type Shown =
+  | { readonly kind: "files"; readonly files: ReadonlyArray<GeneratedFile> }
+  | { readonly kind: "errors"; readonly message: string };
+
+type Status = { readonly kind: "example" } | SessionState;
+
+const statusText = (status: Status): string => {
+  switch (status.kind) {
+    case "example":
+      return "The files the Gratos CLI generates for this example. Edit the code to compile it here.";
+    case "loading":
+      return "Loading compiler…";
+    case "compiling":
+      return "Compiling…";
+    case "compiled":
+      return status.result._tag === "Compiled"
+        ? `Compiled in ${String(Math.round(status.ms))} ms, in your browser.`
+        : "Gratos reported errors.";
+    case "timed-out":
+      return `The compile took more than ${String(COMPILE_TIMEOUT_MS / 1000)} s, so it was stopped. Edit the code to try again.`;
+    case "unavailable":
+      return "The compiler could not load: you may be offline, or the site was just updated. Your code is kept.";
+  }
+};
+
+/** Inserts `text` at the caret, as typing would (so undo works where the browser supports it). */
+const insertAtCaret = (field: HTMLTextAreaElement, text: string) => {
+  // execCommand is the one way to keep the field's undo history; setRangeText where it fails.
+  if (!document.execCommand("insertText", false, text)) {
+    field.setRangeText(text, field.selectionStart, field.selectionEnd, "end");
+  }
+};
+
+function Output({ shown }: { readonly shown: Shown }) {
+  const [tab, setTab] = useState(0);
+  if (shown.kind === "errors") {
+    return (
+      <pre
+        className="playground-json compile-errors"
+        tabIndex={0}
+        aria-label="Errors"
+        data-testid="compile-errors"
+      >
+        <code>{shown.message}</code>
+      </pre>
+    );
+  }
+  const current = Math.min(tab, shown.files.length - 1);
+  return (
+    <div className="compile-files">
+      <div className="compile-tabs" role="tablist" aria-label="Generated files">
+        {shown.files.map((file, index) => (
+          <button
+            key={file.path}
+            type="button"
+            role="tab"
+            id={`compile-tab-${String(index)}`}
+            aria-selected={index === current}
+            aria-controls={`compile-panel-${String(index)}`}
+            tabIndex={index === current ? 0 : -1}
+            className="compile-tab"
+            onClick={() => {
+              setTab(index);
+            }}
+            onKeyDown={(event) => {
+              const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+              if (step !== 0) {
+                event.preventDefault();
+                const next = (index + step + shown.files.length) % shown.files.length;
+                setTab(next);
+                document.getElementById(`compile-tab-${String(next)}`)?.focus();
+              }
+            }}
+          >
+            {file.path}
+          </button>
+        ))}
+      </div>
+      {shown.files.map((file, index) => (
+        <pre
+          key={file.path}
+          id={`compile-panel-${String(index)}`}
+          role="tabpanel"
+          aria-labelledby={`compile-tab-${String(index)}`}
+          hidden={index !== current}
+          tabIndex={0}
+          className="playground-json compile-file"
+          data-testid={`compile-file-${file.path}`}
+        >
+          <code>{file.content}</code>
+        </pre>
+      ))}
+    </div>
+  );
+}
+
+function Editor({
+  source,
+  files,
+}: {
+  readonly source: string;
+  readonly files: ReadonlyArray<GeneratedFile>;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const session = useRef<CompileSession | undefined>(undefined);
+  const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const escaped = useRef(false);
+  const [status, setStatus] = useState<Status>({ kind: "example" });
+  const [shown, setShown] = useState<Shown>({ kind: "files", files });
+
+  useEffect(
+    () => () => {
+      clearTimeout(debounce.current);
+      session.current?.stop();
+    },
+    [],
+  );
+
+  const onState = (state: SessionState) => {
+    setStatus(state);
+    if (state.kind === "compiled") {
+      setShown(
+        state.result._tag === "Compiled"
+          ? { kind: "files", files: state.result.files }
+          : { kind: "errors", message: state.result.message },
+      );
+    }
+  };
+
+  /** The session, made on first use (the worker's file downloads only when it starts). */
+  const sessionOf = (): CompileSession => (session.current ??= new CompileSession(onState));
+
+  const compileNow = () => {
+    sessionOf().compile(field.current?.value ?? "");
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Escape") {
+      escaped.current = true;
+      return;
+    }
+    const leaving = escaped.current;
+    escaped.current = false;
+    if (
+      event.key === "Tab" &&
+      !leaving &&
+      !event.shiftKey &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      insertAtCaret(event.currentTarget, "  ");
+    }
+  };
+
+  return (
+    <div className="playground compile">
+      <div className="playground-editor">
+        <div className="playground-field">
+          <label htmlFor="compile-source" className="playground-label">
+            models.ts
+          </label>
+          <textarea
+            id="compile-source"
+            ref={field}
+            name="source"
+            className="playground-code playground-query"
+            defaultValue={source}
+            rows={22}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            wrap="off"
+            aria-describedby="compile-keys"
+            onKeyDown={onKeyDown}
+            onFocus={() => {
+              // The first focus starts the worker, which then compiles what the editor holds.
+              if (session.current === undefined) {
+                compileNow();
+              }
+            }}
+            onInput={() => {
+              clearTimeout(debounce.current);
+              debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
+            }}
+          />
+          <p id="compile-keys" className="playground-help">
+            Tab indents; Esc, then Tab, leaves the editor. Each edit compiles as you type.
+          </p>
+        </div>
+        <noscript>
+          <p className="playground-noscript">
+            Compiling needs JavaScript. The files shown are the ones the Gratos CLI generates for
+            this example.
+          </p>
+        </noscript>
+      </div>
+      <section className="playground-output" aria-labelledby="compile-output-title">
+        <h2 id="compile-output-title" className="playground-label">
+          Output
+        </h2>
+        <p
+          className="playground-status"
+          role="status"
+          data-state={status.kind === "compiled" ? status.result._tag : status.kind}
+          data-testid="compile-status"
+        >
+          {statusText(status)}{" "}
+          {status.kind === "unavailable" ? (
+            <button type="button" className="button compile-retry" onClick={compileNow}>
+              Retry
+            </button>
+          ) : null}
+        </p>
+        <Output shown={shown} />
+      </section>
+    </div>
+  );
+}
+
+export default function Compile() {
+  const [params] = useSearchParams();
+  const { key } = useLocation();
+  const example = compileExample(params.get("example"));
+  return (
+    <main className="playground-page" id="content" tabIndex={-1}>
+      <title>Compile · Gratos</title>
+      <header className="playground-intro">
+        <p className="eyebrow">Compile</p>
+        <h1>Compile models</h1>
+        <p className="playground-lede">
+          Write models with Gratos&apos; docblock tags, and see the schema Gratos generates for
+          them. It compiles in your browser, with Gratos on TypeScript 5.9.2: your code never leaves
+          this page. TypeScript&apos;s own type errors are not reported, as with the CLI&apos;s
+          defaults; see <Link to="/docs/getting-started">Getting started</Link> to set up a project.
+        </p>
+        <nav className="playground-examples" aria-label="Examples">
+          <span className="playground-examples-title">Examples</span>
+          {COMPILE_EXAMPLES.map((item) => (
+            <Link
+              key={item.name}
+              to={compileHref(item.name)}
+              aria-current={item.name === example.name ? "page" : undefined}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+      {/* A new address (an example) opens a new editor, with that example's files. */}
+      <Editor key={key} source={example.source} files={example.files} />
+    </main>
+  );
+}

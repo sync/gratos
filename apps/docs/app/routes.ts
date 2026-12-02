@@ -8,4 +8,5 @@ export default [
   route("license", "routes/license.tsx"),
   route("search", "routes/search.tsx"),
   route("playground", "routes/playground.tsx"),
+  route("compile", "routes/compile.tsx"),
 ] satisfies RouteConfig;
