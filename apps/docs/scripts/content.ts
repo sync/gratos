@@ -138,6 +138,10 @@ const highlight = (code: string, lang: string): string => {
   return highlighter.codeToHtml(code, {
     lang: LANGUAGES[lang],
     theme: "css-variables",
+    // No time limit: Shiki's default (500 ms a line) leaves the rest of a slow line unhighlighted,
+    // and the first line it tokenizes is slow while its grammar warms up. On a busy runner that
+    // changed the output, and `content:check` failed the release gate on an unchanged commit.
+    tokenizeTimeLimit: 0,
     transformers: [markDocTags],
   });
 };
