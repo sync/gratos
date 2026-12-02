@@ -40,6 +40,12 @@ import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
 
+/**
+ * The longest Accept-Encoding the pages handler compresses for. Browsers send about 30 characters
+ * (`gzip, deflate, br, zstd`).
+ */
+const MAX_ACCEPT_ENCODING = 256;
+
 export interface HostOptions {
   readonly mode: "production" | "development";
   /** The server build: the built one in production, Vite's in development. */
@@ -134,6 +140,9 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
               ),
             )
           : documents(request);
+      const compressedPages = HttpMiddleware.compression()(
+        Effect.flatMap(HttpServerRequest.HttpServerRequest, pages),
+      );
       return Layer.mergeAll(
         effectRouteLayer(server),
         // Every response's Cache-Control (a global middleware, whatever its place here).
@@ -150,11 +159,13 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         // Static files and documents, compressed when the request accepts it (docs/plan.html "A
         // compile playground", P2): Effect's defaults (br, gzip or deflate, by the request's
         // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
-        // their streams are not wrapped.
-        HttpRouter.add(
-          "*",
-          "/*",
-          HttpMiddleware.compression()(Effect.flatMap(HttpServerRequest.HttpServerRequest, pages)),
+        // their streams are not wrapped. A longer Accept-Encoding than any browser sends is
+        // answered uncompressed, without reaching Effect's parser, whose whitespace handling
+        // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces).
+        HttpRouter.add("*", "/*", (request) =>
+          (request.headers["accept-encoding"]?.length ?? 0) > MAX_ACCEPT_ENCODING
+            ? pages(request)
+            : compressedPages,
         ),
         options.probe === true
           ? HttpRouter.add(

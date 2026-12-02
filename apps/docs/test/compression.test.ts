@@ -8,6 +8,7 @@
 //   Markdown, the favicon), so revalidating with a compressed answer's tag gets a 304 with its
 //   200's Vary and Cache-Control; an If-Range never matches a weak tag; a range request gets the
 //   uncompressed bytes; HEAD gets GET's headers;
+// - an Accept-Encoding longer than any browser sends is answered uncompressed, without parsing it;
 // - /graphql is not compressed.
 import { readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -205,6 +206,19 @@ describe("compressed responses", () => {
       expect(head.headers.vary, accept).toBe(get.headers.vary);
       expect(head.body.length, accept).toBe(0);
     }
+  });
+
+  it("answers an overlong Accept-Encoding uncompressed, at once", async () => {
+    const { path, bytes } = entryAsset();
+    // Spaces inside one member: Effect's parser takes about 380 ms on 16 KB of them.
+    const accept = `br${" ".repeat(15_000)}x, gzip`;
+    const started = performance.now();
+    const answer = await send(path, { headers: { "accept-encoding": accept } });
+    const elapsed = performance.now() - started;
+    expect(answer.status).toBe(200);
+    expect(answer.headers["content-encoding"]).toBeUndefined();
+    expect(answer.body.equals(bytes)).toBe(true);
+    expect(elapsed).toBeLessThan(150);
   });
 
   it("never compresses /graphql", async () => {
