@@ -138,6 +138,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - name: Throwaway failure (C2 proof, reverted before merge)
+        run: exit 1
       - uses: actions/checkout@v7
       - name: Build the production image
         run: docker build --tag gratos-docs:ci .
