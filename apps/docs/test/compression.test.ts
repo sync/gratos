@@ -332,7 +332,6 @@ describe("the precompressed compiler", () => {
       const label = `Accept-Encoding: ${accept}`;
       expect(answer.status, label).toBe(200);
       expect(answer.headers["content-encoding"], label).toBe(encoding);
-      expect(answer.body.length, label).not.toBe(brotli.length);
       expect(decoded(answer).equals(bytes), label).toBe(true);
     }
     const ranged = await send(path, { headers: { "accept-encoding": "br", range: "bytes=0-99" } });

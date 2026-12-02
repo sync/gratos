@@ -10,7 +10,7 @@
 // gets the same 304 whatever the encoding. Effect's middleware passes a response that already has
 // a Content-Encoding unchanged. Every other answer (a 206, a 304, gzip, no `.br`) is the static
 // handler's, compressed on the fly as before.
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -59,8 +59,9 @@ export const acceptsBrotli = (header: string | undefined): boolean => {
 };
 
 /**
- * The function that turns the static handler's answer for the compiler asset into the `.br`
- * file's, when the request takes it; any other answer unchanged. The `.br` files are the ones in
+ * The function that turns the static handler's answer for the compiler asset (to a GET or HEAD:
+ * the only requests the pages handler gives it) into the `.br` file's, when the request takes it;
+ * any other answer unchanged. The `.br` files are the ones in
  * `<staticRoot>/assets` when the host starts (a build never changes under a running host).
  */
 export const precompressedCompiler = (staticRoot: string) =>
@@ -68,7 +69,9 @@ export const precompressedCompiler = (staticRoot: string) =>
     const platform = yield* HttpPlatform.HttpPlatform;
     const assets = join(staticRoot, "assets");
     const brotli = new Set(
-      readdirSync(assets).filter((name) => /^compiler-[\w-]+\.js\.br$/.test(name)),
+      existsSync(assets)
+        ? readdirSync(assets).filter((name) => /^compiler-[\w-]+\.js\.br$/.test(name))
+        : [],
     );
     return (
       request: HttpServerRequest.HttpServerRequest,
@@ -78,7 +81,6 @@ export const precompressedCompiler = (staticRoot: string) =>
       if (
         name === undefined ||
         response.status !== 200 ||
-        (request.method !== "GET" && request.method !== "HEAD") ||
         request.headers["range"] !== undefined ||
         !brotli.has(`${name}.br`) ||
         !acceptsBrotli(request.headers["accept-encoding"])
