@@ -85,8 +85,8 @@ export const compileSource: typeof declaredCompileSource = (input: CompileInput)
   }
   const { config, warnings } = decoded.success;
   const sources = Object.entries(input.files).map(
-    // Normalized (`./models.ts` is `models.ts`) and POSIX on every platform, as TypeScript looks
-    // files up.
+    // Normalized (`./models.ts` is `models.ts`) and POSIX, as TypeScript looks files up. It runs
+    // in the browser bundle (where `node:path` is pathe) and in the tests, on macOS and Linux.
     ([name, text]) => [posix.resolve(ROOT, name), text] as const,
   );
   const files = new Map<string, string>([
