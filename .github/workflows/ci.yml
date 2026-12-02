@@ -132,9 +132,8 @@ jobs:
   # The docs site in a browser (docs/plan.html D0, "Tests and CI"): the production image, built
   # from the root Dockerfile and started as a container, with Playwright (Chromium) run from the
   # runner against it (apps/docs's test:e2e, then Lighthouse, test:lighthouse). `pnpm check`
-  # stays browserless. Not required by
-  # `ci` yet: making it a required check is a repository setting (the plan's "Needs your
-  # approval").
+  # stays browserless. `ci` needs it, so a failed browser test, deploy test or Lighthouse score
+  # blocks a merge (docs/plan.html, "Clean-up after 0.4.0", C2).
   docs-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -209,15 +208,16 @@ jobs:
           path: apps/docs/test-results
           retention-days: 7
 
-  # The required check. It needs `check` and `pack-check` only: `bench` and `pack-check-newest`
-  # are informational and never gate a merge, and `docs-e2e` is not required until the repository
-  # setting says so.
+  # The required check. It needs `check`, `pack-check` and `docs-e2e`, each to succeed (a skipped
+  # or cancelled job fails it too): `bench` and `pack-check-newest` are informational and never
+  # gate a merge. Branch protection requires `ci` alone, so adding a job here needs no setting.
   ci:
     if: always()
-    needs: [check, pack-check]
+    needs: [check, pack-check, docs-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed
         run: >-
           test "${{ needs.check.result }}" = "success" &&
-          test "${{ needs.pack-check.result }}" = "success"
+          test "${{ needs.pack-check.result }}" = "success" &&
+          test "${{ needs.docs-e2e.result }}" = "success"
