@@ -1,0 +1,42 @@
+// The compile playground's code in the address (app/compile/address.ts, docs/plan.html "A compile
+// playground", P5): the source round-trips through its base64url, whatever its characters; a
+// fragment that is not base64url of UTF-8 text decodes to nothing; and the fragment's `code` is
+// found beside other parameters.
+import { describe, expect, it } from "vitest";
+
+import { codeHref, decodeSource, encodeSource, fragmentCode } from "../app/compile/address.ts";
+
+describe("the code in the address", () => {
+  it("round-trips any source", () => {
+    for (const source of [
+      "",
+      "/** @gqlType */\nexport class User {\n  /** @gqlField */\n  name: string;\n}\n",
+      "// Ünïcödé, 日本語, emoji 🧪, and a lone é.\n",
+      "a".repeat(10_000),
+    ]) {
+      const encoded = encodeSource(source);
+      expect(encoded).toMatch(/^[\w-]*$/);
+      expect(decodeSource(encoded)).toBe(source);
+    }
+  });
+
+  it("decodes nothing that is not base64url of UTF-8 text", () => {
+    // `+`, `/` and `=` are base64, not base64url; "A" alone is a length no base64 has; "_w" is
+    // the byte 0xFF, which no UTF-8 text holds.
+    for (const encoded of ["a+b", "a/b", "YQ==", "A", "_w", "%41", "not base64"]) {
+      expect(decodeSource(encoded), encoded).toBeUndefined();
+    }
+  });
+
+  it("finds the code in a fragment", () => {
+    const source = "export class A {}\n";
+    const href = codeHref(source);
+    expect(href).toBe(`/compile#code=${encodeSource(source)}`);
+    const hash = href.slice(href.indexOf("#"));
+    expect(fragmentCode(hash)).toEqual({ kind: "code", source });
+    expect(fragmentCode(`${hash}&other=1`)).toEqual({ kind: "code", source });
+    expect(fragmentCode("#code=a+b")).toEqual({ kind: "broken" });
+    expect(fragmentCode("#content")).toEqual({ kind: "none" });
+    expect(fragmentCode("")).toEqual({ kind: "none" });
+  });
+});

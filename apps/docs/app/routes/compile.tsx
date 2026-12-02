@@ -9,14 +9,24 @@
 //
 // The editor is the query playground's plain textarea: Tab indents two spaces, and Escape then
 // Tab leaves it.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent } from "react";
+//
+// The code lives in the address (P5, app/compile/address.ts): each edit writes it to the fragment,
+// `#code=…`, 300 ms after the last keystroke, whatever the worker is doing, so a reload keeps it
+// (a reload after a deploy, when the compiler cannot load, included) and "Copy link" shares it.
+// The fragment never reaches the server, which renders the first example: the boot script hides
+// that example until the editor, on mount, takes the link's code (app/components/boot.ts). Once
+// the reader has edited, or the address holds code, no example is marked current.
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
+import { fragmentCode, historyKey, saveToAddress } from "../compile/address.ts";
 import { COMPILE_EXAMPLES, compileExample } from "../compile/examples.ts";
 import type { GeneratedFile } from "../compile/examples.ts";
 import { COMPILE_TIMEOUT_MS, CompileSession } from "../compile/session.ts";
 import type { SessionState } from "../compile/session.ts";
+import { COMPILE_PENDING } from "../components/boot.ts";
+import { copyText } from "../components/html.tsx";
 
 /** How long after the last keystroke an edit compiles. */
 const DEBOUNCE_MS = 300;
@@ -25,17 +35,23 @@ const DEBOUNCE_MS = 300;
 export const compileHref = (name: string): string =>
   `/compile?${new URLSearchParams({ example: name }).toString()}`;
 
-/** What the output shows: the example's CLI files until the first compile, then the worker's. */
+/**
+ * What the output shows: the example's CLI files until the first compile, then the worker's;
+ * nothing while a link's code waits for its first compile.
+ */
 type Shown =
   | { readonly kind: "files"; readonly files: ReadonlyArray<GeneratedFile> }
-  | { readonly kind: "errors"; readonly message: string };
+  | { readonly kind: "errors"; readonly message: string }
+  | { readonly kind: "none" };
 
-type Status = { readonly kind: "example" } | SessionState;
+type Status = { readonly kind: "example" } | { readonly kind: "broken-link" } | SessionState;
 
 const statusText = (status: Status): string => {
   switch (status.kind) {
     case "example":
       return "The files the Gratos CLI generates for this example. Edit the code to compile it here.";
+    case "broken-link":
+      return "The code in this link could not be read, so the page shows an example.";
     case "loading":
       return "Loading compiler…";
     case "compiling":
@@ -47,7 +63,7 @@ const statusText = (status: Status): string => {
     case "timed-out":
       return `The compile took more than ${String(COMPILE_TIMEOUT_MS / 1000)} s, so it was stopped. Edit the code to try again.`;
     case "unavailable":
-      return "The compiler could not load: you may be offline, or the site was just updated. Your code is kept.";
+      return "The compiler could not load: you may be offline, or the site was just updated. Your code is kept in the address: reload the page, or retry.";
   }
 };
 
@@ -65,11 +81,16 @@ const subscribeNothing = () => () => {};
 const onClient = () => true;
 const onServer = () => false;
 
+/** False in the server render and the hydration, true once the page runs. */
+const useHydrated = () => useSyncExternalStore(subscribeNothing, onClient, onServer);
+
 function Output({ shown }: { readonly shown: Shown }) {
   const [tab, setTab] = useState(0);
-  // False in the server render and the hydration: until the tabs work, every file shows, so the
-  // page without JavaScript shows them all.
-  const hydrated = useSyncExternalStore(subscribeNothing, onClient, onServer);
+  // Until the tabs work, every file shows, so the page without JavaScript shows them all.
+  const hydrated = useHydrated();
+  if (shown.kind === "none") {
+    return null;
+  }
   if (shown.kind === "errors") {
     return (
       <pre
@@ -134,20 +155,29 @@ function Output({ shown }: { readonly shown: Shown }) {
 function Editor({
   source,
   files,
+  onCustom,
 }: {
   readonly source: string;
   readonly files: ReadonlyArray<GeneratedFile>;
+  /** The editor holds the reader's code, not the example's: no example is current. */
+  readonly onCustom: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const session = useRef<CompileSession | undefined>(undefined);
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The pending write of the code to the address. */
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** The history entry this editor writes to (historyKey). */
+  const entry = useRef<string | undefined>(undefined);
   const escaped = useRef(false);
+  const hydrated = useHydrated();
   const [status, setStatus] = useState<Status>({ kind: "example" });
   const [shown, setShown] = useState<Shown>({ kind: "files", files });
 
   useEffect(
     () => () => {
       clearTimeout(debounce.current);
+      clearTimeout(saveTimer.current);
       session.current?.stop();
     },
     [],
@@ -169,6 +199,58 @@ function Editor({
 
   const compileNow = () => {
     sessionOf().compile(field.current?.value ?? "");
+  };
+
+  /** Writes the editor's text to the address, if it is still on the entry it was mounted on. */
+  const save = () => {
+    clearTimeout(saveTimer.current);
+    if (field.current === null || historyKey() !== entry.current) {
+      return;
+    }
+    saveToAddress(field.current.value);
+    onCustom();
+  };
+
+  /** Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. */
+  const takeFragment = () => {
+    const fragment = fragmentCode(window.location.hash);
+    if (fragment.kind === "none") {
+      return;
+    }
+    entry.current = historyKey();
+    clearTimeout(saveTimer.current);
+    clearTimeout(debounce.current);
+    if (fragment.kind === "broken") {
+      setStatus({ kind: "broken-link" });
+      return;
+    }
+    if (field.current !== null) {
+      field.current.value = fragment.source;
+    }
+    setShown({ kind: "none" });
+    onCustom();
+    compileNow();
+  };
+
+  // Before the first paint after mounting: the link's code replaces the example, then the
+  // document's mark goes (the state set here renders before the browser paints).
+  useLayoutEffect(() => {
+    entry.current = historyKey();
+    // oxlint-disable-next-line react/set-state-in-effect -- the address is outside React, and the server never sees it: its code can only come in after mounting, before the paint.
+    takeFragment();
+    delete document.documentElement.dataset[COMPILE_PENDING];
+    // A new fragment in the same tab (a pasted link), when React Router keeps this editor.
+    window.addEventListener("hashchange", takeFragment);
+    return () => {
+      window.removeEventListener("hashchange", takeFragment);
+    };
+    // Mount only: takeFragment reads refs and the address, not props that change.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const copyLink = (event: MouseEvent<HTMLButtonElement>) => {
+    save();
+    void copyText(window.location.href, event.currentTarget, "Copy link");
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -222,6 +304,8 @@ function Editor({
               session.current?.edited();
               clearTimeout(debounce.current);
               debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
+              clearTimeout(saveTimer.current);
+              saveTimer.current = setTimeout(save, DEBOUNCE_MS);
             }}
           />
           <p id="compile-keys" className="playground-help">
@@ -236,9 +320,16 @@ function Editor({
         </noscript>
       </div>
       <section className="playground-output" aria-labelledby="compile-output-title">
-        <h2 id="compile-output-title" className="playground-label">
-          Output
-        </h2>
+        <div className="compile-output-head">
+          <h2 id="compile-output-title" className="playground-label">
+            Output
+          </h2>
+          {hydrated ? (
+            <button type="button" className="code-copy" onClick={copyLink}>
+              Copy link
+            </button>
+          ) : null}
+        </div>
         <p
           className="playground-status"
           role="status"
@@ -262,6 +353,9 @@ export default function Compile() {
   const [params] = useSearchParams();
   const { key } = useLocation();
   const example = compileExample(params.get("example"));
+  // The location whose editor holds the reader's code: no example is current there.
+  const [customKey, setCustomKey] = useState<string | undefined>(undefined);
+  const custom = customKey === key;
   return (
     <main className="playground-page" id="content" tabIndex={-1}>
       <title>Compile · Gratos</title>
@@ -280,7 +374,7 @@ export default function Compile() {
             <Link
               key={item.name}
               to={compileHref(item.name)}
-              aria-current={item.name === example.name ? "page" : undefined}
+              aria-current={!custom && item.name === example.name ? "page" : undefined}
             >
               {item.label}
             </Link>
@@ -288,7 +382,14 @@ export default function Compile() {
         </nav>
       </header>
       {/* A new address (an example) opens a new editor, with that example's files. */}
-      <Editor key={key} source={example.source} files={example.files} />
+      <Editor
+        key={key}
+        source={example.source}
+        files={example.files}
+        onCustom={() => {
+          setCustomKey(key);
+        }}
+      />
     </main>
   );
 }

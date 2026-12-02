@@ -8,6 +8,11 @@
 // which sets the root's data-theme: React leaves those attributes alone (suppressHydrationWarning
 // on <html>).
 //
+// "Skip to content" moves focus without changing the address, and a compile playground link with
+// code hides the example the server rendered until the editor takes the code: both by an inline
+// script in <head> (app/components/boot.ts), which reads the matched route from <html>'s
+// data-route.
+//
 // Each route renders its own <title>, which React hoists into <head>.
 //
 // While a client navigation is pending, the current page stays on screen (each clientLoader waits
@@ -26,6 +31,7 @@ import {
   Scripts,
   ScrollRestoration,
   useLocation,
+  useMatches,
   useNavigation,
 } from "react-router";
 import type { LinksFunction } from "react-router";
@@ -33,6 +39,7 @@ import type { LinksFunction } from "react-router";
 import bodyFont from "@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url";
 import displayFont from "@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2?url";
 
+import { bootScript } from "./components/boot.ts";
 import { DrawerDialog, DrawerProvider, MenuButton } from "./components/drawer.tsx";
 import { Logo } from "./components/logo.tsx";
 import { platformScript, SearchPalette } from "./components/searchPalette.tsx";
@@ -131,8 +138,10 @@ function Footer() {
 }
 
 export function Layout({ children }: { readonly children: ReactNode }) {
+  // The route React Router matched, for the boot script (app/components/boot.ts).
+  const compile = useMatches().some((match) => match.id === "routes/compile");
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning data-route={compile ? "compile" : undefined}>
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -140,6 +149,8 @@ export function Layout({ children }: { readonly children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         {/* Which shortcut the search button shows (⌘K or Ctrl K), before the body paints. */}
         <script dangerouslySetInnerHTML={{ __html: platformScript }} />
+        {/* The skip link, and the compile playground's link with code, before the body paints. */}
+        <script dangerouslySetInnerHTML={{ __html: bootScript }} />
         <meta name="color-scheme" content="light dark" />
         <meta
           name="description"
