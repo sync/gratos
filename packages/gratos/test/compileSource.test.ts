@@ -132,6 +132,12 @@ describe.runIf(parity)("compileSource, on TypeScript 5.9.2", () => {
     expect(expected.stderr).toContain(reason.trim());
   });
 
+  it("reads a file named with a leading ./ as the same file", () => {
+    const plain = compileSource({ files: { "models.ts": MODELS }, types });
+    expect(plain._tag).toBe("Compiled");
+    expect(compileSource({ files: { "./models.ts": MODELS }, types })).toEqual(plain);
+  });
+
   it("passes an experimental option's warning on", () => {
     const result = compileSource({
       files: { "models.ts": MODELS },
