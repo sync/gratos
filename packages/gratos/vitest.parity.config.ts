@@ -15,7 +15,11 @@ export default defineConfig({
   },
   test: {
     name: "ts5",
-    include: ["test/upstreamFixtures.test.ts", "test/facadeVersion.test.ts"],
+    include: [
+      "test/upstreamFixtures.test.ts",
+      "test/facadeVersion.test.ts",
+      "test/compileSource.test.ts",
+    ],
     env: { GRATOS_FACADE: "ts5" },
     passWithNoTests: false,
     testTimeout: 60_000,

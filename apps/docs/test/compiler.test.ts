@@ -1,0 +1,60 @@
+// The compile playground's compiler bundle (docs/plan.html "A compile playground", P1):
+// app/compile/compiler.js, the file the page runs in a worker, loaded here as a browser would run
+// it. With `process.browser` set, TypeScript 5.9.2 sets up no `ts.sys` (no Node file system), as
+// in a browser. Every docs sample (content/samples/<name>/: all its .ts files, its own `gratos`
+// config) compiles through it to the files the CLI, on TypeScript 7, generated and committed,
+// byte for byte; and a Gratos error comes back as the CLI's message. `pnpm test` builds the
+// bundle first (`pnpm run compiler`).
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { Schema } from "effect";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import type { compile as Compile } from "../app/compile/compiler.js";
+import { sampleNames } from "../scripts/samples.ts";
+
+const samplesDir = join(import.meta.dirname, "..", "content", "samples");
+
+const Tsconfig = Schema.Struct({ gratos: Schema.Unknown });
+
+let compile: typeof Compile;
+beforeAll(async () => {
+  // TypeScript reads it once, when the bundle first runs.
+  Reflect.set(process, "browser", true);
+  ({ compile } = await import("../app/compile/compiler.js"));
+});
+
+describe("the compiler bundle", () => {
+  it.each(sampleNames())("compiles sample %s to its committed files", (name) => {
+    const dir = join(samplesDir, name);
+    const { gratos } = Schema.decodeUnknownSync(Tsconfig)(
+      JSON.parse(readFileSync(join(dir, "tsconfig.json"), "utf8")),
+    );
+    const files = Object.fromEntries(
+      readdirSync(dir)
+        .filter((file) => file.endsWith(".ts"))
+        .map((file) => [file, readFileSync(join(dir, file), "utf8")]),
+    );
+    const result = compile(files, gratos);
+    expect(result._tag, result._tag === "Failed" ? result.message : "").toBe("Compiled");
+    const generated = result._tag === "Compiled" ? result.files : [];
+    expect(generated.map((file) => file.path)).toEqual(
+      expect.arrayContaining(["generated/schema.graphql", "generated/schema.ts"]),
+    );
+    for (const file of generated) {
+      expect(file.content, file.path).toBe(readFileSync(join(dir, file.path), "utf8"));
+    }
+  });
+
+  it("returns a Gratos error as the CLI's message", () => {
+    const result = compile({
+      "models.ts":
+        "/** @gqlType */\nexport class User {\n  /** @gqlField */\n  friend: Friend;\n}\n",
+    });
+    expect(result._tag).toBe("Failed");
+    expect(result._tag === "Failed" ? result.message : "").toContain(
+      "models.ts:4:11 - error: Unable to resolve type reference.",
+    );
+  });
+});

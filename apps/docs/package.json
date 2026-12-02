@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "DOCS_DEV=1 node src/host.ts",
-    "build": "react-router build",
+    "dev": "pnpm run compiler && DOCS_DEV=1 node src/host.ts",
+    "build": "pnpm run compiler && react-router build",
     "start": "node src/host.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "pnpm run compiler && vitest run",
     "test:e2e": "playwright test",
     "test:lighthouse": "node scripts/lighthouse.ts",
     "test:axe": "playwright test e2e/design.spec.ts --grep axe",
@@ -20,7 +20,8 @@
     "content": "node scripts/content.ts",
     "content:check": "node scripts/content.ts --check",
     "relay": "node scripts/relay-schema.ts && node scripts/persisted-documents.ts && relay-compiler --repersist && relay-compiler relay.test.config.json",
-    "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate && relay-compiler --validate relay.test.config.json && node scripts/persisted-documents.ts --check"
+    "relay:check": "node scripts/relay-schema.ts --check && relay-compiler --validate && relay-compiler --validate relay.test.config.json && node scripts/persisted-documents.ts --check",
+    "compiler": "vite build -c compiler.vite.config.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -51,6 +52,7 @@
     "happy-dom": "catalog:",
     "lighthouse": "catalog:",
     "marked": "catalog:",
+    "pathe": "catalog:",
     "relay-compiler": "catalog:",
     "shiki": "catalog:",
     "typescript": "catalog:",

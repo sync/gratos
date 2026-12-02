@@ -20,6 +20,7 @@
     "packages/gratos/test/smoke/schema.ts",
     "packages/gratos/test/smoke/schema.graphql",
     "packages/gratos/test/.scratch/**",
-    "packages/gratos/bench/.fixture/**"
+    "packages/gratos/bench/.fixture/**",
+    "apps/docs/app/compile/compiler.js"
   ]
 }

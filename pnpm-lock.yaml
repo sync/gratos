@@ -264,6 +264,9 @@ catalogs:
     oxlint:
       specifier: 1.95.0
       version: 1.95.0
+    pathe:
+      specifier: 2.0.3
+      version: 2.0.3
     railway:
       specifier: 3.17.0
       version: 3.17.0
@@ -438,6 +441,9 @@ importers:
       marked:
         specifier: 'catalog:'
         version: 18.2.0
+      pathe:
+        specifier: 'catalog:'
+        version: 2.0.3
       relay-compiler:
         specifier: 'catalog:'
         version: 21.0.1

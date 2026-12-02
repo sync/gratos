@@ -259,6 +259,21 @@ const inspectCompiler = (packed: Packed): void => {
     `${name}: dist/ holds no TypeScript source`,
   );
   expect(!files.has("dist/ts/ts5.js"), `${name}: the TypeScript 5.9.2 facade is not packed`);
+  // gratos/compile is workspace-only (src/compileApi.ts): the docs site bundles it from source.
+  const compileFiles = [...files.keys()].filter((path) => path.startsWith("dist/compile"));
+  expect(
+    compileFiles.length === 0,
+    `${name}: gratos/compile is not packed`,
+    compileFiles.join("\n"),
+  );
+  const compileExports = Object.keys(recordAt(manifest, "exports")).filter((key) =>
+    key.startsWith("./compile"),
+  );
+  expect(
+    compileExports.length === 0,
+    `${name}: package.json exports no ./compile entry`,
+    compileExports.join("\n"),
+  );
 
   const docs = join(root, "packages", "gratos", "llm-docs");
   const repoDocs = walk(docs).toSorted();
