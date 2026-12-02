@@ -702,7 +702,7 @@ ol.q li{margin:0 0 10px}
       <li>the first version (<code>0.1.0</code> is assumed below);</li>
       <li>the license of <code>@dblechoc/gratos-server</code> and of the repo root (MIT is assumed, as for the compiler).</li>
     </ul>
-    I also recommend a council on F7's packaging design.</li>
+    I also recommend a council on F7's packaging design. <em>(Done: you and the F7 council decided these, as F7's "Decided" note records: public npm, unscoped as <code>gratos</code> and <code>gratos-server</code>, both MIT; <code>0.1.0</code> was published by hand, and later versions by the release workflow, with provenance. <code>0.4.1</code> is the latest.)</em></li>
 </ol>
 
 <h3>Follow-up milestones</h3>
@@ -1502,10 +1502,10 @@ Each starts only after the previous one is merged.</div>
 
 <h3>Needs your approval (docs site)</h3>
 <ol class="q">
-  <li><strong>A Railway project</strong>, before D0: who owns it, which plan, and how CI deploys (Railway's GitHub integration, or a project token stored as a GitHub secret).</li>
+  <li><strong>A Railway project</strong>, before D0: who owns it, which plan, and how CI deploys (Railway's GitHub integration, or a project token stored as a GitHub secret). <em>(Done, as far as the repository records it: the project <code>gratos</code>, deployed by CI with one token per environment, each stored as a GitHub secret; the production token is the <code>production</code> environment's secret since the <a href="#cleanup">clean-up</a>. <code>.railway/README.md</code> has the setup. Its owner and plan are yours, and not recorded here.)</em></li>
   <li><strong>The <code>docs-e2e</code> job as a required check</strong>, once D0 lands (a repo setting). <em>(Done in the <a href="#cleanup">clean-up</a>, C2, through <code>ci</code>'s needs instead.)</em></li>
-  <li><strong>The domain</strong>, and whether a CDN sits in front, before D8.</li>
-  <li><strong>Where traces go</strong>, before D8: for example Honeycomb or Grafana Cloud, or nowhere.</li>
+  <li><strong>The domain</strong>, and whether a CDN sits in front, before D8. <em>(Done: <code>gratos.dev</code>, bought through Railway and attached in its dashboard, with no CDN in front.)</em></li>
+  <li><strong>Where traces go</strong>, before D8: for example Honeycomb or Grafana Cloud, or nowhere. <em>(Done: Honeycomb, through the OTLP variables set by hand on the production service, per <code>.railway/README.md</code>.)</em></li>
   <li><strong>A compile playground</strong> (TypeScript to schema, as on grats.capt.dev): whether to plan it at all. It would come after D8, with its own council.</li>
 </ol>
 </section>
@@ -1665,7 +1665,7 @@ Each starts only after the previous one is merged.</div>
 <section id="cleanup">
 <h2>Clean-up after 0.4.0</h2>
 
-<div class="note"><strong>Landed (2026-12-02).</strong> O2: the About box has the description, <code>https://gratos.dev</code> and the six topics. O1: the production token is the <code>production</code> environment's secret, deployments from <code>main</code> only; two proving deploys of <code>6f98244</code> succeeded (<code>/healthz</code> reported <code>46772441232-2</code> with both secrets, then <code>46772441232-3</code> after the repository secret was deleted). C1 is merged (#49, <code>b12700f</code>), with O1's record in <code>.railway/README.md</code>. C2 is merged (#50): <code>ci</code> needs <code>docs-e2e</code>, and a throwaway commit proved that a failed <code>docs-e2e</code> turns <code>ci</code> red.</div>
+<div class="note"><strong>Landed (2026-12-02).</strong> O2: the About box has the description, <code>https://gratos.dev</code> and the six topics. O1: the production token is the <code>production</code> environment's secret, deployments from <code>main</code> only; two proving deploys of <code>6f98244</code> succeeded (<code>/healthz</code> reported <code>46772441232-2</code> with both secrets, then <code>46772441232-3</code> after the repository secret was deleted). C1 is merged (#49, <code>b12700f</code>), with O1's record in <code>.railway/README.md</code>. C2 is merged (#50): <code>ci</code> needs <code>docs-e2e</code>, and a throwaway commit proved that a failed <code>docs-e2e</code> turns <code>ci</code> red. C1's wording shipped in <code>0.4.1</code>: the first release run failed its gate in <code>content:check</code>, because Shiki's default time limit (500 ms a line) left part of a line unhighlighted on a busy runner; #52 (<code>caf1870</code>) highlights with no limit, and the release run on that commit published both packages, with provenance, and their GitHub releases.</div>
 
 <p><code>gratos@0.4.0</code> is on npm (<code>main</code> = <code>8d9e593</code>). A review of this plan against <code>main</code> found what the rename missed, and older items that were never done. You asked (2026-12-01) to do all of them. Two are repository settings, which <code>AGENTS.md</code> and <code>.railway/README.md</code> leave to the maintainer: you asked for them explicitly, so they are a recorded one-time exception, done by me with <code>gh</code>. Two are pull requests. The Apollo comparison (#42) stays parked, and is not part of this section.</p>
 <p>Each pull request is one milestone, run as a <strong>full send</strong> (prove, review, file, babysit CodeRabbit and CI, merge at the gate), one at a time.</p>
