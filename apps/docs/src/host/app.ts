@@ -8,12 +8,19 @@
 // (the browser tests); /healthz answers Railway's deploy check once the server build loads, with
 // the deployment (`{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }`, "unknown" for both
 // outside a deploy: src/host/deployment.ts).
-// Every response gets its Cache-Control header (src/host/caching.ts). The caller provides the
+// Static files and documents are compressed when the request accepts it. Every response gets its
+// Cache-Control header (src/host/caching.ts). The caller provides the
 // services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
 // the in-process queries that run in a document's context, carry them.
 import { Effect, Layer } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import {
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpStaticServer,
+} from "effect/http";
 import type { HttpServerError } from "effect/http";
 import { effectRouteLayer } from "gratos-server/effect";
 import type { Server } from "gratos-server";
@@ -26,12 +33,18 @@ import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
-import { cachingMiddleware } from "./caching.ts";
+import { cachingMiddleware, varyOnEncoding } from "./caching.ts";
 import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import type { LoadBuild } from "./documents.ts";
+
+/**
+ * The longest Accept-Encoding the pages handler compresses for. Browsers send about 30 characters
+ * (`gzip, deflate, br, zstd`).
+ */
+const MAX_ACCEPT_ENCODING = 256;
 
 export interface HostOptions {
   readonly mode: "production" | "development";
@@ -127,6 +140,9 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
               ),
             )
           : documents(request);
+      const compressedPages = HttpMiddleware.compression()(
+        Effect.flatMap(HttpServerRequest.HttpServerRequest, pages),
+      );
       return Layer.mergeAll(
         effectRouteLayer(server),
         // Every response's Cache-Control (a global middleware, whatever its place here).
@@ -140,7 +156,18 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           Effect.promise(() => options.load()).pipe(Effect.as(healthz)),
         ),
         HttpRouter.add("*", PLAYGROUND_PATH, playgroundRoute(playground)),
-        HttpRouter.add("*", "/*", pages),
+        // Static files and documents, compressed when the request accepts it (docs/plan.html "A
+        // compile playground", P2): Effect's defaults (br, gzip or deflate, by the request's
+        // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
+        // their streams are not wrapped. A longer Accept-Encoding than any browser sends is
+        // answered uncompressed, without reaching Effect's parser, whose whitespace handling
+        // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces); it
+        // still varies on Accept-Encoding, so a cache never gives it to another request.
+        HttpRouter.add("*", "/*", (request) =>
+          (request.headers["accept-encoding"]?.length ?? 0) > MAX_ACCEPT_ENCODING
+            ? Effect.map(pages(request), varyOnEncoding)
+            : compressedPages,
+        ),
         options.probe === true
           ? HttpRouter.add(
               "GET",

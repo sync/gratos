@@ -12,6 +12,17 @@
 // - Anything else that set its own header keeps it.
 // - A page or other static file answered 200 to a GET or HEAD: a short public cache; any other
 //   status or method gets none.
+// - A 304 (the static files' revalidation) gets its 200's header: immutable for an asset, the
+//   short cache for another static file.
+//
+// It also gives every static file's answer (any response with an ETag: only HttpStaticServer sets
+// one) a weak ETag and `Vary: Accept-Encoding` (docs/plan.html "A compile playground", P2). The
+// pages handler compresses its 200s (HttpMiddleware.compression, src/host/app.ts), which weakens a
+// compressed answer's tag and varies it on Accept-Encoding; the static handler answers a 304, a
+// 206 and a small or incompressible file before or without compression. Weak and varied
+// everywhere, a revalidation's 304 never disagrees with its 200, whatever the encoding; an
+// If-Range never matches a weak tag, so it gets the whole file (the assets are hashed and
+// immutable, and need no resumed range).
 import { Cookies, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Effect } from "effect";
 
@@ -53,14 +64,15 @@ export const cacheControlFor = (
     return NO_STORE;
   }
   const read = method === "GET" || method === "HEAD";
+  const cached = read && (status === 200 || status === 304);
   if (path.startsWith("/assets/")) {
-    return read && status === 200 ? IMMUTABLE : NO_STORE;
+    return cached ? IMMUTABLE : NO_STORE;
   }
   const own = headers["cache-control"];
   if (own !== undefined) {
     return own;
   }
-  return read && status === 200 ? SHORT : NO_STORE;
+  return cached ? SHORT : NO_STORE;
 };
 
 /** The path of a request URL (no query string). */
@@ -69,12 +81,45 @@ const pathOf = (url: string): string => {
   return end === -1 ? url : url.slice(0, end);
 };
 
-/** Sets Cache-Control on every response the router sends (a global HttpRouter middleware). */
+/** A static file's answer, weak and varied on Accept-Encoding; any other response unchanged. */
+export const withWeakEtag = (
+  response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse => {
+  const etag = response.headers["etag"];
+  if (etag === undefined) {
+    return response;
+  }
+  return HttpServerResponse.setHeader(
+    varyOnEncoding(response),
+    "etag",
+    etag.startsWith("W/") ? etag : `W/${etag}`,
+  );
+};
+
+/** The response with Accept-Encoding in its Vary header (added once, beside any other name). */
+export const varyOnEncoding = (
+  response: HttpServerResponse.HttpServerResponse,
+): HttpServerResponse.HttpServerResponse => {
+  const vary = response.headers["vary"];
+  if (vary?.split(",").some((name) => name.trim().toLowerCase() === "accept-encoding") === true) {
+    return response;
+  }
+  return HttpServerResponse.setHeader(
+    response,
+    "vary",
+    vary === undefined ? "Accept-Encoding" : `${vary}, Accept-Encoding`,
+  );
+};
+
+/**
+ * Sets Cache-Control on every response the router sends, and weakens static files' ETags (a
+ * global HttpRouter middleware).
+ */
 export const cachingMiddleware = HttpRouter.middleware(
   (httpEffect) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const response = yield* httpEffect;
+      const response = withWeakEtag(yield* httpEffect);
       return HttpServerResponse.setHeader(
         response,
         "cache-control",
