@@ -8,7 +8,8 @@
 //
 // It copies the build to <out dir>/build and, in the copy:
 // - renames every hashed JavaScript chunk of build/client/assets (a new hash of the same length),
-//   and rewrites every reference to it, in the client chunks and in the server build;
+//   and rewrites every reference to it, in the client chunks and in the server build, and deletes
+//   the precompressed compiler (scripts/precompress.ts), which would keep the old name;
 // - gives the build a new React Router manifest version;
 // - gives every persisted operation a new documentId, in the chunks and the server build alike,
 //   and writes the map the new server trusts to <out dir>/persisted-documents.json.
@@ -64,6 +65,11 @@ const replacements = new Map<string, string>();
 
 // The chunks: `<name>-<hash>.js`, the hash after the last dash.
 const assets = join(out, "client", "assets");
+// The precompressed compiler (scripts/precompress.ts) would keep its old name: the next build
+// compresses its renamed compiler on the fly instead.
+for (const name of readdirSync(assets).filter((file) => file.endsWith(".br"))) {
+  rmSync(join(assets, name));
+}
 for (const name of readdirSync(assets)) {
   const match = /^(.*)-([A-Za-z0-9_-]{8})\.js$/.exec(name);
   if (match === null) {

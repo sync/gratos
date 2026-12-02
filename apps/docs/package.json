@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm run compiler && DOCS_DEV=1 node src/host.ts",
-    "build": "pnpm run compiler && react-router build",
+    "build": "pnpm run compiler && react-router build && node scripts/precompress.ts",
     "start": "node src/host.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm run compiler && vitest run",

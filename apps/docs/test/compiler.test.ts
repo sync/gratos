@@ -8,9 +8,10 @@
 //
 // The site's build (P3) emits that bundle as it is, under a hashed name (the page imports it with
 // `?url&no-inline`), and nothing else it builds holds TypeScript: no other asset, and not the
-// server build.
+// server build. Beside it, the build writes it precompressed with brotli (P4).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 
 import { Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -82,6 +83,15 @@ describe("the site's build", () => {
     expect(emitted).toHaveLength(1);
     expect(readFileSync(join(assetsDir, emitted[0] ?? "")).equals(bundle)).toBe(true);
     expect(holdsTypeScript(bundle.toString("utf8"))).toBe(true);
+  });
+
+  it("precompresses the compiler: a smaller .br that decodes to it byte for byte", () => {
+    // scripts/precompress.ts, which the build runs (docs/plan.html "A compile playground", P4).
+    const emitted = readdirSync(assetsDir).filter((name) => name.endsWith(".br"));
+    expect(emitted).toEqual([expect.stringMatching(/^compiler-[\w-]+\.js\.br$/)]);
+    const brotli = readFileSync(join(assetsDir, emitted[0] ?? ""));
+    expect(brotli.length).toBeLessThan(bundle.length);
+    expect(brotliDecompressSync(brotli).equals(bundle)).toBe(true);
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
