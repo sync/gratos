@@ -1763,8 +1763,8 @@ Each starts only after the previous one is merged.</div>
 <ul>
   <li><strong>Compiling on the server.</strong> The approval item's worry stays true for that design, and the browser design does not need it.</li>
   <li><strong>Running the compiled schema.</strong> Executing it would mean running the reader's resolvers. The page shows the generated files only.</li>
-  <li><strong>TypeScript 7 in the browser</strong>, TypeScript's own type errors, more than one source file, and compiler options: the page compiles with the defaults.</li>
-  <li><strong>Follow-ups, not this plan:</strong> share links, option controls, and "Open in compile playground" beside the docs' samples. Each can be planned once the page exists.</li>
+  <li><strong>TypeScript 7 in the browser</strong>, TypeScript's own type errors, more than one source file, and compiler options: the page compiles with the defaults. <em>(Amended 2026-12-03: the nullability option is P6 below; TypeScript 7 is T1 and T2, which wait on upstream.)</em></li>
+  <li><strong>Follow-ups, not this plan:</strong> share links, option controls, and "Open in compile playground" beside the docs' samples. Each can be planned once the page exists. <em>(Amended 2026-12-03: planned below, in "Follow-ups".)</em></li>
   <li><strong>A published API.</strong> The in-memory compile is for the site; nothing of it ships in the npm package (P1).</li>
 </ul>
 
@@ -1834,6 +1834,189 @@ Each starts only after the previous one is merged.</div>
   <li><strong>The two TypeScripts drift.</strong> A page that compiles on 5.9.2 while the CLI runs on 7 could disagree. Parity bar (b) and P1's sample test catch a drift in CI, and the page says which TypeScript it runs.</li>
   <li><strong>Size.</strong> About 1.1 MB compressed, on one page, in a worker, on first use.</li>
   <li><strong>Upstream changes.</strong> Nothing vendored changes. If the engine ever needs another Node API, the compiler bundle's build or P1's test fails.</li>
+</ul>
+
+<h3 id="compile-follow-ups">Follow-ups (planned 2026-12-03)</h3>
+<p>With <code>/compile</code> live, you asked (2026-12-03) for its follow-ups, planned and reviewed by a council, then one full send per PR, and why the page runs TypeScript 5.9.2, not 7. Four milestones, P4 to P7, run now, in order. Two more, T1 and T2, are planned but wait on TypeScript releases.</p>
+<div class="note"><em>(Revised after council round 1:
+<ul>
+  <li>The fragment holds the source as plain base64url and is written on each edit, not each compile, so a draft survives even when the worker cannot load. It is not compressed, so writing it is synchronous and needs no <code>CompressionStream</code>.</li>
+  <li>P4 is the compiler asset only.</li>
+  <li>P6 is one nullability control, so the combination upstream forbids cannot be chosen. <code>tsClientEnums</code> is dropped, since it rejects the type-alias enums that erasable TypeScript uses.</li>
+  <li>P7's link has a short label and fits the phone caption.</li>
+  <li>T1 is only the API move, and T2 gets a measured, memory-bounded gate.</li>
+</ul>
+Round 2: the page hides the example before first paint when a link holds code, a pending write is cancelled on any navigation, the example menu marks none as current once the reader has edited, a pasted link loads through <code>hashchange</code>, and either WebAssembly backend can qualify for T2. Round 3: before hydration the editor is hidden, not read-only, and only on <code>/compile</code>; the editor drops the mark on every mount; the skip link keeps the fragment. Round 4: the root script handles the skip link from first paint, matches the route as React Router does, and drops the mark after 10 s if the page never hydrates; the mark goes only once the link's code is rendered. Round 5: the route is read from an attribute the server renders for the route React Router matched, the skip link is handled by a listener on <code>document</code>, and the slow-load trade-off is stated.)</em></div>
+
+<h4>Facts checked for the follow-ups (2026-12-03)</h4>
+<ul>
+  <li><strong>Why TypeScript 5.9.2.</strong> TypeScript 7.0.2, the pinned version, has no browser build. Its API (<code>typescript/unstable/sync</code>) starts the platform's native binary (<code>@typescript/typescript-&lt;platform&gt;-&lt;arch&gt;</code>, 23.7 MB on darwin-arm64) and talks to it over a pipe. The engine's facade also reads the file system directly (<code>src/ts/session.ts</code> and <code>program.ts</code> import <code>node:fs</code> and <code>node:module</code>).</li>
+  <li><strong>TypeScript 7.1 has an experimental WebAssembly build.</strong>
+    <ul>
+      <li>7.1 is in beta (<code>7.1.0-beta</code>, 2026-10-20). Its nightlies add <code>typescript/wasm</code> (<code>instantiateWasm</code> and a <code>WasmTransport</code> that the sync <code>API</code> takes as <code>transport</code>; it is marked "may change without notice").</li>
+      <li>The module is <code>@typescript/typescript-wasip1-wasm</code>'s <code>lib/tsc.wasm</code>: 53.6 MB, 13.4 MB with gzip, 9.7 MB with brotli at quality 11. It is published only as nightlies, under <code>next</code>.</li>
+      <li>A throwaway spike in Node 26, on <code>7.1.0-dev.20261202.1</code>, took about 100 ms to compile and instantiate, 200 ms to the first program and its checker, and 2 to 32 ms for each later snapshot. The process used about 520 MB of memory.</li>
+      <li>7.1 also reshapes the API that <code>src/ts/</code> uses: <code>typescript/sync</code> replaces <code>typescript/unstable/sync</code>, the AST helpers move under <code>typescript/ast*</code>, and <code>createSnapshot</code> and <code>snapshot.update</code> replace <code>updateSnapshot</code>.</li>
+    </ul></li>
+  <li><strong>tsrs, the Rust port</strong> (Cloudflare and VoidZero, under Oxc; <code>@tsrs/wasm</code> <code>7.1.0-beta.tsrs8</code>, Apache-2.0). Its <code>tsrs.wasm</code> is 10.1 MB, 2.0 MB with brotli.
+    <ul>
+      <li>Its entry exports <code>tsc</code> and <code>loadModule</code>, and its <code>core</code> exports <code>runTsc</code>: a <code>tsc</code> command line over an in-memory file system.</li>
+      <li>It has no AST or checker API. Gratos reads the AST and asks the checker, so it cannot run on tsrs as it is.</li>
+    </ul></li>
+  <li><strong>Download time.</strong> On Lighthouse's simulated mobile connection (1.6 Mbit/s), 9.7 MB takes about 50 s. Today's bundle takes about 6 s.</li>
+  <li><strong>The compiler bundle, by compression.</strong> The bundle is 4.99 MB.
+    <ul>
+      <li>Effect's default, brotli quality 4, gives 1.13 MB in 38 ms, on every uncached request.</li>
+      <li>Brotli quality 11 gives 893 KB in 5.9 s.</li>
+      <li>Gzip level 9 gives 1.19 MB.</li>
+    </ul>
+    Effect's <code>HttpMiddleware.compression</code> passes on a response that already has a <code>Content-Encoding</code> unchanged. Its negotiation accepts <code>br</code> for <code>br</code> or <code>*</code> with a positive q-value, unless <code>br;q=0</code>.</li>
+  <li><strong>The docs samples.</strong>
+    <ul>
+      <li>Of the 83, 80 are one file and 3 have two or three. The generated content has 84 sample captions.</li>
+      <li>Their <code>gratos</code> configs set the output paths, <code>importModuleSpecifierEnding: ".ts"</code> and <code>schemaHeader: null</code>; two also set <code>strictSemanticNullability</code>.</li>
+      <li>Their <code>schema.graphql</code> has no imports. Compiled through the bundle as <code>models.ts</code> with the page's config, plus <code>strictSemanticNullability</code> where set, all 80 one-file samples give their committed <code>schema.graphql</code> below the default header (checked by two council members).</li>
+    </ul></li>
+  <li><strong>The options that change the schema</strong> are <code>nullableByDefault</code> (default true) and <code>strictSemanticNullability</code> (default false; upstream's config spec says it is an error with <code>nullableByDefault</code> off, and the engine then silently emits only the directive's definition). <code>tsClientEnums</code> adds an enums module, but only for TypeScript <code>enum</code> declarations, which erasable TypeScript forbids. The rest are paths, headers, <code>importModuleSpecifierEnding</code>, <code>libraryImport</code>, <code>reportTypeScriptTypeErrors</code> and two experimental emitters.</li>
+</ul>
+
+<h4>P4: the compiler ships precompressed</h4>
+<ul>
+  <li><strong>The build writes it.</strong> After the client build, the docs <code>build</code> script runs <code>scripts/precompress.ts</code>. It writes <code>compiler-&lt;hash&gt;.js.br</code>, at brotli quality 11, beside the compiler asset in <code>build/client/assets/</code>, and fails if there is not exactly one compiler asset or if the result is not smaller. The Docker image carries it with the rest of <code>build/client</code>. The deploy test's next-build fixture (<code>scripts/next-build.ts</code>), which renames the chunks, deletes it, so the next build compresses on the fly.</li>
+  <li><strong>The host serves it.</strong> This applies to a <code>GET</code> or <code>HEAD</code> of the compiler asset with no <code>Range</code>, whose <code>Accept-Encoding</code> is at most 256 characters and for which Effect's negotiation would pick <code>br</code> (<code>br</code> or <code>*</code> with a positive q-value, and no <code>br;q=0</code>), and whose <code>.br</code> exists.
+    <ul>
+      <li>The static handler answers first, as today. When it answers 200, the body becomes the <code>.br</code> file, with <code>Content-Encoding: br</code>, the <code>.br</code>'s <code>Content-Length</code>, and the original's <code>Content-Type</code>, weak <code>ETag</code> and <code>Vary</code>. Effect's middleware leaves it as it is.</li>
+      <li>Every other request is answered as today: compressed on the fly, a 206 or a 304. A request for the <code>.br</code> file itself is a plain static file, which is harmless.</li>
+    </ul></li>
+  <li>No changeset: nothing published changes.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>Host tests, on a compiler asset with a <code>.br</code>:
+    <ul>
+      <li><code>br</code> and <code>*</code> get the <code>.br</code> file's bytes, which decode to the asset, with its <code>Content-Type</code>, the same weak <code>ETag</code> as the uncompressed answer, <code>Vary</code> and the immutable <code>Cache-Control</code>;</li>
+      <li><code>HEAD</code> gets the same headers;</li>
+      <li><code>gzip</code> alone, <code>br;q=0, *</code>, a <code>Range</code>, an <code>If-None-Match</code> with the tag, an <code>Accept-Encoding</code> over 256 characters, and a missing <code>.br</code> are each answered as today.</li>
+    </ul></li>
+  <li>A build test: the one compiler asset has a smaller <code>.br</code>, which decodes to it byte for byte.</li>
+  <li>On the PR's preview deploy, <code>curl -H 'Accept-Encoding: br'</code> on the compiler asset downloads about 893 KB (today 1.13 MB). <code>docs-e2e</code> passes.</li>
+</ul></div>
+
+<h4>P5: the code lives in the address</h4>
+<ul>
+  <li><strong>Saving.</strong> An edit writes the editor's text to the address as <code>/compile#code=&lt;base64url of the UTF-8 source&gt;</code>, 300 ms after the last keystroke (its own timer, whatever the worker is doing).
+    <ul>
+      <li>Focusing the editor without editing writes nothing.</li>
+      <li>A pending write is cancelled when the editor unmounts, and when an example or a fragment loads. It writes only while the page is still <code>/compile</code>.</li>
+      <li>A reload within 300 ms of the last keystroke loses those keystrokes. That is accepted: the deploy case reloads after the reader has read the message.</li>
+      <li>The write uses <code>history.replaceState</code> with React Router's history state, so it adds no history entry and does not remount the editor. It drops <code>?example=</code>.</li>
+      <li>The example menu's current item comes from the page's state, not the address: none is current once the reader has edited, or when the address holds code.</li>
+      <li>The write is wrapped in <code>try</code>, because Safari throws past 100 calls in 30 s. The fragment is not compressed: encoding is synchronous, any browser can do it, and a link decodes to no more text than it holds.</li>
+    </ul></li>
+  <li><strong>Privacy.</strong> A fragment never reaches the server: it is in no request and no <code>Referer</code>. So "your code never leaves this page" stays true until the reader shares the link.</li>
+  <li><strong>Opening.</strong> The server never sees the fragment, so it renders the first example as today.
+    <ul>
+      <li>Before first paint, a new inline script in the root's <code>&lt;head&gt;</code>, beside the theme's, marks the document when the page is the compile route and <code>location.hash</code> has <code>code=</code>. The route is the one React Router matched: the root layout renders <code>data-route="compile"</code> on <code>&lt;html&gt;</code> for it (from <code>useMatches</code>), so the script reads that attribute and never parses the path itself.</li>
+      <li>The page's CSS then hides the example's files and the editor (<code>visibility: hidden</code>, so the layout keeps its height and the field cannot be focused or typed into).</li>
+      <li>If the page has not hydrated after 10 s, the script drops the mark, so a page whose scripts fail to load shows the example rather than nothing. On a load that slow, the example shows until hydration, and the link's code then replaces it, along with anything typed meanwhile. That is accepted.</li>
+      <li>Whenever the editor mounts (a load, or React Router's client navigation, as P7's links use), it takes the fragment's source from <code>window.location.hash</code> if there is one, and drops the mark in a layout effect once that source is rendered, so the example does not show for a frame between the two. This happens whether a fragment change remounts the editor or not: a native fragment navigation can reach React Router as a <code>popstate</code> with a null state.</li>
+      <li>The output then shows no files, only "Loading compiler…", and the worker starts, since the reader came for that code.</li>
+      <li>A fragment that cannot be decoded says so, and the page shows the example.</li>
+      <li>A new fragment in the same tab (a pasted link) loads its code too: through a <code>hashchange</code> listener when the editor stays mounted, and through the mount when it remounts.</li>
+      <li>Picking an example, the current one included, drops the fragment.</li>
+      <li>The root's "Skip to content" link would replace the fragment with <code>#content</code>. The same inline script handles its activation, from first paint and on every page, through a click listener on <code>document</code> (the link does not exist yet when it runs): it moves focus to <code>#content</code> (every page's has <code>tabIndex={-1}</code>) without changing the address. Without JavaScript it is the plain link it is today.</li>
+    </ul></li>
+  <li><strong>This gives drafts and share links.</strong>
+    <ul>
+      <li>A reload keeps the code. When the compiler cannot load after a deploy, the message says to reload the page, and the code survives the reload.</li>
+      <li>A "Copy link" button beside the status writes the current text to the address first, then copies the address, with the code blocks' copy feedback.</li>
+    </ul></li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>A unit test: encoding then decoding gives back the source, including non-ASCII text and an empty source, and a malformed fragment decodes to nothing.</li>
+  <li>Browser tests:
+    <ul>
+      <li>an edit puts the code in the fragment, without adding a history entry, even while the compiler script answers 404; after the reload the message asks for (with the script served again, and more than 300 ms after the last keystroke), the page shows that code, compiled;</li>
+      <li>the link, opened in a new context with the page's scripts held back, hides the example's source and files (the field cannot be focused) before hydration, then shows the code and its compiled output;</li>
+      <li>a broken fragment, loaded with the scripts held back, hides the example until hydration, then shows the message and the example;</li>
+      <li>a new fragment in the same tab loads its code, also after entering <code>/compile</code> through a docs page's client-side link;</li>
+      <li>"Skip to content", activated from the keyboard, focuses the content and keeps the code, both before hydration (scripts held back) and after: a reload still shows it;</li>
+      <li>a broken fragment shows its message and the example;</li>
+      <li>picking the current example drops the code, and so does picking an example within 300 ms of an edit (the pending write never lands);</li>
+      <li>no example is marked current after an edit, or after a reload of a link with code;</li>
+      <li>"Copy link" right after typing copies the typed code;</li>
+      <li>focusing without editing leaves the address unchanged;</li>
+      <li>no request the page makes carries the code.</li>
+    </ul></li>
+  <li>axe and Lighthouse pass as before. <code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
+</ul></div>
+
+<h4>P6: the nullability option, and why TypeScript 5.9.2</h4>
+<ul>
+  <li><strong>One control,</strong> a radio group under the editor labelled "Fields are", with three choices:
+    <ul>
+      <li>"Nullable" (the default, <code>{}</code>);</li>
+      <li>"Non-null" (<code>nullableByDefault: false</code>);</li>
+      <li>"Semantically non-null" (<code>strictSemanticNullability: true</code>).</li>
+    </ul>
+    One group cannot express the combination upstream forbids. A change counts as an edit: it compiles, and it writes the code and the choice to the fragment (<code>&amp;fields=non-null</code> or <code>semantic</code>, nothing for the default). The worker's message gains <code>config</code>, which P1's <code>compile(files, config)</code> already takes. The examples keep the default.</li>
+  <li><strong>Why TypeScript 5.9.2, on the page.</strong> The lede adds one sentence: the CLI runs on TypeScript 7, which has no browser build yet, and Gratos generates the same files on both, as every docs sample is checked to.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>Browser tests:
+    <ul>
+      <li>"Non-null" makes the first example's nullable fields non-null in <code>schema.graphql</code>;</li>
+      <li>"Semantically non-null" puts <code>@semanticNonNull</code> on a field;</li>
+      <li>the choice survives a reload through the fragment, and a link with an unknown <code>fields</code> value opens with the default.</li>
+    </ul>
+    The CLI parity of these options is already held: P1's <code>compileSource</code> test covers <code>nullableByDefault: false</code>, and the docs bundle test covers the two samples that set <code>strictSemanticNullability</code>.</li>
+  <li>axe passes on the new control. <code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
+</ul></div>
+
+<h4>P7: "Try it" beside the docs samples</h4>
+<ul>
+  <li><strong>The link.</strong> Each one-file sample (80 of 83) gets a "Try it" link in its caption, beside Copy, as GraphQL blocks have "Open in playground". Its accessible name is "Try it in the compile playground". It points to <code>/compile#code=…</code>, with <code>&amp;fields=semantic</code> where the sample sets <code>strictSemanticNullability</code>, and <code>content</code> makes it at build time in P5's encoding. Samples with several files get no link.</li>
+  <li><strong>On a phone</strong> (36 rem and narrower), the caption's first row stays the tabs and Copy, and the link sits on the second row with the file name, with a 44 px target. <code>site.css</code> and <code>design.spec.ts</code>'s 390 px caption check change with it.</li>
+  <li><strong>What the reader sees.</strong> The page's <code>schema.graphql</code> is the sample's, with the default header comment, because the samples set <code>schemaHeader: null</code> and the page does not. The page's <code>schema.ts</code> imports <code>./models</code>, not the sample's file.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>A docs test, over the generated content: every one-file sample's caption has the link, and no multi-file sample's caption does. Each link, decoded and compiled through the compiler bundle as the page compiles it (<code>models.ts</code>, the link's choice), gives the sample's committed <code>schema.graphql</code> below the header.</li>
+  <li>A browser test opens a <code>strictSemanticNullability</code> sample's link from its docs page and sees its schema compiled. The 390 px design check shows the tabs and Copy on the first row and the link on the second.</li>
+  <li><code>content:check</code>, <code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
+</ul></div>
+
+<h4>T1: TypeScript 7.1 (when it is released)</h4>
+<p>This starts when <code>typescript@7.1.0</code> is under <code>latest</code>. It is a pinned-dependency upgrade (<code>AGENTS.md</code>, "Upgrading a pinned dependency"), with the API move it needs and nothing more: <code>src/ts/</code> moves to <code>typescript/sync</code>, <code>typescript/ast*</code>, and <code>createSnapshot</code> and <code>snapshot.update</code>. The CLI's output does not change: both parity runs pass with the same snapshots, and so do the benches.</p>
+
+<h4>T2: the compile page on TypeScript 7 (when it fits)</h4>
+<ul>
+  <li><strong>When it starts.</strong> Only when all of these hold:
+    <ul>
+      <li>T1 is merged;</li>
+      <li>a backend is published for a stable release: Microsoft's <code>@typescript/typescript-wasip1-wasm</code>, or tsrs once it has a checker and AST API;</li>
+      <li>a spike in a real browser worker shows the whole cold compiler payload, with brotli, at most 3 MB;</li>
+      <li>the same spike shows the worker's memory, after compiling every docs sample, at most 256 MB.</li>
+    </ul>
+    Today the module alone is 9.7 MB, nightly only, and the Node spike used about 520 MB. A Go-compiled module carries Go's runtime and is unlikely ever to meet the size limit, so tsrs is the likelier backend. Either qualifies under the same limits.</li>
+  <li><strong>What it does.</strong> The worker runs the engine on T1's facade over the backend: <code>WasmTransport</code> for Microsoft's module, or an adapter with the same requests for tsrs. T2 adds that transport to <code>src/ts/</code> and moves its Node-only reads (<code>node:fs</code>, <code>node:module</code>, the bundled lib directory) out of the browser's import path, with the source and <code>Types.ts</code> in the module's in-memory file system. The page then says TypeScript 7, and P1's 5.9.2 path stops serving the page; parity bar (b) keeps it for the tests.</li>
+  <li><strong>Done when:</strong>
+    <ul>
+      <li>P1's sample test passes through the new worker;</li>
+      <li>a Playwright run with Lighthouse's mobile throttling (1.6 Mbit/s, 150 ms round trip, 4× CPU) times <code>/compile</code> from the first focus to the compiled output, cold, at most 20 s;</li>
+      <li>the Lighthouse gate's medians hold.</li>
+    </ul>
+    Until then, the page stays on 5.9.2.</li>
+</ul>
+
+<h4>Order and risks</h4>
+<ul>
+  <li><strong>Order:</strong> this plan; then P4, P5, P6 and P7, each one PR, run as a full send, one at a time. T1 and T2 start only when their conditions hold, and are not part of this run.</li>
+  <li><strong>A shared link shares code.</strong> That is the reader's choice. A link opens in the reader's browser only and runs nothing but the compiler: the output is text, never HTML, as today.</li>
+  <li><strong>Long addresses.</strong> The fragment is about a third longer than the source. Browsers accept megabytes; chat tools may cut a long one. Nothing caps it.</li>
+  <li><strong>A stale precompressed file</strong> cannot be served: it is written from the asset beside it in the same build, and the asset is hashed.</li>
 </ul>
 </section>
 
