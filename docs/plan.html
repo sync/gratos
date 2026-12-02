@@ -1506,7 +1506,7 @@ Each starts only after the previous one is merged.</div>
   <li><strong>The <code>docs-e2e</code> job as a required check</strong>, once D0 lands (a repo setting). <em>(Done in the <a href="#cleanup">clean-up</a>, C2, through <code>ci</code>'s needs instead.)</em></li>
   <li><strong>The domain</strong>, and whether a CDN sits in front, before D8. <em>(Done: <code>gratos.dev</code>, bought through Railway and attached in its dashboard, with no CDN in front.)</em></li>
   <li><strong>Where traces go</strong>, before D8: for example Honeycomb or Grafana Cloud, or nowhere. <em>(Done: Honeycomb, through the OTLP variables set by hand on the production service, per <code>.railway/README.md</code>.)</em></li>
-  <li><strong>A compile playground</strong> (TypeScript to schema, as on grats.capt.dev): whether to plan it at all. It would come after D8, with its own council.</li>
+  <li><strong>A compile playground</strong> (TypeScript to schema, as on grats.capt.dev): whether to plan it at all. It would come after D8, with its own council. <em>(Planned: <a href="#compile-playground">a compile playground</a>, in the browser.)</em></li>
 </ol>
 </section>
 
@@ -1735,6 +1735,102 @@ Each starts only after the previous one is merged.</div>
   <li><strong>Order:</strong> this plan, merged by you; then O1 (it waits for the token from you, and does not block the rest) and O2; then C1; then C2.</li>
   <li><strong>Slower merges.</strong> <code>ci</code> now waits for <code>docs-e2e</code> (7 to 10 minutes), which already runs beside <code>pack-check</code>; a Version Packages PR waits for it too, after its workflow runs are approved as before. A flaky Lighthouse score would now block a merge: a re-run of the job is the remedy, and two failures in a row are a bug to fix, not to re-run. <code>docs-production</code> is unaffected: it already waits for the whole <code>ci</code> workflow.</li>
   <li><strong>The token move</strong> is the one step that can break a deploy; its rollback is above, and the site keeps serving meanwhile.</li>
+</ul>
+</section>
+
+<section id="compile-playground">
+<h2>A compile playground (after 0.4.1)</h2>
+
+<p>Grats' site has a playground where you type TypeScript and watch the schema it generates. The docs site's playground (D7) runs GraphQL queries against the docs schema; it compiles nothing. "Needs your approval (docs site)" asked whether to plan a compile playground at all, assuming it would compile on our server, on untrusted input. You asked (2026-12-02) for this plan and a council on it.</p>
+<p><strong>Recommendation: build it, in the reader's browser.</strong> Nothing a reader types reaches the server: the page compiles in a Web Worker, with the same engine on TypeScript 5.9.2, the TypeScript that parity bar (b) already holds to the same snapshots as TypeScript 7. Three milestones, each one PR run as a <strong>full send</strong>, one at a time.</p>
+<div class="note"><em>(Revised after council round 1: diagnostics formatted without <code>ts.sys</code>, the browser aliases and a browser-bundle proof in P1, nothing of P1 in the tarball, an input name that cannot collide with an output, Effect's own compression middleware for P2, and a smaller P3 that starts its worker on first use.)</em></div>
+
+<h3>Facts checked for this plan (2026-12-02)</h3>
+<ul>
+  <li><strong>Upstream does it in the browser.</strong> Grats' own playground compiles client-side; the vendored <code>src/upstream/gratsRoot.ts</code> still carries its accommodation ("In the browser (webpack playground), fileURLToPath may not be available").</li>
+  <li><strong>The engine runs in memory on TypeScript 5.9.2.</strong> A throwaway spike (not committed) ran <code>decodeGratsConfig</code>, <code>buildSchemaAndDocResultWithHost</code> with a hand-written in-memory <code>CompilerHost</code> and <code>noLib</code>, and Gratos' printers, on the <code>#typescript</code> facade's 5.9.2 pass-through (<code>src/ts/ts5.js</code>). On all 83 docs samples (<code>apps/docs/content/samples/*</code>, each with its own <code>gratos</code> config), the SDL and <code>schema.ts</code> it printed were byte-identical to the files the CLI, on TypeScript 7, generated and committed. Median compile about 1 ms, slowest 18 ms (after a first compile of about 30 ms). Three council members re-ran it with the same result.</li>
+  <li><strong>No lib files, no Effect declarations.</strong> The engine recognises <code>Effect.Effect</code> and <code>Stream.Stream</code> by name, and does not report TypeScript's own errors unless <code>reportTypeScriptTypeErrors</code> is on; <code>Promise</code>, <code>Array</code>, <code>ReadonlyArray</code> and <code>AsyncIterable</code> give the same schema with and without lib. The one declaration file a source needs is the package's own <code>Types.ts</code> (1.7 KB: <code>Int</code>, <code>Float</code>, <code>ID</code>, <code>GqlInfo</code>, <code>GqlScalar</code>) as the module <code>gratos</code>; without it, <code>Int</code> fails to resolve.</li>
+  <li><strong>What a browser lacks.</strong> There is no <code>ts.sys</code>: <code>ts.createCompilerHost</code> and <code>ReportableDiagnostics.fromDiagnostics</code> (<code>src/upstream/utils/DiagnosticError.ts:35-36</code>) read it, so both the compiler host and the diagnostics' format host are written by hand (<code>ReportableDiagnostics</code>' constructor takes a host, so nothing vendored changes). The engine imports <code>path</code>, <code>node:path</code> and <code>url</code>'s <code>fileURLToPath</code>; Vite polyfills none of them. <code>pathe@2.0.3</code> (a POSIX <code>path</code> for any runtime) is in the lockfile, as a transitive dependency, and has no <code>fileURLToPath</code>; <code>gratsRoot.ts</code> already works when <code>fileURLToPath</code> is not a function.</li>
+  <li><strong>The workspace's <code>#typescript</code> is TypeScript 7.</strong> Without an alias, <code>gratos</code>'s code gets the TypeScript 7 facade, whose <code>createProgram</code> works over a session opened from a config file on disk (<code>src/ts/program.ts</code>), not over a hand-written host.</li>
+  <li><strong>Size.</strong> The spike's bundle (engine, Gratos' config and printers, <code>graphql</code>, <code>effect</code>'s Schema, TypeScript 5.9.2), minified: 5.0 MB, 1.18 MB gzip, 0.88 MB brotli. TypeScript is most of it. Run as a browser would (<code>process.browser</code>), it compiled a file with <code>Effect.Effect</code> and <code>Int</code> in 29 ms, then 4 ms.</li>
+  <li><strong>The site compresses nothing.</strong> <code>gratos.dev</code> answers HTML and <code>/assets/*.js</code> without <code>Content-Encoding</code>, whatever <code>Accept-Encoding</code> asks; Railway's edge does not compress. Effect 4.1.5 has the middleware: <code>HttpMiddleware.compression</code> negotiates <code>Accept-Encoding</code> by q-value (<code>br</code>, then <code>gzip</code>), sets <code>Vary: Accept-Encoding</code> on every eligible response, compressed or not, weakens a compressed response's <code>ETag</code> (<code>W/</code>), and leaves 206 and 304 alone. Its default <code>br</code> level, 4, compresses the 5 MB bundle in 45 ms, to 1.13 MB.</li>
+  <li><strong>No CSP</strong> on the site, so a same-origin module worker needs no header change. The Lighthouse gate (<code>scripts/lighthouse.ts</code>) holds three pages at a median of 90 for performance and accessibility, on simulated mobile.</li>
+</ul>
+
+<h3>What stays out</h3>
+<ul>
+  <li><strong>Compiling on the server.</strong> The approval item's worry stays true for that design, and the browser design does not need it.</li>
+  <li><strong>Running the compiled schema.</strong> Executing it would mean running the reader's resolvers. The page shows the generated files only.</li>
+  <li><strong>TypeScript 7 in the browser</strong>, TypeScript's own type errors, more than one source file, and compiler options: the page compiles with the defaults.</li>
+  <li><strong>Follow-ups, not this plan:</strong> share links, option controls, and "Open in compile playground" beside the docs' samples. Each can be planned once the page exists.</li>
+  <li><strong>A published API.</strong> The in-memory compile is for the site; nothing of it ships in the npm package (P1).</li>
+</ul>
+
+<h3>Milestones</h3>
+
+<h4>P1: <code>gratos</code> compiles in memory, in a browser bundle</h4>
+<ul>
+  <li><strong>One pipeline.</strong> The part of <code>generate.ts</code> that turns a parsed project and a config into files (<code>outputs()</code>: the SDL, <code>schema.ts</code>, the enums module and the metadata) moves to a module both callers use, so the CLI and the playground print through the same code. The CLI's output does not change.</li>
+  <li><strong>The in-memory compile.</strong> A new module, <code>src/compileSource.ts</code>, exports <code>compileSource({ files, config, types })</code>. <code>files</code> maps file names to their text (the page sends one, <code>models.ts</code>, a name no default output takes); <code>types</code> is <code>Types.ts</code>'s text, which the caller supplies, so <code>gratos</code> reads no file and needs no bundler syntax. It decodes <code>config</code> as a tsconfig's <code>gratos</code> key is decoded (the same errors); builds a program from an in-memory host (the files under <code>/playground/</code>, <code>types</code> as the module <code>gratos</code>, <code>noLib</code>); runs <code>buildSchemaAndDocResultWithHost</code>; and returns either the generated files (path relative to <code>/playground/</code>, content) or the diagnostics, formatted as the CLI formats them, without colour, through <code>new ReportableDiagnostics(host, diagnostics)</code> with its own format host. It never reads <code>ts.sys</code>. Unless <code>#typescript</code> is 5.9 (<code>ts.version</code>), it fails with an error that says so.</li>
+  <li><strong>The entries.</strong> <code>gratos/compile</code> (the function, with <code>types</code> pointing at a small API file, as <code>gratos/dev</code> does, so the site never typechecks the engine) and <code>gratos/compile/Types.ts</code> (the source the site imports with Vite's <code>?raw</code>) are in <code>package.json</code>'s <code>exports</code>, and <strong>not</strong> in <code>publishConfig.exports</code>. <code>tsconfig.build.json</code> excludes <code>src/compileSource.ts</code>, so no file of it is packed.</li>
+  <li><strong>The browser build.</strong> <code>apps/docs</code> gets the worker's Vite configuration: <code>#typescript</code> aliased to the 5.9.2 pass-through, <code>path</code> and <code>node:path</code> to <code>pathe</code> (now a <code>catalog:</code> devDependency of <code>apps/docs</code>), <code>url</code> to a one-line module whose <code>fileURLToPath</code> is <code>undefined</code>. The aliases apply to the worker only, never to the server build or the pages.</li>
+  <li><strong>No changeset.</strong> Nothing published changes.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li><code>packages/gratos</code>, in the parity config (<code>vitest.parity.config.ts</code>): <code>compileSource</code> compiles a source to the CLI's files, with <code>tsClientEnums</code> on (the enums module) and with <code>nullableByDefault: false</code>; a source with a Gratos error returns the CLI's message; an invalid <code>config</code> returns the CLI's config error. In the default run (TypeScript 7), <code>compileSource</code> fails with its version error.</li>
+  <li><code>apps/docs</code>: a test builds the worker's entry with the worker's Vite configuration, loads the bundle with <code>process.browser</code> set and <code>ts.sys</code> therefore absent, and compiles every docs sample through it (all its <code>.ts</code> files, its own <code>gratos</code> config): each one's committed <code>generated/schema.graphql</code> and <code>generated/schema.ts</code> are byte-identical, and a sample that differs fails by name. One source with a Gratos error returns its formatted message. Living in <code>apps/docs</code>, it reruns when a sample changes.</li>
+  <li>The install test: the packed tarball has no <code>dist/compileSource.js</code>, and its <code>package.json</code> no <code>./compile</code> export.</li>
+  <li><code>npx turbo run check --force</code> passes, both parity runs included.</li>
+</ul></div>
+
+<h4>P2: the site sends compressed responses</h4>
+<ul>
+  <li>The pages handler (static files, then React Router's documents) is wrapped in Effect's <code>HttpMiddleware.compression</code>, with its defaults, and a <code>compressible</code> that allows HTML, CSS, JavaScript, JSON and SVG. <code>/graphql</code>, <code>/graphql/playground</code>, their streams and <code>/healthz</code> are not wrapped: streams must not wait on a compressor, and none of them is large. The caching rules do not change, and the build writes no new files.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>Host tests, on an asset over 1 KB and on a page:
+    <ul>
+      <li><code>br</code>, <code>gzip</code>, <code>br;q=0, gzip</code> and no <code>Accept-Encoding</code> each get the expected encoding and bytes that decode to the file, with <code>Vary: Accept-Encoding</code> every time;</li>
+      <li>a compressed answer's <code>ETag</code> is weak, and <code>If-Range</code> with it gets the whole file, never a range of other bytes;</li>
+      <li><code>HEAD</code> gets the same headers as <code>GET</code>; a range request gets 206 of the uncompressed file, as today;</li>
+      <li>a missing asset is still never cached, and <code>/graphql</code>'s answers and streams are unchanged.</li>
+    </ul></li>
+  <li>On the PR's preview deploy, <code>curl -H 'Accept-Encoding: br'</code> on an asset and on a page shows <code>Content-Encoding: br</code> and the smaller length.</li>
+  <li><code>docs-e2e</code> passes (browser tests, deploy test, Lighthouse).</li>
+</ul></div>
+
+<h4>P3: the compile page</h4>
+<ul>
+  <li><strong>The page</strong> is <code>/compile</code>, linked as "Compile" after "Playground" in the header, the drawer and the sidebar. A source editor (the D7 playground's textarea and its keys), a menu of five examples taken from the docs samples (a first type, an Effect resolver, a subscription with <code>Stream.Stream</code>, an interface, an enum), and the output in two tabs, <code>schema.graphql</code> and <code>schema.ts</code>, or the errors when there are any. Outputs and errors are text, never HTML. The page says it compiles with Gratos on TypeScript 5.9.2, in the browser.</li>
+  <li><strong>The first paint needs no worker.</strong> The page server-renders the first example and its output, which the content pipeline generates with the CLI and checks like any sample (<code>content:check</code>).</li>
+  <li><strong>The worker starts on first use:</strong> the editor's first focus or the first example picked, never on load. It is a module Worker made in client-only code (<code>new Worker(new URL(…), { type: "module" })</code>), built with P1's configuration. Until it is ready, the output says "Loading compiler…". Each edit compiles 300 ms after the last keystroke. A compile that takes more than 5 s ends the worker; the page says the compile took too long, and the next edit starts a new worker. If the worker cannot load (offline, or a deploy removed its chunk), the page says so, keeps the editor's text, and offers to retry.</li>
+  <li><strong>The other pages do not grow.</strong> Only <code>/compile</code>'s worker loads TypeScript.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>Browser tests:
+    <ul>
+      <li>the first focus shows "Loading compiler…", then the output;</li>
+      <li>typing a field updates both tabs, and a Gratos error shows its message and clears when fixed;</li>
+      <li>each example compiles to its sample's committed output;</li>
+      <li>a worker that never answers (its script replaced through Playwright's route interception, so the production bundle has no test hook) shows the time-out, and the next edit compiles;</li>
+      <li>a worker script that fails to load shows the error and keeps the text;</li>
+      <li>the page without JavaScript shows the first example's output;</li>
+      <li><code>/compile</code> is in the axe pages, and axe finds nothing.</li>
+    </ul></li>
+  <li>Build tests: neither the server build (<code>build/server</code>) nor any asset other than the worker's contains TypeScript.</li>
+  <li>Lighthouse: <code>/compile</code> joins the gate's pages, at the same median of 90.</li>
+  <li><code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
+</ul></div>
+
+<h3>Order and risks</h3>
+<ul>
+  <li><strong>Order:</strong> this plan; then P1 (it proves the browser bundle before anything depends on it), P2, P3. P2 does not depend on P1, and helps every page.</li>
+  <li><strong>The two TypeScripts drift.</strong> A page that compiles on 5.9.2 while the CLI runs on 7 could disagree. Parity bar (b) and P1's sample test catch a drift in CI, and the page says which TypeScript it runs.</li>
+  <li><strong>Size.</strong> About 1.1 MB compressed, on one page, in a worker, on first use.</li>
+  <li><strong>Upstream changes.</strong> Nothing vendored changes. If the engine ever needs another Node API, P1's browser-bundle test fails.</li>
 </ul>
 </section>
 
