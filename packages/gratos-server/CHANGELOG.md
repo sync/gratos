@@ -1,5 +1,11 @@
 # gratos-server
 
+## 0.4.1
+
+### Patch Changes
+
+- [#49](https://github.com/sync/gratos/pull/49) [`b12700f`](https://github.com/sync/gratos/commit/b12700fa818d7566233f59bca5576749d72518cb) Thanks [@sync](https://github.com/sync)! - The README, the bundled `llm-docs/gratos/differences.md` and the `libraryImport` option's description call `Int`, `Float`, `ID`, `GqlInfo` and `GqlScalar` the schema's types, not Grats' types, and `gratos-server`'s comments say what Gratos generates. Nothing behaves differently.
+
 ## 0.4.0
 
 ### Minor Changes
