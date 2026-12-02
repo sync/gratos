@@ -40,7 +40,12 @@
     "./dev": {
       "types": "./src/devApi.ts",
       "default": "./src/dev.ts"
-    }
+    },
+    "./compile": {
+      "types": "./src/compileApi.ts",
+      "default": "./src/compileSource.ts"
+    },
+    "./compile/Types.ts": "./src/upstream/Types.ts"
   },
   "publishConfig": {
     "bin": {

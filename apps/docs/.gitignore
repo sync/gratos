@@ -6,3 +6,5 @@ test-results/
 playwright-report/
 # The design council's screenshots (scripts/screenshots.ts): never committed.
 screenshots/
+# The compile playground's compiler bundle (compiler.vite.config.ts, `pnpm run compiler`).
+app/compile/compiler.js

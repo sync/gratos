@@ -16,12 +16,11 @@ import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";
 
 import { decodeGratsConfig } from "./effect/config.ts";
+import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
 import type { GratsConfig, ParsedCommandLineGrats } from "./upstream/gratsConfig.ts";
 import { buildSchemaAndDocResult } from "./upstream/lib.ts";
-import type { SchemaAndDoc } from "./upstream/lib.ts";
-import { printEnumsModule, printExecutableSchema, printGratsSDL } from "./upstream/printSchema.ts";
 import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
 
 /** The tsconfig is missing, unreadable, or its `gratos` config is invalid (or it still has the old `grats` key). */
@@ -154,35 +153,6 @@ const openProject = Effect.fnUntraced(function* (configPath: string, config: Gra
       }),
   });
 });
-
-/** The files Gratos writes for a config, in the order messages list them. */
-const outputs = (
-  configPath: string,
-  config: GratsConfig,
-  build: SchemaAndDoc,
-): Array<{ path: string; content: string }> => {
-  const directory = dirname(configPath);
-  const sdlPath = resolve(directory, config.graphqlSchema);
-  const tsPath = resolve(directory, config.tsSchema);
-  const files = [
-    { path: sdlPath, content: printGratsSDL(build.doc, config) },
-    {
-      path: tsPath,
-      content: printExecutableSchema(build.schema, build.resolvers, config, tsPath),
-    },
-  ];
-  if (config.tsClientEnums !== null) {
-    const enumsPath = resolve(directory, config.tsClientEnums);
-    files.push({ path: enumsPath, content: printEnumsModule(build.schema, config, enumsPath) });
-  }
-  if (config.EXPERIMENTAL__emitMetadata) {
-    files.push({
-      path: resolve(directory, config.graphqlSchema.replace(/\.graphql$/, ".json")),
-      content: JSON.stringify(build.resolvers, null, 2),
-    });
-  }
-  return files;
-};
 
 const outputError =
   (verb: "read" | "write", path: string) =>
