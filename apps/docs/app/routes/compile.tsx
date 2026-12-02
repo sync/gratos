@@ -20,7 +20,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
-import { fragmentCode, historyKey, saveToAddress } from "../compile/address.ts";
+import { codeHref, fragmentCode, historyKey, saveToAddress } from "../compile/address.ts";
 import { COMPILE_EXAMPLES, compileExample } from "../compile/examples.ts";
 import type { GeneratedFile } from "../compile/examples.ts";
 import { COMPILE_TIMEOUT_MS, CompileSession } from "../compile/session.ts";
@@ -159,8 +159,8 @@ function Editor({
 }: {
   readonly source: string;
   readonly files: ReadonlyArray<GeneratedFile>;
-  /** The editor holds the reader's code, not the example's: no example is current. */
-  readonly onCustom: () => void;
+  /** Whether the editor holds the reader's code, not the example's: then no example is current. */
+  readonly onCustom: (custom: boolean) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const session = useRef<CompileSession | undefined>(undefined);
@@ -208,27 +208,37 @@ function Editor({
       return;
     }
     saveToAddress(field.current.value);
-    onCustom();
   };
 
-  /** Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. */
+  /**
+   * Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. Any new
+   * fragment is a new history entry, so a write still pending for the last one is dropped.
+   */
   const takeFragment = () => {
+    clearTimeout(saveTimer.current);
+    entry.current = historyKey();
     const fragment = fragmentCode(window.location.hash);
     if (fragment.kind === "none") {
       return;
     }
-    entry.current = historyKey();
-    clearTimeout(saveTimer.current);
     clearTimeout(debounce.current);
+    // An answer in flight is for the code being replaced.
+    session.current?.edited();
     if (fragment.kind === "broken") {
+      // The example, as the message says, whatever the editor held.
+      if (field.current !== null) {
+        field.current.value = source;
+      }
+      setShown({ kind: "files", files });
       setStatus({ kind: "broken-link" });
+      onCustom(false);
       return;
     }
     if (field.current !== null) {
       field.current.value = fragment.source;
     }
     setShown({ kind: "none" });
-    onCustom();
+    onCustom(true);
     compileNow();
   };
 
@@ -249,8 +259,15 @@ function Editor({
   }, []);
 
   const copyLink = (event: MouseEvent<HTMLButtonElement>) => {
+    const text = field.current?.value ?? "";
     save();
-    void copyText(window.location.href, event.currentTarget, "Copy link");
+    onCustom(true);
+    // The link to the text itself: the address may lag when Safari refuses a write.
+    void copyText(
+      new URL(codeHref(text), window.location.href).href,
+      event.currentTarget,
+      "Copy link",
+    );
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -306,6 +323,7 @@ function Editor({
               debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
               clearTimeout(saveTimer.current);
               saveTimer.current = setTimeout(save, DEBOUNCE_MS);
+              onCustom(true);
             }}
           />
           <p id="compile-keys" className="playground-help">
@@ -386,8 +404,8 @@ export default function Compile() {
         key={key}
         source={example.source}
         files={example.files}
-        onCustom={() => {
-          setCustomKey(key);
+        onCustom={(holdsCode) => {
+          setCustomKey(holdsCode ? key : undefined);
         }}
       />
     </main>

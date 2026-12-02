@@ -108,7 +108,9 @@ test("an edit updates both files; a Gratos error shows, then clears", async ({ p
 });
 
 test("every example compiles, in the worker, to the CLI's files", async ({ page }) => {
-  await open(page);
+  // Opened on the last example, so each pick changes the editor's text: the value check below
+  // then waits for the new editor, never focusing the one a pick replaces.
+  await open(page, "/compile?example=enum");
   for (const [name, label] of EXAMPLES) {
     await page
       .getByRole("navigation", { name: "Examples" })
@@ -268,6 +270,30 @@ test.describe("the code in the address", () => {
     await expect(file(page, "schema.graphql")).toBeVisible();
   });
 
+  test("a broken link pasted over code shows the example", async ({ page }) => {
+    await page.goto(codeHref(committed("enum", "models.ts")));
+    await hydrated(page);
+    await compiled(page);
+    await page.evaluate(() => {
+      location.hash = "code=not+base64";
+    });
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+    expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(1);
+  });
+
+  test("a new fragment drops the last one's pending write", async ({ page }) => {
+    await page.goto(codeHref("// linked\n"));
+    await hydrated(page);
+    await editor(page).fill("// edited\n");
+    await page.evaluate(() => {
+      location.hash = "content";
+    });
+    await page.waitForTimeout(600);
+    expect(new URL(page.url()).hash).toBe("#content");
+  });
+
   test("a new fragment in the same tab loads its code", async ({ page }) => {
     const loads = async (name: string) => {
       const source = committed(name, "models.ts");
@@ -318,7 +344,9 @@ test.describe("the code in the address", () => {
     await open(page);
     await expect(examples(page).locator("[aria-current]")).toHaveCount(1);
     await editor(page).fill("// mine\n");
+    // At once, before the address is written (300 ms after the edit).
     await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+    expect(addressCode(page)).toBeUndefined();
     await expect.poll(() => addressCode(page)).toBe("// mine\n");
     await page.reload();
     await hydrated(page);

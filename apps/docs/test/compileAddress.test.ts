@@ -13,6 +13,7 @@ describe("the code in the address", () => {
       "/** @gqlType */\nexport class User {\n  /** @gqlField */\n  name: string;\n}\n",
       "// Ünïcödé, 日本語, emoji 🧪, and a lone é.\n",
       "a".repeat(10_000),
+      "\uFEFFexport class WithABom {}\n",
     ]) {
       const encoded = encodeSource(source);
       expect(encoded).toMatch(/^[\w-]*$/);
