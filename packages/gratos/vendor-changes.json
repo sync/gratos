@@ -42,8 +42,8 @@
       "reason": "M1b mechanical: relative imports use .ts specifiers; typescript is imported as typescript-baseline (5.9.2); type-only imports are marked; parameter properties became plain fields; the semver graphql-version gate for @oneOf is removed (graphql is pinned)"
     },
     "src/upstream/configSpecRaw.json": {
-      "sha": "cb1f5d4d5c19c8df5e3d3b40e27e7e336ed87234",
-      "reason": "M2: libraryImport: the new config option `libraryImport` (default `gratos`); upstream fixtures run with `grats` + F7c: the default is `gratos`, the compiler's package name since the packages were renamed before the first publish (it was the scoped name)"
+      "sha": "a8dd500a4380439f825304a22e9d11d48bdc8b26",
+      "reason": "M2: libraryImport: the new config option `libraryImport` (default `gratos`); upstream fixtures run with `grats` + F7c: the default is `gratos`, the compiler's package name since the packages were renamed before the first publish (it was the scoped name) + clean-up C1 (docs/plan.html, \"Clean-up after 0.4.0\"): the libraryImport description calls the types the schema's types, not Grats' (an option Gratos added)"
     },
     "src/upstream/Errors.ts": {
       "sha": "98481fbf7bccb5e7355800f586866393df5fa873",
@@ -102,8 +102,8 @@
       "reason": "M1b cut (spec: editor and CLI extras): the TypeScript language-service plugin, code actions and --fix, locate, and watch mode are removed; their fixture snapshot sections (Code Action, Applied Fixes, Fixed Text) and the locate fixtures go with them"
     },
     "src/upstream/TGratsConfig.ts": {
-      "sha": "f1b2f1f94c112e0176d0ef596fc3c08eac8f421c",
-      "reason": "M2: libraryImport: the new config option `libraryImport` (default `gratos`), kept in sync with configSpecRaw.json + F7c: the default is `gratos`, the compiler's package name since the packages were renamed before the first publish (it was the scoped name)"
+      "sha": "03f96817238210326c685931ee134d7c47f197c3",
+      "reason": "M2: libraryImport: the new config option `libraryImport` (default `gratos`), kept in sync with configSpecRaw.json + F7c: the default is `gratos`, the compiler's package name since the packages were renamed before the first publish (it was the scoped name) + clean-up C1 (docs/plan.html, \"Clean-up after 0.4.0\"): the libraryImport description calls the types the schema's types, not Grats' (an option Gratos added)"
     },
     "src/upstream/transforms/addImplicitRootTypes.ts": {
       "sha": "032cd69e0b4fb47bf6fcaa64a1c5444c1e4fdaba",

@@ -48,7 +48,7 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
 
   ```json file=packages/gratos/src/upstream/configSpecRaw.json
       "libraryImport": {
-        "description": "The module specifier of the library that exports Grats' types (`Int`, `Float`, `ID`, `GqlInfo`, `GqlScalar`). The generated TypeScript schema imports `GqlScalar` from it, and error messages tell you to import `Int`, `Float` and `GqlInfo` from it.",
+        "description": "The module specifier of the library that exports the schema's types (`Int`, `Float`, `ID`, `GqlInfo`, `GqlScalar`). The generated TypeScript schema imports `GqlScalar` from it, and error messages tell you to import `Int`, `Float` and `GqlInfo` from it.",
         "type": { "kind": "string" },
         "nullable": false,
         "default": "gratos"
