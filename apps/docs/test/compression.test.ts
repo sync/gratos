@@ -4,9 +4,10 @@
 // - the pages handler (static files, then React Router's documents and `.data` answers) answers
 //   br, gzip or nothing, by the request's Accept-Encoding and its q-values, with
 //   `Vary: Accept-Encoding` on every 200, and bytes that decode to the uncompressed answer;
-// - a static file's ETag is weak on every answer (200, 206, 304), so revalidating with a
-//   compressed answer's tag gets a 304 with its 200's Vary and Cache-Control; an If-Range never
-//   matches a weak tag; a range request gets the uncompressed bytes; HEAD gets GET's headers;
+// - a static file's ETag is weak and varied on every answer (200, 206, 304: an asset, a page's
+//   Markdown, the favicon), so revalidating with a compressed answer's tag gets a 304 with its
+//   200's Vary and Cache-Control; an If-Range never matches a weak tag; a range request gets the
+//   uncompressed bytes; HEAD gets GET's headers;
 // - /graphql is not compressed.
 import { readdirSync, readFileSync } from "node:fs";
 import { request } from "node:http";
@@ -118,15 +119,45 @@ describe("compressed responses", () => {
     }
   });
 
-  it("compresses a page and its .data answer, which decode to the uncompressed ones", async () => {
+  it("negotiates a page's and its .data answer's encoding the same way", async () => {
     for (const path of ["/docs/relay", "/docs/relay.data"]) {
       const plain = await send(path);
-      const compressed = await send(path, { headers: { "accept-encoding": "br" } });
       expect(plain.status, path).toBe(200);
       expect(plain.headers["content-encoding"], path).toBeUndefined();
-      expect(compressed.headers["content-encoding"], path).toBe("br");
-      expect(variesOnEncoding(plain) && variesOnEncoding(compressed), path).toBe(true);
-      expect(decoded(compressed).toString("utf8"), path).toBe(plain.body.toString("utf8"));
+      expect(variesOnEncoding(plain), path).toBe(true);
+      for (const [accept, encoding] of [
+        ["br", "br"],
+        ["gzip", "gzip"],
+        ["br;q=0, gzip", "gzip"],
+        ["identity", undefined],
+      ] as const) {
+        const answer = await send(path, { headers: { "accept-encoding": accept } });
+        const label = `${path}, Accept-Encoding: ${accept}`;
+        expect(answer.status, label).toBe(200);
+        expect(answer.headers["content-encoding"], label).toBe(encoding);
+        expect(variesOnEncoding(answer), label).toBe(true);
+        expect(decoded(answer).toString("utf8"), label).toBe(plain.body.toString("utf8"));
+      }
+    }
+  });
+
+  it("gives every static file's 200, 206 and 304 a weak ETag and Vary: Accept-Encoding", async () => {
+    // An asset, a page's Markdown and the favicon: all served by the static handler.
+    for (const path of [entryAsset().path, "/docs/relay.md", "/favicon.svg"]) {
+      const whole = await send(path, { headers: { "accept-encoding": "br" } });
+      const ranged = await send(path, { headers: { "accept-encoding": "br", range: "bytes=0-9" } });
+      const revalidated = await send(path, {
+        headers: { "accept-encoding": "br", "if-none-match": whole.headers.etag ?? "" },
+      });
+      for (const [answer, status] of [
+        [whole, 200],
+        [ranged, 206],
+        [revalidated, 304],
+      ] as const) {
+        expect(answer.status, `${path} ${status}`).toBe(status);
+        expect(answer.headers.etag?.startsWith('W/"'), `${path} ${status}`).toBe(true);
+        expect(variesOnEncoding(answer), `${path} ${status}`).toBe(true);
+      }
     }
   });
 
