@@ -3,11 +3,14 @@
 // (`?url&no-inline`: never bundled again as a worker entry). A session starts it on first use,
 // never on load, and then:
 // - compiles the latest source once the worker says it is ready (its download is never timed);
+// - runs one compile at a time, each with its own deadline: a newer source waits for it, and only
+//   the latest one is kept; an edit makes the answer in flight out of date, so it never replaces
+//   the output;
 // - ends the worker when a compile takes more than COMPILE_TIMEOUT_MS: the next compile starts a
 //   new one;
 // - reports a worker that fails to load (offline, or a deploy removed its file), and starts again
 //   on the next compile.
-// Each answer is matched to its request by id, so a late answer to an older source is dropped.
+// Each answer is matched to its request by id.
 import compilerUrl from "./compiler.js?url&no-inline";
 import type { CompileResult } from "gratos/compile";
 
@@ -31,8 +34,12 @@ interface Answer {
 export class CompileSession {
   private worker: Worker | undefined;
   private ready = false;
-  private latest: string | undefined;
-  private pending: { readonly id: number; readonly started: number } | undefined;
+  /** The source to compile next, once the worker is free. */
+  private queued: string | undefined;
+  /** The compile the worker is running: one at a time, each with its own deadline. */
+  private inFlight: { readonly id: number; readonly started: number } | undefined;
+  /** The reader edited since the compile in flight started: its answer is out of date. */
+  private stale = false;
   private nextId = 1;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -49,7 +56,13 @@ export class CompileSession {
     }
     this.ready = false;
     this.onState({ kind: "loading" });
-    const worker = new Worker(compilerUrl, { type: "module" });
+    let worker: Worker;
+    try {
+      worker = new Worker(compilerUrl, { type: "module" });
+    } catch {
+      this.onState({ kind: "unavailable" });
+      return;
+    }
     this.worker = worker;
     worker.addEventListener("message", (event: MessageEvent<Answer>) => {
       if (this.worker === worker) {
@@ -65,55 +78,80 @@ export class CompileSession {
     });
   }
 
-  /** Compiles `source` now, or once the worker is ready; starts it if it is not running. */
+  /**
+   * The reader edited: the answer to the compile in flight, if any, is out of date, and so is a
+   * source still waiting (the debounced compile of the new one follows).
+   */
+  edited(): void {
+    this.stale = this.inFlight !== undefined;
+    this.queued = undefined;
+  }
+
+  /**
+   * Compiles `source` once the worker is ready and free (a compile in flight finishes first, and
+   * only the latest source waits); starts the worker if it is not running.
+   */
   compile(source: string): void {
-    this.latest = source;
+    this.queued = source;
     this.start();
-    if (this.ready) {
-      this.send();
-    }
+    this.dispatch();
   }
 
   /** Ends the worker (the page is leaving, or a compile took too long). */
   stop(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.pending = undefined;
+    this.inFlight = undefined;
+    this.queued = undefined;
+    this.stale = false;
     this.worker?.terminate();
     this.worker = undefined;
     this.ready = false;
   }
 
-  private send(): void {
-    const { worker, latest } = this;
-    if (worker === undefined || latest === undefined) {
+  private dispatch(): void {
+    const { worker, queued } = this;
+    if (
+      worker === undefined ||
+      !this.ready ||
+      this.inFlight !== undefined ||
+      queued === undefined
+    ) {
       return;
     }
     const id = this.nextId++;
-    this.pending = { id, started: performance.now() };
-    clearTimeout(this.timer);
+    this.queued = undefined;
+    this.stale = false;
+    this.inFlight = { id, started: performance.now() };
     this.timer = setTimeout(() => {
       this.stop();
       this.onState({ kind: "timed-out" });
     }, COMPILE_TIMEOUT_MS);
     this.onState({ kind: "compiling" });
-    worker.postMessage({ id, files: { "models.ts": latest } });
+    worker.postMessage({ id, files: { "models.ts": queued } });
   }
 
   private answer(data: Answer): void {
     if (data.ready === true) {
       this.ready = true;
-      this.send();
+      this.dispatch();
       return;
     }
-    const { pending } = this;
-    if (pending === undefined || data.id !== pending.id) {
+    const { inFlight } = this;
+    if (inFlight === undefined || data.id !== inFlight.id) {
       return;
     }
     clearTimeout(this.timer);
     this.timer = undefined;
-    this.pending = undefined;
-    const ms = performance.now() - pending.started;
+    this.inFlight = undefined;
+    const { stale } = this;
+    this.stale = false;
+    // A newer source waits, or the reader edited since: this answer is out of date.
+    if (stale || this.queued !== undefined) {
+      this.dispatch();
+      return;
+    }
+    const ms = performance.now() - inFlight.started;
     const result: CompileResult = data.result ?? {
       _tag: "Failed",
       message: typeof data.error === "string" ? data.error : "The compiler failed.",

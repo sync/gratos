@@ -9,7 +9,7 @@
 //
 // The editor is the query playground's plain textarea: Tab indents two spaces, and Escape then
 // Tab leaves it.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
@@ -59,8 +59,15 @@ const insertAtCaret = (field: HTMLTextAreaElement, text: string) => {
   }
 };
 
+const subscribeNothing = () => () => {};
+const onClient = () => true;
+const onServer = () => false;
+
 function Output({ shown }: { readonly shown: Shown }) {
   const [tab, setTab] = useState(0);
+  // False in the server render and the hydration: until the tabs work, every file shows, so the
+  // page without JavaScript shows them all.
+  const hydrated = useSyncExternalStore(subscribeNothing, onClient, onServer);
   if (shown.kind === "errors") {
     return (
       <pre
@@ -110,7 +117,7 @@ function Output({ shown }: { readonly shown: Shown }) {
           id={`compile-panel-${String(index)}`}
           role="tabpanel"
           aria-labelledby={`compile-tab-${String(index)}`}
-          hidden={index !== current}
+          hidden={hydrated && index !== current}
           tabIndex={0}
           className="playground-json compile-file"
           data-testid={`compile-file-${file.path}`}
@@ -210,6 +217,7 @@ function Editor({
               }
             }}
             onInput={() => {
+              session.current?.edited();
               clearTimeout(debounce.current);
               debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
             }}

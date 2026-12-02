@@ -66,6 +66,12 @@ describe("the compiler bundle", () => {
 /** TypeScript's own source: a name only its compiler API has. */
 const holdsTypeScript = (text: string) => text.includes("createSourceFile");
 
+/** Every script under `dir`, at any depth. */
+const scripts = (dir: string): Array<string> =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.m?js$/.test(name))
+    .map((name) => join(dir, name));
+
 describe("the site's build", () => {
   const appDir = join(import.meta.dirname, "..");
   const assetsDir = join(appDir, "build", "client", "assets");
@@ -79,16 +85,12 @@ describe("the site's build", () => {
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
-    const others = readdirSync(assetsDir).filter(
-      (name) => name.endsWith(".js") && !name.startsWith("compiler-"),
-    );
-    expect(others.length).toBeGreaterThan(10);
-    const holding = others.filter((name) =>
-      holdsTypeScript(readFileSync(join(assetsDir, name), "utf8")),
-    );
+    const holding = [
+      ...scripts(join(appDir, "build", "client")).filter(
+        (path) => !/[/\\]compiler-[\w-]+\.js$/.test(path),
+      ),
+      ...scripts(join(appDir, "build", "server")),
+    ].filter((path) => holdsTypeScript(readFileSync(path, "utf8")));
     expect(holding).toEqual([]);
-    expect(holdsTypeScript(readFileSync(join(appDir, "build", "server", "index.js"), "utf8"))).toBe(
-      false,
-    );
   });
 });

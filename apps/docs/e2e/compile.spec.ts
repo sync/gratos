@@ -6,7 +6,7 @@
 // - a worker that never answers ends after 5 s, and the next edit compiles (its script is replaced
 //   through route interception, so the production bundle has no test hook); a worker that cannot
 //   load says so, keeps the code, and Retry loads it;
-// - without JavaScript, the page shows the first example and the CLI's files for it.
+// - without JavaScript, the page shows the first example and both of the CLI's files for it.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -44,20 +44,27 @@ const open = async (page: Page, path = "/compile") => {
 };
 
 test("the first focus loads the compiler, then compiles the example", async ({ page }) => {
-  await open(page);
-  await expect(status(page)).toHaveAttribute("data-state", "example");
   let requested = false;
   page.on("request", (request) => {
     requested ||= /\/assets\/compiler-[^/]*\.js$/.test(request.url());
   });
+  // The compiler's download is held until the page has said it is loading.
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route(COMPILER, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await open(page);
+  await expect(status(page)).toHaveAttribute("data-state", "example");
   // Nothing loads the compiler before the reader uses the editor.
   await page.waitForTimeout(500);
   expect(requested).toBe(false);
 
   await editor(page).focus();
-  await expect(status(page)).toHaveText(/Loading compiler…|Compiling…|Compiled/);
-  await compiled(page);
+  await expect(status(page)).toHaveText("Loading compiler…");
   expect(requested).toBe(true);
+  release();
+  await compiled(page);
   expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
   expect(await fileText(page, "schema.ts")).toBe(committed("first-type", "schema.ts"));
 });
@@ -144,8 +151,11 @@ test("without JavaScript, the page shows the first example and the CLI's files",
   const page = await context.newPage();
   await page.goto("/compile");
   await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
-  expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
-  await expect(file(page, "schema.graphql")).toBeVisible();
+  // Both files show: the tabs need JavaScript.
+  for (const path of ["schema.graphql", "schema.ts"]) {
+    expect(await fileText(page, path)).toBe(committed("first-type", path));
+    await expect(file(page, path)).toBeVisible();
+  }
   // getByText skips <noscript>: the note is found by its class.
   await expect(page.locator(".playground-noscript")).toContainText("Compiling needs JavaScript.");
   await context.close();
