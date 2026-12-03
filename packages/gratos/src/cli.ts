@@ -15,7 +15,7 @@ import { CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
 
 import packageJson from "../package.json" with { type: "json" };
 
-import { check, findTsconfig, generate } from "./generate.ts";
+import { check, errorText, findTsconfig, generate, resultLines } from "./generate.ts";
 import type { GenerateResult, GratsError } from "./generate.ts";
 
 const PackageJson = Schema.Struct({ version: Schema.String });
@@ -34,21 +34,9 @@ const cliConfig = CliConfig.layer({
 });
 
 const reportFiles = (result: GenerateResult, checked: boolean) =>
-  Effect.forEach(
-    [
-      ...result.diagnostics,
-      ...result.files.map((file) =>
-        file.upToDate || checked
-          ? `Gratos: \`${file.name}\` is up to date.`
-          : `Gratos: Wrote \`${file.path}\`.`,
-      ),
-    ],
-    (line) => Console.error(line),
-    { discard: true },
-  );
+  Effect.forEach(resultLines(result, checked), (line) => Console.error(line), { discard: true });
 
-const reportError = (error: GratsError) =>
-  Console.error(error._tag === "DiagnosticsError" ? error.formatted : error.message);
+const reportError = (error: GratsError) => Console.error(errorText(error));
 
 const gratos = Command.make(
   "gratos",

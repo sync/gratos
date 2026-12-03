@@ -19,6 +19,7 @@ import { decodeGratsConfig } from "./effect/config.ts";
 import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
+import type { Session, SessionOptions } from "./ts/session.ts";
 import type { GratsConfig, ParsedCommandLineGrats } from "./upstream/gratsConfig.ts";
 import { buildSchemaAndDocResult } from "./upstream/lib.ts";
 import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
@@ -130,14 +131,26 @@ const diagnosticsError = (diagnostics: ReadonlyArray<Diagnostic>): DiagnosticsEr
   });
 
 /**
- * Opens the TypeScript project for `configPath` on a tsgo session of its own, scoped to the
- * caller: the session's release is registered before the project is opened, so the process is
- * closed with the scope even when opening fails, and no other session (the facade's default
- * ones, another generate() call) is touched. Fast loading is on unless the config asks for
- * TypeScript errors.
+ * Where a build gets its tsgo session, for a blanking mode: a new one, scoped to the caller
+ * (acquireSession), unless a caller that builds several projects in a row hands out its own
+ * (src/compileProjects.ts, workspace-only).
+ * @internal
  */
-const openProject = Effect.fnUntraced(function* (configPath: string, config: GratsConfig) {
-  const session = yield* acquireSession({ blankThirdParty: !config.reportTypeScriptTypeErrors });
+export type SessionSource = (options: SessionOptions) => Effect.Effect<Session, never, Scope.Scope>;
+
+/**
+ * Opens the TypeScript project for `configPath` on a tsgo session from `sessions`: by default one
+ * of its own, scoped to the caller. The session's release is registered before the project is
+ * opened, so the process is closed with the scope even when opening fails, and no other session
+ * (the facade's default ones, another generate() call) is touched. Fast loading is on unless the
+ * config asks for TypeScript errors.
+ */
+const openProject = Effect.fnUntraced(function* (
+  configPath: string,
+  config: GratsConfig,
+  sessions: SessionSource,
+) {
+  const session = yield* sessions({ blankThirdParty: !config.reportTypeScriptTypeErrors });
   return yield* Effect.try({
     try: () =>
       withParseSession(session, () =>
@@ -284,11 +297,11 @@ const hasContent = (bytes: Uint8Array, content: string): boolean => {
 };
 
 /** Builds every output for `tsconfig` and compares each with the file on disk. */
-const build = Effect.fnUntraced(function* (tsconfig: string) {
+const build = Effect.fnUntraced(function* (tsconfig: string, sessions: SessionSource) {
   const fs = yield* FileSystem.FileSystem;
   const configPath = resolve(tsconfig);
   const { config, warnings } = yield* readConfig(configPath);
-  const parsed = yield* openProject(configPath, config);
+  const parsed = yield* openProject(configPath, config, sessions);
   if (parsed === undefined) {
     return yield* new ConfigError({
       path: configPath,
@@ -353,9 +366,19 @@ const build = Effect.fnUntraced(function* (tsconfig: string) {
 export const generate = (
   tsconfig: string,
 ): Effect.Effect<GenerateResult, GratsError, FileSystem.FileSystem | Scope.Scope> =>
+  generateOn(tsconfig, acquireSession);
+
+/**
+ * generate(), on a session from `sessions`.
+ * @internal
+ */
+export const generateOn = (
+  tsconfig: string,
+  sessions: SessionSource,
+): Effect.Effect<GenerateResult, GratsError, FileSystem.FileSystem | Scope.Scope> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const result = yield* build(tsconfig);
+    const result = yield* build(tsconfig, sessions);
     for (const file of result.files) {
       if (!file.upToDate) {
         yield* fs
@@ -373,8 +396,18 @@ export const generate = (
 export const check = (
   tsconfig: string,
 ): Effect.Effect<GenerateResult, GratsError, FileSystem.FileSystem | Scope.Scope> =>
+  checkOn(tsconfig, acquireSession);
+
+/**
+ * check(), on a session from `sessions`.
+ * @internal
+ */
+export const checkOn = (
+  tsconfig: string,
+  sessions: SessionSource,
+): Effect.Effect<GenerateResult, GratsError, FileSystem.FileSystem | Scope.Scope> =>
   Effect.gen(function* () {
-    const result = yield* build(tsconfig);
+    const result = yield* build(tsconfig, sessions);
     const stale = result.files.filter((file) => !file.upToDate).map((file) => file.name);
     if (stale.length > 0) {
       return yield* new StaleFilesError({
@@ -384,3 +417,23 @@ export const check = (
     }
     return result;
   });
+
+/**
+ * What the CLI prints for a result: the config's warnings, then a line per generated file.
+ * @internal
+ */
+export const resultLines = (result: GenerateResult, checked: boolean): ReadonlyArray<string> => [
+  ...result.diagnostics,
+  ...result.files.map((file) =>
+    file.upToDate || checked
+      ? `Gratos: \`${file.name}\` is up to date.`
+      : `Gratos: Wrote \`${file.path}\`.`,
+  ),
+];
+
+/**
+ * What the CLI prints for an error: diagnostics with color and source context, else the message.
+ * @internal
+ */
+export const errorText = (error: GratsError): string =>
+  error._tag === "DiagnosticsError" ? error.formatted : error.message;

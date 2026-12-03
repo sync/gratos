@@ -2,10 +2,12 @@
 // examples/orders/test/docs.test.ts checks its docs:
 // - every fenced block of content/*.md names the file it quotes (```ts file=<path from the repo
 //   root>), and that file holds its lines in a row, at any one indentation;
-// - every model sample (content/samples/<name>/) compiles with the gratos CLI to the schema its
-//   page shows beside it: `gratos --check` on the sample passes (the committed schema is what the
-//   CLI writes), and the code sample the page shows (src/generated/content.json's CodeSample) is
-//   the whole sample file beside the whole schema;
+// - every model sample (content/samples/<name>/) compiles to the schema its page shows beside it:
+//   its check passes, as `gratos --check` on it would (the committed schema is what the CLI
+//   writes), run in process for all of them on shared sessions (gratos/compile/projects; the
+//   codegen:check task runs one sample through the CLI itself), and the code sample the page
+//   shows (src/generated/content.json's CodeSample) is the whole sample file beside the whole
+//   schema;
 // - every model sample typechecks under its own strict config (`tsc --noEmit`, the repo's
 //   TypeScript 7): the CLI reports only the diagnostics it needs, so a sample can compile to its
 //   schema and still fail tsc. The counterexamples (content/counterexamples/) are wrong on purpose,
@@ -18,7 +20,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { Predicate } from "effect";
-import { describe, expect, it } from "vitest";
+import { runProjects } from "gratos/compile/projects";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { sampleNames } from "../scripts/samples.ts";
 import { readIndex } from "../src/services/Content.ts";
@@ -119,6 +122,9 @@ describe("the docs' code blocks", () => {
   );
 });
 
+/** A model sample's tsconfig. */
+const tsconfigOf = (name: string) => join(contentDir, "samples", name, "tsconfig.json");
+
 describe("the model samples", () => {
   const names = sampleNames();
 
@@ -133,27 +139,30 @@ describe("the model samples", () => {
     expect([...shown].toSorted((a, b) => a.localeCompare(b))).toEqual(names);
   });
 
-  // One CLI process per sample, a few at a time.
-  it.concurrent.each(names)(
-    "%s compiles with the gratos CLI to the schema its page shows",
-    async (name) => {
-      // The CLI's own check: it compiles the sample and fails when the committed schema (and
-      // schema.ts) differ from what it would write.
-      await run(
-        join(appDir, "node_modules/.bin/gratos"),
-        ["--check", "--tsconfig", join(contentDir, "samples", name, "tsconfig.json")],
-        { cwd: appDir },
-      );
+  // The CLI's check, for every sample at once: it compiles each one and fails when the committed
+  // schema (and schema.ts) differ from what it would write.
+  let checked: ReadonlyMap<string, { readonly failed: boolean; readonly output: string }>;
+  const index = readIndex();
+  beforeAll(async () => {
+    const runs = await runProjects(names.map(tsconfigOf), { check: true });
+    checked = new Map(runs.map((run) => [run.tsconfig, run]));
+  });
+
+  it.each(names)("%s compiles to the schema its page shows", (name) => {
+    const result = checked.get(tsconfigOf(name));
+    expect(result, name).toBeDefined();
+    expect(result?.failed, result?.output).toBe(false);
+    {
       // A page shows it as a code sample (a TypeScript block, then the schema block): the whole
       // sample beside the whole schema it compiles to, not an excerpt. The index holds it so.
       const sdlFile = `${SAMPLES}${name}/generated/schema.graphql`;
-      const indexed = readIndex().samples.find((sample) => sample.id === name);
+      const indexed = index.samples.find((sample) => sample.id === name);
       expect(indexed?.sdlFile).toBe(sdlFile);
       expect(indexed?.sdl).toBe(read(sdlFile).trimEnd());
       expect(indexed?.file.startsWith(`${SAMPLES}${name}/`)).toBe(true);
       expect(indexed?.typescript).toBe(read(indexed?.file ?? "").trimEnd());
-    },
-  );
+    }
+  });
 });
 
 /** The model samples tsc skips, and why. */

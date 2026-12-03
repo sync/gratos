@@ -10,7 +10,7 @@
 //   message is cut at 300 characters (a variable that does not coerce, an unknown operation name,
 //   a syntax or validation error), with its code and path kept, and no request error is
 //   reported; a MissingRecord (broken content) is reported;
-// - an operation held past 5 s is aborted: the resolver sees the abort kind client, a JSON client
+// - an operation held past the deadline (5 s; 2.5 s in these tests) is aborted: the resolver sees the abort kind client, a JSON client
 //   gets a 504, a multipart one a body that ends;
 // - the deadline covers the whole request: a body that trickles in past it gets the 504 at the
 //   deadline, with its connection closed once that is sent, and a client that stops reading a
@@ -577,10 +577,20 @@ describe("the playground's concurrency limit", () => {
   });
 });
 
+/**
+ * The deadline these tests run with: shorter than the playground's 5 s, so they do not wait 5 s
+ * each, and long enough for every margin they check.
+ */
+const DEADLINE_MS = 2500;
+
 describe("the playground's deadline", () => {
-  it("aborts an operation held past 5 s: the resolver sees client, and its slot is released", async () => {
+  it("is 5 s, unless a test shortens it", () => {
+    expect(PLAYGROUND_LIMITS.deadlineMs).toBe(5000);
+  });
+
+  it("aborts an operation held past the deadline: the resolver sees client, and its slot is released", async () => {
     const { schema, started } = holding();
-    const served = await open({ schema });
+    const served = await open({ schema, playgroundDeadlineMs: DEADLINE_MS });
     const t0 = performance.now();
     // A JSON client and a multipart one, at once.
     const json = post(served, { query: HELD });
@@ -596,8 +606,8 @@ describe("the playground's deadline", () => {
     const elapsed = performance.now() - t0;
     expect(answered.status).toBe(504);
     expect(codesOf(await jsonOf(answered))).toEqual(["DEADLINE_EXCEEDED"]);
-    expect(elapsed).toBeGreaterThanOrEqual(PLAYGROUND_LIMITS.deadlineMs - 50);
-    expect(elapsed).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 2000);
+    expect(elapsed).toBeGreaterThanOrEqual(DEADLINE_MS - 50);
+    expect(elapsed).toBeLessThan(DEADLINE_MS + 2000);
     await read;
     // The initial payload came at once; the body ended at the deadline, with nothing after it.
     expect(parts).toHaveLength(1);
@@ -691,19 +701,19 @@ const stalledReader = (served: Served, query: string): Socket => {
 describe("the deadline covers the whole request", () => {
   it("answers a body that trickles in past the deadline with a 504 at the deadline, and frees its slot", async () => {
     const { schema, started } = holding();
-    const served = await open({ schema });
+    const served = await open({ schema, playgroundDeadlineMs: DEADLINE_MS });
     const answer = await trickle(served, {
       everyMs: 100,
-      totalMs: PLAYGROUND_LIMITS.deadlineMs + 2000,
+      totalMs: DEADLINE_MS + 2000,
     });
     expect(answer.status).toBe(504);
-    expect(answer.at).toBeGreaterThanOrEqual(PLAYGROUND_LIMITS.deadlineMs - 50);
-    expect(answer.at).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 600);
+    expect(answer.at).toBeGreaterThanOrEqual(DEADLINE_MS - 50);
+    expect(answer.at).toBeLessThan(DEADLINE_MS + 600);
     expect(await freeSlots(served, started)).toBe(PLAYGROUND_LIMITS.maxConcurrent);
   }, 20_000);
 
   it("closes the connection of a body still trickling in at the deadline, once the 504 is sent", async () => {
-    const served = await open();
+    const served = await open({ playgroundDeadlineMs: DEADLINE_MS });
     const { port } = new URL(served.origin);
     const head = JSON.stringify({ query: "{ __typename }" });
     const spaces = 100;
@@ -738,7 +748,7 @@ describe("the deadline covers the whole request", () => {
     }, 100);
     try {
       await until(() => (received.includes("\r\n\r\n") ? true : undefined), {
-        timeoutMs: PLAYGROUND_LIMITS.deadlineMs + 2000,
+        timeoutMs: DEADLINE_MS + 2000,
       });
     } finally {
       clearInterval(timer);
@@ -780,23 +790,27 @@ describe("the deadline covers the whole request", () => {
     const resolve = description.resolve ?? defaultFieldResolver;
     description.resolve = (source, args, context, info) =>
       info.operation.name?.value === "Big" ? big : resolve(source, args, context, info);
-    const served = await open({ schema, playgroundMaxResponseBytes: 2 * big.length });
+    const served = await open({
+      schema,
+      playgroundMaxResponseBytes: 2 * big.length,
+      playgroundDeadlineMs: DEADLINE_MS,
+    });
     const t0 = performance.now();
     stalledReader(served, `query Big { page(slug: "relay") { description } }`);
     // The answer is being written: its slot is taken.
     await until(async () =>
       (await freeSlots(served, started)) === PLAYGROUND_LIMITS.maxConcurrent - 1 ? true : undefined,
     );
-    expect(performance.now() - t0).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs - 1000);
+    expect(performance.now() - t0).toBeLessThan(DEADLINE_MS - 1000);
     await until(
       async () =>
         (await freeSlots(served, started)) === PLAYGROUND_LIMITS.maxConcurrent ? true : undefined,
       {
-        timeoutMs: PLAYGROUND_LIMITS.deadlineMs + 3000,
+        timeoutMs: DEADLINE_MS + 3000,
         message: "the stalled reader's slot was never freed",
       },
     );
-    expect(performance.now() - t0).toBeLessThan(PLAYGROUND_LIMITS.deadlineMs + 1500);
+    expect(performance.now() - t0).toBeLessThan(DEADLINE_MS + 1500);
   }, 20_000);
 });
 

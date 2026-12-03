@@ -48,6 +48,8 @@ export interface ServeOptions {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default: the host's. */
   readonly playgroundMaxResponseBytes?: number | undefined;
+  /** The playground's deadline, in ms. Default: the host's (PLAYGROUND_LIMITS.deadlineMs). */
+  readonly playgroundDeadlineMs?: number | undefined;
   /** The deployment /healthz reports. Default: the host's, "unknown" for both. */
   readonly deployment?: Deployment | undefined;
   /** The static files' directory. Default: the build's (build/client). */
@@ -83,6 +85,7 @@ export const serve = async (options: ServeOptions = {}): Promise<Served> => {
       staticRoot: options.staticRoot ?? new URL("build/client", appDir).pathname,
       documents: options.documents,
       playgroundMaxResponseBytes: options.playgroundMaxResponseBytes,
+      playgroundDeadlineMs: options.playgroundDeadlineMs,
       deployment: options.deployment,
       report: (error) => {
         reported.push(error);

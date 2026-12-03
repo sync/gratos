@@ -11,6 +11,7 @@
   },
   "include": ["src/**/*.ts"],
   // gratos/compile (src/compileApi.ts, src/compileSource.ts) is workspace-only: the docs site's
-  // compile playground bundles it from source, and the npm package never ships it.
+  // compile playground bundles it from source, and the npm package never ships it. So is
+  // gratos/compile/projects (src/compileProjects*.ts), the docs' samples check.
   "exclude": ["src/compile*.ts"]
 }
