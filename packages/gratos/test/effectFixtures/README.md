@@ -1,8 +1,8 @@
 # Gratos Effect fixtures
 
 Schema fixtures for the Effect-aware compiler (docs/plan.html M3), not vendored from Grats. They
-run in `test/upstreamFixtures.test.ts` with the same transformer as `test/fixtures/`, on both
-TypeScripts (TypeScript 7, then TypeScript 5.9.2 in the parity run), with the same snapshots.
+run in `test/effectFixtures.test.ts` with the same transformer as `test/fixtures/`, on both
+TypeScripts (TypeScript 7, and TypeScript 5.9.2 in the parity run), with the same snapshots.
 
 - `wrappers/`: `Effect.Effect` and `Stream.Stream` detection, a user type named `Effect`, the
   bare-`Effect` hint (only for an import from `effect` or `effect/*`), and the renamed-import

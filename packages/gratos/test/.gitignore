@@ -1,2 +1,4 @@
 # Temporary projects written by tests (test/support/scratch.ts).
 .scratch/
+# The integration fixtures' per-run copies (upstreamFixtures.test.ts).
+.integrationFixtures-*/

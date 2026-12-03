@@ -2165,6 +2165,19 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S1: the compiler's tests, about 15× faster</h3>
+<div class="note"><strong>Landed (2026-12-03).</strong> S1 is the PR that adds this note.
+<ul>
+  <li><strong>The time.</strong> <code>pnpm --filter gratos test</code> went from 228 s to 27 s on this machine (75 s for the TypeScript 7 run, then 153 s for 5.9.2, before; both runs together, after). <code>gratos#test</code> takes 41 s inside an uncached <code>turbo run check --force</code>, which went from 294 s to 104 s; the docs' build and tests (S2) are now its longest chain.</li>
+  <li><strong>The changes.</strong>
+    <ul>
+      <li>The cached host (<code>test/support/cachedHost.ts</code>) took the 5.9.2 fixtures from 152 s to 20 s. Given to the oracle too, it took <code>parity.test.ts</code> from 73 s to 15 s.</li>
+      <li><code>withUnchangedFiles</code> (<code>src/ts/session.ts</code>, internal) took the TypeScript 7 fixtures from 32 s to 22 s. A test shows a program outside it still sees an edited file.</li>
+      <li>The suites are in three files: <code>upstreamFixtures</code>, <code>effectFixtures</code> and <code>fixtureWording</code>, with their shared parts in <code>test/support/schemaFixtures.ts</code>. The two runs are Vitest projects, <code>ts7</code> and <code>ts5</code>.</li>
+      <li>The integration fixtures run in a per-run copy, <code>test/.integrationFixtures-*</code>, and fail when a generated file differs from the committed one.</li>
+    </ul></li>
+  <li><strong>The same tests run.</strong> 980 on TypeScript 7 and 563 on 5.9.2 (27 skipped, as before), with the same snapshots, plus the 2 new <code>facadeProgram.test.ts</code> tests (982 on TypeScript 7). <code>vendor:verify</code> passes.</li>
+  <li><strong>Unchanged.</strong> <code>docs#test</code> keeps its dependency on <code>gratos-server#test</code>: it is not on the longest chain.</li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong>
     <ul>

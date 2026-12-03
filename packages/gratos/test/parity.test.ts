@@ -31,8 +31,9 @@ import {
   print,
 } from "graphql";
 import type { ConstDirectiveNode, DocumentNode, GraphQLSchema } from "graphql";
+import type { CompilerHost } from "#typescript";
 import { printExecutableSchema as oraclePrintExecutableSchema } from "grats-upstream/dist/src/printSchema.js";
-import { buildSchemaAndDocResult as oracleBuildSchemaAndDocResult } from "grats-upstream/dist/src/lib.js";
+import { buildSchemaAndDocResultWithHost as oracleBuildSchemaAndDocResultWithHost } from "grats-upstream/dist/src/lib.js";
 import { validateGratsOptions as oracleValidateGratsOptions } from "grats-upstream/dist/src/gratsConfig.js";
 import { describe, expect, it } from "vitest";
 
@@ -43,11 +44,31 @@ import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/upstream/publicDirectives.ts
 import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
 import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
 import type { Metadata, ResolverDefinition } from "../src/upstream/metadata.ts";
+import { withUnchangedFiles } from "../src/ts/session.ts";
+
+import { sourceFileCache } from "./support/cachedHost.ts";
 
 const fixturesDir = join(import.meta.dirname, "fixtures");
 const typesFile = join(import.meta.dirname, "..", "src", "upstream", "Types.ts");
 const oracleRequire = createRequire(import.meta.resolve("grats-upstream/package.json"));
 const oracleGraphql: unknown = oracleRequire("graphql");
+/** The oracle's own TypeScript (5.9.2), whose compiler host the oracle's programs use. */
+const OracleTypescript = Schema.Struct({ createCompilerHost: Schema.Any });
+const oracleTypescript = Schema.decodeUnknownSync(OracleTypescript)(oracleRequire("typescript"));
+// The same TypeScript 5.9.2 declarations as `#typescript`'s (parity bar (b)'s typescript-baseline).
+type CreateCompilerHost = (options: unknown, setParentNodes: boolean) => CompilerHost;
+const isCreateCompilerHost = (value: unknown): value is CreateCompilerHost =>
+  Predicate.isFunction(value);
+/** One parse of each file that cannot change during the run, shared by every oracle program. */
+const oracleHostCache = sourceFileCache([typesFile]);
+/** The oracle's compiler host for `options`, as its buildSchemaAndDocResult makes it, cached. */
+const oracleHost = (options: unknown): CompilerHost => {
+  if (!isCreateCompilerHost(oracleTypescript.createCompilerHost)) {
+    throw new Error("oracle typescript has no createCompilerHost()");
+  }
+  // setParentNodes, as upstream's buildSchemaAndDocResult passes it (needed for JSDoc).
+  return oracleHostCache(oracleTypescript.createCompilerHost(options, true));
+};
 
 const OracleGraphql = Schema.Struct({ print: Schema.Any, version: Schema.String });
 const oracleGraphqlModule = Schema.decodeUnknownSync(OracleGraphql)(oracleGraphql);
@@ -111,7 +132,8 @@ const ours = (fileName: string, code: string) => {
   if (options.kind === "ERROR") {
     throw new Error("vendored engine rejected the config");
   }
-  const result = buildSchemaAndDocResult(options.value);
+  // The schema fixtures are never written while the tests run.
+  const result = withUnchangedFiles(() => buildSchemaAndDocResult(options.value));
   if (result.kind === "ERROR") {
     throw new Error("vendored engine reported diagnostics");
   }
@@ -138,7 +160,10 @@ const oracle = (fileName: string, code: string) => {
   if (options.kind === "ERROR") {
     throw new Error("oracle rejected the config");
   }
-  const result = oracleBuildSchemaAndDocResult(options.value);
+  const result = oracleBuildSchemaAndDocResultWithHost(
+    options.value,
+    oracleHost(options.value.options),
+  );
   if (result.kind === "ERROR") {
     throw new Error("oracle reported diagnostics");
   }
