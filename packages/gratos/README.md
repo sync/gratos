@@ -40,8 +40,9 @@ A package regenerates its schema with `gratos`, and CI checks it is up to date w
     "codegen:check": "gratos --check --tsconfig src/tsconfig.json",
 ```
 
-The dev loop's boot step is the lazy `gratos/dev` entry: it regenerates the schema and
-loads the app, and a production start never loads the compiler ("The dev loop" in
+The dev loop is `gratos dev`: it regenerates the schema on each save and reloads the app in the
+same process, served by `serveDev` from the lazy `gratos/dev` entry, and a production start never
+loads the compiler ("The dev loop" in
 [effect.md](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/effect.md)).
 
 The vendored files and how they differ from upstream are listed in `vendor-changes.json`;

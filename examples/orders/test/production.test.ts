@@ -1,8 +1,10 @@
-// A production start (no watch, no GRATOS_DEV) never loads TypeScript or the dev boot step
-// (docs/plan.html M6 "Done when"): every module the server process resolves is recorded, and
-// `typescript` is absent. The same recording of a dev boot finds both, so the recording works.
-// Without OTEL_EXPORTER_OTLP_ENDPOINT, it loads no OTLP exporter either (F6).
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+// A production start (no GRATOS_DEV) never loads TypeScript, gratos/dev or the dev hooks
+// (docs/plan.html M6 "Done when", and "Faster everywhere", S8): every module the server process
+// resolves is recorded, and they are absent. Under `gratos dev`, the app process loads gratos/dev
+// and the hooks but still no TypeScript, which only the supervisor loads: that recording finds
+// it, so the recording works. Without OTEL_EXPORTER_OTLP_ENDPOINT, a production start loads no
+// OTLP exporter either (F6).
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +12,7 @@ import { pathToFileURL } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { copyApp, exampleDir, post, start, until } from "./support/app.ts";
+import { copyApp, devCommand, exampleDir, post, start, until } from "./support/app.ts";
 import type { Running } from "./support/app.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "gratos-orders-modules-"));
@@ -49,6 +51,8 @@ const modulesOf = async (
 
 const isTypescript = (url: string) => /\/node_modules\/typescript\/|\/typescript@/.test(url);
 const isDevEntry = (url: string) => url.endsWith("/gratos/src/dev.ts");
+const isDevHooks = (url: string) => url.endsWith("/gratos/src/devHooks.ts");
+const isSupervisor = (url: string) => url.endsWith("/gratos/src/devSupervisor.ts");
 /** A module of effect/observability, where the OTLP exporter lives (src/tracing.ts imports it). */
 const isExporter = (url: string) => /\/effect\/dist\/observability\//.test(url);
 
@@ -61,6 +65,7 @@ describe("a production start", () => {
     expect(urls.some((url) => url.includes("/node_modules/graphql/"))).toBe(true);
     expect(urls.filter(isTypescript)).toEqual([]);
     expect(urls.filter(isDevEntry)).toEqual([]);
+    expect(urls.filter(isDevHooks)).toEqual([]);
     expect(urls.filter(isExporter)).toEqual([]);
     // The app's tracing module was loaded: it is what decides not to import the exporter.
     expect(urls.some((url) => url.endsWith("/src/tracing.ts"))).toBe(true);
@@ -72,13 +77,47 @@ describe("a production start", () => {
     expect(isExporter(pathToFileURL(resolved).href)).toBe(true);
   });
 
-  it("differs from a dev boot, which loads both", async () => {
-    // Without --watch-path, on a copy (the boot step may write src/generated/).
+  it("differs from `gratos dev`, whose app loads gratos/dev and the hooks, never typescript", async () => {
+    // On a copy (the supervisor may write src/generated/), every node process recorded on its
+    // own: the supervisor and the app.
     const app = copyApp();
+    const prefix = join(scratch, "dev.json");
     try {
-      const urls = await modulesOf("dev", app.dir, { GRATOS_DEV: "1" });
-      expect(urls.some(isTypescript)).toBe(true);
-      expect(urls.some(isDevEntry)).toBe(true);
+      const server: Running = await start(app.dir, devCommand().args, {
+        // A file URL: a path with spaces would split NODE_OPTIONS into separate options.
+        NODE_OPTIONS: `--import ${pathToFileURL(recorder).href}`,
+        GRATOS_RECORD_MODULES: prefix,
+        GRATOS_RECORD_MODULES_BY_PID: "1",
+      });
+      try {
+        await until(
+          async () => {
+            const answer = await post(server.url, { query: '{ order(id: "o-1") { id } }' });
+            return answer?.status === 200 ? answer : undefined;
+          },
+          { timeoutMs: 15_000, message: "gratos dev never answered", app: server },
+        );
+      } finally {
+        await server.stop();
+      }
+      const recordings = readdirSync(scratch)
+        .filter((file) => file.startsWith("dev.json."))
+        .map((file): Array<string> => {
+          const parsed: unknown = JSON.parse(readFileSync(join(scratch, file), "utf8"));
+          return Array.isArray(parsed) ? parsed.map(String) : [];
+        });
+      const appUrls = recordings.find((urls) => urls.some((url) => url.endsWith("/src/server.ts")));
+      const supervisorUrls = recordings.find((urls) => urls.some(isSupervisor));
+      expect(appUrls).toBeDefined();
+      expect(supervisorUrls).toBeDefined();
+      // The app: gratos/dev and the hooks, a generation of the app, and no compiler.
+      expect(appUrls?.some(isDevEntry)).toBe(true);
+      expect(appUrls?.some(isDevHooks)).toBe(true);
+      expect(appUrls?.some((url) => url.includes("/src/app.ts?gratos-dev="))).toBe(true);
+      expect(appUrls?.filter(isTypescript)).toEqual([]);
+      expect(appUrls?.filter(isSupervisor)).toEqual([]);
+      // The supervisor loads TypeScript: the recording finds it where it is.
+      expect(supervisorUrls?.some(isTypescript)).toBe(true);
     } finally {
       app.remove();
     }

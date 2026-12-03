@@ -194,36 +194,39 @@ Compare a typed failure that crossed a span (`Effect.withSpan`, or `Effect.fn` w
 
 ## The development loop
 
-`gratos` has no watch mode. Restart the app on save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry: `devSchema` (an Effect) or `loadSchema` (a Promise of a `Result`) regenerates the schema, writing only the files that changed, and then calls your `load` to import the app. It starts no server and answers no request: when the models do not build, or the app does not load, it fails with a `GratosDevError` holding the diagnostics (`loadSchema` resolves to a failed `Result`, and never rejects). Serving that is the caller's job, since the caller owns the listener. `error.response()` builds the answer, a 500 with one `GRATOS_ERROR` error and the diagnostics, new on each call. The orders app serves it for every request, on any path, until the next good save restarts the process:
+The build has no watch mode. Run your app with `gratos dev`: it regenerates the schema on each save, on a TypeScript session it keeps warm, and runs your app with `GRATOS_DEV=1`. There, serve the app through `serveDev`, from the lazy `gratos/dev` entry. Put everything a save can change behind one entry module, which imports the generated schema and the app's wiring and exports the app's layer:
 
-```ts file=examples/orders/src/server.ts
-/** The app, or (in dev) why the models or the app do not build or load. */
-const app: Effect.Effect<
-  Result.Result<AppLayer, GratosDevError>,
-  never,
-  FileSystem.FileSystem
-> = dev
-  ? Effect.promise(() => import("gratos/dev")).pipe(
-      Effect.flatMap((gratos) =>
-        gratos.devSchema({ tsconfig: new URL("tsconfig.json", import.meta.url), load: loadApp }),
-      ),
-      Effect.result,
-    )
-  : Effect.map(Effect.promise(loadApp), Result.succeed);
-
-/**
- * The app, or GRATOS_ERROR for every request: served by the HTTP server itself, with no router, so
- * no path (not even one the router could not decode, such as `/%FF`) misses it.
- */
-const appLayer = Layer.unwrap(
-  Effect.map(app, (loaded) => {
-    if (Result.isSuccess(loaded)) {
-      return loaded.success;
-    }
-    const error = loaded.failure;
-    return HttpServer.serve(Effect.sync(() => HttpServerResponse.fromWeb(error.response())));
-  }),
-);
+```ts file=examples/orders/src/app.ts
+/** The app as a layer on an HttpServer, with the schema as generated now. */
+export const app = (options: AppOptions = {}) => appLayer(getSchema(), options);
 ```
 
-A production start loads the same modules directly, and never loads the compiler or TypeScript.
+`serveDev` imports a new copy of that module on each save, builds its layer (the same layer a production start serves, which calls `HttpRouter.serve` itself), and sends the requests to it, in the same process: a save is answered in well under a second. The orders app's server:
+
+```ts file=examples/orders/src/server.ts
+/** The app: reloaded by serveDev on each save in dev, loaded once in production. */
+const appLayer = dev
+  ? Layer.unwrap(
+      Effect.promise(() => import("gratos/dev")).pipe(
+        Effect.map((gratos) =>
+          gratos.serveDev({
+            app: new URL("app.ts", import.meta.url),
+            layer: (entry: { readonly app: typeof app }) => entry.app({ tracing }),
+          }),
+        ),
+      ),
+    )
+  : Layer.unwrap(
+      Effect.promise(() => import("./app.ts")).pipe(Effect.map((entry) => entry.app({ tracing }))),
+    );
+```
+
+Import the entry module nowhere else in dev: a static import would load it once, and it would never reload. A type import (`import type { app } from "./app.ts"`) gives `layer`'s parameter its type, and type stripping erases it.
+
+The previous copy retires as a production shutdown does: its requests get 100 ms, the rest are interrupted (an open subscription ends, and its client subscribes again; a mutation's work is never interrupted), then its layer is released. So each save starts the services' state, the caches and the subscriptions over. Keep resources in a Layer: a reload releases them, but not a side effect at a module's top level. The new copy's layer is built before the old one is released, so for a moment both are alive: a layer that holds something exclusive (its own port, a file lock) fails to build on every second save. Run such an app with `gratos dev --restart`, with its entry (`gratos dev --tsconfig src/tsconfig.json --restart src/server.ts`).
+
+A file the compiler reads from outside the tsconfig's folder, and the app never loads (a type-only import of `../shared/types.ts`, say), is not watched: a save of it shows at the next save `gratos dev` sees.
+
+When the models, the entry module or its layer do not build, every request, on any path, answers a 500 with one `GRATOS_ERROR` error and the diagnostics, until the next good save. A save that a reload cannot reach (the server's own file, a file it loaded only once, `package.json`) restarts the process instead, and so does `gratos dev --restart` on every save.
+
+A production start loads the same entry module once, and never loads the compiler, TypeScript or the dev hooks.

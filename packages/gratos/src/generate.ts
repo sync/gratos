@@ -108,6 +108,14 @@ export const findTsconfig = Effect.fnUntraced(function* (directory: string) {
 
 const readConfig = Effect.fnUntraced(function* (configPath: string) {
   const fs = yield* FileSystem.FileSystem;
+  // Only a regular file: reading a named pipe would wait for a writer.
+  const info = yield* Effect.option(fs.stat(configPath));
+  if (Option.isSome(info) && info.value.type !== "File") {
+    return yield* new ConfigError({
+      path: configPath,
+      message: `Gratos: \`${configPath}\` is not a file.`,
+    });
+  }
   // Bytes, decoded by their byte order mark (UTF-8, UTF-16 LE or BE) as TypeScript reads them.
   const bytes = yield* fs.readFile(configPath).pipe(
     Effect.mapError(

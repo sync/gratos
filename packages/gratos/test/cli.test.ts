@@ -330,7 +330,8 @@ describe("Grats' CLI in Gratos (llm-docs/gratos/differences.md)", () => {
     expect(`${run.stdout}${run.stderr}`).toContain(
       name.startsWith("--")
         ? `Unrecognized flag: ${name} in command gratos`
-        : `Unexpected positional arguments: "${name}"`,
+        : // `gratos dev` makes the command take subcommands: another word is not one.
+          `Unknown subcommand "${name}" for "gratos"`,
     );
     expect(files.map(mtimeOf)).toEqual(before);
   });

@@ -152,8 +152,12 @@ const build = (project: string, coldBuildMs: number): BuildResult => ({
 });
 const dev: DevTimings = {
   timings: [
-    { name: "edit → new field", ms: 900 },
-    { name: "fix → recovered", ms: 3200 },
+    { name: "edit → new field", ms: 900, kind: "restart" },
+    { name: "fix → recovered", ms: 3200, kind: "restart" },
+    { name: "reload: edit → new field", ms: 120, kind: "reload" },
+    { name: "reload: fix → recovered", ms: 400, kind: "reload" },
+    // Written before timings had a kind: a restart.
+    { name: "untyped", ms: 3100 },
   ],
 };
 
@@ -165,7 +169,7 @@ describe("the bench summary", () => {
         { ok: true, value: build("examples/orders/src/tsconfig.json", 1200) },
       ],
       { ok: true, value: dev },
-      3000,
+      { restart: 3000, reload: 375 },
     );
     expect(summary.markdown).toContain(
       "| synthetic (300 models) | 750 (bound 1080) | 320 (bound 456) | 363 |",
@@ -175,8 +179,12 @@ describe("the bench summary", () => {
     );
     expect(summary.markdown).toContain("| edit → new field | 900 (bound 3000) |");
     expect(summary.markdown).toContain("| fix → recovered | **3200** ⚠️ (bound 3000) |");
+    expect(summary.markdown).toContain("| reload: edit → new field | 120 (bound 375) |");
+    expect(summary.markdown).toContain("| reload: fix → recovered | **400** ⚠️ (bound 375) |");
     expect(summary.warnings).toEqual([
       "::warning title=bench::dev loop: fix → recovered 3200 is above the bound 3000",
+      "::warning title=bench::dev loop: reload: fix → recovered 400 is above the bound 375",
+      "::warning title=bench::dev loop: untyped 3100 is above the bound 3000",
     ]);
     expect(summary.complete).toBe(true);
   });
@@ -185,7 +193,7 @@ describe("the bench summary", () => {
     const summary = summarize(
       [{ ok: true, value: build("synthetic (300 models)", 750) }],
       { ok: false, file: "dev.json", reason: "ENOENT" },
-      3000,
+      { restart: 3000, reload: 375 },
     );
     expect(summary.markdown).toContain("| `dev.json` | not measured |");
     expect(summary.markdown).toContain("`dev.json` was not read: ENOENT");
@@ -215,12 +223,17 @@ describe("bench/report.ts", () => {
         project.path("dev.json"),
         "--dev-bound-ms",
         "1",
+        "--dev-reload-bound-ms",
+        "2",
       ],
       { GITHUB_STEP_SUMMARY: summaryFile },
     );
     expect(reported.stdout.trim().split("\n")).toEqual([
       "::warning title=bench::dev loop: edit → new field 900 is above the bound 1",
       "::warning title=bench::dev loop: fix → recovered 3200 is above the bound 1",
+      "::warning title=bench::dev loop: reload: edit → new field 120 is above the bound 2",
+      "::warning title=bench::dev loop: reload: fix → recovered 400 is above the bound 2",
+      "::warning title=bench::dev loop: untyped 3100 is above the bound 1",
     ]);
     expect(reported.status).toBe(0);
     const written = readFileSync(summaryFile, "utf8");

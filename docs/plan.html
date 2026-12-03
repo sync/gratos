@@ -2448,6 +2448,37 @@ Round 4, approved by all three at 9/10, with these notes applied:
 
 <h3 id="dev-loop">S8: the dev loop in place (planned 2026-12-04)</h3>
 <p>You asked (2026-12-04) for question 3: keep the dev process alive, with its own plan and council first. This is that plan: one PR, run as a full send once the council approves it. It replaces <a href="#defaults">default 2</a>'s restart on every save with a reload inside the same process, and keeps a restart for what a reload cannot reach.</p>
+<div class="note"><strong>Landed (2026-12-04).</strong> S8 is the PR that adds this note. <code>examples/orders</code>' <code>pnpm dev</code> is <code>gratos dev</code>. Measured locally by <code>test/dev.test.ts</code>, save to first good response:
+<ul>
+  <li><strong>A reload:</strong> 72 to 102 ms, against M6's 843 to 959 ms, about 10× to 12×. The kinds measured are a new field, a fix, a service fix, a save with a subscription open, a resolver's body, and a new file.</li>
+  <li><strong>A restart</strong> (the fallback, and <code>--restart</code>): 587 to 698 ms. The new process no longer generates or starts tsgo.</li>
+</ul>
+What landed:
+<ul>
+  <li>The design, as the council approved it, with these additions:
+    <ul>
+      <li>the supervisor drops an event whose file did not change since it last handled it (a second event for one save, its own write of an output);</li>
+      <li>the supervisor stops the app when the CLI is interrupted, through Effect's own SIGINT and SIGTERM handling.</li>
+    </ul></li>
+  <li>Four rounds of review hardened it; each fix has its test.
+    <ul>
+      <li><strong>Shutdown:</strong> a stop shared with a restart in progress; a boot that Ctrl-C interrupts; a failed release that never skips the next one.</li>
+      <li><strong>Requests:</strong> the generation is pinned in the request's context, so a middleware that replaces the request keeps it.</li>
+      <li><strong>Loading:</strong> CommonJS files are never versioned.</li>
+      <li><strong>Watching:</strong>
+        <ul>
+          <li>a folder moved, removed or swapped (by file stamps);</li>
+          <li>a config extended from an ignored folder, or missing and restored with its folder;</li>
+          <li>a package's config through its exports or <code>tsconfig</code> field;</li>
+          <li><code>allowJs</code> merged as TypeScript merges it (<code>checkJs</code>, diamonds);</li>
+          <li>only regular files are read;</li>
+          <li>on Linux, a watch per folder, since Node's recursive watch there reports nothing when a folder is swapped for one with the same file names.</li>
+        </ul></li>
+      <li><strong>One known gap:</strong> a config's whole folder swapped outside the tsconfig's folder is seen at the config's next edit.</li>
+    </ul></li>
+  <li><code>scripts/install-test.ts</code> runs <code>gratos dev</code> from the packed tarball, in <code>min</code> and <code>newest</code>.</li>
+  <li>The bench job reports each timing against its kind's bound: 375 ms for a reload, 3 s for a restart.</li>
+</ul></div>
 <div class="note"><em>(Revised after council round 1:
 <ul>
   <li><strong>The generation's entry.</strong> <code>serveDev</code> imports the app's entry module itself, at <code>?gratos-dev=N</code>. A <code>load</code> callback defined in a boot module would get the cached copy.</li>

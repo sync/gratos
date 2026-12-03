@@ -4,6 +4,9 @@
 //   gratos [--tsconfig <path>]          writes the schema files that are out of date
 //   gratos --check [--tsconfig <path>]  writes nothing; exits 1 if a file is out of date
 //   gratos --version (-v, or upstream Grats' -V)
+//   gratos dev [--tsconfig <path>] [--restart] <entry>
+//                                       runs the app, regenerating and reloading it on each save
+//                                       (src/devSupervisor.ts, loaded only for this command)
 //
 // Without --tsconfig it uses the nearest tsconfig.json from the current directory. Node runs
 // this file from source (type stripping); it loads the TypeScript 7 facade only, never the
@@ -14,7 +17,7 @@ import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
+import { Argument, CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
 
 import packageJson from "../package.json" with { type: "json" };
 
@@ -41,15 +44,51 @@ const reportFiles = (result: GenerateResult, checked: boolean) =>
 
 const reportError = (error: GratsError) => Console.error(errorText(error));
 
+const tsconfigFlag = Flag.String("tsconfig").pipe(
+  Flag.withDescription(
+    "Path to tsconfig.json. Defaults to the nearest tsconfig.json from the current directory.",
+  ),
+  Flag.optional,
+);
+
+const dev = Command.make(
+  "dev",
+  {
+    tsconfig: tsconfigFlag,
+    restart: Flag.Boolean("restart").pipe(
+      Flag.withDescription(
+        "Restart the app on every save instead of reloading it in the same process.",
+      ),
+      Flag.withDefault(false),
+    ),
+    entry: Argument.withDescription(
+      Argument.String("entry"),
+      "The app's entry, run with node (for example src/server.ts).",
+    ),
+  },
+  Effect.fnUntraced(function* ({ tsconfig, restart, entry }) {
+    const configPath = Option.isSome(tsconfig)
+      ? tsconfig.value
+      : yield* findTsconfig(process.cwd());
+    const supervisor = yield* Effect.promise(() => import("./devSupervisor.ts"));
+    // Runs until the CLI is interrupted (SIGINT, SIGTERM), which stops the app first, also
+    // during the boot: only creating it (watching) is uninterruptible.
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => supervisor.createDev({ tsconfig: configPath, entry, restart })),
+      (dev) => Effect.promise(() => dev.boot()).pipe(Effect.andThen(Effect.never)),
+      (dev) => Effect.promise(() => dev.stop()),
+    );
+  }, Effect.tapError(reportError)),
+).pipe(
+  Command.withDescription(
+    "Run the app, regenerating the schema and reloading the app in the same process on each save.",
+  ),
+);
+
 const gratos = Command.make(
   "gratos",
   {
-    tsconfig: Flag.String("tsconfig").pipe(
-      Flag.withDescription(
-        "Path to tsconfig.json. Defaults to the nearest tsconfig.json from the current directory.",
-      ),
-      Flag.optional,
-    ),
+    tsconfig: tsconfigFlag,
     check: Flag.Boolean("check").pipe(
       Flag.withDescription(
         "Write nothing; exit with status 1 if a generated file is missing or out of date.",
@@ -68,7 +107,10 @@ const gratos = Command.make(
     Effect.scoped,
     Effect.tapError(reportError),
   ),
-).pipe(Command.withDescription("Generate a GraphQL schema from your TypeScript project."));
+).pipe(
+  Command.withDescription("Generate a GraphQL schema from your TypeScript project."),
+  Command.withSubcommands([dev]),
+);
 
 Command.run(gratos, { version }).pipe(
   Effect.tapDefect((defect) => Console.error("Gratos: unexpected error", defect)),
