@@ -2605,7 +2605,7 @@ Round 5:
       <li>A new session is opened when:
         <ul>
           <li>the set of files the tsconfig matches changed, decided by checking which files exist against the last program's list, not by the event's type;</li>
-          <li>the tsconfig, or a config it extends, changed, which also reads its outputs and blanking mode again;</li>
+          <li>the tsconfig, or a config it extends, changed. The new session reads the outputs, the blanking mode and the <code>extends</code> chain again, and resets the exact watches on that chain. Those watches also cover a config under <code>node_modules</code>; the <code>node_modules</code> ignore applies only to the recursive watch of the root.</li>
           <li>before a compile, its tsgo process has exited;</li>
           <li>a compile on a reused session fails with anything but the models' diagnostics (a defect, or a <code>ConfigError</code> from a tsgo that died mid-compile). The compile is then tried once more on a new session, so a dead tsgo costs no <code>GRATOS_ERROR</code>;</li>
           <li>a generation created or deleted one of its outputs.</li>
@@ -2619,7 +2619,7 @@ Round 5:
       <li>One server span per request, made once:
         <ul>
           <li><code>serveDev</code> calls the real <code>serve</code> with <code>HttpMiddleware.TracerDisabledWhen</code> set to always, so Effect's own wrapper around a server middleware makes no span.</li>
-          <li>Inside the pinned generation, the dispatch restores the effective <code>TracerDisabledWhen</code> (the generation's, or Effect's default). It then runs <code>HttpMiddleware.tracer</code> once, with the effective tracer: the generation's own when it has one (orders gives its tracer to <code>appLayer</code>), otherwise the one provided at boot.</li>
+          <li>Inside the pinned generation, the dispatch restores the effective <code>TracerDisabledWhen</code> (the generation's, or Effect's default). It then runs <code>HttpMiddleware.tracer</code> once, with the effective tracer: the generation's own when it has one (orders gives its tracer to <code>appLayer</code>), otherwise the one provided at boot. "Its own" means the generation's <code>Tracer</code> differs, by reference, from the outer fiber's: a tracer provided at boot is inherited by the generation's build, and a tracer layer inside the app's layer is a new instance in each generation.</li>
           <li>The server span is then the root, or a child of the request's <code>traceparent</code>, as in production, and only one tracer exports it.</li>
         </ul></li>
       <li>The request log and spans stay as they are without <code>serveDev</code>.</li>
@@ -2657,7 +2657,7 @@ Round 5:
     The thresholds, the grace and the debounce are internal defaults that the tests can make small. <code>--restart</code> is the only user-facing control.</li>
   <li><strong>The log.</strong>
     <ul>
-      <li>The supervisor prints the boot step's lines as today (<code>Gratos: wrote …</code>, <code>Gratos: the schema is up to date</code>, the diagnostics).</li>
+      <li>Every generation, at boot and on each save, prints the boot step's lines as today (<code>Gratos: wrote …</code> or <code>Gratos: the schema is up to date</code>, and the diagnostics).</li>
       <li>Then one line per save: <code>Gratos: reloaded (generation N, X ms).</code> or <code>Gratos: restarted (reason).</code></li>
       <li>Each app start prints <code>Gratos: app started (pid P).</code></li>
     </ul></li>
@@ -2698,7 +2698,7 @@ Round 5:
           <li>a query that never returns blocks neither a restart nor Ctrl-C;</li>
           <li>under <code>--restart</code>, M6's restart tests pass as they do today, within M6's 2 s budget;</li>
           <li>a rewritten output that the app loaded without a version restarts the app exactly once, and a later edit to it by hand is still seen. This runs on a copy of the app whose output sits inside the root, where the recursive watch ignores it, and is loaded without a version; orders' is not.</li>
-          <li>an edit to a <code>.json</code> config the tsconfig extends takes effect (a new session).</li>
+          <li>an edit to a <code>.json</code> config the tsconfig extends takes effect (a new session). This runs on a copy whose tsconfig extends a config the test writes outside the copied <code>src/</code>; orders' tsconfig extends nothing.</li>
         </ul></li>
       <li>Save to first good response for a reload: at most 250 ms locally, and within the 10 s correctness bound in CI. The bench job reports it against 375 ms (+50%), and the restart against M6's 3 s (F3's rule). <code>support/budget.ts</code> and <code>bench/bounds.ts</code> gain the reload values beside the restart ones.</li>
     </ul></li>
