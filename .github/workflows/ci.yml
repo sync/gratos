@@ -161,22 +161,18 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "docs..."
-      # Chromium is cached by Playwright's version; on a hit, only its system libraries install.
+      # Chromium is cached by Playwright's version. The install always runs: it downloads only what
+      # the cache lacks (a browser it finds whole is kept), and installs the system libraries.
       - name: Playwright's version
         id: playwright
         run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium
-        id: browsers
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
-        if: steps.browsers.outputs.cache-hit != 'true'
         run: pnpm --filter docs exec playwright install --with-deps chromium
-      - name: Install Chromium's system libraries
-        if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter docs exec playwright install-deps chromium
       - name: Wait for the container
         run: |
           for attempt in $(seq 1 60); do
