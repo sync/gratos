@@ -6,11 +6,20 @@
 // - a worker that never answers ends after 5 s, and the next edit compiles (its script is replaced
 //   through route interception, so the production bundle has no test hook); a worker that cannot
 //   load says so, keeps the code, and Retry loads it;
-// - without JavaScript, the page shows the first example and both of the CLI's files for it.
+// - without JavaScript, the page shows the first example and both of the CLI's files for it;
+// - the code lives in the address (P5): an edit writes `#code=…` without a history entry, even
+//   while the compiler cannot load, and a reload brings the code back, compiled; a link opens its
+//   code, never showing the example in between (its scripts held back); a broken link says so; a
+//   new fragment in the same tab loads; picking an example drops the code, even within 300 ms of
+//   an edit; no example is current while the editor holds the reader's code; "Copy link" copies
+//   the typed code; a focus alone writes nothing; no request carries the code; "Skip to content"
+//   keeps it, before and after hydration.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
+
+import { codeHref, encodeSource, fragmentCode } from "../app/compile/address.ts";
 
 const examplesDir = new URL("../content/compile-examples/", import.meta.url);
 const committed = (name: string, file: string) =>
@@ -29,6 +38,8 @@ const COMPILER = "**/assets/compiler-*.js";
 
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 const editor = (page: Page) => page.getByRole("textbox", { name: "models.ts" });
+/** The editor's field, found even while hidden (the accessibility tree skips a hidden field). */
+const field = (page: Page) => page.locator("#compile-source");
 const status = (page: Page) => page.getByTestId("compile-status");
 const file = (page: Page, path: string) => page.getByTestId(`compile-file-${path}`);
 
@@ -97,7 +108,9 @@ test("an edit updates both files; a Gratos error shows, then clears", async ({ p
 });
 
 test("every example compiles, in the worker, to the CLI's files", async ({ page }) => {
-  await open(page);
+  // Opened on the last example, so each pick changes the editor's text: the value check below
+  // then waits for the new editor, never focusing the one a pick replaces.
+  await open(page, "/compile?example=enum");
   for (const [name, label] of EXAMPLES) {
     await page
       .getByRole("navigation", { name: "Examples" })
@@ -166,4 +179,297 @@ test("the header links to the compile playground", async ({ page }) => {
   await page.getByRole("banner").getByRole("link", { name: "Compile" }).click();
   await expect(page).toHaveURL(/\/compile$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compile models");
+});
+
+/** A route handler that holds each request until `gate` opens. */
+const held = (gate: Promise<void>) => async (route: Route) => {
+  await gate;
+  await route.continue();
+};
+
+/** The code the page's address holds, if any. */
+const addressCode = (page: Page) => {
+  const fragment = fragmentCode(new URL(page.url()).hash);
+  return fragment.kind === "code" ? fragment.source : undefined;
+};
+
+const examples = (page: Page) => page.getByRole("navigation", { name: "Examples" });
+
+/**
+ * Holds every script the page loads until `release` (the compiler apart, held by its own
+ * `release`): the page shows what it shows before hydration.
+ */
+const holdScripts = async (page: Page) => {
+  const scripts = Promise.withResolvers<void>();
+  const compiler = Promise.withResolvers<void>();
+  await page.route("**/assets/*.js", held(scripts.promise));
+  await page.route(COMPILER, held(compiler.promise));
+  return { releaseScripts: scripts.resolve, releaseCompiler: compiler.resolve };
+};
+
+test.describe("the code in the address", () => {
+  test("an edit is kept in the address, even when the compiler cannot load", async ({ page }) => {
+    await page.route(COMPILER, (route) => route.fulfill({ status: 404, body: "" }));
+    await open(page);
+    const entries = await page.evaluate(() => history.length);
+    const source = `${committed("first-type", "models.ts")}// kept\n`;
+    await editor(page).fill(source);
+    await expect(status(page)).toHaveAttribute("data-state", "unavailable");
+    await expect(status(page)).toContainText("reload the page");
+    // Already there when the message says so (the write does not wait out its 300 ms).
+    expect(addressCode(page)).toBe(source);
+    expect(new URL(page.url()).search).toBe("");
+    expect(await page.evaluate(() => history.length)).toBe(entries);
+
+    await page.unroute(COMPILER);
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue(source);
+    await compiled(page);
+    expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
+  });
+
+  test("a link shows its code, never the example in between", async ({ page }) => {
+    const { releaseScripts, releaseCompiler } = await holdScripts(page);
+    const source = committed("enum", "models.ts");
+    await page.goto(codeHref(source), { waitUntil: "commit" });
+    // Before hydration: the example's source and files are hidden, and the field takes no focus.
+    await expect(field(page)).toBeAttached();
+    await expect(field(page)).toBeHidden();
+    await expect(file(page, "schema.graphql")).toBeHidden();
+    expect(
+      await field(page).evaluate((element) => {
+        element.focus();
+        return document.activeElement === element;
+      }),
+    ).toBe(false);
+
+    releaseScripts();
+    await hydrated(page);
+    await expect(editor(page)).toBeVisible();
+    await expect(editor(page)).toHaveValue(source);
+    await expect(status(page)).toHaveText("Loading compiler…");
+    await expect(file(page, "schema.graphql")).toHaveCount(0);
+    releaseCompiler();
+    await compiled(page);
+    expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
+    expect(await fileText(page, "schema.ts")).toBe(committed("enum", "schema.ts"));
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+  });
+
+  test("a broken link says so, and shows the example", async ({ page }) => {
+    const { releaseScripts, releaseCompiler } = await holdScripts(page);
+    releaseCompiler();
+    await page.goto("/compile#code=not+base64", { waitUntil: "commit" });
+    await expect(field(page)).toBeAttached();
+    await expect(field(page)).toBeHidden();
+    releaseScripts();
+    await hydrated(page);
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    await expect(editor(page)).toBeVisible();
+    await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+    await expect(file(page, "schema.graphql")).toBeVisible();
+  });
+
+  test("a broken link pasted over code shows the example", async ({ page }) => {
+    await page.goto(codeHref(committed("enum", "models.ts")));
+    await hydrated(page);
+    await compiled(page);
+    await page.evaluate(() => {
+      location.hash = "code=not+base64";
+    });
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+    expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(1);
+  });
+
+  test("a broken link over a compile in flight ends that compile", async ({ page }) => {
+    // A worker that says it is ready, then never answers: the link's compile waits on it.
+    await page.route(COMPILER, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "self.postMessage({ ready: true });" }),
+    );
+    await open(page);
+    // A pasted link: React Router remounts the editor once (the new entry has no key), and the
+    // next pasted link reaches the same editor, through hashchange.
+    await page.evaluate(
+      (hash) => {
+        location.hash = hash;
+      },
+      `code=${encodeSource(committed("enum", "models.ts"))}`,
+    );
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
+    await page.evaluate(() => {
+      location.hash = "code=not+base64";
+    });
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    // Past the compile's 5 s deadline: it ended with its worker, and says nothing.
+    await page.waitForTimeout(6000);
+    await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+  });
+
+  test("a code link pasted over a compile in flight compiles its own code", async ({ page }) => {
+    await page.route(COMPILER, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "self.postMessage({ ready: true });" }),
+    );
+    await open(page);
+    const paste = (name: string) =>
+      page.evaluate(
+        (hash) => {
+          location.hash = hash;
+        },
+        `code=${encodeSource(committed(name, "models.ts"))}`,
+      );
+    // The first paste remounts the editor; the second reaches it through hashchange.
+    await paste("enum");
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
+    await page.waitForTimeout(4000);
+    await paste("interface");
+    await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
+    // Past the first compile's deadline: it ended with its worker; the new code's compile runs.
+    await page.waitForTimeout(2000);
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
+  });
+
+  test("a new fragment drops the last one's pending write", async ({ page }) => {
+    await page.goto(codeHref("// linked\n"));
+    await hydrated(page);
+    await editor(page).fill("// edited\n");
+    await page.evaluate(() => {
+      location.hash = "content";
+    });
+    await page.waitForTimeout(600);
+    expect(new URL(page.url()).hash).toBe("#content");
+  });
+
+  test("a new fragment in the same tab loads its code", async ({ page }) => {
+    const loads = async (name: string) => {
+      const source = committed(name, "models.ts");
+      await page.evaluate(
+        (hash) => {
+          location.hash = hash;
+        },
+        `code=${encodeSource(source)}`,
+      );
+      await expect(editor(page)).toHaveValue(source);
+      await compiled(page);
+      expect(await fileText(page, "schema.graphql"), name).toBe(committed(name, "schema.graphql"));
+    };
+    // On a page that was loaded...
+    await open(page);
+    await loads("interface");
+    // ...and on one entered through a client-side link, from another page.
+    await open(page, "/docs/getting-started");
+    await page.getByRole("banner").getByRole("link", { name: "Compile" }).click();
+    await expect(page).toHaveURL(/\/compile$/);
+    await loads("subscription");
+  });
+
+  test("picking an example drops the code, even within 300 ms of an edit", async ({ page }) => {
+    await open(page, "/compile?example=enum");
+    const pick = () => examples(page).getByRole("link", { name: "An enum" }).click();
+    await editor(page).fill("// mine\n");
+    await expect.poll(() => addressCode(page)).toBe("// mine\n");
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+    await pick();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    expect(addressCode(page)).toBeUndefined();
+    await expect(examples(page).getByRole("link", { name: "An enum" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    // An edit, then the example at once: the edit's pending write never lands.
+    await editor(page).fill("// quick\n");
+    await pick();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.waitForTimeout(600);
+    expect(addressCode(page)).toBeUndefined();
+    expect(new URL(page.url()).search).toBe("?example=enum");
+  });
+
+  test("no example is current once edited, or after reloading a link", async ({ page }) => {
+    await open(page);
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(1);
+    await editor(page).fill("// mine\n");
+    // At once, before the address is written (300 ms after the edit).
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+    expect(addressCode(page)).toBeUndefined();
+    await expect.poll(() => addressCode(page)).toBe("// mine\n");
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue("// mine\n");
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+  });
+
+  test("Copy link, right after typing, copies the typed code", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await open(page);
+    await editor(page).fill("// copied at once\n");
+    await page.getByRole("button", { name: "Copy link" }).click();
+    await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const fragment = fragmentCode(new URL(copied).hash);
+    expect(fragment).toEqual({ kind: "code", source: "// copied at once\n" });
+  });
+
+  test("a focus alone leaves the address as it is", async ({ page }) => {
+    await open(page, "/compile?example=interface");
+    await editor(page).focus();
+    await compiled(page);
+    await page.waitForTimeout(600);
+    expect(new URL(page.url()).hash).toBe("");
+    expect(new URL(page.url()).search).toBe("?example=interface");
+  });
+
+  test("no request the page makes carries the code", async ({ page }) => {
+    const source =
+      '/** @gqlType */\nexport class SecretModel {\n  /** @gqlField */\n  hidden: string = "x";\n}\n';
+    const encoded = encodeSource(source);
+    const leaks: Array<string> = [];
+    page.on("request", (request) => {
+      const referer = request.headers()["referer"] ?? "";
+      for (const text of [request.url(), referer, request.postData() ?? ""]) {
+        if (text.includes(encoded) || text.includes("SecretModel")) {
+          leaks.push(`${request.method()} ${request.url()}`);
+        }
+      }
+    });
+    await page.goto(codeHref(source));
+    await hydrated(page);
+    await compiled(page);
+    await editor(page).press("End");
+    await editor(page).pressSequentially("// more\n");
+    await expect.poll(() => addressCode(page)).toContain("// more");
+    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
+    await hydrated(page);
+    expect(leaks).toEqual([]);
+  });
+
+  test("Skip to content keeps the code, before and after hydration", async ({ page }) => {
+    const source = committed("interface", "models.ts");
+    const skip = async () => {
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#content")).toBeFocused();
+      expect(addressCode(page)).toBe(source);
+    };
+    const { releaseScripts, releaseCompiler } = await holdScripts(page);
+    releaseCompiler();
+    await page.goto(codeHref(source), { waitUntil: "commit" });
+    await expect(page.locator("#content")).toBeAttached();
+    await skip();
+    releaseScripts();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue(source);
+
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue(source);
+    await skip();
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue(source);
+  });
 });

@@ -2428,6 +2428,28 @@ pre.shiki code {
   margin-left: 0.25rem;
 }
 
+.playground-status[data-state="broken-link"] {
+  color: var(--crimson);
+}
+
+/* The output's heading, and "Copy link" (the address holds the code: app/compile/address.ts). */
+.compile-output-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+/*
+ * A link with code (#code=…), before the editor takes it (app/components/boot.ts): neither the
+ * example's source nor its files nor its status show, and the field cannot be focused.
+ */
+html[data-compile-pending] #compile-source,
+html[data-compile-pending] .compile .playground-status,
+html[data-compile-pending] .compile .compile-files {
+  visibility: hidden;
+}
+
 /* "Open in playground", beside Copy in a code block's caption. */
 .code-playground {
   flex: none;
