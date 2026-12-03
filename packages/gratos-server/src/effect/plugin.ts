@@ -51,7 +51,15 @@ import {
 } from "../core/requestState.ts";
 import type { Phase, Plugin } from "../core/types.ts";
 import { OperationType } from "./guard.ts";
-import { bindScope, enterScope, hasWork, routeOf, settled, stopAnnotation } from "./state.ts";
+import {
+  bindScope,
+  enterScope,
+  hasWork,
+  routeOf,
+  settled,
+  Starts,
+  stopAnnotation,
+} from "./state.ts";
 import type { RequestScope } from "./state.ts";
 
 export interface EffectPluginOptions {
@@ -411,7 +419,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
         type,
       ),
       fibers: new Set(),
-      starts: new Set(),
+      starts: new Starts(),
       streams: new Set(),
       interruptOnAbort: type !== "mutation",
       signal: signalOf(request),

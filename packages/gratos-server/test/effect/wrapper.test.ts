@@ -7,6 +7,7 @@ import { Cause, Context, Data, Effect, Match, Predicate, Stream } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   createSourceEventStream,
+  graphql,
   execute,
   getOperationAST,
   parse,
@@ -954,6 +955,27 @@ describe("effectSchema", () => {
     expect(shared.getQueryType()?.getFields()["value"]).toBe(field);
     effectSchema(shared, { failure, isFailure: isAppError });
     expect(field?.resolve).toBe(once);
+  });
+
+  it("names the field in a defect's stack, though no stack is captured for its span", async () => {
+    // A defect's stack is Cause.pretty, whose frames come from the spans' stack frames: the
+    // field's span gives its name, as before S5 (docs/plan.html "Faster everywhere").
+    const schema = effectSchema(
+      makeSchema("type Query { boom: String }", {
+        // A defect while the resolver runs (Effect.die alone is an Exit, settled with no fiber).
+        Query: {
+          boom: () =>
+            Effect.sync(() => {
+              throw new Error("boom");
+            }),
+        },
+      }),
+      { failure, isFailure: isAppError },
+    );
+    const result = await graphql({ schema, source: "{ boom }" });
+    const defect = result.errors?.[0]?.originalError;
+    expect(defect?.name).toBe("ResolverDefect");
+    expect(defect?.stack).toContain("resolve Query.boom");
   });
 });
 

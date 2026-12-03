@@ -21,6 +21,7 @@ import { jit } from "../../src/jit.ts";
 import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
 import { tracked } from "../../src/effect/schema.ts";
+import { Starts } from "../../src/effect/state.ts";
 import type { RequestScope } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, send } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
@@ -1008,7 +1009,7 @@ const boundScope = (): RequestScope => {
     operations: new Set([operation]),
     context: Context.empty(),
     fibers: new Set(),
-    starts: new Set(),
+    starts: new Starts(),
     streams: new Set(),
     interruptOnAbort: true,
     signal: undefined,
