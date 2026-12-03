@@ -852,9 +852,14 @@ export const createDev = (options: DevOptions): Dev => {
     child.once("exit", (code, signal) => {
       ended(signal ?? `code ${String(code)}`);
     });
-    // A process that could not start emits no "exit".
-    child.once("error", (error) => {
-      ended(error.message);
+    // A process that could not start (no pid) emits no "exit". Another error, a failed IPC send
+    // say, comes from a process still running: it is logged, and stopping it still ends in SIGKILL.
+    child.on("error", (error) => {
+      if (child.pid === undefined) {
+        ended(error.message);
+      } else {
+        log(`Gratos: the app's process reported an error: ${error.message}`);
+      }
     });
     log(`Gratos: app started (pid ${String(child.pid)}).`);
     return started;
