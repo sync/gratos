@@ -41,8 +41,9 @@ describe("precompress", () => {
       "compiler-abc.js": text(4096),
       "entry-def.js": text(2048),
       "site-ghi.css": `${"body { color: red; }\n".repeat(100)}`,
-      // Too small, and does not shrink: none.
-      "tiny-jkl.js": "export {};\n",
+      // Under 1 KiB, though brotli would shrink it: none.
+      "tiny-jkl.js": text(800),
+      // Does not shrink: none.
       "noise-mno.js": randomBytes(4096),
       // Not a script or a stylesheet: none.
       "font-pqr.woff2": text(4096),

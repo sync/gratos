@@ -255,7 +255,11 @@ describe("the site's build", () => {
     // scripts/precompress.ts (docs/plan.html "Faster everywhere", S7).
     const names = readdirSync(assetsDir);
     const eligible = names.filter(
-      (name) => PRECOMPRESSED.test(name) && readFileSync(join(assetsDir, name)).length >= MIN_BYTES,
+      (name) =>
+        PRECOMPRESSED.test(name) &&
+        // The compiler's .br is written whatever its size.
+        (/^compiler-[\w-]+\.js$/.test(name) ||
+          readFileSync(join(assetsDir, name)).length >= MIN_BYTES),
     );
     expect(eligible.some((name) => name.endsWith(".css"))).toBe(true);
     expect(eligible.length).toBeGreaterThan(10);
