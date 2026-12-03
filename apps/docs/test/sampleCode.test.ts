@@ -81,8 +81,12 @@ describe("a sample's code", () => {
 });
 
 describe("the list of joined files", () => {
-  it("names only samples with several files", () => {
+  it("names every sample with several files, and only those", () => {
     expect(() => checkJoined({ s: 2, t: 1 }, { s: ["a.ts"] })).not.toThrow();
+    // Shown on a page or not.
+    expect(() => checkJoined({ s: 2, u: 3 }, { s: ["a.ts"] })).toThrow(
+      "u has 3 .ts files, and no list of the ones its",
+    );
     expect(() => checkJoined({ t: 1 }, { s: ["a.ts"] })).toThrow(
       "JOINED lists s, which is not a sample.",
     );

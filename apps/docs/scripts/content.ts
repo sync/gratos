@@ -256,7 +256,7 @@ const orFail = <A>(run: () => A): A => {
   }
 };
 
-// A list of joined files (P8) for a sample that has no several files fails the build, whether or
+// The list of joined files (P8) and the samples must agree (scripts/sampleCode.ts), whether or
 // not a page shows the sample.
 orFail(() =>
   checkJoined(Object.fromEntries(sampleNames().map((name) => [name, sampleSources(name).length]))),

@@ -80,13 +80,21 @@ export const sampleCode = (
 };
 
 /**
- * Fails on a JOINED entry for a sample that does not have several .ts files: one removed, or down
- * to one file. `samples` is every sample directory's name and its number of .ts files.
+ * Fails when JOINED and the samples disagree, whether or not a page shows the sample: a sample
+ * with several .ts files and no entry, or an entry for a sample without several (one removed, or
+ * down to one file). `samples` is every sample directory's name and its number of .ts files.
  */
 export const checkJoined = (
   samples: Readonly<Record<string, number>>,
   joined: Joined = JOINED,
 ): void => {
+  for (const [sample, count] of Object.entries(samples)) {
+    if (count > 1 && joined[sample] === undefined) {
+      throw new Error(
+        `${sample} has ${String(count)} .ts files, and no list of the ones its "Try it" opens (scripts/sampleCode.ts, JOINED).`,
+      );
+    }
+  }
   for (const sample of Object.keys(joined)) {
     const count = samples[sample];
     if (count === undefined) {
