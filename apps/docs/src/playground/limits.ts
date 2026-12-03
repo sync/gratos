@@ -57,7 +57,7 @@ export const PLAYGROUND_LIMITS = {
  * a value outgrows its cost. Every other field costs 1.
  */
 export const FIELD_COSTS = {
-  "Page.html": 91,
+  "Page.html": 95,
   "Page.description": 1,
   "CodeSample.typescriptHtml": 32,
   "CodeSample.typescript": 3,

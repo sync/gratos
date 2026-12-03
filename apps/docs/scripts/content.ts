@@ -14,7 +14,8 @@
 // - A TypeScript block from a model sample (content/samples/<name>/) followed by the schema the
 //   gratos CLI generates from it (content/samples/<name>/generated/schema.graphql) is one code
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
-//   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
+//   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag). A
+//   one-file sample also has "Try it", which opens its code in the compile playground.
 // - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
 // - A GraphQL block that is one operation the playground runs against the docs schema (it parses,
 //   validates, is a query, keeps within the playground's limits, and Run's request body for it
@@ -30,7 +31,7 @@
 //
 // `--check` writes nothing, and fails when the committed index is not what this would write,
 // saying where it first differs (scripts/firstDifference.ts).
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
 import { buildSchema } from "graphql";
@@ -48,6 +49,7 @@ import type {
   SectionRow,
 } from "../src/services/Content.ts";
 
+import { codeHref } from "../app/compile/address.ts";
 import { playgroundLinkProblems } from "../src/playground/rules.ts";
 import { anchorOf, slugify } from "./anchors.ts";
 import { describeDifference } from "./firstDifference.ts";
@@ -232,6 +234,40 @@ const playgroundLink = (fence: Fence): string => {
 const codeBlock = (fence: Fence): string =>
   `<figure class="code-block" data-file="${escapeHtml(fence.file)}"><figcaption><span class="code-file">${escapeHtml(shownFile(fence.file))}</span>${playgroundLink(fence)}${COPY_BUTTON}</figcaption>${highlight(fence.code, fence.lang)}</figure>`;
 
+const SampleConfig = Schema.Struct({
+  gratos: Schema.Struct({ strictSemanticNullability: Schema.optional(Schema.Boolean) }),
+});
+
+/**
+ * The compile playground's address for a sample (docs/plan.html "A compile playground", P7): its
+ * one source file, whole, in P5's encoding, with "Semantically non-null" when its config sets
+ * `strictSemanticNullability`, the one option of its config the page has. A sample of several
+ * files has none: the page compiles one.
+ */
+const compileHrefOf = (sample: SampleRow): string | undefined => {
+  const dir = new URL(`${sample.id}/`, new URL(SAMPLES_DIR, repoRoot));
+  const sources = readdirSync(dir).filter((name) => name.endsWith(".ts"));
+  const [source] = sources;
+  if (sources.length !== 1 || source === undefined) {
+    return undefined;
+  }
+  const { gratos } = Schema.decodeUnknownSync(Schema.fromJsonString(SampleConfig))(
+    read(new URL("tsconfig.json", dir)),
+  );
+  return codeHref(
+    read(new URL(source, dir)),
+    gratos.strictSemanticNullability === true ? "semantic" : "nullable",
+  );
+};
+
+/** A one-file sample's "Try it" link, which opens its code in the compile playground. */
+const compileLink = (sample: SampleRow): string => {
+  const href = compileHrefOf(sample);
+  return href === undefined
+    ? ""
+    : `<a class="code-try" href="${escapeHtml(href)}" aria-label="Try it in the compile playground">Try it</a>`;
+};
+
 /**
  * A code sample: the TypeScript, then the schema Gratos generates from it, as two tabs (the WAI-ARIA
  * tabs pattern; the app switches them, app/components/html.tsx). `n` numbers the page's samples,
@@ -251,6 +287,7 @@ const sampleBlock = (sample: SampleRow, n: number): string => {
     tab("graphql", "Generated SDL", sample.sdlFile, false),
     `</span>`,
     `<span class="code-file">${escapeHtml(shownFile(sample.file))}</span>`,
+    compileLink(sample),
     COPY_BUTTON,
     `</figcaption>`,
     panel("ts", sample.typescriptHtml, true),
