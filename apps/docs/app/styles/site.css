@@ -2497,6 +2497,23 @@ html[data-compile-pending] .compile .compile-files {
   border-color: var(--cobalt);
 }
 
+/* "Try it", beside Copy in a one-file sample's caption: its code in the compile playground. */
+.code-try {
+  flex: none;
+  padding: 0.1875rem 0.625rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-small);
+  background: var(--paper);
+  color: var(--cobalt);
+  font-size: var(--step--2);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.code-try:hover {
+  border-color: var(--cobalt);
+}
+
 @media (max-width: 56rem) {
   .playground-page {
     padding: 1.75rem 1rem 3rem;
@@ -3137,6 +3154,37 @@ html[data-compile-pending] .compile .compile-files {
     padding: 0.25rem 0.5rem 0 0.625rem;
     line-height: 1.25rem;
     text-align: left;
+  }
+
+  /* With "Try it": a break after the first row (a zero-height item a row wide), then the file
+     and the link share the second row, the link 44 px to touch. */
+  .code-tabs:has(.code-try)::before {
+    content: "";
+    order: 1;
+    flex: 0 0 100%;
+  }
+
+  .code-tabs:has(.code-try) .code-file {
+    order: 2;
+    flex: 1 1 0;
+  }
+
+  .code-tabs .code-try {
+    display: inline-flex;
+    order: 3;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0 0.625rem;
+    border: solid transparent;
+    border-width: 0.5rem 0;
+    border-radius: var(--radius-small) / calc(var(--radius-small) + 0.5rem);
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+
+  .code-tabs .code-try:hover {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--cobalt);
   }
 
   .site-version {

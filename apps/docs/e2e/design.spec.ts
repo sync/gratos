@@ -245,18 +245,26 @@ test("on a phone, a sample shows its shown tab's file on a row under the tabs", 
   const graphql = sample.getByRole("tab", { name: "Generated SDL", exact: true });
   const file = sample.locator(".code-file");
   const copy = sample.getByRole("button", { name: "Copy" });
+  const tryIt = sample.getByRole("link", { name: "Try it in the compile playground" });
   await expect(file).toBeVisible();
   await expect(file).toHaveText("MyClass.ts");
 
-  // The tabs and Copy share the first row, 44 px tall; the file's row is under it, compact.
-  const [tab, button, name] = await Promise.all(
-    [typescript, copy, file].map(async (locator) => locator.boundingBox()),
+  // The tabs and Copy share the first row, 44 px tall; the file's row is under it, compact, with
+  // the one-file sample's "Try it" beside it, 44 px to touch.
+  const [tab, button, name, link] = await Promise.all(
+    [typescript, copy, file, tryIt].map(async (locator) => locator.boundingBox()),
   );
   expect(tab?.height).toBeGreaterThanOrEqual(44);
   expect(button?.height).toBeGreaterThanOrEqual(44);
   expect(Math.abs((tab?.y ?? 0) - (button?.y ?? 1))).toBeLessThanOrEqual(1);
   expect(name?.y).toBeGreaterThanOrEqual((tab?.y ?? 0) + (tab?.height ?? 0) - 1);
   expect(name?.height).toBeLessThanOrEqual(28);
+  expect(link?.height).toBeGreaterThanOrEqual(44);
+  expect(link?.y).toBeGreaterThanOrEqual((tab?.y ?? 0) + (tab?.height ?? 0) - 1);
+  // On the file's row, not a third one: their spans overlap.
+  expect(link?.y ?? 0).toBeLessThan((name?.y ?? 0) + (name?.height ?? 0));
+  expect(name?.y ?? 0).toBeLessThan((link?.y ?? 0) + (link?.height ?? 0));
+  expect((link?.x ?? 0) + (link?.width ?? 0)).toBeLessThanOrEqual(390);
 
   // It follows the tab.
   await graphql.click();

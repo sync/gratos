@@ -16,7 +16,8 @@
 //   keeps it, before and after hydration;
 // - the option (P6): "Non-null" makes the fields non-null, "Semantically non-null" marks them
 //   @semanticNonNull, the choice survives a reload through the address, and an unknown value in a
-//   link opens with the default.
+//   link opens with the default;
+// - a docs sample's "Try it" (P7) opens its code here, with its option, compiled.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -515,4 +516,23 @@ test.describe("the fields option", () => {
     await compiled(page);
     expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
   });
+});
+
+test("a docs sample's Try it opens its code, compiled", async ({ page }) => {
+  // A sample that sets strictSemanticNullability: its link carries the option.
+  await open(page, "/docs/strict-semantic-nullability");
+  const sample = page.locator('.code-sample[data-sample="strict-semantic-nullability"]').first();
+  const source = readFileSync(
+    new URL(
+      `../content/samples/strict-semantic-nullability/${(await sample.locator(".code-file").textContent()) ?? ""}`,
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  await sample.getByRole("link", { name: "Try it in the compile playground" }).click();
+  await expect(page).toHaveURL(/\/compile#code=.*&fields=semantic$/);
+  await expect(editor(page)).toHaveValue(source);
+  await expect(choice(page, "Semantically non-null")).toBeChecked();
+  await compiled(page);
+  expect(await fileText(page, "schema.graphql")).toContain("@semanticNonNull");
 });

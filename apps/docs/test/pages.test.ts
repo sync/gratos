@@ -143,7 +143,10 @@ describe("every page in the sidebar", () => {
           continue;
         }
         const target = `${url.pathname}${url.search}`;
-        const anchor = decodeURIComponent(url.hash.slice(1));
+        // The compile playground's `#code=…` (a sample's "Try it") is code the page reads, not an
+        // anchor: test/compiler.test.ts compiles each one.
+        const code = url.pathname === "/compile" && url.hash.startsWith("#code=");
+        const anchor = code ? "" : decodeURIComponent(url.hash.slice(1));
         const linked = await documentOf(target);
         if (linked.status !== 200) {
           broken.push(`${path} → ${href} (${linked.status})`);

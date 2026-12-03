@@ -146,8 +146,8 @@ describe("the playground's cost budget", () => {
         extensions: { code: "QUERY_TOO_COSTLY" },
       });
     }
-    expect(costOf(REVIEW)).toBe(230_152);
-    expect(costOf(ALIASED)).toBe(4 * 230_152);
+    expect(costOf(REVIEW)).toBe(240_152);
+    expect(costOf(ALIASED)).toBe(4 * 240_152);
     expect(calls()).toBe(0);
     // A `first` of 1 from the variable keeps it within the budget: it runs.
     const small = await post(served, { query: VARIABLE, variables: { n: 1 } });

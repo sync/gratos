@@ -16,7 +16,9 @@ import { brotliDecompressSync } from "node:zlib";
 import { Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { fragmentCode } from "../app/compile/address.ts";
 import type { compile as Compile } from "../app/compile/compiler.js";
+import { fieldsConfig } from "../app/compile/options.ts";
 import { sampleNames } from "../scripts/samples.ts";
 
 const samplesDir = join(import.meta.dirname, "..", "content", "samples");
@@ -62,6 +64,74 @@ describe("the compiler bundle", () => {
       "models.ts:4:11 - error: Unable to resolve type reference.",
     );
   });
+});
+
+/** Every sample caption in the docs' generated content: its sample and its "Try it" link, if any. */
+const sampleCaptions = (): Array<{
+  readonly sample: string;
+  readonly href: string | undefined;
+}> => {
+  const content = Schema.decodeUnknownSync(
+    Schema.Struct({ pages: Schema.Array(Schema.Struct({ html: Schema.String })) }),
+  )(
+    JSON.parse(
+      readFileSync(join(import.meta.dirname, "..", "src", "generated", "content.json"), "utf8"),
+    ),
+  );
+  return content.pages.flatMap(({ html }) =>
+    [
+      ...html.matchAll(/<figure class="code-sample" data-sample="([^"]+)">(.*?)<\/figcaption>/gs),
+    ].map(([, sample = "", caption = ""]) => ({
+      sample,
+      href: /<a class="code-try" href="([^"]+)"/.exec(caption)?.[1]?.replaceAll("&amp;", "&"),
+    })),
+  );
+};
+
+/** Whether a sample is one source file (the compile playground compiles one). */
+const oneFile = (name: string) =>
+  readdirSync(join(samplesDir, name)).filter((file) => file.endsWith(".ts")).length === 1;
+
+describe("the docs samples' Try it links (P7)", () => {
+  const captions = sampleCaptions();
+
+  it("are on every one-file sample's caption, and on no other", () => {
+    expect(captions.length).toBeGreaterThan(80);
+    for (const { sample, href } of captions) {
+      expect(href !== undefined, sample).toBe(oneFile(sample));
+    }
+    expect(captions.filter(({ href }) => href === undefined).length).toBeGreaterThan(0);
+  });
+
+  it.each(captions.filter(({ href }) => href !== undefined))(
+    "open $sample's code, which compiles to its committed schema below the header",
+    ({ sample, href }) => {
+      const fragment = fragmentCode(new URL(href ?? "", "https://gratos.dev").hash);
+      expect(fragment.kind, sample).toBe("code");
+      if (fragment.kind !== "code") {
+        return;
+      }
+      const result = compile({ "models.ts": fragment.source }, fieldsConfig(fragment.fields));
+      expect(result._tag, result._tag === "Failed" ? result.message : "").toBe("Compiled");
+      const sdl =
+        result._tag === "Compiled"
+          ? (result.files.find((file) => file.path === "schema.graphql")?.content ?? "")
+          : "";
+      const committed = readFileSync(
+        join(samplesDir, sample, "generated", "schema.graphql"),
+        "utf8",
+      );
+      // The page prints the default header; the samples set schemaHeader: null.
+      expect(sdl.endsWith(committed), sample).toBe(true);
+      expect(
+        sdl
+          .slice(0, sdl.length - committed.length)
+          .split("\n")
+          .every((line) => line === "" || line.startsWith("#")),
+        sample,
+      ).toBe(true);
+    },
+  );
 });
 
 /** TypeScript's own source: a name only its compiler API has. */
