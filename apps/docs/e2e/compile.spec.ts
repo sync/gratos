@@ -762,8 +762,9 @@ test("a screen reader hears the last compile once typing stops, not each keystro
 test("a link pasted right after a keystroke is said at once, not after the typing pause", async ({
   page,
 }) => {
-  // The page's timers on Playwright's clock: once paused, only virtual time moves them.
-  await page.clock.install();
+  // The page's timers on Playwright's clock, from a fixed date: once paused (at a fixed time an
+  // hour on, past any runner stall), only virtual time moves them.
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await open(page);
   await editor(page).focus();
   await compiled(page);
@@ -771,7 +772,7 @@ test("a link pasted right after a keystroke is said at once, not after the typin
   const link = codeHref(
     "/** @gqlType */\nexport class User {\n  /** @gqlField */\n  friend: Friend;\n}\n",
   );
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
   await page.evaluate(
     (hash) => {
       const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
