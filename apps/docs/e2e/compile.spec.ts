@@ -762,6 +762,8 @@ test("a screen reader hears the last compile once typing stops, not each keystro
 test("a link pasted right after a keystroke is said at once, not after the typing pause", async ({
   page,
 }) => {
+  // The page's timers on Playwright's clock: once paused, only virtual time moves them.
+  await page.clock.install();
   await open(page);
   await editor(page).focus();
   await compiled(page);
@@ -769,41 +771,25 @@ test("a link pasted right after a keystroke is said at once, not after the typin
   const link = codeHref(
     "/** @gqlType */\nexport class User {\n  /** @gqlField */\n  friend: Friend;\n}\n",
   );
-  // A keystroke, then the link in the same task: the link's compile is not typing's.
-  // When the status line shows the link's error, and when the live region says it.
-  const { shown, said } = await page.evaluate(
-    (hash) =>
-      new Promise<{ readonly shown: number; readonly said: number }>((resolve) => {
-        const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
-        if (field === null) {
-          throw new Error("no editor");
-        }
-        let shownAt = Number.NaN;
-        new MutationObserver((_, observer) => {
-          const line = document.querySelector('[data-testid="compile-status"]');
-          const region = document.querySelector('[data-testid="compile-announced"]');
-          if (Number.isNaN(shownAt) && line?.getAttribute("data-state") === "Failed") {
-            shownAt = performance.now();
-          }
-          if (region?.textContent.startsWith("Gratos reported errors.") === true) {
-            observer.disconnect();
-            resolve({ shown: shownAt, said: performance.now() });
-          }
-        }).observe(document.body, {
-          childList: true,
-          subtree: true,
-          characterData: true,
-          attributes: true,
-        });
-        field.value += "x";
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-        // A new fragment the router does not see, so this editor takes it (its hashchange
-        // listener), right after its own keystroke.
-        history.replaceState(history.state, "", hash);
-        window.dispatchEvent(new HashChangeEvent("hashchange"));
-      }),
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+  await page.evaluate(
+    (hash) => {
+      const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+      if (field === null) {
+        throw new Error("no editor");
+      }
+      field.value += "x";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      // A new fragment the router does not see, so this editor takes it (its hashchange listener),
+      // right after its own keystroke.
+      history.replaceState(history.state, "", hash);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    },
     link.slice(link.indexOf("#")),
   );
-  // Said as it is shown: typing's pause would hold it until 300 ms after the keystroke.
-  expect(said - shown).toBeLessThan(50);
+  // The link's compile answers (the worker's message, not a timer), and the status line shows it.
+  await expect(status(page)).toHaveAttribute("data-state", "Failed");
+  // 20 ms of the page's time later it is said: typing's pause would hold it 300 ms.
+  await page.clock.runFor(20);
+  await expect(page.getByTestId("compile-announced")).toHaveText(/^Gratos reported errors\./);
 });
