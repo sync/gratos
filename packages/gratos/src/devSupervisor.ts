@@ -60,6 +60,8 @@ interface Limits {
   readonly appliedTimeoutMs: number;
   readonly maxReloads: number;
   readonly stopTimeoutMs: number;
+  /** One watch per folder instead of a recursive one: Linux's way, which a test can force. */
+  readonly folderWatches: boolean;
 }
 
 const DEFAULT_LIMITS: Limits = {
@@ -67,6 +69,7 @@ const DEFAULT_LIMITS: Limits = {
   appliedTimeoutMs: 30_000,
   maxReloads: 200,
   stopTimeoutMs: 5000,
+  folderWatches: process.platform === "linux",
 };
 
 /** GRATOS_DEV_TEST_LIMITS: any of the limits, as JSON. */
@@ -75,6 +78,7 @@ const LimitsJson = Schema.Struct({
   appliedTimeoutMs: Schema.optional(Schema.Number),
   maxReloads: Schema.optional(Schema.Number),
   stopTimeoutMs: Schema.optional(Schema.Number),
+  folderWatches: Schema.optional(Schema.Boolean),
 });
 
 const limitsFromEnv = (): Limits => {
@@ -600,24 +604,79 @@ export const createDev = (options: DevOptions): Dev => {
     path.includes(`${sep}.git${sep}`) ||
     outputs.has(path);
 
-  const recursive = watch(
-    root,
-    {
-      recursive: true,
-      ignore: (name: string) =>
-        name.split(/[\\/]/).some((part) => part === "node_modules" || part === ".git"),
-    },
-    (_event, name) => {
-      if (name === null) {
-        changed(null);
-        return;
+  // On macOS and Windows, one recursive watch. On Linux, Node implements a recursive watch with a
+  // watch per folder, and reports nothing when a known folder is replaced by another with the
+  // same file names (its watch stays on the folder moved away). The supervisor watches each
+  // folder itself there, reopening a folder's watch when the folder is a new one (another inode).
+  const recursive = limits.folderWatches
+    ? undefined
+    : watch(
+        root,
+        {
+          recursive: true,
+          ignore: (name: string) =>
+            name.split(/[\\/]/).some((part) => part === "node_modules" || part === ".git"),
+        },
+        (_event, name) => {
+          if (name === null) {
+            changed(null);
+            return;
+          }
+          const path = join(root, name.toString());
+          if (!ignoredUnderRoot(path)) {
+            changed(path);
+          }
+        },
+      );
+  const folderWatchers = new Map<string, { readonly watcher: FSWatcher; readonly ino: number }>();
+  /** Every folder under the root, but node_modules and .git. */
+  const foldersUnder = (directory: string, into: Map<string, number>): Map<string, number> => {
+    let entries: Array<Dirent>;
+    try {
+      entries = readdirSync(directory, { withFileTypes: true });
+      into.set(directory, statSync(directory).ino);
+    } catch {
+      return into;
+    }
+    for (const dirent of entries) {
+      if (dirent.isDirectory() && dirent.name !== "node_modules" && dirent.name !== ".git") {
+        foldersUnder(join(directory, dirent.name), into);
       }
-      const path = join(root, name.toString());
-      if (!ignoredUnderRoot(path)) {
-        changed(path);
+    }
+    return into;
+  };
+  /** One watch per folder under the root (folderWatches only), each on the folder there now. */
+  const syncFolderWatches = (): void => {
+    if (!limits.folderWatches || closed) {
+      return;
+    }
+    const folders = foldersUnder(root, new Map());
+    for (const [folder, watched] of folderWatchers) {
+      if (folders.get(folder) !== watched.ino) {
+        watched.watcher.close();
+        folderWatchers.delete(folder);
       }
-    },
-  );
+    }
+    for (const [folder, ino] of folders) {
+      if (folderWatchers.has(folder)) {
+        continue;
+      }
+      try {
+        const watcher = watch(folder, (_event, name) => {
+          const path = name === null ? folder : join(folder, name.toString());
+          if (!ignoredUnderRoot(path)) {
+            changed(path);
+          }
+          // A folder added, removed or swapped: watch the folders there now.
+          syncFolderWatches();
+        });
+        folderWatchers.set(folder, { watcher, ino });
+      } catch {
+        // Gone already.
+      }
+    }
+  };
+  syncFolderWatches();
 
   /** Exact files watched through their parent folder (a direct watch loses a rename save). */
   const exact = new Map<string, { readonly watcher: FSWatcher; readonly names: Set<string> }>();
@@ -1089,7 +1148,10 @@ export const createDev = (options: DevOptions): Dev => {
       }
       closed = true;
       clearTimeout(timer);
-      recursive.close();
+      recursive?.close();
+      for (const { watcher } of folderWatchers.values()) {
+        watcher.close();
+      }
       for (const { watcher } of [...exact.values(), ...waiting.values()]) {
         watcher.close();
       }

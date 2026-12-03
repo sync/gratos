@@ -2471,7 +2471,8 @@ What landed:
           <li>a config extended from an ignored folder, or missing and restored with its folder;</li>
           <li>a package's config through its exports or <code>tsconfig</code> field;</li>
           <li><code>allowJs</code> merged as TypeScript merges it (<code>checkJs</code>, diamonds);</li>
-          <li>only regular files are read.</li>
+          <li>only regular files are read;</li>
+          <li>on Linux, a watch per folder, since Node's recursive watch there reports nothing when a folder is swapped for one with the same file names.</li>
         </ul></li>
       <li><strong>One known gap:</strong> a config's whole folder swapped outside the tsconfig's folder is seen at the config's next edit.</li>
     </ul></li>
