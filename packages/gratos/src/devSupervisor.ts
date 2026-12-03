@@ -144,31 +144,41 @@ const resolveExtends = (from: string, specifier: string): string | undefined => 
   return undefined;
 };
 
-/** The configs `tsconfig` extends, nearest first, and whether `allowJs` is on along the chain. */
-const configChain = (tsconfig: string) => {
+/** A tsconfig's `extends` chain, and its effective `allowJs`. */
+export interface ConfigChain {
+  readonly chain: ReadonlyArray<string>;
+  readonly allowJs: boolean;
+}
+
+/**
+ * The configs `tsconfig` extends, nearest first, and whether `allowJs` is on, as TypeScript
+ * decides it: a config's own value, else the value of the last entry of its `extends` that sets
+ * one (a later entry overrides an earlier one).
+ * @internal
+ */
+export const configChain = (tsconfig: string): ConfigChain => {
   const chain: Array<string> = [];
-  let allowJs: boolean | undefined;
-  const visit = (path: string) => {
+  const allowJsOf = (path: string, seen: Set<string>): boolean | undefined => {
     const config = readTsconfig(path);
     if (Option.isNone(config)) {
-      return;
-    }
-    const own = config.value.compilerOptions?.allowJs;
-    if (allowJs === undefined && own !== undefined) {
-      allowJs = own;
+      return undefined;
     }
     const extended = config.value.extends;
     const specifiers =
       extended === undefined ? [] : typeof extended === "string" ? [extended] : extended;
+    let inherited: boolean | undefined;
     for (const specifier of specifiers) {
       const target = resolveExtends(path, specifier);
-      if (target !== undefined && !chain.includes(target) && target !== tsconfig) {
-        chain.push(target);
-        visit(target);
+      if (target === undefined || seen.has(target)) {
+        continue;
       }
+      seen.add(target);
+      chain.push(target);
+      inherited = allowJsOf(target, seen) ?? inherited;
     }
+    return config.value.compilerOptions?.allowJs ?? inherited;
   };
-  visit(tsconfig);
+  const allowJs = allowJsOf(tsconfig, new Set([tsconfig]));
   return { chain, allowJs: allowJs === true };
 };
 
@@ -186,6 +196,14 @@ const nearestPackageJson = (directory: string): string | undefined => {
 };
 
 const utf8 = new TextEncoder();
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 /** What one save's events mean. */
 export interface Classified {
@@ -230,8 +248,10 @@ export const classify = (
   let relevant = false;
   for (const path of events) {
     if (path === null) {
+      // The watcher could not name the file: it may be one a reload cannot reach.
       relevant = true;
       renew = true;
+      restart ??= "a change the watcher could not name";
       continue;
     }
     if (path === state.entry || path === state.packageJson || state.unversioned.has(path)) {
@@ -380,17 +400,22 @@ interface App {
   readonly exit: Promise<void>;
 }
 
-/** A running `gratos dev`. */
+/** A `gratos dev`, watching from the moment it is created. */
 export interface Dev {
-  /** Stops watching, stops the app (SIGTERM, then SIGKILL), and closes the TypeScript session. */
+  /** The first build, then the app; it gives up when `stop` is called meanwhile. */
+  readonly boot: () => Promise<void>;
+  /**
+   * Stops watching, stops the app (SIGTERM, then SIGKILL), waits for every app being stopped,
+   * and closes the TypeScript session. No app starts after it is called.
+   */
   readonly stop: () => Promise<void>;
 }
 
 /**
- * Starts `gratos dev`: the first build, then the app. The CLI stops it when it is interrupted
- * (SIGINT, SIGTERM).
+ * Creates `gratos dev`. The CLI calls `boot`, and `stop` when it is interrupted (SIGINT,
+ * SIGTERM), whether or not the boot has finished.
  */
-export const startDev = async (options: DevOptions): Promise<Dev> => {
+export const createDev = (options: DevOptions): Dev => {
   const limits = limitsFromEnv();
   const tsconfig = realOrSelf(resolve(options.tsconfig));
   const root = dirname(tsconfig);
@@ -406,22 +431,21 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
   /** Generated outputs, from the last build. */
   let outputs = new Set<string>();
   /**
-   * The bytes of each file an event named, as last handled (null: it did not exist), and of each
-   * output as the supervisor wrote it. An event that changed nothing (a second event for one save,
-   * the supervisor's own write) is dropped; a later edit is still seen.
+   * What each path an event named was when last handled: a file's bytes, a folder, or missing; and
+   * each output's bytes as the supervisor wrote them. An event that changed nothing (a second
+   * event for one save, the supervisor's own write) is dropped; a later edit is still seen.
    */
-  const lastSeen = new Map<string, Uint8Array | null>();
+  const lastSeen = new Map<string, Uint8Array | "folder" | "missing">();
   /** Files the app loaded without a version (src/devHooks.ts), as real paths. */
   const unversioned = new Set<string>();
 
-  // The files the tsconfig can match, to tell an added or removed file from an edit.
-  const known = new Set<string>();
-  const walk = (directory: string): void => {
+  /** The files under `directory` the program can match. */
+  const walk = (directory: string, into = new Set<string>()): Set<string> => {
     let entries: Array<Dirent>;
     try {
       entries = readdirSync(directory, { withFileTypes: true });
     } catch {
-      return;
+      return into;
     }
     for (const dirent of entries) {
       if (dirent.name === "node_modules" || dirent.name === ".git") {
@@ -429,13 +453,15 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
       }
       const path = join(directory, dirent.name);
       if (dirent.isDirectory()) {
-        walk(path);
+        walk(path, into);
       } else if (extensions.has(extname(dirent.name))) {
-        known.add(path);
+        into.add(path);
       }
     }
+    return into;
   };
-  walk(root);
+  // The files the tsconfig can match, to tell an added or removed file from an edit.
+  let known = walk(root);
 
   // ---- Watching --------------------------------------------------------------------------------
 
@@ -482,43 +508,56 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
 
   /** Exact files watched through their parent folder (a direct watch loses a rename save). */
   const exact = new Map<string, { readonly watcher: FSWatcher; readonly names: Set<string> }>();
-  const watchExact = (path: string): void => {
-    // Under the root, the recursive watch sees it, unless it is an ignored output.
-    if (path.startsWith(`${root}${sep}`) && !outputs.has(path)) {
-      return;
+  /** Whether `path` needs its own watch: the recursive one does not see it. */
+  const needsExact = (path: string): boolean =>
+    !path.startsWith(`${root}${sep}`) || ignoredUnderRoot(path);
+  /**
+   * Watches exactly the files named by the entry, the package.json, the configs the tsconfig
+   * extends, and the files the app loaded without a version, where the recursive watch does not
+   * see them; stops watching the others (a config no longer extended, say).
+   */
+  const syncExact = (): void => {
+    const wanted = new Map<string, Set<string>>();
+    const files = [entry, ...(packageJson === undefined ? [] : [packageJson])];
+    for (const path of [...files, ...chain.chain, ...unversioned]) {
+      if (needsExact(path)) {
+        const names = wanted.get(dirname(path)) ?? new Set<string>();
+        names.add(basename(path));
+        wanted.set(dirname(path), names);
+      }
     }
-    const directory = dirname(path);
-    const existing = exact.get(directory);
-    if (existing !== undefined) {
-      existing.names.add(basename(path));
-      return;
+    for (const [directory, watched] of exact) {
+      if (!wanted.has(directory)) {
+        watched.watcher.close();
+        exact.delete(directory);
+      }
     }
-    try {
-      const names = new Set([basename(path)]);
-      const watcher = watch(directory, (_event, name) => {
-        if (name === null) {
-          for (const known of names) {
-            changed(join(directory, known));
-          }
-        } else if (names.has(name.toString())) {
-          changed(join(directory, name.toString()));
+    for (const [directory, names] of wanted) {
+      const existing = exact.get(directory);
+      if (existing !== undefined) {
+        existing.names.clear();
+        for (const name of names) {
+          existing.names.add(name);
         }
-      });
-      exact.set(directory, { watcher, names });
-    } catch {
-      // A folder that is gone: nothing to watch.
+        continue;
+      }
+      try {
+        const watcher = watch(directory, (_event, name) => {
+          if (name === null) {
+            for (const file of names) {
+              changed(join(directory, file));
+            }
+          } else if (names.has(name.toString())) {
+            changed(join(directory, name.toString()));
+          }
+        });
+        exact.set(directory, { watcher, names });
+      } catch {
+        // A folder that is gone: nothing to watch.
+      }
     }
   };
-  const resetChainWatches = (): void => {
-    for (const config of chain.chain) {
-      watchExact(config);
-    }
-  };
-  watchExact(entry);
-  if (packageJson !== undefined) {
-    watchExact(packageJson);
-  }
-  resetChainWatches();
+  syncExact();
 
   // ---- The app -----------------------------------------------------------------------------------
 
@@ -570,8 +609,8 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
       } else {
         for (const file of message.files) {
           unversioned.add(file);
-          watchExact(file);
         }
+        syncExact();
       }
     });
     child.once("exit", (code, signal) => {
@@ -608,36 +647,52 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
       };
     });
 
+  /** The apps being stopped: a shutdown waits for every one, its SIGKILL included. */
+  const stopping = new Set<Promise<void>>();
+
   /** Stops the app: disconnect and SIGTERM, then SIGKILL if it has not exited in time. */
-  const stopApp = async (signal: NodeJS.Signals = "SIGTERM"): Promise<void> => {
+  const stopApp = (): Promise<void> => {
     const target = app;
     app = undefined;
     if (target === undefined || target.exited) {
-      return;
+      return Promise.resolve();
     }
-    try {
-      if (target.child.connected) {
-        target.child.disconnect();
+    const stop = (async () => {
+      try {
+        if (target.child.connected) {
+          target.child.disconnect();
+        }
+        target.child.kill("SIGTERM");
+      } catch {
+        // Gone already.
       }
-      target.child.kill(signal);
-    } catch {
-      // Gone already.
-    }
-    const killer = setTimeout(() => {
-      target.child.kill("SIGKILL");
-    }, limits.stopTimeoutMs);
-    await target.exit;
-    clearTimeout(killer);
+      const killer = setTimeout(() => {
+        target.child.kill("SIGKILL");
+      }, limits.stopTimeoutMs);
+      await target.exit;
+      clearTimeout(killer);
+    })();
+    stopping.add(stop);
+    void stop.finally(() => stopping.delete(stop));
+    return stop;
   };
 
   /** Starts a new app for the latest generation; tries once more if it does not apply it. */
   const restartApp = async (reason: string): Promise<boolean> => {
     await stopApp();
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      // A shutdown has begun: no new app.
+      if (closed) {
+        return false;
+      }
       const started = startApp();
       app = started;
       const number = latest?.generation ?? 0;
-      if (await appliedBy(started, number)) {
+      const applied = await appliedBy(started, number);
+      if (closed) {
+        return false;
+      }
+      if (applied) {
         if (reason !== "") {
           log(`Gratos: restarted (${reason}).`);
         }
@@ -669,6 +724,8 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
         log(line);
       }
       outputs = new Set(exit.value.files.map((file) => realOrSelf(file.path)));
+      // An output the app loaded without a version, ignored by the recursive watch.
+      syncExact();
       const written = exit.value.files.filter((file) => !file.upToDate);
       let created = false;
       for (const file of written) {
@@ -701,21 +758,21 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
 
   /** Whether `path` changed since it was last handled (or written by the supervisor). */
   const changedSinceSeen = (path: string): boolean => {
-    let bytes: Uint8Array | null;
+    let now: Uint8Array | "folder" | "missing";
     try {
-      bytes = statSync(path).isFile() ? readFileSync(path) : null;
+      now = statSync(path).isDirectory() ? "folder" : readFileSync(path);
     } catch {
-      bytes = null;
+      now = "missing";
     }
     const seen = lastSeen.get(path);
-    lastSeen.set(path, bytes);
+    lastSeen.set(path, now);
     if (seen === undefined) {
       return true;
     }
-    if (seen === null || bytes === null) {
-      return seen !== bytes;
+    if (typeof seen === "string" || typeof now === "string") {
+      return seen !== now;
     }
-    return !(seen.length === bytes.length && seen.every((byte, i) => byte === bytes[i]));
+    return !(seen.length === now.length && seen.every((byte, i) => byte === now[i]));
   };
 
   /** Handles one save's events. */
@@ -724,6 +781,20 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
     const events = paths.filter((path) => path === null || changedSinceSeen(path));
     if (events.length === 0) {
       return;
+    }
+    // A folder moved in or out, or removed: the files the program can match are counted again.
+    let membershipChanged = false;
+    const isFolderEvent = (path: string) =>
+      !extensions.has(extname(path)) &&
+      (isDirectory(path) || [...known].some((file) => file.startsWith(`${path}${sep}`)));
+    if (
+      events.some(
+        (path) => path !== null && path.startsWith(`${root}${sep}`) && isFolderEvent(path),
+      )
+    ) {
+      const fresh = walk(root);
+      membershipChanged = fresh.size !== known.size || [...fresh].some((file) => !known.has(file));
+      known = fresh;
     }
     const classified = classify(events, {
       root,
@@ -737,16 +808,22 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
       restartMode: options.restart,
       exists: existsSync,
     });
-    if (!classified.relevant) {
+    if (!classified.relevant && !membershipChanged) {
       return;
     }
-    const { renew } = classified;
+    const renew = classified.renew || membershipChanged;
     let restart = classified.restart;
     if (renew) {
       builder.renew();
       chain = configChain(tsconfig);
+      const before = [...extensions].join(",");
       extensions = extensionsOf();
-      resetChainWatches();
+      if ([...extensions].join(",") !== before) {
+        // The app's hooks took the extensions when it started.
+        restart ??= "the program's extensions changed";
+        known = walk(root);
+      }
+      syncExact();
     }
     const { rewroteUnversioned } = await buildNext();
     if (options.restart) {
@@ -795,15 +872,21 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
 
   // ---- Start and stop -------------------------------------------------------------------------
 
-  busy = true;
-  await buildNext();
-  await restartApp("");
-  busy = false;
-  if (pending.size > 0) {
-    void drain();
-  }
-
   return {
+    boot: async () => {
+      busy = true;
+      try {
+        await buildNext();
+        if (!closed) {
+          await restartApp("");
+        }
+      } finally {
+        busy = false;
+      }
+      if (pending.size > 0) {
+        void drain();
+      }
+    },
     stop: async () => {
       if (closed) {
         return;
@@ -816,6 +899,7 @@ export const startDev = async (options: DevOptions): Promise<Dev> => {
       }
       try {
         await stopApp();
+        await Promise.all(stopping);
       } finally {
         builder.close();
         await runtime.dispose();

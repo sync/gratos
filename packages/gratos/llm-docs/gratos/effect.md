@@ -327,5 +327,7 @@ crashed (the next save starts it), when it does not apply a reload within 30 s, 
 reloads. `gratos dev --restart` restarts on every save, as M6 did (budget: 2 s).
 
 Keep resources in Layers: a reload releases them, but not a side effect at a module's top level
-(a timer started on import). A production start never loads the compiler, TypeScript, or the dev
+(a timer started on import). The new copy's layer is built before the old one is released, so a
+layer that holds something exclusive (its own port, a file lock) fails to build on every second
+save: run such an app with `gratos dev --restart`. A production start never loads the compiler, TypeScript, or the dev
 hooks.

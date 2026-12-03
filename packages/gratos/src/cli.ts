@@ -71,10 +71,11 @@ const dev = Command.make(
       ? tsconfig.value
       : yield* findTsconfig(process.cwd());
     const supervisor = yield* Effect.promise(() => import("./devSupervisor.ts"));
-    // Runs until the CLI is interrupted (SIGINT, SIGTERM), which stops the app first.
+    // Runs until the CLI is interrupted (SIGINT, SIGTERM), which stops the app first, also
+    // during the boot: only creating it (watching) is uninterruptible.
     yield* Effect.acquireUseRelease(
-      Effect.promise(() => supervisor.startDev({ tsconfig: configPath, entry, restart })),
-      () => Effect.never,
+      Effect.sync(() => supervisor.createDev({ tsconfig: configPath, entry, restart })),
+      (dev) => Effect.promise(() => dev.boot()).pipe(Effect.andThen(Effect.never)),
       (dev) => Effect.promise(() => dev.stop()),
     );
   }, Effect.tapError(reportError)),

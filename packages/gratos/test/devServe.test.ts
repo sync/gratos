@@ -153,6 +153,8 @@ describe("serveDev", () => {
 
     await app.generation(4);
     expect(await text(app.url("/gen"))).toEqual({ status: 200, body: "4" });
+    // A server middleware that replaces the request: served by the same generation.
+    expect(await text(app.url("/old"))).toEqual({ status: 200, body: "4" });
     // The request log comes out as it does without serveDev.
     expect(app.output()).toContain("Sent HTTP response");
   });
@@ -196,6 +198,16 @@ describe("serveDev", () => {
     expect(output).toContain("released 1");
     expect(output).toContain("released 2");
     expect(output.indexOf("released 1")).toBeLessThan(output.indexOf("released 2"));
+  });
+
+  it("releases the current generation on shutdown even when a retiring one fails", async () => {
+    const app = await startApp({ RELEASE_MS: "200", FAIL_RELEASE: "1" });
+    await app.generation(2);
+    app.child.kill("SIGTERM");
+    await app.exited;
+    const output = app.output();
+    expect(output).toContain("generation 1 cannot be released");
+    expect(output).toContain("released 2");
   });
 
   it("refuses to run without the supervisor's channel", async () => {

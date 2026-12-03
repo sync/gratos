@@ -48,6 +48,18 @@ const generationOf = (url: string | undefined): string | null => {
   return new URL(url).searchParams.get(GENERATION_PARAM);
 };
 
+/** CommonJS has one cache, by file name: a query does not make a new copy, so never version it. */
+const isCommonJs = (format: string | null | undefined): boolean =>
+  format === "commonjs" || format === "commonjs-typescript";
+
+/** Reports a file that loads once, without a version: an edit to it restarts the app. */
+const loadedOnce = (path: string): void => {
+  if (!path.includes(NODE_MODULES) && !unversioned.has(path)) {
+    unversioned.add(path);
+    report(path);
+  }
+};
+
 const versionable = (path: string): boolean =>
   root !== undefined &&
   path.startsWith(`${root}${sep}`) &&
@@ -66,15 +78,21 @@ registerHooks({
     url.searchParams.delete(GENERATION_PARAM);
     // The path alone: fileURLToPath ignores the rest of the query.
     const path = fileURLToPath(url);
-    if (generation !== null && versionable(path)) {
+    if (generation !== null && !isCommonJs(result.format) && versionable(path)) {
       url.searchParams.set(GENERATION_PARAM, generation);
       return { ...result, url: url.href };
     }
-    if (!path.includes(NODE_MODULES) && !unversioned.has(path)) {
-      unversioned.add(path);
-      report(path);
-    }
+    loadedOnce(path);
     // A file that cannot be versioned loads once, whatever its importer's generation.
     return { ...result, url: url.href };
+  },
+  load(url, context, nextLoad) {
+    const result = nextLoad(url, context);
+    // A file whose format only loading tells (a `.js` or `.ts` in a package with no `type`) and
+    // turns out CommonJS: Node keeps one copy of it, so an edit to it restarts the app.
+    if (url.startsWith("file:") && isCommonJs(result.format)) {
+      loadedOnce(fileURLToPath(url));
+    }
+    return result;
   },
 });

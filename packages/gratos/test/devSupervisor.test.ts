@@ -1,10 +1,19 @@
 // How `gratos dev` reads one save's events (src/devSupervisor.ts, docs/plan.html "Faster
 // everywhere", S8): ignored, a reload, a reload on a new TypeScript session, or a restart.
 // examples/orders/test/dev.test.ts runs each case on the real process; this checks the choice.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { classify } from "../src/devSupervisor.ts";
+import { classify, configChain } from "../src/devSupervisor.ts";
 import type { ClassifyState } from "../src/devSupervisor.ts";
+import { scratchProject } from "./support/scratch.ts";
+import type { ScratchProject } from "./support/scratch.ts";
+
+const projects: Array<ScratchProject> = [];
+afterEach(() => {
+  for (const project of projects.splice(0)) {
+    project.remove();
+  }
+});
 
 const ROOT = "/app/src";
 
@@ -67,11 +76,11 @@ describe("gratos dev: one save's events", () => {
     });
   });
 
-  it("renew the session for an event with no file name", () => {
+  it("renew the session and restart for an event with no file name", () => {
     expect(classify([null], state())).toEqual({
       relevant: true,
       renew: true,
-      restart: undefined,
+      restart: "a change the watcher could not name",
     });
   });
 
@@ -102,5 +111,35 @@ describe("gratos dev: one save's events", () => {
     });
     // Outside the root, only what is watched by name counts.
     expect(classify(["/elsewhere/file.ts"], restartMode)).toMatchObject({ relevant: false });
+  });
+});
+
+describe("gratos dev: the tsconfig's chain", () => {
+  it("lists every config it extends, and takes allowJs as TypeScript does", () => {
+    const project = scratchProject("dev-chain", {
+      "base-off.json": '{ "compilerOptions": { "allowJs": false } }\n',
+      "base-on.json": '{ "compilerOptions": { "allowJs": true } }\n',
+      "nested/tsconfig.json": '{ "extends": "../base-off.json" }\n',
+      "later-wins.json": '{ "extends": ["./base-off.json", "./base-on.json"] }\n',
+      "earlier-only.json": '{ "extends": ["./base-on.json", "./nested"] }\n',
+      "own-wins.json": '{ "extends": "./base-on.json", "compilerOptions": { "allowJs": false } }\n',
+    });
+    projects.push(project);
+    // A later entry of `extends` overrides an earlier one.
+    expect(configChain(project.path("later-wins.json"))).toEqual({
+      chain: [project.path("base-off.json"), project.path("base-on.json")],
+      allowJs: true,
+    });
+    // ...through a nested chain too (a folder resolves to its tsconfig.json).
+    expect(configChain(project.path("earlier-only.json"))).toEqual({
+      chain: [
+        project.path("base-on.json"),
+        project.path("nested/tsconfig.json"),
+        project.path("base-off.json"),
+      ],
+      allowJs: false,
+    });
+    // A config's own option wins over what it extends.
+    expect(configChain(project.path("own-wins.json")).allowJs).toBe(false);
   });
 });

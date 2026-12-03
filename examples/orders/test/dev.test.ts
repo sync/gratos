@@ -6,7 +6,7 @@
 // `gratos dev --restart` runs M6's restart tests. Save-to-first-good-response is asserted within
 // 10 s everywhere, and within the budgets (250 ms for a reload, 2 s for a restart) only when CI is
 // unset; in CI the bench job reports it (support/budget.ts, docs/plan.html F3).
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,24 @@ const LABEL_FIELD = `
 
 const addLabel = (source: string) =>
   source.replace("\n  constructor(row: OrderRow) {", LABEL_FIELD);
+
+/** Whether a process is still running. */
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** SIGTERM to the supervisor alone (not its group), as a parent process would send it. */
+const stopSupervisor = async (dev: Running): Promise<number> => {
+  const startedAt = performance.now();
+  process.kill(dev.pid, "SIGTERM");
+  await dev.exited;
+  return performance.now() - startedAt;
+};
 
 /** The 1-based line of the first line of `source` that contains `text`. */
 const lineOf = (source: string, text: string): number =>
@@ -588,6 +606,59 @@ describe("pnpm dev, in place", () => {
     expect(dev.pids()).toHaveLength(1);
   });
 
+  it("takes an edit to an extended config that sits where the recursive watch looks away", async () => {
+    const { app, dev } = await startDev({
+      prepare: (copy) => {
+        writeFileSync(
+          copy.path("src/models/Hidden.ts"),
+          '/** @gqlQueryField */\nexport function hidden(): string {\n  return "hidden";\n}\n',
+        );
+        // Under src/node_modules, which the recursive watch ignores.
+        mkdirSync(copy.path("src/node_modules/base"), { recursive: true });
+        writeFileSync(
+          copy.path("src/node_modules/base/tsconfig.json"),
+          '{ "exclude": ["../../generated/**", "../../models/Hidden.ts"] }\n',
+        );
+        writeFileSync(
+          copy.path("src/tsconfig.json"),
+          copy
+            .read("src/tsconfig.json")
+            .replace('"exclude": ["generated/**"],', "")
+            .replace(
+              '{\n  "compilerOptions"',
+              '{\n  "extends": "./node_modules/base/tsconfig.json",\n  "compilerOptions"',
+            ),
+        );
+      },
+    });
+    await firstGood(dev, ORDER, OPEN, BOOT_MS);
+    await answerMentioning(dev, { query: "{ hidden }" }, String.raw`Cannot query field \"hidden\"`);
+
+    save(
+      app,
+      "src/node_modules/base/tsconfig.json",
+      () => '{ "exclude": ["../../generated/**"] }\n',
+    );
+    await firstGood(dev, { query: "{ hidden }" }, { hidden: "hidden" }, BOOT_MS);
+  });
+
+  it("sees a folder of models moved in, and moved out", async () => {
+    const { app, dev } = await startDev({
+      prepare: (copy) => {
+        mkdirSync(copy.path("extra"));
+        writeFileSync(
+          copy.path("extra/Extra.ts"),
+          '/** @gqlQueryField */\nexport function extra(): string {\n  return "extra";\n}\n',
+        );
+      },
+    });
+    await firstGood(dev, ORDER, OPEN, BOOT_MS);
+    renameSync(app.path("extra"), app.path("src/models/extra"));
+    await firstGood(dev, { query: "{ extra }" }, { extra: "extra" }, BOOT_MS);
+    renameSync(app.path("src/models/extra"), app.path("extra"));
+    await answerMentioning(dev, { query: "{ extra }" }, String.raw`Cannot query field \"extra\"`);
+  });
+
   it("recovers from a killed tsgo on the next save, with no GRATOS_ERROR", async () => {
     const { app, dev } = await startDev();
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
@@ -630,6 +701,40 @@ describe("the restart fallback", () => {
     await firstGood(dev, LABEL, { order: { label: "o-1:open" } }, BOOT_MS);
     expect(dev.pids()).toHaveLength(2);
     expect(dev.output()).toContain("Gratos: restarted (the app was not running)");
+  });
+
+  it("stops the app when only the supervisor is signalled, even while it restarts it", async () => {
+    const { app, dev } = await startDev();
+    await firstGood(dev, ORDER, OPEN, BOOT_MS);
+    save(app, "src/server.ts", (source) => `${source}\n// saved\n`);
+    // Mid-restart: the old app is being stopped, or the new one is starting.
+    await sleep(30);
+    await stopSupervisor(dev);
+    await sleep(200);
+    expect(dev.pids().length).toBeGreaterThan(0);
+    expect(dev.pids().filter(alive)).toEqual([]);
+  });
+
+  it("stops during a boot that never finishes, without waiting for its deadline", async () => {
+    const { dev } = await startDev({
+      prepare: (copy) => {
+        writeFileSync(
+          copy.path("src/services/FakeApi.ts"),
+          copy
+            .read("src/services/FakeApi.ts")
+            .replace(
+              "  layer: withOrders(SEED_ORDERS),",
+              '  layer: Layer.provideMerge(withOrders(SEED_ORDERS), Layer.effectDiscard(Effect.andThen(Effect.sync(() => console.log("TEST: stalling")), Effect.never))),',
+            ),
+        );
+      },
+    });
+    await outputHas(dev, "TEST: stalling");
+    // The boot deadline is 30 s; the stop takes the app's own shutdown, at most the 5 s SIGKILL.
+    expect(await stopSupervisor(dev)).toBeLessThan(8000);
+    await sleep(200);
+    expect(dev.pids().filter(alive)).toEqual([]);
+    expect(dev.pids()).toHaveLength(1);
   });
 
   it("replaces an app that does not apply a generation in time, once", async () => {

@@ -37,6 +37,7 @@ process.send({
   leafEvaluations: globalThis.leafEvaluations,
   bootOnce: a.token === token && b.token === token,
   outsideOnce: a.shared === b.shared,
+  commonJsOnce: a.legacy === b.legacy && a.typed === b.typed,
   dependencyOnce: a.dep === b.dep,
   lazy: (await a.later()) !== (await b.later()),
 });
@@ -50,11 +51,16 @@ const FILES = {
 export { value } from "./leaf.ts";
 export { shared } from "../outside/shared.ts";
 export { dep } from "dep";
+export { default as legacy } from "./legacy.cjs";
+export { default as typed } from "./typed.cts";
 export const later = async () => (await import("./lazy.ts")).lazy;
 `,
   "src/leaf.ts":
     "globalThis.leafEvaluations = (globalThis.leafEvaluations ?? 0) + 1;\nexport const value = {};\n",
   "src/lazy.ts": "export const lazy = {};\n",
+  // CommonJS: one cache, by file name, so never versioned.
+  "src/legacy.cjs": "module.exports = {};\n",
+  "src/typed.cts": "const typed: object = {};\nmodule.exports = typed;\n",
   "outside/shared.ts": "export const shared = {};\n",
   "src/node_modules/dep/package.json":
     '{ "name": "dep", "type": "module", "exports": "./index.js" }\n',
@@ -69,6 +75,7 @@ const Result = Schema.Struct({
   leafEvaluations: Schema.Number,
   bootOnce: Schema.Boolean,
   outsideOnce: Schema.Boolean,
+  commonJsOnce: Schema.Boolean,
   dependencyOnce: Schema.Boolean,
   lazy: Schema.Boolean,
 });
@@ -123,13 +130,17 @@ describe("the dev hooks", () => {
       // Outside the root, and under node_modules: never versioned.
       outsideOnce: true,
       dependencyOnce: true,
+      // CommonJS, which a query would not copy: loaded once, and reported.
+      commonJsOnce: true,
     });
     // Reported: what loaded without a version, outside node_modules.
     expect([...loaded].toSorted()).toEqual(
       [
         project.path("outside/shared.ts"),
         project.path("src/boot.ts"),
+        project.path("src/legacy.cjs"),
         project.path("src/main.ts"),
+        project.path("src/typed.cts"),
       ].toSorted(),
     );
   });

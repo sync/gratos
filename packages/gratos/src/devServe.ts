@@ -35,7 +35,8 @@ import * as Layer from "effect/Layer";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
-import { HttpMiddleware, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpMiddleware, HttpServer, HttpServerResponse } from "effect/http";
+import type { HttpServerRequest } from "effect/http";
 
 import { GRATOS_ERROR, GratosDevError } from "./devApi.ts";
 import type { DevDiagnostic, ServeDevOptions } from "./devApi.ts";
@@ -145,13 +146,15 @@ type Generation =
 /** How long a retiring generation's requests may finish before they are interrupted. */
 const RETIRE_GRACE_MS = 100;
 
-/** The generation each running request was pinned to. */
-const pinned = new WeakMap<HttpServerRequest.HttpServerRequest, Generation>();
+/**
+ * The generation a request was pinned to, in its own context: a middleware that replaces the
+ * request (`request.modify`) keeps it.
+ */
+class Pinned extends Context.Service<Pinned, Generation>()("gratos/dev/Pinned") {}
 
 /** The handler the real server runs: the pinned generation's. */
 const dispatchHandler: Handler = Effect.withFiber((fiber) => {
-  const request = Context.getUnsafe(fiber.context, HttpServerRequest.HttpServerRequest);
-  const generation = pinned.get(request);
+  const generation = Context.getOrUndefined(fiber.context, Pinned);
   if (generation === undefined || generation.kind === "error") {
     const error =
       generation?.error ??
@@ -326,10 +329,22 @@ export const serveDev = <M, A, E, R>(
       // Added before the real `serve`, so it runs after the real server has stopped.
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
-          yield* Fiber.joinAll([...retiring]);
+          // Every retirement's exit, a failed one included: the current generation is released
+          // whatever happened to the earlier ones.
+          // A snapshot: a retirement removes itself from the set when it ends.
+          // oxlint-disable-next-line unicorn/no-useless-spread
+          for (const fiber of [...retiring]) {
+            const exit = yield* Fiber.await(fiber);
+            if (Exit.isFailure(exit)) {
+              log(`Gratos: a generation failed to release:\n${Cause.pretty(exit.cause)}`);
+            }
+          }
           const last = current;
           current = undefined;
-          yield* retire(last, 0);
+          const exit = yield* Effect.exit(retire(last, 0));
+          if (Exit.isFailure(exit)) {
+            log(`Gratos: the app failed to release:\n${Cause.pretty(exit.cause)}`);
+          }
         }),
       );
 
@@ -339,13 +354,15 @@ export const serveDev = <M, A, E, R>(
       /** Pins the current generation, then runs its tracer and middleware around the response. */
       const dispatch: Middleware = (responded) =>
         Effect.withFiber((fiber) => {
-          const request = Context.getUnsafe(fiber.context, HttpServerRequest.HttpServerRequest);
           const generation = current;
           if (generation === undefined) {
             return responded;
           }
-          pinned.set(request, generation);
-          const outer = Context.omit(HttpMiddleware.TracerDisabledWhen)(fiber.context);
+          const outer = Context.add(
+            Context.omit(HttpMiddleware.TracerDisabledWhen)(fiber.context),
+            Pinned,
+            generation,
+          );
           if (generation.kind === "error") {
             return HttpMiddleware.tracer(responded).pipe(Effect.provideContext(outer));
           }
