@@ -8,7 +8,9 @@
 //
 // The site's build (P3) emits that bundle as it is, under a hashed name (the page imports it with
 // `?url&no-inline`), and nothing else it builds holds TypeScript: no other asset, and not the
-// server build. Beside it, the build writes it precompressed with brotli (P4).
+// server build. Beside it, the build writes it precompressed with brotli (P4), at most
+// COMPILER_BROTLI_BOUND: what a reader downloads on the editor's first focus, most of the cold
+// time e2e/compileSpeed.spec.ts bounds.
 //
 // Every docs sample's caption has "Try it" (P7, P8), whose code compiles through it to the
 // sample's committed schema; a link joined from several files is exactly those files, and
@@ -214,6 +216,9 @@ describe("the docs samples' Try it links (P7, P8)", () => {
   );
 });
 
+/** The precompressed compiler's bound, in bytes: 1 MiB (893,070 bytes on TypeScript 5.9.2). */
+const COMPILER_BROTLI_BOUND = 1024 * 1024;
+
 /** TypeScript's own source: a name only its compiler API has. */
 const holdsTypeScript = (text: string) => text.includes("createSourceFile");
 
@@ -241,6 +246,13 @@ describe("the site's build", () => {
     const brotli = readFileSync(join(assetsDir, emitted[0] ?? ""));
     expect(brotli.length).toBeLessThan(bundle.length);
     expect(brotliDecompressSync(brotli).equals(bundle)).toBe(true);
+  });
+
+  it("keeps the precompressed compiler, what the first focus downloads, at most 1 MiB", () => {
+    const [emitted = ""] = readdirSync(assetsDir).filter((name) => name.endsWith(".js.br"));
+    expect(readFileSync(join(assetsDir, emitted)).length).toBeLessThanOrEqual(
+      COMPILER_BROTLI_BOUND,
+    );
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
