@@ -153,8 +153,13 @@ export const tsgoProcess = (api: unknown): ChildProcess | undefined => {
 const closeSession = (session: Session): void => {
   liveSessions.delete(session);
   // Older snapshots are disposed when replaced (openProject), so after this one the API has
-  // nothing left to release and close() sends no request.
-  session.current?.snapshot.dispose();
+  // nothing left to release and close() sends no request. A tsgo process that has died cannot
+  // be told (writing to it throws EBADF): there is nothing left to release then.
+  try {
+    session.current?.snapshot.dispose();
+  } catch {
+    // The process is gone, and the snapshot with it.
+  }
   session.current = null;
   // API.close() closes tsgo's stdin and then sends SIGTERM. tsgo shuts down on either, and can
   // log "context canceled" to the stderr it shares with this process while it does, racing the

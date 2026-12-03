@@ -42,6 +42,8 @@ export default defineConfig({
           name: "parallel",
           include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
           exclude: SERIAL,
+          // Explicit, so this group stays first whatever the worker count.
+          sequence: { groupOrder: 1 },
         },
       },
       {
@@ -50,7 +52,7 @@ export default defineConfig({
           name: "serial",
           include: SERIAL,
           fileParallelism: false,
-          sequence: { groupOrder: 1 },
+          sequence: { groupOrder: 2 },
         },
       },
     ],

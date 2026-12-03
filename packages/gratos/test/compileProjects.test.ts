@@ -5,11 +5,13 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { API } from "typescript/unstable/sync";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runProjects } from "../src/compileProjects.ts";
+import { tsgoProcess } from "../src/ts/session.ts";
 
-import { smokeCopy } from "./support/scratch.ts";
+import { scratchProject, smokeCopy } from "./support/scratch.ts";
 import type { ScratchProject } from "./support/scratch.ts";
 
 const smokeDir = join(import.meta.dirname, "smoke");
@@ -89,5 +91,79 @@ describe("runProjects", () => {
     expect(runs[1]?.output).toContain("schema.ts");
     // Nothing was written: the stale file is still the edited one.
     expect(readFileSync(stale.path("schema.ts"), "utf8")).toBe(`${committedTs}// edited\n`);
+  });
+
+  it("sees a file an earlier project wrote, as separate CLI runs do", async () => {
+    // Project a references b (so a's program loads b's file list), and writes its schema.ts into
+    // b's directory, where b's `include` matches it. Its header holds a query field, so b's
+    // schema gets that field once b sees the file. tsgo's invalidateAll does not list a created
+    // file again, so b must not reuse the session that listed its directory before a wrote it.
+    const compilerOptions = {
+      strict: true,
+      target: "es2022",
+      module: "nodenext",
+      composite: true,
+      types: [],
+      skipLibCheck: true,
+    };
+    const layout = (name: string) => {
+      const root = scratchProject(name, {
+        "a/models.ts":
+          '/** @gqlQueryField */\nexport function fromA(): string {\n  return "a";\n}\n',
+        "a/tsconfig.json": JSON.stringify({
+          compilerOptions,
+          include: ["*.ts"],
+          references: [{ path: "../b" }],
+          gratos: {
+            tsSchema: "../b/fromA.ts",
+            tsSchemaHeader:
+              '/** @gqlQueryField */\nexport function generated(): string {\n  return "g";\n}',
+          },
+        }),
+        "b/models.ts":
+          '/** @gqlQueryField */\nexport function fromB(): string {\n  return "b";\n}\n',
+        "b/tsconfig.json": JSON.stringify({ compilerOptions, include: ["*.ts"], gratos: {} }),
+      });
+      projects.push(root);
+      return { a: root.path("a/tsconfig.json"), b: root.path("b/tsconfig.json"), root };
+    };
+    // Each project in its own run, as two CLI runs.
+    const apart = layout("projects-apart");
+    await runProjects([apart.a], { check: false });
+    await runProjects([apart.b], { check: false });
+    const expected = readFileSync(apart.root.path("b/schema.graphql"), "utf8");
+    expect(expected).toContain("generated: String");
+    // Both in one run.
+    const together = layout("projects-together");
+    const runs = await runProjects([together.a, together.b], { check: false });
+    expect(runs.map((run) => run.failed)).toEqual([false, false]);
+    expect(readFileSync(together.root.path("b/schema.graphql"), "utf8")).toBe(expected);
+  });
+
+  it("gives the next project a new session when one dies", async () => {
+    const tsconfigs = ["projects-dies-1", "projects-dies-2", "projects-dies-3"].map((name) =>
+      copy(name).path("tsconfig.json"),
+    );
+    await runProjects(tsconfigs, { check: false });
+    // The tsgo process is killed as the second project opens.
+    const update: API["updateSnapshot"] = API.prototype.updateSnapshot;
+    let opens = 0;
+    const spy = vi.spyOn(API.prototype, "updateSnapshot").mockImplementation(function (
+      this: API,
+      ...args: Parameters<API["updateSnapshot"]>
+    ) {
+      opens += 1;
+      if (opens === 2) {
+        tsgoProcess(this)?.kill("SIGKILL");
+      }
+      // oxlint-disable-next-line typescript/no-unsafe-return -- the original method, typed by API.
+      return update.call(this, ...args);
+    });
+    try {
+      const runs = await runProjects(tsconfigs, { check: true });
+      expect(runs.map((run) => run.failed)).toEqual([false, true, false]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
