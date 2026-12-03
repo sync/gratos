@@ -2197,6 +2197,20 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S2: the docs' build and tests</h3>
+<div class="note"><strong>Landed (2026-12-03).</strong> S2 is the PR that adds this note.
+<ul>
+  <li><strong>The time.</strong>
+    <ul>
+      <li><code>codegen:check</code>: 20.6 s → 2.3 s.</li>
+      <li>The docs tests: 83 s → 27 s.</li>
+      <li>An uncached <code>turbo run check --force</code>: 104 s after S1 → 55 s (294 s before S1).</li>
+    </ul></li>
+  <li><strong>The check entry.</strong> It is <code>gratos/compile/projects</code> (<code>src/compileProjects.ts</code>, its API in <code>src/compileProjectsApi.ts</code>), covered by the install test's existing <code>./compile</code> checks. The CLI's messages are shared through <code>resultLines</code> and <code>errorText</code> in <code>src/generate.ts</code>. A test runs configs with both blanking modes in a row: a clean config that asks for type errors still builds after a plain one, which fails when a session is shared across modes. tsgo's <code>invalidateAll</code> reads changed files again but does not list a directory again, so after a project writes a file, or fails, the next project starts new sessions; a run of checks writes nothing and keeps them. Tests cover a file one project writes into another's <code>include</code> (through a project reference), and a <code>tsgo</code> killed mid-run, whose session now closes without throwing.</li>
+  <li><strong>The samples.</strong> <code>scripts/samples.ts</code> runs the first sample through the CLI and the rest in process. A stale sample fails both <code>codegen:check</code> and <code>test/content.test.ts</code>.</li>
+  <li><strong>The docs tests.</strong> They are two Vitest projects: <code>parallel</code>, then <code>serial</code> (<code>sequence.groupOrder</code>). The config no longer merges the repo's shared one, whose <code>include</code> Vitest would add to each project.</li>
+  <li><strong>The playground's deadline tests</strong> run with a 2.5 s deadline, through a new <code>playgroundDeadlineMs</code> host option that only tests set. A test asserts the 5 s default.</li>
+  <li><strong>Unchanged.</strong> The compiler bundle is still built by <code>build</code> and <code>test</code>.</li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong>
     <ul>

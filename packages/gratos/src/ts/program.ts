@@ -458,7 +458,7 @@ export const createProgram = (
 
 /** The project of the most recent program on any session, for the printer. */
 export const anyOpenProject = (sessions: ReadonlyArray<Session>): Project | undefined =>
-  sessions.find((session) => session.current !== null)?.current?.project;
+  sessions.findLast((session) => session.current !== null)?.current?.project;
 
 // ---- Config files ----
 

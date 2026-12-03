@@ -7,15 +7,19 @@
 // what the page shows; it then packs each example (its models.ts and those two files) into
 // src/generated/compile-examples.json, which the page imports. `--check` passes the CLI's own
 // --check, and compares that file with what it would write: it writes nothing, and fails when a
-// sample's or an example's generated files, or the packed examples, are stale. The samples run a few at a time (one CLI
-// process each), and each one's output is printed whole once it finishes.
+// sample's or an example's generated files, or the packed examples, are stale.
+//
+// The first sample runs through the CLI itself, so the binary stays covered; the rest run in this
+// process through gratos/compile/projects (workspace-only), with the CLI's writes, checks and
+// messages, on one tsgo session per blanking mode instead of a CLI process each (docs/plan.html
+// "Faster everywhere", S2).
 import { execFile } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { Predicate } from "effect";
+import { runProjects } from "gratos/compile/projects";
 
 const appRoot = new URL("../", import.meta.url);
 const samplesDir = new URL("content/samples/", appRoot);
@@ -37,13 +41,18 @@ export const compileExampleNames = (): Array<string> => directoryNames(examplesD
 
 const run = promisify(execFile);
 
-/** Runs the CLI on one sample or example (`dir`, its directory): its output, and whether it failed. */
-const compile = async (dir: URL, check: boolean) => {
-  const name = fileURLToPath(dir);
-  const tsconfig = fileURLToPath(new URL("tsconfig.json", dir));
+/** A sample's generated/ directory, which the CLI writes into but does not create. */
+const prepare = (dir: URL, check: boolean) => {
   if (!check && dir.href.startsWith(samplesDir.href)) {
     mkdirSync(new URL("generated/", dir), { recursive: true });
   }
+};
+
+/** Runs the CLI on one sample or example (`dir`, its directory): its output, and whether it failed. */
+const compileWithCli = async (dir: URL, check: boolean) => {
+  const name = fileURLToPath(dir);
+  const tsconfig = fileURLToPath(new URL("tsconfig.json", dir));
+  prepare(dir, check);
   try {
     const { stdout, stderr } = await run(
       gratos,
@@ -79,17 +88,25 @@ if (import.meta.main) {
     ...sampleNames().map((name) => new URL(`${name}/`, samplesDir)),
     ...compileExampleNames().map((name) => new URL(`${name}/`, examplesDir)),
   ];
-  const worker = async (): Promise<boolean> => {
-    let failed = false;
-    for (let dir = queue.shift(); dir !== undefined; dir = queue.shift()) {
-      const result = await compile(dir, check);
-      (result.failed ? process.stderr : process.stdout).write(result.output);
-      failed ||= result.failed;
-    }
-    return failed;
-  };
-  const workers = Array.from({ length: Math.max(1, availableParallelism() - 1) }, worker);
-  if ((await Promise.all(workers)).some(Boolean)) {
+  const [first, ...rest] = queue;
+  const results = first === undefined ? [] : [await compileWithCli(first, check)];
+  for (const dir of rest) {
+    prepare(dir, check);
+  }
+  const runs = await runProjects(
+    rest.map((dir) => fileURLToPath(new URL("tsconfig.json", dir))),
+    { check },
+  );
+  for (const run of runs) {
+    results.push({
+      output: run.failed ? `${run.tsconfig}:\n${run.output}\n` : `${run.output}\n`,
+      failed: run.failed,
+    });
+  }
+  for (const result of results) {
+    (result.failed ? process.stderr : process.stdout).write(result.output);
+  }
+  if (results.some((result) => result.failed)) {
     process.exitCode = 1;
   } else if (!check) {
     writeFileSync(packedExamples, packExamples());

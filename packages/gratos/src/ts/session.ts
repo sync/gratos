@@ -109,10 +109,16 @@ export const readFileOverride = (
   return BLANK_SOURCE;
 };
 
-/** Every session not yet closed, in the order they were opened: default and scoped ones. */
+/**
+ * Every session not yet closed, default and scoped ones, the one that opened a project last at the
+ * end (openProject moves it there).
+ */
 const liveSessions = new Set<Session>();
 
-/** Every session not yet closed, oldest first, for the printer, which needs any open project. */
+/**
+ * Every session not yet closed, the one that opened a project last at the end, for the printer,
+ * which prints through the most recent project.
+ */
 export const openSessionList = (): ReadonlyArray<Session> => [...liveSessions];
 
 const openSession = (options: SessionOptions): Session => {
@@ -153,14 +159,29 @@ export const tsgoProcess = (api: unknown): ChildProcess | undefined => {
 const closeSession = (session: Session): void => {
   liveSessions.delete(session);
   // Older snapshots are disposed when replaced (openProject), so after this one the API has
-  // nothing left to release and close() sends no request.
-  session.current?.snapshot.dispose();
+  // nothing left to release and close() sends no request. A tsgo process that has died cannot
+  // be told (writing to it throws EBADF): there is nothing left to release then.
+  try {
+    session.current?.snapshot.dispose();
+  } catch {
+    // The process is gone, and the snapshot with it.
+  }
   session.current = null;
   // API.close() closes tsgo's stdin and then sends SIGTERM. tsgo shuts down on either, and can
   // log "context canceled" to the stderr it shares with this process while it does, racing the
   // CLI's own output (seen on Linux). Nothing is left to say to it, so stop it outright first.
   tsgoProcess(session.api)?.kill("SIGKILL");
-  session.api.close();
+  try {
+    session.api.close();
+  } catch {
+    // A process that died with a snapshot still open: releasing it fails (EPIPE) before the
+    // transport is closed, and a second close() closes it.
+    try {
+      session.api.close();
+    } catch {
+      // Nothing more to close.
+    }
+  }
 };
 
 /** A TypeScript 7 API session as a scoped resource: the tsgo process lives as long as the scope. */
@@ -273,5 +294,9 @@ export const openProject = (session: Session, configPath: string): Project => {
     throw new Error(`Gratos: TypeScript did not open a project for ${configPath}`);
   }
   session.current = { snapshot, project, config: configPath };
+  // The printer uses the most recent project, on the session that opened it.
+  if (liveSessions.delete(session)) {
+    liveSessions.add(session);
+  }
   return project;
 };

@@ -62,6 +62,8 @@ export interface HostOptions {
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes. */
   readonly playgroundMaxResponseBytes?: number | undefined;
+  /** The playground's deadline, in ms. Default PLAYGROUND_LIMITS.deadlineMs (a test shortens it). */
+  readonly playgroundDeadlineMs?: number | undefined;
   /**
    * Receives each GraphQL server the routes make, once they are made: the host ends their
    * subscriptions (`control.closeStreams()`) when it shuts down.
@@ -163,7 +165,11 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
           "/healthz",
           Effect.promise(() => options.load()).pipe(Effect.as(healthz)),
         ),
-        HttpRouter.add("*", PLAYGROUND_PATH, playgroundRoute(playground)),
+        HttpRouter.add(
+          "*",
+          PLAYGROUND_PATH,
+          playgroundRoute(playground, { deadlineMs: options.playgroundDeadlineMs }),
+        ),
         // Static files and documents, compressed when the request accepts it (docs/plan.html "A
         // compile playground", P2): Effect's defaults (br, gzip or deflate, by the request's
         // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
