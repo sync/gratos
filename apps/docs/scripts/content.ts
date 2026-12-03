@@ -14,8 +14,9 @@
 // - A TypeScript block from a model sample (content/samples/<name>/) followed by the schema the
 //   gratos CLI generates from it (content/samples/<name>/generated/schema.graphql) is one code
 //   sample, shown as two tabs (TypeScript, then the schema) and indexed as a CodeSample. Every
-//   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag). A
-//   one-file sample also has "Try it", which opens its code in the compile playground.
+//   block and sample has a copy button, and Gratos' docblock tags are marked (class doc-tag).
+//   Every sample also has "Try it", which opens its code in the compile playground: its one file,
+//   or, for a sample with several, the ones its schema comes from, joined (scripts/sampleCode.ts).
 // - A block's caption names its file for a reader (shownFile): a sample's from the sample's folder.
 // - A GraphQL block that is one operation the playground runs against the docs schema (it parses,
 //   validates, is a query, keeps within the playground's limits, and Run's request body for it
@@ -53,6 +54,8 @@ import { codeHref } from "../app/compile/address.ts";
 import { playgroundLinkProblems } from "../src/playground/rules.ts";
 import { anchorOf, slugify } from "./anchors.ts";
 import { describeDifference } from "./firstDifference.ts";
+import { checkJoined, sampleCode } from "./sampleCode.ts";
+import { sampleNames } from "./samples.ts";
 
 const appRoot = new URL("../", import.meta.url);
 const repoRoot = new URL("../../", appRoot);
@@ -238,35 +241,50 @@ const SampleConfig = Schema.Struct({
   gratos: Schema.Struct({ strictSemanticNullability: Schema.optional(Schema.Boolean) }),
 });
 
-/**
- * The compile playground's address for a sample (docs/plan.html "A compile playground", P7): its
- * one source file, whole, in P5's encoding, with "Semantically non-null" when its config sets
- * `strictSemanticNullability`, the one option of its config the page has. A sample of several
- * files has none: the page compiles one.
- */
-const compileHrefOf = (sample: SampleRow): string | undefined => {
-  const dir = new URL(`${sample.id}/`, new URL(SAMPLES_DIR, repoRoot));
-  const sources = readdirSync(dir).filter((name) => name.endsWith(".ts"));
-  const [source] = sources;
-  if (sources.length !== 1 || source === undefined) {
-    return undefined;
+const samplesRoot = new URL(SAMPLES_DIR, repoRoot);
+
+/** A sample's .ts files, directly in its directory (not `generated/`). */
+const sampleSources = (name: string): Array<string> =>
+  readdirSync(new URL(`${name}/`, samplesRoot)).filter((file) => file.endsWith(".ts"));
+
+/** Runs one of scripts/sampleCode.ts's functions, failing the build with its message. */
+const orFail = <A>(run: () => A): A => {
+  try {
+    return run();
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
   }
+};
+
+// A list of joined files (P8) for a sample that has no several files fails the build, whether or
+// not a page shows the sample.
+orFail(() =>
+  checkJoined(Object.fromEntries(sampleNames().map((name) => [name, sampleSources(name).length]))),
+);
+
+/**
+ * The compile playground's address for a sample (docs/plan.html "A compile playground", P7 and
+ * P8): its code (scripts/sampleCode.ts), whole, in P5's encoding, with "Semantically non-null"
+ * when its config sets `strictSemanticNullability`, the one option of its config the page has.
+ */
+const compileHrefOf = (sample: SampleRow): string => {
+  const dir = new URL(`${sample.id}/`, samplesRoot);
+  const files = Object.fromEntries(
+    sampleSources(sample.id).map((file) => [file, read(new URL(file, dir))]),
+  );
+  const captionFile = sample.file.slice(sample.file.lastIndexOf("/") + 1);
   const { gratos } = Schema.decodeUnknownSync(Schema.fromJsonString(SampleConfig))(
     read(new URL("tsconfig.json", dir)),
   );
   return codeHref(
-    read(new URL(source, dir)),
+    orFail(() => sampleCode(sample.id, captionFile, files)),
     gratos.strictSemanticNullability === true ? "semantic" : "nullable",
   );
 };
 
-/** A one-file sample's "Try it" link, which opens its code in the compile playground. */
-const compileLink = (sample: SampleRow): string => {
-  const href = compileHrefOf(sample);
-  return href === undefined
-    ? ""
-    : `<a class="code-try" href="${escapeHtml(href)}" aria-label="Try it in the compile playground">Try it</a>`;
-};
+/** A sample's "Try it" link, which opens its code in the compile playground. */
+const compileLink = (sample: SampleRow): string =>
+  `<a class="code-try" href="${escapeHtml(compileHrefOf(sample))}" aria-label="Try it in the compile playground">Try it</a>`;
 
 /**
  * A code sample: the TypeScript, then the schema Gratos generates from it, as two tabs (the WAI-ARIA
