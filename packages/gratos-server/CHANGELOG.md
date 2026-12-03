@@ -1,5 +1,11 @@
 # gratos-server
 
+## 0.5.0
+
+### Patch Changes
+
+- [#72](https://github.com/sync/gratos/pull/72) [`86c9bb4`](https://github.com/sync/gratos/commit/86c9bb4723494ce7a8a9b8785842eb7bbde300b0) Thanks [@sync](https://github.com/sync)! - Effect resolvers are faster: a query with many Effect fields runs about 1.6× faster through `handle()`, because each field's span no longer captures a stack trace. The spans, their parents, attributes and sampling are unchanged; a defect's stack still names its field (`at resolve Query.field`), without a location inside gratos-server. The server also caches the Accept values it has negotiated.
+
 ## 0.4.1
 
 ### Patch Changes
