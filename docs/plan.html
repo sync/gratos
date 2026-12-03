@@ -2067,6 +2067,268 @@ Round 2: the page hides the example before first paint when a link holds code, a
 </ul></div>
 </section>
 
+<section id="speed">
+<h2>Faster everywhere (planned 2026-12-03)</h2>
+<p>You asked (2026-12-03) to make everything 100× faster, with a measured plan, reviewed by a council, shown to you before any of it is built. This section is that plan. Each milestone below is one PR, run as a full send, one at a time, in the order under "Order and risks", once this plan is merged and its questions answered.</p>
+<div class="note"><em>(Revised after council round 1:
+<ul>
+  <li><strong>The browser tests and timing.</strong> The browser tests run as two Playwright invocations, one after the other: the specs that share the search gate or time something run alone. S3 is about 2×, not 4×. Every new time bound in a required check is loose, and the rest are reported, not asserted (F3's rule). S4's keystroke bound is timed in the page.</li>
+  <li><strong>S5 and S6.</strong> S5 starts with Effect's own option and opens spans directly only if a test proves them the same. S6's numbers match keeping <code>effect/cli</code>, and Node's compile cache stays out: it is slower on first use.</li>
+  <li><strong>S2.</strong> The compiler bundle becomes its own cached task. The samples are checked through a workspace-only entry, and the files kept serial are named.</li>
+  <li><strong>Cuts.</strong> S1 keeps the order PR #9 set for the dev loop's timing test. S4 changes the status line only once typing stops. <code>jit()</code> is cut from S7. S8 leaves the order: it needs its own plan if you want it.</li>
+</ul>
+Round 2:
+<ul>
+  <li><strong>S5.</strong> Its first step's option goes on <code>Effect.withParentSpan</code>, where the stack is captured; 1.8× is a microbenchmark until the whole query shows it.</li>
+  <li><strong>S4.</strong> It hands a reused worker over without the last editor's queued code. Only the status line's announced text waits; the state and the output do not. It needs no changeset, since <code>gratos/compile</code> is workspace-only.</li>
+  <li><strong>S2.</strong> The check entry follows <code>gratos/compile</code>'s precedent, and the timing-sensitive files run alone, after the rest. The compiler bundle stays as it is built today: caching it saved about a second and risked a stale bundle.</li>
+  <li><strong>S3.</strong> <code>design.spec.ts</code>'s routes run as parallel tests, and its job time is recorded, not bounded.</li>
+  <li><strong>The repo's checks.</strong> The estimate is 40 to 50 s.</li>
+</ul>
+Round 3:
+<ul>
+  <li><strong>S1.</strong> The integration fixtures' generated files are compared with the committed ones.</li>
+  <li><strong>S2.</strong> The batch check reuses a session only across configs with the same blanking mode.</li>
+  <li><strong>S3.</strong> <code>compile.spec.ts</code>, which waits out deadlines, runs in the serial invocation.</li>
+  <li><strong>S5.</strong> The direct span ends inside the fiber, as <code>useSpan</code>'s does. Both span factors are microbenchmarks, and the whole query is measured after each step.</li>
+</ul>
+Round 4, approved by all three at 9/10, with these notes applied:
+<ul>
+  <li><strong>S5.</strong> The 4.9× is an upper bound. The direct spans ship only if they beat the first step on the whole query.</li>
+  <li><strong>S1, S4 and S7.</strong> Wording on how the two TypeScript runs run at once, a hidden live region, and a check that every eligible asset has its sidecar.</li>
+</ul>)</em></div>
+
+<p><strong>What 100× means here.</strong> No milestone reaches 100×. A bare <code>node -e ""</code> takes 32 ms, so no Node CLI can start in a hundredth of today's 401 ms. The playground's cold load is its download, 872 KB over a 1.6 Mbit/s phone link; T2 is a separate migration with its own gates, and its 3 MB limit would not make that download faster. The proposed milestones reach:</p>
+<ul>
+  <li>the repo's checks: 294 s → about 40 to 50 s uncached, about 6× to 7×, with the compiler's tests about 15× to 20×;</li>
+  <li>the docs browser-test job: 10 min 48 s → about 5 to 6 min, about 2×;</li>
+  <li>the playground's typing: 337 ms → under 60 ms, 6× or more;</li>
+  <li>an Effect-heavy query: about 1.8× in a microbenchmark of the field-span loop, and at most 4.9× there if spans opened directly prove identical (a spike without everything they must keep); the whole query's factor is measured after each step;</li>
+  <li>the compiler's CLI: about 1.4× to 1.6×.</li>
+</ul>
+<p>Two larger factors exist, and neither is proposed. Skipping each field's span would be 18× in a microbenchmark (question 1). Keeping the dev process alive would be about 25× (question 3).</p>
+
+<h3>Facts checked for this plan (2026-12-03)</h3>
+<p>Measured on an Apple M1 Max (10 cores, 32 GB), Node 26.13.0 and pnpm 12.23.0, and from CI run 47050155948 on <code>main</code> (<code>ubuntu-latest</code>, 4 vCPUs). Medians of 5 unless stated.</p>
+<table>
+<thead><tr><th>Area</th><th>Measure</th><th>Today</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Compiler</td><td>Cold CLI, synthetic 300 models</td><td>746 ms; 363 files loaded; 316 MB peak RSS</td><td><code>pnpm --filter gratos bench</code></td></tr>
+<tr><td>Compiler</td><td>Cold CLI, <code>examples/orders</code></td><td>401 ms; 141 files; 214 MB</td><td><code>pnpm --filter orders-example bench:compiler</code></td></tr>
+<tr><td>Compiler</td><td><code>gratos --version</code></td><td>318 to 334 ms; bare <code>node</code> 32 ms. With Node's compile cache: 467 ms in a fresh cache directory, 226 ms reused</td><td><code>spawnSync</code></td></tr>
+<tr><td>Compiler</td><td>Where a 300-model build goes, in process</td><td><code>openProject</code> 63 ms, <code>getSourceFiles</code> 24 ms, <code>buildSchemaAndDoc</code> 206 ms, outputs 37 ms</td><td>instrumented <code>generate()</code>, <code>--cpu-prof</code></td></tr>
+<tr><td>Dev loop</td><td>Save to first good response (<code>examples/orders</code>)</td><td>875 ms for a new field; 863 ms for a fix; 843 ms for a service change; 959 ms with a subscription open</td><td><code>test/dev.test.ts</code>, <code>GRATOS_DEV_TIMINGS_FILE</code></td></tr>
+<tr><td>Server</td><td>Large query (200 orders, about 1,400 fields), in process</td><td>3,929 req/s plain with <code>jit</code>; 226 req/s with <code>Effect.sync</code> resolvers, 17.4× slower</td><td><code>handle()</code>, warmed</td></tr>
+<tr><td>Server</td><td>Simple query, in process</td><td>31,850 req/s from the core; 36,333 with <code>jit</code>; 26,315 with <code>Effect.sync</code></td><td><code>handle()</code></td></tr>
+<tr><td>Server</td><td>Subscriptions, publish to SSE</td><td>Effect at 0.84× of plain, burst and paced</td><td><code>bench:subscriptions</code> (not run in CI)</td></tr>
+<tr><td>Docs site</td><td>Lighthouse mobile, 4 pages</td><td>100 for performance, 100 for accessibility; FCP = LCP = TTI ≈ 0.91 s; TBT 0 ms</td><td>local Lighthouse, as CI runs it</td></tr>
+<tr><td>Playground</td><td>Compiler download</td><td>872 KB at brotli 11 (4,874 KB raw)</td><td>build output</td></tr>
+<tr><td>Playground</td><td>Cold, first focus to output, mobile throttling</td><td>4.7 to 4.9 s, about 4.5 s of it the download</td><td><code>e2e/compileSpeed.spec.ts</code>, in CI since #66</td></tr>
+<tr><td>Playground</td><td>Keystroke to output</td><td>337 ms on desktop, 343 ms on mobile: 300 ms is the debounce, 5 to 10 ms the compile</td><td>Playwright</td></tr>
+<tr><td>Repo</td><td><code>npx turbo run check --force</code></td><td>294 s; <code>gratos#test</code> alone 278 s (TypeScript 7 run 101 s, 5.9.2 run 177 s)</td><td><code>--summarize</code></td></tr>
+<tr><td>Repo</td><td>Other slow tasks</td><td><code>docs#test</code> 83 s (one file at a time); <code>docs#codegen:check</code> 20.6 s (88 CLI processes); <code>docs#build</code> 25 s under load (brotli 11 is 6.5 s of it)</td><td><code>.turbo/runs</code></td></tr>
+<tr><td>CI</td><td>A PR's wall time</td><td>About 11 min. <code>docs-e2e</code> takes 10 min 48 s: setup 57 s, image 63 s, browser tests 7 min 32 s (5.8 min of it <code>design.spec.ts</code>), Lighthouse 76 s. <code>check</code> takes 2 min 31 s partly cached, about 8 min uncached</td><td><code>gh run view --json jobs</code></td></tr>
+</tbody>
+</table>
+<ul>
+  <li><strong>The compiler's tests repeat their setup.</strong> On TypeScript 5.9.2, each of the 790 fixture runs loads the same 322 files: 65 <code>lib</code> files and 255 declaration files from <code>node_modules</code>. A spike over 40 fixtures with one caching <code>CompilerHost</code> went from 11,027 ms to 1,244 ms (8.9×). On TypeScript 7, <code>src/ts/session.ts:236</code> passes <code>invalidateAll: true</code> on every virtual project after the first; 40 fixtures took 406 ms, and 86 ms without it (4.7×). The fixture suites each run in one file, and the two TypeScript runs one after the other.</li>
+  <li><strong>The dev loop's timing test runs after the heavy suites on purpose.</strong> PR #9 (b8dc65f) made <code>examples/orders</code>' <code>test</code> depend on <code>gratos#test</code> and <code>gratos-server#test</code>, "with the CPU to itself"; locally, <code>test/dev.test.ts</code> still asserts its 2 s budget. <code>docs#test</code>'s dependency on <code>gratos-server#test</code> (D0) gives no reason.</li>
+  <li><strong>Effect resolvers pay for each field's span.</strong> In a CPU profile of 300 large queries:
+    <ul>
+      <li><code>addSpanStackTrace</code> (from <code>Effect.withParentSpan</code>, <code>src/effect/schema.ts:206</code>) is 21.5% of self time;</li>
+      <li><code>Context.lookup</code> is 9.5%;</li>
+      <li>the per-call <code>Promise.withResolvers</code> and <code>Set</code> bookkeeping is 2.8%.</li>
+    </ul>
+    Spikes over 140,000 <code>Effect.sync</code> fields:
+    <ul>
+      <li>the same spans with <code>captureStackTrace: false</code> on <code>withParentSpan</code>: 267 ms → 149 ms (1.8×); on <code>useSpan</code>, which never captures a stack, it changes nothing;</li>
+      <li>spans opened with the tracer directly: 304 ms → 62.5 ms (4.9×);</li>
+      <li>no per-field span: 16.8 ms.</li>
+    </ul>
+    Opening spans directly skips what <code>useSpan</code> and <code>withParentSpan</code> do: the tracer's enablement, propagation, timing, levels, ambient annotations and links, and the <code>CurrentStackFrame</code> that a logged defect names its field by (Effect 4.1.5, <code>internal/effect.ts:6101-6162, 6283-6320</code>). <code>negotiate()</code> is 32% of a simple request's <code>handle()</code>, re-parsing the same <code>Accept</code> values.</li>
+  <li><strong>The compiler's CLI is mostly start-up.</strong> <code>gratos --version</code> is 334 ms of the 401 ms <code>orders</code> build:
+    <ul>
+      <li><code>import "effect"</code>: 159 ms, or 68.5 ms through subpaths;</li>
+      <li><code>effect/cli</code>: 137 ms, against 35 ms for <code>node:util</code>'s <code>parseArgs</code>;</li>
+      <li><code>graphql</code>: 68 ms.</li>
+    </ul>
+    In the build itself:
+    <ul>
+      <li>75% of the 3,596 <code>getSymbolAtLocation</code> calls repeat a node already asked about, and 50% of the <code>getAliasedSymbol</code> calls repeat a symbol;</li>
+      <li>302 per-file <code>getSyntacticDiagnostics</code> calls take 5.5 ms, against 0.05 ms for one whole-program call;</li>
+      <li>printing 300 import declarations over IPC takes 12.3 ms.</li>
+    </ul>
+    <code>getJSDocTags()</code> already skips nodes that cannot carry JSDoc. What remains is the array work and parent walks for host nodes with no JSDoc.</li>
+  <li><strong>The docs' samples check starts 88 CLIs.</strong> <code>scripts/samples.ts</code> runs one <code>gratos</code> process per sample, about 400 ms each. In process with one warm TypeScript 7 session, it went from 20.6 s to 1.1 s (18×). Today's <code>check()</code> opens a new session per config. <code>test/content.test.ts</code> starts 83 more <code>gratos --check</code> processes and 82 <code>tsc</code> processes, and decodes the 1.7 MB content index 83 times.</li>
+  <li><strong>The browser tests run one at a time.</strong> <code>playwright.config.ts</code> sets one worker for every spec. The search gate is server-wide: while closed, it holds every search's second stage, including the one <code>/search?q=relay</code>'s server render runs, which <code>design.spec.ts</code> audits. <code>design.spec.ts</code> opens a fresh page for each of 59 pages × 2 themes × 2 widths. A spike over 32 of its checks on the M1 went from 26.3 s to 19.9 s by reusing pages, and to 9.1 s with 4 workers as well. The image build copies the whole repo before <code>pnpm install</code>, with no layer cache.</li>
+  <li><strong>The docs site is already fast in the browser.</strong> Every gated page scores 100/100. Its scripts and stylesheets (other than the compiler) are compressed per request at brotli 4: the measured chunk set is 206 KB, or 177 KB at brotli 11.</li>
+</ul>
+
+<h3>S1: the compiler's tests, about 15× faster</h3>
+<ul>
+  <li><strong>Change.</strong>
+    <ul>
+      <li>A test-only <code>CompilerHost</code> in <code>test/support/</code> caches the declaration files under <code>node_modules</code>, the <code>lib</code> files and <code>Types.ts</code> per script target, and never a fixture or scratch file. It serves the TypeScript 5.9.2 runs of <code>upstreamFixtures.test.ts</code> and <code>parity.test.ts</code>'s oracle, which parses with <code>grats-upstream</code>'s own TypeScript, both through the <code>…WithHost</code> entry points.</li>
+      <li>On TypeScript 7, a session option, used only by the fixture tests, opens each virtual project without <code>invalidateAll</code>. It applies only while no file under the fixture directories is written. <code>generate()</code> and <code>check()</code> keep a fresh session.</li>
+      <li>The fixture suites split into a few files, so Vitest runs them on several workers. <code>integrationFixtures</code> writes into a per-run copy of each fixture, in a gitignored sibling of <code>test/integrationFixtures</code>, so <code>graphql</code> and the fixtures' relative imports (<code>../../../Types.js</code>) still resolve. With that, the <code>test</code> script runs both configs at once (Vitest projects, or both commands in parallel), each with its own copy, and <code>vitest.parity.config.ts</code>'s comment says so. The suite checks that each generated <code>schema.ts</code> (and enums file) in the copy matches the committed one byte for byte, so <code>vendor:verify</code> and <code>parity.test.ts</code>'s ledger still rest on real output. <code>parity.test.ts</code>'s summary keeps one sum across all fixtures.</li>
+      <li><code>examples/orders</code>' test order stays (PR #9). <code>docs#test</code>'s dependency on <code>gratos-server#test</code> is dropped only if the docs tests pass without it.</li>
+    </ul></li>
+  <li><strong>Expected.</strong> <code>gratos#test</code> from 278 s to an estimated 12 to 20 s locally, and from 453 s to about 30 to 45 s in CI. The final numbers are measured on the full suite.</li>
+  <li><strong>Risks.</strong> The session option must not change the published compiler's behaviour: it is not exported, and a test shows <code>generate()</code> still invalidates.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>The same tests run (980 on TypeScript 7, 563 on 5.9.2), with no new skip, the same snapshots and the same oracle counts; a codegen change to an integration fixture's output still fails.</li>
+      <li><code>vendor:verify</code> and <code>npx turbo run check --force</code> pass.</li>
+      <li>The PR records the uncached time of <code>pnpm --filter gratos test</code>, locally and in CI. The time is recorded, not asserted.</li>
+    </ul></li>
+</ul>
+
+<h3>S2: the docs' build and tests</h3>
+<ul>
+  <li><strong>Change.</strong>
+    <ul>
+      <li>A workspace-only entry on <code>gratos</code> generates or checks several projects, one at a time, in one TypeScript 7 session, with the same writes, byte checks and diagnostics as the CLI. It reuses a session only across configs with the same blanking mode (<code>reportTypeScriptTypeErrors</code>), and a mixed-mode check pins that. Like <code>gratos/compile</code>, it is not published: it is in <code>exports</code> but not <code>publishConfig.exports</code>, <code>tsconfig.build.json</code> excludes it, and <code>scripts/install-test.ts</code> checks that no file of it is packed. <code>scripts/samples.ts</code> uses it for <code>codegen</code> and <code>codegen:check</code>, plus one real CLI run to keep the binary covered.</li>
+      <li><code>test/content.test.ts</code> decodes the index once, and checks the samples through the new entry, in process, in place of its 83 CLI runs, so the standalone test still catches a stale sample. Its 82 <code>tsc</code> typechecks stay: they are the samples' full typecheck.</li>
+      <li>Test files run in parallel, except the timing-sensitive ones: <code>playground.test.ts</code>, <code>shutdown.test.ts</code>, <code>benchSearch.test.ts</code>, <code>production.test.ts</code> and <code>search.test.ts</code>. They run alone, one at a time, after the parallel files finish (a second <code>vitest run</code>). <code>playground.test.ts</code>'s deadline tests take a short deadline, and the 5 s default is asserted as a value.</li>
+    </ul></li>
+  <li><strong>Expected.</strong> <code>codegen:check</code> from 20.6 s to about 1 to 1.5 s. <code>docs#test</code> from 83 s to an estimate of 15 to 25 s, set once the full workload is measured. With S1, an uncached <code>turbo run check --force</code> goes from 294 s to about 40 to 50 s: its floor is two chains, <code>gratos#test</code> then <code>orders-example#test</code> (kept in order, S1), and <code>docs#build</code> then <code>docs#test</code>. It is measured once S2 lands.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>Every docs test passes, with none skipped.</li>
+      <li>A stale sample fails both the new check and the standalone docs test.</li>
+      <li>The PR records the uncached times locally and in CI.</li>
+    </ul></li>
+</ul>
+
+<h3>S3: the browser-test job, about 2× faster</h3>
+<ul>
+  <li><strong>Change.</strong>
+    <ul>
+      <li><code>test:e2e</code> runs two Playwright invocations against the same container, one after the other. First, every spec that neither holds the search gate nor times anything, on 4 workers. Then <code>search.spec.ts</code>, <code>playground.spec.ts</code>, <code>compile.spec.ts</code> (it waits out the 5 s deadline) and <code>compileSpeed.spec.ts</code> on 1 worker, alone. A check shows the two invocations together run every spec. Lighthouse runs after both, as today.</li>
+      <li><code>design.spec.ts</code>'s routes become parallel tests, each loading its page once, then switching the theme and the width in place and running the 4 audits. It keeps all 236 axe audits, but makes fewer fresh loads. The no-flash test keeps its fresh loads.</li>
+      <li>The <code>Dockerfile</code> copies every workspace <code>package.json</code> and installs before it copies the rest. CI builds it with a GitHub Actions layer cache.</li>
+      <li>The Playwright browser is cached by version. On a cache hit, CI still runs <code>playwright install-deps chromium</code>.</li>
+    </ul></li>
+  <li><strong>Expected.</strong> <code>docs-e2e</code> from 10 min 48 s to about 5 to 6 min with a warm cache, and so too a PR's CI: a projection until CI measures it. The spike's 2.9× ran on 10 cores, and CI has 4 vCPUs.</li>
+  <li><strong>Risks.</strong> <code>productionWorkflow.test.ts</code> asserts the <code>Dockerfile</code>'s layout and must still pass. Switching the theme in place skips each page's first paint in that theme; the no-flash test covers one page's, as today.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>All browser tests and Lighthouse pass, with the same audits: every page, both themes, both widths.</li>
+      <li>The PR records the job's time on 3 runs, with the cache warm and cold, as proof, not a bound.</li>
+    </ul></li>
+</ul>
+
+<h3>S4: the playground answers each keystroke</h3>
+<ul>
+  <li><strong>Change.</strong>
+    <ul>
+      <li>The compile debounce drops from 300 ms to one frame, 16 ms. The session already runs one compile at a time and takes the latest code next.</li>
+      <li>The output, the errors and the status line's state (<code>data-state</code>, and the compile's time as <code>data-ms</code>) update with each compile. The visible status line updates with each compile too; a visually hidden polite live region beside it takes the text only once typing has stopped for 300 ms, so a screen reader does not announce every keystroke. States that come from no keystroke (loading, a link, a timeout, a load failure) are announced at once. <code>compileSpeed.spec.ts</code> reads the round trip from <code>data-ms</code>.</li>
+      <li>The address keeps its 300 ms write.</li>
+      <li>Picking an example or opening a link keeps an idle worker. A worker is stopped only when a compile is in flight, as today, after a timeout, or on leaving <code>/compile</code>. Before a worker is handed to the next editor, the last editor's queued code is dropped and the session's callback is rebound, so a worker still loading never compiles the old code into the new editor. Each editor tracks its own first compile, so a new example still compiles on focus.</li>
+      <li>The compiler caches its parsed <code>Types.ts</code>, keyed by its text (<code>packages/gratos/src/compileSource.ts</code>, the workspace-only <code>gratos/compile</code>).</li>
+    </ul></li>
+  <li><strong>Expected.</strong> Keystroke to output from 337 ms to under 60 ms. The compile after picking an example is measured directly in the PR: today it pays a new worker. The cold load does not change.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>A browser test, in the serial invocation and timed in the page, shows a warmed edit's new field in the output within 250 ms of the input event: under the old 300 ms debounce alone. The time goes to the job's summary.</li>
+      <li>The live region does not change while typing continues.</li>
+      <li>Picking an example and then editing starts no worker and downloads nothing, both while the worker is still loading (held before it is ready, the old example's output never appears) and once it is idle.</li>
+      <li>Every sample still compiles byte for byte (<code>test/compiler.test.ts</code>), and Lighthouse holds.</li>
+    </ul></li>
+</ul>
+
+<h3>S5: less overhead for each Effect field's span</h3>
+<ul>
+  <li><strong>Change, in two steps, with a stop rule.</strong>
+    <ul>
+      <li><strong>First</strong>, <code>gratos-server/effect</code> passes <code>{ captureStackTrace: false }</code> to <code>Effect.withParentSpan</code> (<code>schema.ts:206</code>), where each field's stack is captured. The span, its parent and its frame's name stay as they are; only the frame's location goes, which points into <code>schema.ts</code> anyway. The per-call <code>Promise.withResolvers</code> and <code>Set</code> become a counter, with a promise created only when <code>settled()</code> is called while fields are starting. <code>negotiate()</code> gets a bounded cache: 128 entries, values up to 256 characters. A Stream source's pull runs one fiber, not two.</li>
+      <li><strong>Then</strong>, only if it proves the same, each field's span is opened with the tracer directly. It honours the tracer's enablement, propagation, timing and levels, and the ambient annotations and links. It provides <code>CurrentStackFrame</code> itself. It ends inside the fiber, as <code>useSpan</code>'s does, where <code>Tracer.context</code> applies and a throwing <code>span.end()</code> becomes a defect; so F5's order holds: the span ends before <code>spanEnded</code>, and before <code>settled()</code> resolves. A custom tracer case checks the context and a throwing <code>span.end()</code>. An "upstream facts" test compares its span with <code>Effect.useSpan</code> and <code>withParentSpan</code>'s, so an Effect upgrade that changes either one fails by name (AGENTS.md, upgrade step 5).</li>
+      <li><strong>The stop rule.</strong> If that test cannot pass, or the direct spans do not show a repeatable gain over the first step on the warmed large query, S5 ships the first step alone.</li>
+    </ul></li>
+  <li><strong>Expected.</strong> The field-span loop about 1.8× faster from the first step, and at most 4.9× from the second: that spike left out the settings, the stack frame and the in-fiber end the second step keeps. Both are microbenchmarks. The PR reports the same warmed large query through <code>handle()</code> (226 req/s today) at baseline and after each step. Subscriptions closer to plain.</li>
+  <li><strong>Risks.</strong> <code>test/effect/wrapper.test.ts</code> asserts when <code>internals.runForkWith</code> is called: never in <code>onContext</code> or at module load. A logged defect must still name its field.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>The server's test assertions pass unchanged, tracing and span order included (a test helper that builds a <code>RequestScope</code> follows its new shape).</li>
+      <li>A test shows a defect's logged stack names its field.</li>
+      <li>A new <code>packages/gratos-server/bench/server.ts</code> and <code>bench:subscriptions</code> join the informational <code>bench</code> job, with <code>--warn-only</code> bounds set for the runner.</li>
+      <li>A changeset for <code>gratos-server</code>.</li>
+    </ul></li>
+</ul>
+
+<h3>S6: the compiler's CLI, about 1.5× faster</h3>
+<ul>
+  <li><strong>Change.</strong> TypeScript is reached only through <code>src/ts/</code>, and nothing in <code>src/upstream/</code> changes.
+    <ul>
+      <li>Memoize <code>getSymbolAtLocation</code> per node and <code>getAliasedSymbol</code> per symbol, per checker, in the facade.</li>
+      <li>Take a file's syntactic diagnostics from one whole-program call, in the same order.</li>
+      <li>In <code>src/ts/jsdoc.ts</code>, skip building arrays for a node with no JSDoc of its own, and the parent walk where a node cannot inherit JSDoc, keeping inherited tags.</li>
+      <li>Import <code>effect</code> by subpath, and load <code>generate</code> only after the arguments are read.</li>
+      <li>Print import declarations in JavaScript, only if it saves time, with parity cases for type-only imports, default imports and escaped module specifiers.</li>
+    </ul></li>
+  <li><strong>Expected</strong>, keeping <code>effect/cli</code> (question 2): 300 models from 746 ms to about 480 to 540 ms; <code>orders</code> from 401 ms to about 280 to 310 ms. With <code>parseArgs</code>, about 100 ms less each.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>Both parity runs and <code>vendor:verify</code> pass with no snapshot change.</li>
+      <li>The bench records the new times with <code>--record</code>. <code>bench/bounds.ts</code> is tightened, keeping the runner's headroom.</li>
+      <li><code>pack-check</code> passes.</li>
+      <li>A changeset for <code>gratos</code>.</li>
+    </ul></li>
+</ul>
+
+<h3>S7: the docs' scripts and stylesheets precompressed</h3>
+<ul>
+  <li><strong>Change.</strong> <code>scripts/precompress.ts</code> writes a brotli 11 file beside every script and stylesheet of 1 KB or more, in parallel. The host serves them as it serves the compiler's. <code>test/compiler.test.ts</code>'s check that the compiler's is the only <code>.br</code> changes with it.</li>
+  <li><strong>Expected.</strong> The measured chunk set goes from 206 KB to 177 KB on the wire, with no brotli work per request. The browser's scores barely move: they are 100 already.</li>
+  <li><strong>Done when.</strong>
+    <ul>
+      <li>Every eligible script and stylesheet has a <code>.br</code>, and each decodes to its file byte for byte.</li>
+      <li>The host tests cover a precompressed script and stylesheet: ETag, 304, range, gzip fallback.</li>
+      <li>The PR records the build's added time.</li>
+      <li><code>docs-e2e</code> and Lighthouse pass.</li>
+    </ul></li>
+</ul>
+
+<h3>What stays out</h3>
+<ul>
+  <li><strong>Cutting TypeScript 5.9.2 down for the playground.</strong> Removing its services, server and transformers spikes at 872 KB → about 520 KB: 1.7 s less on a phone, for a fragile patch of TypeScript's internals.</li>
+  <li><strong>TypeScript 7 in the playground before T2.</strong> Its WebAssembly module is 9.7 MB with brotli and used 520 MB. T2's gates stand.</li>
+  <li><strong>Fetching the compiler on hover.</strong> A phone has no hover, and a pointer passing over the editor would download 872 KB the reader did not ask for. The page loads it on focus (P3).</li>
+  <li><strong>Node's compile cache in the CLI.</strong> It is faster on a repeat run (226 ms) but slower on the first (467 ms against 318 ms), and it writes to the user's cache directory.</li>
+  <li><strong><code>jit()</code> on the docs' GraphQL server.</strong> The docs app does not depend on <code>graphql-jit</code>, and the image does not link it. Its operations already answer in 1 to 2 ms.</li>
+  <li><strong>Blanking <code>lib</code> files for TypeScript 7.</strong> It saves 4 ms, which is not worth a parity risk.</li>
+  <li><strong>A plain <code>Uint8Array</code> body in place of the server's stream.</strong> It was slower in a spike (0.92×), and it would break the abort contract.</li>
+  <li><strong>A build step for the workspace, <code>pnpm deploy</code> or <code>--preserve-symlinks</code>.</strong> They break type stripping (AGENTS.md).</li>
+  <li><strong>Trimming React, Relay or fonts on the docs site.</strong> It scores 100 already, and it is the Relay and React Router demo.</li>
+  <li><strong>Dropping a fixture, a parity run or an axe audit to save time.</strong> Every milestone keeps all of them.</li>
+</ul>
+
+<h3>Needs your decision</h3>
+<ol class="q">
+  <li><strong>Per-field spans (S5).</strong> Proposed: every field keeps its span. An option to skip spans, for synchronous fields or for all, would change what a trace shows; not proposed.</li>
+  <li><strong>The CLI's argument parser (S6).</strong> Proposed: keep <code>effect/cli</code>. Swapping it for <code>node:util</code>'s <code>parseArgs</code> saves about another 100 ms per run.</li>
+  <li><strong>The dev loop.</strong> Proposed: keep Proposed default 2: "<code>node --watch-path</code> restarts. Losing the APQ and JIT caches and open subscriptions on each save is accepted for development." A restart cannot take less than about 480 ms, a new Node process with Effect and graphql. Keeping the process would mean a warm TypeScript 7 session (<code>updateSnapshot</code>: 0.75 ms) and <code>server.control.replaceSchema()</code>, for about 25 to 40 ms. It would need its own plan first. Swapping the schema alone can keep serving the old resolvers, because the generated schema imports the models, so that plan would have to cover:
+    <ul>
+      <li>proof that an edit to a resolver's body runs the new code;</li>
+      <li>a restart fallback;</li>
+      <li><code>GRATOS_ERROR</code> and recovery;</li>
+      <li>open subscriptions;</li>
+      <li>M6's restart tests;</li>
+      <li>a changeset.</li>
+    </ul></li>
+  <li><strong>Caching the docs' rendered pages.</strong> Not proposed. It would make the longest page about 40× cheaper to serve, but every page would stop going through Relay and <code>gratos-server</code>, which is what the site demonstrates, and a reader would not notice.</li>
+  <li><strong>Brotli 11 in local checks.</strong> Proposed: keep it, so the tests check the file production serves. It is 6.5 s of <code>docs#build</code>.</li>
+</ol>
+
+<h3>Order and risks</h3>
+<ul>
+  <li><strong>Order:</strong> S1, S2 and S3 first, so that every later PR runs its checks and CI in a fraction of the time. Then S4, S5, S6 and S7. Each is one PR, run as a full send, one at a time.</li>
+  <li><strong>Timing in required checks.</strong> A required check gets a new time bound only when it is loose: S4's 250 ms, against an expected time under 60 ms. Every other new number is milestone proof, recorded in the PR, or reported by the informational <code>bench</code> job, which never fails a PR (F3's rule).</li>
+  <li><strong>What a user sees.</strong> Only speed changes. S5 and S6 ship changesets. The output, the spans and the errors stay the same, except the dropped frame location in S5's first step.</li>
+</ul>
+</section>
+
 <h2>Risks</h2>
 <div class="tw"><table>
 <tr><th>Risk</th><th></th><th>Mitigation</th></tr>
