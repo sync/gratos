@@ -107,11 +107,11 @@ const entryAsset = () => {
   return { path: `/assets/${name}`, bytes: readFileSync(new URL(name, assetsDir)) };
 };
 
-/** The compiler asset and its precompressed `.br` (scripts/precompress.ts). */
-const compilerAsset = () => {
-  const name = readdirSync(assetsDir).find((file) => /^compiler-[\w-]+\.js$/.test(file));
+/** An asset matching `pattern`, and its precompressed `.br` (scripts/precompress.ts). */
+const precompressedAsset = (pattern: RegExp) => {
+  const name = readdirSync(assetsDir).find((file) => pattern.test(file));
   if (name === undefined) {
-    throw new Error("no compiler asset in build/client/assets");
+    throw new Error(`no asset matching ${String(pattern)} in build/client/assets`);
   }
   return {
     path: `/assets/${name}`,
@@ -273,6 +273,16 @@ describe("compressed responses", () => {
   });
 });
 
+/** The compiler asset and its `.br`. */
+const compilerAsset = () => precompressedAsset(/^compiler-[\w-]+\.js$/);
+
+/** The precompressed assets (docs/plan.html P4, and "Faster everywhere", S7): one of each kind. */
+const PRECOMPRESSED_ASSETS = [
+  ["the compiler", /^compiler-[\w-]+\.js$/],
+  ["the entry script", /^entry\.client-.*\.js$/],
+  ["a stylesheet", /\.css$/],
+] as const;
+
 describe("the precompressed compiler", () => {
   it("chooses br as Effect's compression does", () => {
     for (const [header, expected] of [
@@ -293,8 +303,28 @@ describe("the precompressed compiler", () => {
     }
   });
 
+  it("compresses the compiler on the fly when the build has no .br", async () => {
+    // A static root holding only the compiler asset, without its .br.
+    const { path, bytes } = compilerAsset();
+    const root = mkdtempSync(join(tmpdir(), "docs-no-br-"));
+    mkdirSync(join(root, "assets"));
+    writeFileSync(join(root, path), bytes);
+    const bare = await serve({ staticRoot: root });
+    try {
+      const answer = await send(path, { headers: { "accept-encoding": "br" } }, bare.origin);
+      expect(answer.status).toBe(200);
+      expect(answer.headers["content-encoding"]).toBe("br");
+      expect(decoded(answer).equals(bytes)).toBe(true);
+    } finally {
+      await bare.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.each(PRECOMPRESSED_ASSETS)("%s, precompressed", (_asset, pattern) => {
   it("sends the build's .br to br and *, with the asset's type, weak ETag and caching", async () => {
-    const { path, bytes, brotli } = compilerAsset();
+    const { path, bytes, brotli } = precompressedAsset(pattern);
     const plain = await send(path);
     expect(plain.status).toBe(200);
     expect(plain.body.equals(bytes)).toBe(true);
@@ -319,8 +349,8 @@ describe("the precompressed compiler", () => {
     }
   });
 
-  it("answers everything else for the compiler as for any asset", async () => {
-    const { path, bytes, brotli } = compilerAsset();
+  it("answers everything else as for any asset", async () => {
+    const { path, bytes, brotli } = precompressedAsset(pattern);
     const { etag } = (await send(path)).headers;
     // Effect's own choice, on the fly: `*` without br is gzip.
     for (const [accept, encoding] of [
@@ -350,23 +380,5 @@ describe("the precompressed compiler", () => {
     expect(overlong.headers["content-encoding"]).toBeUndefined();
     expect(overlong.body.equals(bytes)).toBe(true);
     expect(brotli.length).toBeLessThan(bytes.length);
-  });
-
-  it("compresses the compiler on the fly when the build has no .br", async () => {
-    // A static root holding only the compiler asset, without its .br.
-    const { path, bytes } = compilerAsset();
-    const root = mkdtempSync(join(tmpdir(), "docs-no-br-"));
-    mkdirSync(join(root, "assets"));
-    writeFileSync(join(root, path), bytes);
-    const bare = await serve({ staticRoot: root });
-    try {
-      const answer = await send(path, { headers: { "accept-encoding": "br" } }, bare.origin);
-      expect(answer.status).toBe(200);
-      expect(answer.headers["content-encoding"]).toBe("br");
-      expect(decoded(answer).equals(bytes)).toBe(true);
-    } finally {
-      await bare.close();
-      rmSync(root, { recursive: true, force: true });
-    }
   });
 });

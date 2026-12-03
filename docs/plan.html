@@ -2378,6 +2378,23 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S7: the docs' scripts and stylesheets precompressed</h3>
+<div class="note"><strong>Landed (2026-12-04).</strong> S7 is the PR that adds this note.
+<ul>
+  <li><strong>What the build writes.</strong> <code>scripts/precompress.ts</code> writes a brotli 11 <code>.br</code> beside every <code>.js</code> and <code>.css</code> asset of at least 1 KiB that brotli shrinks: 24 files, in parallel, with the build's time unchanged (about 9 s alone). The compiler's <code>.br</code> is still required.</li>
+  <li><strong>The bytes.</strong> Against what production sent on the fly at brotli 4:
+    <ul>
+      <li><code>entry.client</code>: 60.5 KB → 52.1 KB;</li>
+      <li><code>jsx-runtime</code>: 41.1 KB → 35.5 KB;</li>
+      <li><code>react-relay</code>: 20.3 KB → 17.3 KB.</li>
+    </ul>
+    No brotli work per request. Lighthouse holds at 100 and 100 on all four pages.</li>
+  <li><strong>The host.</strong> <code>src/host/precompressed.ts</code> (<code>precompressedAssets</code>) serves any asset's <code>.br</code> under the compiler's rules: the 200 to a GET or HEAD with no Range whose Accept-Encoding takes br, with the asset's own type and weak ETag.</li>
+  <li><strong>The tests.</strong>
+    <ul>
+      <li><code>test/compiler.test.ts</code> checks that every eligible asset has its <code>.br</code>, decoding byte for byte, and that nothing else has one.</li>
+      <li><code>test/compression.test.ts</code> runs the <code>.br</code> tests for the compiler, the entry script and the stylesheet: ETag, 304, range, the gzip fallback, an overlong Accept-Encoding, HEAD.</li>
+    </ul></li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong> <code>scripts/precompress.ts</code> writes a brotli 11 file beside every script and stylesheet of 1 KB or more, in parallel. The host serves them as it serves the compiler's. <code>test/compiler.test.ts</code>'s check that the compiler's is the only <code>.br</code> changes with it.</li>
   <li><strong>Expected.</strong> The measured chunk set goes from 206 KB to 177 KB on the wire, with no brotli work per request. The browser's scores barely move: they are 100 already.</li>

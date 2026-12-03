@@ -1,9 +1,11 @@
-// The compile playground's compiler, sent precompressed (docs/plan.html "A compile playground",
-// P4). The build writes `compiler-<hash>.js.br` beside the compiler asset, at brotli's best
-// quality (scripts/precompress.ts): about 0.89 MB, where the pages handler's on-the-fly brotli
-// (Effect's default quality, 4) sends 1.13 MB and spends about 40 ms of CPU on each request.
+// The build's scripts and stylesheets, sent precompressed (docs/plan.html "A compile playground",
+// P4, for the compile playground's compiler; "Faster everywhere", S7, for the rest). The build
+// writes `<asset>.br` beside each one, at brotli's best quality (scripts/precompress.ts): the
+// compiler is about 0.89 MB, where the pages handler's on-the-fly brotli (Effect's default
+// quality, 4) sends 1.13 MB and spends about 40 ms of CPU on each request, and the other chunks
+// are about a seventh smaller than on the fly.
 //
-// The static handler answers first, as for any file. Only its 200 for the compiler asset, to a
+// The static handler answers first, as for any file. Only its 200 for an asset with a `.br`, to a
 // GET or HEAD with no Range whose Accept-Encoding Effect's compression would answer with br,
 // becomes the `.br` file's bytes: `Content-Encoding: br`, the `.br`'s length, and the asset's own
 // Content-Type and weak ETag (caching.ts weakens it, as for every static file), so a revalidation
@@ -23,8 +25,8 @@ import type { HttpServerRequest } from "effect/http";
  */
 export const MAX_ACCEPT_ENCODING = 256;
 
-/** The compiler asset's path, its file name captured. */
-const COMPILER_ASSET = /^\/assets\/(compiler-[\w-]+\.js)$/;
+/** An asset's path, its file name captured. */
+const ASSET = /^\/assets\/([^/]+)$/;
 
 /** One Accept-Encoding member, as Effect's compression parses it. */
 const ACCEPT_MEMBER = /^([a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/;
@@ -59,25 +61,23 @@ export const acceptsBrotli = (header: string | undefined): boolean => {
 };
 
 /**
- * The function that turns the static handler's answer for the compiler asset (to a GET or HEAD:
- * the only requests the pages handler gives it) into the `.br` file's, when the request takes it;
- * any other answer unchanged. The `.br` files are the ones in
- * `<staticRoot>/assets` when the host starts (a build never changes under a running host).
+ * The function that turns the static handler's answer for an asset with a `.br` (to a GET or
+ * HEAD: the only requests the pages handler gives it) into the `.br` file's, when the request
+ * takes it; any other answer unchanged. The `.br` files are the ones in `<staticRoot>/assets`
+ * when the host starts (a build never changes under a running host).
  */
-export const precompressedCompiler = (staticRoot: string) =>
+export const precompressedAssets = (staticRoot: string) =>
   Effect.gen(function* () {
     const platform = yield* HttpPlatform.HttpPlatform;
     const assets = join(staticRoot, "assets");
     const brotli = new Set(
-      existsSync(assets)
-        ? readdirSync(assets).filter((name) => /^compiler-[\w-]+\.js\.br$/.test(name))
-        : [],
+      existsSync(assets) ? readdirSync(assets).filter((name) => name.endsWith(".br")) : [],
     );
     return (
       request: HttpServerRequest.HttpServerRequest,
       response: HttpServerResponse.HttpServerResponse,
     ): Effect.Effect<HttpServerResponse.HttpServerResponse> => {
-      const name = COMPILER_ASSET.exec(pathOf(request.url))?.[1];
+      const name = ASSET.exec(pathOf(request.url))?.[1];
       if (
         name === undefined ||
         response.status !== 200 ||

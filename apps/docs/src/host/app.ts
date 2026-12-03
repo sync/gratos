@@ -8,8 +8,8 @@
 // (the browser tests); /healthz answers Railway's deploy check once the server build loads, with
 // the deployment (`{ "commit": "<sha>", "deploy": "<run id>-<run attempt>" }`, "unknown" for both
 // outside a deploy: src/host/deployment.ts).
-// Static files and documents are compressed when the request accepts it; the compile playground's
-// compiler is sent precompressed (src/host/precompressed.ts). Every response gets its
+// Static files and documents are compressed when the request accepts it; the build's scripts and
+// stylesheets are sent precompressed (src/host/precompressed.ts). Every response gets its
 // Cache-Control header (src/host/caching.ts). The caller provides the
 // services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
@@ -39,7 +39,7 @@ import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
-import { MAX_ACCEPT_ENCODING, precompressedCompiler } from "./precompressed.ts";
+import { MAX_ACCEPT_ENCODING, precompressedAssets } from "./precompressed.ts";
 import type { LoadBuild } from "./documents.ts";
 
 export interface HostOptions {
@@ -115,14 +115,14 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
       const precompressed =
         options.staticRoot === undefined
           ? undefined
-          : yield* precompressedCompiler(options.staticRoot);
+          : yield* precompressedAssets(options.staticRoot);
       const probe = yield* Probe;
       const gate = yield* SearchGate;
       const { commit, deploy } = options.deployment ?? UNKNOWN_DEPLOYMENT;
       const healthz = HttpServerResponse.jsonUnsafe({ commit, deploy });
       /**
-       * A static file when there is one (the compiler asset precompressed when the request takes
-       * it: src/host/precompressed.ts), else React Router.
+       * A static file when there is one (a script or stylesheet precompressed when the request
+       * takes it: src/host/precompressed.ts), else React Router.
        */
       const pages = (
         request: HttpServerRequest.HttpServerRequest,
