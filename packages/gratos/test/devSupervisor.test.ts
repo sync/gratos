@@ -177,6 +177,22 @@ describe("gratos dev: the tsconfig's chain", () => {
     });
   });
 
+  it("follows a package's exports to its JSON config before its fields", () => {
+    const project = scratchProject("dev-chain-exports", {
+      "node_modules/shared/package.json":
+        '{ "name": "shared", "exports": { ".": "./base.json" }, "tsconfig": "other.json" }\n',
+      "node_modules/shared/base.json": '{ "compilerOptions": { "allowJs": true } }\n',
+      "node_modules/shared/other.json": "{}\n",
+      "tsconfig.json": '{ "extends": "shared" }\n',
+    });
+    projects.push(project);
+    expect(configChain(project.path("tsconfig.json"))).toEqual({
+      chain: [project.path("node_modules/shared/base.json")],
+      missing: [],
+      allowJs: true,
+    });
+  });
+
   it("names the files a missing config would be, so restoring it is seen", () => {
     const project = scratchProject("dev-chain-missing", {
       "tsconfig.json": '{ "extends": "./gone" }\n',

@@ -172,6 +172,15 @@ const resolveExtends = (
     ? specifier.split("/").slice(0, 2).join("/")
     : (specifier.split("/")[0] ?? specifier);
   if (specifier === packageName) {
+    // Its `exports` first, when they lead to a JSON file, as TypeScript resolves them.
+    try {
+      const exported = createRequire(from).resolve(specifier);
+      if (exported.endsWith(".json")) {
+        return { target: exported };
+      }
+    } catch {
+      // No export for it: its fields then.
+    }
     for (let directory = dirname(from); ; directory = dirname(directory)) {
       const manifest = join(directory, "node_modules", packageName, "package.json");
       if (isFile(manifest)) {

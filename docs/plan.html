@@ -2460,6 +2460,21 @@ What landed:
       <li>the supervisor drops an event whose file did not change since it last handled it (a second event for one save, its own write of an output);</li>
       <li>the supervisor stops the app when the CLI is interrupted, through Effect's own SIGINT and SIGTERM handling.</li>
     </ul></li>
+  <li>Four rounds of review hardened it; each fix has its test.
+    <ul>
+      <li><strong>Shutdown:</strong> a stop shared with a restart in progress; a boot that Ctrl-C interrupts; a failed release that never skips the next one.</li>
+      <li><strong>Requests:</strong> the generation is pinned in the request's context, so a middleware that replaces the request keeps it.</li>
+      <li><strong>Loading:</strong> CommonJS files are never versioned.</li>
+      <li><strong>Watching:</strong>
+        <ul>
+          <li>a folder moved, removed or swapped (by file stamps);</li>
+          <li>a config extended from an ignored folder, or missing and restored with its folder;</li>
+          <li>a package's config through its exports or <code>tsconfig</code> field;</li>
+          <li><code>allowJs</code> merged as TypeScript merges it (<code>checkJs</code>, diamonds);</li>
+          <li>only regular files are read.</li>
+        </ul></li>
+      <li><strong>One known gap:</strong> a config's whole folder swapped outside the tsconfig's folder is seen at the config's next edit.</li>
+    </ul></li>
   <li><code>scripts/install-test.ts</code> runs <code>gratos dev</code> from the packed tarball, in <code>min</code> and <code>newest</code>.</li>
   <li>The bench job reports each timing against its kind's bound: 375 ms for a reload, 3 s for a restart.</li>
 </ul></div>
