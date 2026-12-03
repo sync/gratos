@@ -2294,6 +2294,26 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S5: less overhead for each Effect field's span</h3>
+<div class="note"><strong>Landed (2026-12-04).</strong> S5 is the PR that adds this note. The first step landed; the second did not, by the stop rule.
+<ul>
+  <li><strong>The time.</strong> <code>packages/gratos-server/bench/server.ts</code> runs 200 orders × 7 fields through <code>handle()</code>, here and in CI's informational <code>bench</code> job, where it warns when Effect falls under 0.12 of plain; <code>bench:subscriptions</code> runs there too, and reports its throughput only. The Effect variant went from about 250 requests a second (4.0 ms median) to about 400 to 440 (2.3 to 2.5 ms): about 1.6×, 0.15 of plain. Plain resolvers stay about 2,600.</li>
+  <li><strong>The first step.</strong>
+    <ul>
+      <li><code>captureStackTrace: false</code> on <code>withParentSpan</code>.</li>
+      <li><code>RequestScope.starts</code> became a counter (<code>Starts</code>).</li>
+      <li><code>negotiate()</code> keeps up to 128 values of at most 256 characters.</li>
+      <li>Not kept: a Stream pull waiting on its own fiber's observer (paced subscriptions 0.84 to 0.87 of plain, noisy). Settling at once, it let a pull that aborts its request close the Stream's scope before the cancellation it queued, so the release saw a success, not ClientAbort. The two-fiber pull stays.</li>
+    </ul></li>
+  <li><strong>Why the second step did not land.</strong> Opening each span directly, with the tracer settings read once per request, reached 700 requests a second, but it opened the span outside the resolver's fiber. A review showed what that changes:
+    <ul>
+      <li>an interrupt before the fiber's first step left the span open;</li>
+      <li>a context-aware tracer saw the wrong context at its end;</li>
+      <li>a throwing tracer bypassed the error mapping.</li>
+    </ul>
+    Opened inside the fiber, as <code>useSpan</code> does, it passed the equivalence test but ran at 405 to 440 requests a second, no repeatable gain over the first step. The cost is the fiber's own work per field, not the settings' reads.</li>
+  <li><strong>A defect's stack</strong> still names its field: <code>at resolve Query.boom</code>, without the location (<code>wrapper.test.ts</code>). An <code>Effect.die</code> returned as is is an <code>Exit</code>, settled without a fiber or a span, as before.</li>
+  <li><strong>Changeset:</strong> <code>gratos-server</code>, patch.</li>
+</ul></div>
 <ul>
   <li><strong>Change, in two steps, with a stop rule.</strong>
     <ul>

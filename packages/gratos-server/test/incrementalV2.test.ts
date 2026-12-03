@@ -227,6 +227,29 @@ describe("negotiating the incremental format", () => {
     expect(sent.headers.get("content-type")).toBe("application/json; charset=utf-8");
   });
 
+  it("answers a repeated Accept the same, from a cache the client cannot grow without bound", () => {
+    const accept = "application/graphql-response+json, multipart/mixed;incrementalSpec=v0.2";
+    const first = negotiate(accept);
+    expect(first?.multipart).toBe("incrementalSpec=v0.2");
+    // The second answer is the cached one.
+    expect(negotiate(accept)).toBe(first);
+    // Values past 256 characters are read each time, never cached, and still read right.
+    const long = `${accept}, ${"text/plain;q=0.1, ".repeat(20)}`;
+    expect(long.length).toBeGreaterThan(256);
+    expect(negotiate(long)).toEqual(first);
+    expect(negotiate(long)).not.toBe(negotiate(long));
+    // More distinct values than the cache holds: every one still reads right.
+    for (let i = 0; i < 300; i++) {
+      expect(negotiate(`application/json;q=0.${String((i % 9) + 1)}, x/${String(i)}`)?.json).toBe(
+        "application/json",
+      );
+    }
+    // The first value was the oldest of more than 128: it was dropped, and is read again.
+    const again = negotiate(accept);
+    expect(again).toEqual(first);
+    expect(again).not.toBe(first);
+  });
+
   it("an unknown incrementalSpec beside JSON: a plain query is JSON, a deferred one a 406", async () => {
     const { schema } = fixture();
     const server = createServer({ schema, plugins: [incremental()] });

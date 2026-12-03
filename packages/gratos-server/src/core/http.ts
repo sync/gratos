@@ -270,6 +270,36 @@ export const negotiate = (accept: string | null): Accepted | undefined => {
   if (accept === null || accept.trim() === "") {
     return ACCEPT_ANY;
   }
+  if (accept.length > NEGOTIATED_MAX_LENGTH) {
+    return negotiateRanges(accept);
+  }
+  if (NEGOTIATED.has(accept)) {
+    return NEGOTIATED.get(accept);
+  }
+  const accepted = negotiateRanges(accept);
+  if (NEGOTIATED.size >= NEGOTIATED_MAX_ENTRIES) {
+    // The oldest entry goes (a Map keeps insertion order).
+    const [oldest] = NEGOTIATED.keys();
+    if (oldest !== undefined) {
+      NEGOTIATED.delete(oldest);
+    }
+  }
+  NEGOTIATED.set(accept, accepted);
+  return accepted;
+};
+
+/**
+ * negotiate()'s answers for the Accept values it has read (docs/plan.html "Faster everywhere",
+ * S5): a client sends the same few values with every request, and parsing them was a third of a
+ * small request's handle(). Bounded, since a client chooses the value: at most
+ * NEGOTIATED_MAX_ENTRIES values, of at most NEGOTIATED_MAX_LENGTH characters each.
+ */
+const NEGOTIATED = new Map<string, Accepted | undefined>();
+const NEGOTIATED_MAX_ENTRIES = 128;
+const NEGOTIATED_MAX_LENGTH = 256;
+
+/** negotiate()'s reading of a non-empty Accept value. */
+const negotiateRanges = (accept: string): Accepted | undefined => {
   const ranges = splitOutsideQuotes(accept, ",").map(parseRange);
   let json: { mediaType: MediaType; quality: number } | undefined;
   for (const mediaType of JSON_TYPES) {

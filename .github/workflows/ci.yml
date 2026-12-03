@@ -75,6 +75,14 @@ jobs:
       # summary.
       - name: Docs search bench (apps/docs/bench/search.ts)
         run: node apps/docs/bench/search.ts --warn-only --out "$RUNNER_TEMP/bench-search.json"
+      # Informational too (docs/plan.html "Faster everywhere", S5): a large query through
+      # handle(), with Effect resolvers and without (warned under its bound, never failed; it
+      # appends its own summary), and the Effect layer's subscriptions against plain ones.
+      - name: Server bench (packages/gratos-server/bench/server.ts)
+        run: node packages/gratos-server/bench/server.ts --warn-only --out "$RUNNER_TEMP/bench-server.json"
+      - name: Subscriptions bench (examples/orders/bench/subscriptions.ts)
+        working-directory: examples/orders
+        run: pnpm bench:subscriptions
       - name: Job summary
         if: ${{ !cancelled() }}
         run: >-

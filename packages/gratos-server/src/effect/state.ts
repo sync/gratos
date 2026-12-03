@@ -64,11 +64,11 @@ export interface RequestScope {
   readonly context: Context.Context<never>;
   readonly fibers: Set<Fiber.Fiber<unknown, unknown>>;
   /**
-   * The resolver fibers being started: each entry is added before runForkWith and settles once
-   * its fiber is tracked (in `fibers`) or has already finished. A stop that comes while a fiber's
-   * synchronous start runs (the resolver cancels its own response) counts it, and waits for it.
+   * The resolver fibers being started: each is counted before runForkWith and until its fiber is
+   * tracked (in `fibers`) or has already finished. A stop that comes while a fiber's synchronous
+   * start runs (the resolver cancels its own response) counts it, and waits for it.
    */
-  readonly starts: Set<Promise<void>>;
+  readonly starts: Starts;
   /**
    * The closes of the request's Stream sources that were pulled and are not closed yet: each
    * settles once its Stream's scope has closed (its finalizers ran). Its iterator's `return()`,
@@ -165,6 +165,45 @@ export function servicesFor(context: Context.Context<never>): Context.Context<ne
   return context;
 }
 
+/**
+ * The fibers a request scope is starting, as a count (docs/plan.html "Faster everywhere", S5): a
+ * field's start costs an increment and a decrement, and a promise exists only while settled()
+ * waits for starts to end.
+ */
+export class Starts {
+  #count = 0;
+  #idle: PromiseWithResolvers<void> | undefined;
+
+  /** How many fibers are being started. */
+  get size(): number {
+    return this.#count;
+  }
+
+  /** A fiber is about to start. */
+  begin(): void {
+    this.#count += 1;
+  }
+
+  /** A fiber counted by begin() is tracked, or done. */
+  end(): void {
+    this.#count -= 1;
+    if (this.#count === 0 && this.#idle !== undefined) {
+      const idle = this.#idle;
+      this.#idle = undefined;
+      idle.resolve();
+    }
+  }
+
+  /** Resolves once no fiber is being started (at once when none is). */
+  idle(): Promise<void> {
+    if (this.#count === 0) {
+      return Promise.resolve();
+    }
+    this.#idle ??= Promise.withResolvers<void>();
+    return this.#idle.promise;
+  }
+}
+
 /** Whether the request still has Effect work: fibers starting or running, or open Streams. */
 export const hasWork = (scope: RequestScope): boolean =>
   scope.fibers.size > 0 || scope.starts.size > 0 || scope.streams.size > 0;
@@ -221,6 +260,6 @@ export const settled = async (scope: RequestScope): Promise<void> => {
           });
         }),
     );
-    await Promise.all([...fibers, ...scope.starts, ...scope.streams]);
+    await Promise.all([...fibers, scope.starts.idle(), ...scope.streams]);
   }
 };

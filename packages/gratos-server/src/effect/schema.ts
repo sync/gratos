@@ -34,7 +34,7 @@ import type { PromiseOrValue } from "../core/types.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
-import { currentScope, servicesFor, stopAnnotation } from "./state.ts";
+import { currentScope, servicesFor, Starts, stopAnnotation } from "./state.ts";
 import type { RequestScope } from "./state.ts";
 import { toAsyncIterable } from "./streamIterable.ts";
 
@@ -55,7 +55,7 @@ const unboundScopeOf = (type: OperationKind): RequestScope => ({
   operations: new Set(),
   context: Context.make(OperationType, type),
   fibers: new Set(),
-  starts: new Set(),
+  starts: new Starts(),
   streams: new Set(),
   interruptOnAbort: false,
   signal: undefined,
@@ -109,12 +109,10 @@ const beginStart = (scope: RequestScope): { readonly done: () => void } | undefi
   if (isUnbound(scope)) {
     return undefined;
   }
-  const { promise, resolve } = Promise.withResolvers<void>();
-  scope.starts.add(promise);
+  scope.starts.begin();
   return {
     done: () => {
-      scope.starts.delete(promise);
-      resolve();
+      scope.starts.end();
     },
   };
 };
@@ -203,7 +201,10 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
         // oxlint-disable-next-line react-hooks/rules-of-hooks -- Effect.useSpan is not a React hook.
         Effect.useSpan(spanName, (opened) => {
           span = opened;
-          return Effect.withParentSpan(effect, opened);
+          // No stack capture (docs/plan.html "Faster everywhere", S5): it was a fifth of an
+          // Effect query's time, and the frame it records is this line's, not the resolver's.
+          // The frame keeps the span's name, which a logged defect shows.
+          return Effect.withParentSpan(effect, opened, { captureStackTrace: false });
         }),
       );
       exit = fiber.pollUnsafe();
