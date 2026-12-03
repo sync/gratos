@@ -261,6 +261,9 @@ test("on a phone, a sample shows its shown tab's file on a row under the tabs", 
   expect(name?.height).toBeLessThanOrEqual(28);
   expect(link?.height).toBeGreaterThanOrEqual(44);
   expect(link?.y).toBeGreaterThanOrEqual((tab?.y ?? 0) + (tab?.height ?? 0) - 1);
+  // On the file's row, not a third one: their spans overlap.
+  expect(link?.y ?? 0).toBeLessThan((name?.y ?? 0) + (name?.height ?? 0));
+  expect(name?.y ?? 0).toBeLessThan((link?.y ?? 0) + (link?.height ?? 0));
   expect((link?.x ?? 0) + (link?.width ?? 0)).toBeLessThanOrEqual(390);
 
   // It follows the tab.

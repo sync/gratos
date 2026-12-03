@@ -287,8 +287,10 @@ const sampleBlock = (sample: SampleRow, n: number): string => {
     tab("graphql", "Generated SDL", sample.sdlFile, false),
     `</span>`,
     `<span class="code-file">${escapeHtml(shownFile(sample.file))}</span>`,
-    compileLink(sample),
+    // Copy, then Try it: on a phone Copy ends the first row and Try it the second, so focus
+    // follows the rows.
     COPY_BUTTON,
+    compileLink(sample),
     `</figcaption>`,
     panel("ts", sample.typescriptHtml, true),
     panel("graphql", sample.sdlHtml, false),

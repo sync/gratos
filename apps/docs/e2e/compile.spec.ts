@@ -523,8 +523,10 @@ test("a docs sample's Try it opens its code, compiled", async ({ page }) => {
   await open(page, "/docs/strict-semantic-nullability");
   const sample = page.locator('.code-sample[data-sample="strict-semantic-nullability"]').first();
   const source = readFileSync(
-    new URL("../content/samples/strict-semantic-nullability/", import.meta.url).pathname +
-      (await sample.locator(".code-file").textContent()),
+    new URL(
+      `../content/samples/strict-semantic-nullability/${(await sample.locator(".code-file").textContent()) ?? ""}`,
+      import.meta.url,
+    ),
     "utf8",
   );
   await sample.getByRole("link", { name: "Try it in the compile playground" }).click();
