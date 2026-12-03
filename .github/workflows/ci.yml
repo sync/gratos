@@ -149,7 +149,8 @@ jobs:
           tags: gratos-docs:ci
           load: true
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # A cache that cannot be saved (the service is down, or full) never fails the job.
+          cache-to: type=gha,mode=max,ignore-error=true
       - name: Start the container
         run: >-
           docker run --detach --name docs --publish 3000:3000
