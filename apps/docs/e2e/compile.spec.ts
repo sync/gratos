@@ -13,7 +13,8 @@
 //   new fragment in the same tab loads; picking an example drops the code, even within 300 ms of
 //   an edit; no example is current while the editor holds the reader's code; "Copy link" copies
 //   the typed code; a focus alone writes nothing; no request carries the code; "Skip to content"
-//   keeps it, before and after hydration;
+//   keeps it, before and after hydration; past 2,000 characters, a note says the link is long, and
+//   goes once the code is short again;
 // - the option (P6): "Non-null" makes the fields non-null, "Semantically non-null" marks them
 //   @semanticNonNull, the choice survives a reload through the address, and an unknown value in a
 //   link opens with the default;
@@ -24,7 +25,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import type { Page, Route } from "@playwright/test";
 
-import { codeHref, encodeSource, fragmentCode } from "../app/compile/address.ts";
+import { LONG_LINK_CHARS, codeHref, encodeSource, fragmentCode } from "../app/compile/address.ts";
 
 const examplesDir = new URL("../content/compile-examples/", import.meta.url);
 const committed = (name: string, file: string) =>
@@ -416,6 +417,30 @@ test.describe("the code in the address", () => {
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const fragment = fragmentCode(new URL(copied).hash);
     expect(fragment).toEqual({ kind: "code", source: "// copied at once\n", fields: "nullable" });
+  });
+
+  test("a long link says so, until the code is short again", async ({ page }) => {
+    const note = page.getByTestId("compile-long-link");
+    const copy = page.getByRole("button", { name: "Copy link" });
+    // Its base64url alone, 4 characters for every 3, is past the limit.
+    const long = "a".repeat((LONG_LINK_CHARS * 3) / 4 + 3);
+    await open(page, codeHref(long));
+    const length = page.url().length;
+    expect(length).toBeGreaterThan(LONG_LINK_CHARS);
+    await expect(note).toHaveText(
+      `This link is ${length.toLocaleString("en-US")} characters long. Some apps cut or refuse a link longer than 2,000 characters: to share this code, you can paste the code itself.`,
+    );
+    await expect(copy).toHaveAccessibleDescription(/characters long/);
+
+    // Measured as the address takes each edit.
+    await editor(page).fill(long.slice(0, 100));
+    await expect.poll(() => addressCode(page)).toBe(long.slice(0, 100));
+    await expect(note).toHaveCount(0);
+    await expect(copy).not.toHaveAttribute("aria-describedby");
+    await editor(page).fill(`${long}a`);
+    await expect(note).toBeVisible();
+    expect(page.url().length).toBeGreaterThan(length);
+    await expect(note).toContainText(`${page.url().length.toLocaleString("en-US")} characters`);
   });
 
   test("a focus alone leaves the address as it is", async ({ page }) => {

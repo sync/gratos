@@ -1,10 +1,18 @@
 // The compile playground's code in the address (app/compile/address.ts, docs/plan.html "A compile
 // playground", P5): the source round-trips through its base64url, whatever its characters; a
 // fragment that is not base64url of UTF-8 text decodes to nothing; the fragment's `code` is found
-// beside other parameters; and the option (P6) rides along, the default left out.
+// beside other parameters; the option (P6) rides along, the default left out; and a link past
+// LONG_LINK_CHARS is long.
 import { describe, expect, it } from "vitest";
 
-import { codeHref, decodeSource, encodeSource, fragmentCode } from "../app/compile/address.ts";
+import {
+  LONG_LINK_CHARS,
+  codeHref,
+  decodeSource,
+  encodeSource,
+  fragmentCode,
+  longLinkChars,
+} from "../app/compile/address.ts";
 
 describe("the code in the address", () => {
   it("round-trips any source", () => {
@@ -55,5 +63,13 @@ describe("the code in the address", () => {
       source,
       fields: "nullable",
     });
+  });
+
+  it("is long past 2,000 characters", () => {
+    expect(LONG_LINK_CHARS).toBe(2000);
+    const at = `https://gratos.dev${"x".repeat(LONG_LINK_CHARS - 18)}`;
+    expect(at).toHaveLength(LONG_LINK_CHARS);
+    expect(longLinkChars(at)).toBeUndefined();
+    expect(longLinkChars(`${at}x`)).toBe(LONG_LINK_CHARS + 1);
   });
 });

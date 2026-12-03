@@ -16,12 +16,20 @@
 // (a reload after a deploy, when the compiler cannot load, included) and "Copy link" shares it.
 // The fragment never reaches the server, which renders the first example: the boot script hides
 // that example until the editor, on mount, takes the link's code (app/components/boot.ts). Once
-// the reader has edited, or the address holds code, no example is marked current.
+// the reader has edited, or the address holds code, no example is marked current. When the code's
+// link is long (LONG_LINK_CHARS), a note under "Copy link" says some apps may cut it.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
-import { codeHref, fragmentCode, historyKey, saveToAddress } from "../compile/address.ts";
+import {
+  LONG_LINK_CHARS,
+  codeHref,
+  fragmentCode,
+  historyKey,
+  longLinkChars,
+  saveToAddress,
+} from "../compile/address.ts";
 import { COMPILE_EXAMPLES, compileExample } from "../compile/examples.ts";
 import { DEFAULT_FIELDS, FIELDS, FIELDS_LABELS, fieldsConfig } from "../compile/options.ts";
 import type { Fields } from "../compile/options.ts";
@@ -184,6 +192,13 @@ function Editor({
     fieldsRef.current = value;
     setFieldsState(value);
   };
+  /** The length of the code's link, when it is long; measured as the address takes the code. */
+  const [longLink, setLongLink] = useState<number | undefined>(undefined);
+  const measureLink = (source: string) => {
+    setLongLink(
+      longLinkChars(new URL(codeHref(source, fieldsRef.current), window.location.href).href),
+    );
+  };
 
   useEffect(
     () => () => {
@@ -215,6 +230,7 @@ function Editor({
       return;
     }
     saveToAddress(field.current.value, fieldsRef.current);
+    measureLink(field.current.value);
   };
 
   const onState = (state: SessionState) => {
@@ -263,6 +279,7 @@ function Editor({
       setShown({ kind: "files", files });
       setStatus({ kind: "broken-link" });
       setFields(DEFAULT_FIELDS);
+      setLongLink(undefined);
       onCustom(false);
       return;
     }
@@ -270,6 +287,8 @@ function Editor({
       field.current.value = fragment.source;
     }
     setFields(fragment.fields);
+    // As the field holds it (its line endings normalized), as Copy link would copy it.
+    measureLink(field.current?.value ?? fragment.source);
     setShown({ kind: "none" });
     onCustom(true);
     compileNow();
@@ -294,6 +313,7 @@ function Editor({
   const copyLink = (event: MouseEvent<HTMLButtonElement>) => {
     const text = field.current?.value ?? "";
     save();
+    measureLink(text);
     onCustom(true);
     // The link to the text itself: the address may lag when Safari refuses a write.
     void copyText(
@@ -408,11 +428,23 @@ function Editor({
             Output
           </h2>
           {hydrated ? (
-            <button type="button" className="code-copy" onClick={copyLink}>
+            <button
+              type="button"
+              className="code-copy"
+              aria-describedby={longLink === undefined ? undefined : "compile-long-link"}
+              onClick={copyLink}
+            >
               Copy link
             </button>
           ) : null}
         </div>
+        {longLink === undefined ? null : (
+          <p id="compile-long-link" className="playground-help" data-testid="compile-long-link">
+            This link is {longLink.toLocaleString("en-US")} characters long. Some apps cut or refuse
+            a link longer than {LONG_LINK_CHARS.toLocaleString("en-US")} characters: to share this
+            code, you can paste the code itself.
+          </p>
+        )}
         <p
           className="playground-status"
           role="status"
