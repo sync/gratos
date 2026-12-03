@@ -110,8 +110,16 @@ const realOrSelf = (path: string): string => {
 /** The fields of a tsconfig the supervisor reads; the rest is TypeScript's. */
 const TsconfigJson = Schema.Struct({
   extends: Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
-  compilerOptions: Schema.optional(Schema.Struct({ allowJs: Schema.optional(Schema.Boolean) })),
+  compilerOptions: Schema.optional(
+    Schema.Struct({
+      allowJs: Schema.optional(Schema.Boolean),
+      checkJs: Schema.optional(Schema.Boolean),
+    }),
+  ),
 });
+
+/** A package's `tsconfig` field, which an `extends` of the package's name reads. */
+const PackageTsconfig = Schema.Struct({ tsconfig: Schema.optional(Schema.String) });
 type TsconfigJson = typeof TsconfigJson.Type;
 
 /** A tsconfig's fields, or None when it cannot be read or does not have their shape. */
@@ -158,6 +166,32 @@ const resolveExtends = (
     const target = spellings.find((candidate) => isFile(candidate));
     return target === undefined ? { missing: spellings } : { target };
   }
+  // A package's name alone: its `tsconfig` field, else its tsconfig.json, as TypeScript reads
+  // them (not its `main`, which require.resolve would take).
+  const packageName = specifier.startsWith("@")
+    ? specifier.split("/").slice(0, 2).join("/")
+    : (specifier.split("/")[0] ?? specifier);
+  if (specifier === packageName) {
+    for (let directory = dirname(from); ; directory = dirname(directory)) {
+      const manifest = join(directory, "node_modules", packageName, "package.json");
+      if (isFile(manifest)) {
+        const field = Option.flatMapNullishOr(
+          Schema.decodeUnknownOption(PackageTsconfig)(parseJsonc(readFileSync(manifest, "utf8"))),
+          (decoded) => decoded.tsconfig,
+        );
+        const target = candidates(
+          join(
+            dirname(manifest),
+            Option.getOrElse(field, () => "tsconfig.json"),
+          ),
+        ).find((candidate) => isFile(candidate));
+        return target === undefined ? { missing: [] } : { target };
+      }
+      if (dirname(directory) === directory) {
+        break;
+      }
+    }
+  }
   const require = createRequire(from);
   for (const candidate of candidates(specifier)) {
     try {
@@ -168,6 +202,12 @@ const resolveExtends = (
   }
   return { missing: [] };
 };
+
+/** The JavaScript options a config sets, after what it extends. */
+interface JsOptions {
+  readonly allowJs?: boolean | undefined;
+  readonly checkJs?: boolean | undefined;
+}
 
 /** A tsconfig's `extends` chain, and its effective `allowJs`. */
 export interface ConfigChain {
@@ -188,15 +228,16 @@ export interface ConfigChain {
 export const configChain = (tsconfig: string): ConfigChain => {
   const chain: Array<string> = [];
   const missing: Array<string> = [];
-  const allowJsOf = (path: string, visiting: ReadonlySet<string>): boolean | undefined => {
+  /** A config's allowJs and checkJs after its `extends`, each as TypeScript merges it. */
+  const optionsOf = (path: string, visiting: ReadonlySet<string>): JsOptions => {
     const config = readTsconfig(path);
     if (Option.isNone(config)) {
-      return undefined;
+      return {};
     }
     const extended = config.value.extends;
     const specifiers =
       extended === undefined ? [] : typeof extended === "string" ? [extended] : extended;
-    let inherited: boolean | undefined;
+    let inherited: JsOptions = {};
     for (const specifier of specifiers) {
       const resolved = resolveExtends(path, specifier);
       if (!("target" in resolved)) {
@@ -210,11 +251,20 @@ export const configChain = (tsconfig: string): ConfigChain => {
       if (!chain.includes(target)) {
         chain.push(target);
       }
-      inherited = allowJsOf(target, new Set([...visiting, target])) ?? inherited;
+      const options = optionsOf(target, new Set([...visiting, target]));
+      inherited = {
+        allowJs: options.allowJs ?? inherited.allowJs,
+        checkJs: options.checkJs ?? inherited.checkJs,
+      };
     }
-    return config.value.compilerOptions?.allowJs ?? inherited;
+    return {
+      allowJs: config.value.compilerOptions?.allowJs ?? inherited.allowJs,
+      checkJs: config.value.compilerOptions?.checkJs ?? inherited.checkJs,
+    };
   };
-  const allowJs = allowJsOf(tsconfig, new Set([tsconfig]));
+  const merged = optionsOf(tsconfig, new Set([tsconfig]));
+  // TypeScript's own default: allowJs follows checkJs when it is not set.
+  const allowJs = merged.allowJs ?? merged.checkJs;
   return { chain, missing, allowJs: allowJs === true };
 };
 
@@ -505,6 +555,17 @@ export const createDev = (options: DevOptions): Dev => {
   // The files the tsconfig can match, to tell an added or removed file from an edit.
   let known = walk(root);
   let stamps = stampsOf(known);
+  /** The files a reload cannot reach: the entry, the package.json, the configs, those loaded once. */
+  const onceFiles = (): Set<string> =>
+    new Set([
+      entry,
+      ...(packageJson === undefined ? [] : [packageJson]),
+      tsconfig,
+      ...chain.chain,
+      ...chain.missing,
+      ...unversioned,
+    ]);
+  let onceStamps = stampsOf(onceFiles());
 
   // ---- Watching --------------------------------------------------------------------------------
 
@@ -559,6 +620,11 @@ export const createDev = (options: DevOptions): Dev => {
    * extends, and the files the app loaded without a version, where the recursive watch does not
    * see them; stops watching the others (a config no longer extended, say).
    */
+  /**
+   * Files whose folder does not exist yet (a config restored with its folder), by the nearest
+   * folder that does: any event there syncs the watches again and checks those files.
+   */
+  const waiting = new Map<string, { readonly watcher: FSWatcher; readonly targets: Set<string> }>();
   const syncExact = (): void => {
     const wanted = new Map<string, Set<string>>();
     const files = [entry, ...(packageJson === undefined ? [] : [packageJson])];
@@ -567,6 +633,40 @@ export const createDev = (options: DevOptions): Dev => {
         const names = wanted.get(dirname(path)) ?? new Set<string>();
         names.add(basename(path));
         wanted.set(dirname(path), names);
+      }
+    }
+    for (const { watcher } of waiting.values()) {
+      watcher.close();
+    }
+    waiting.clear();
+    for (const [directory, names] of wanted) {
+      if (isDirectory(directory)) {
+        continue;
+      }
+      wanted.delete(directory);
+      let ancestor = dirname(directory);
+      while (!isDirectory(ancestor) && dirname(ancestor) !== ancestor) {
+        ancestor = dirname(ancestor);
+      }
+      const targets = [...names].map((name) => join(directory, name));
+      const existing = waiting.get(ancestor);
+      if (existing !== undefined) {
+        for (const target of targets) {
+          existing.targets.add(target);
+        }
+        continue;
+      }
+      try {
+        const pending = new Set(targets);
+        const watcher = watch(ancestor, () => {
+          syncExact();
+          for (const target of pending) {
+            changed(target);
+          }
+        });
+        waiting.set(ancestor, { watcher, targets: pending });
+      } catch {
+        // Nothing to watch from.
       }
     }
     for (const [directory, watched] of exact) {
@@ -652,6 +752,9 @@ export const createDev = (options: DevOptions): Dev => {
       } else {
         for (const file of message.files) {
           unversioned.add(file);
+        }
+        for (const [file, stamp] of stampsOf(new Set(message.files))) {
+          onceStamps.set(file, stamp);
         }
         syncExact();
       }
@@ -853,11 +956,21 @@ export const createDev = (options: DevOptions): Dev => {
         [...freshStamps].some(([file, stamp]) => under(file) && stamps.get(file) !== stamp);
       known = fresh;
       stamps = freshStamps;
-      const loadedOnce = folders.find((folder) =>
-        [...unversioned].some((file) => file.startsWith(`${folder}${sep}`)),
+      // A file a reload cannot reach (one the app loaded once, a config), swapped with its
+      // folder: no event names it, its stamp tells.
+      const configs = new Set([tsconfig, ...chain.chain, ...chain.missing]);
+      const now = stampsOf(new Set([...onceFiles()].filter(under)));
+      const swapped = [...onceFiles()].filter(
+        (file) => under(file) && now.get(file) !== onceStamps.get(file),
       );
-      if (folderChanged && loadedOnce !== undefined) {
+      if (swapped.some((file) => configs.has(file))) {
+        membershipChanged = true;
+        folderChanged = true;
+      }
+      const loadedOnce = swapped.find((file) => !configs.has(file));
+      if (loadedOnce !== undefined) {
         folderRestart = `${basename(loadedOnce)} changed`;
+        folderChanged = true;
       }
     } else {
       // The files the events named: their new stamps.
@@ -867,6 +980,7 @@ export const createDev = (options: DevOptions): Dev => {
         stamps.set(file, stamp);
       }
     }
+    onceStamps = stampsOf(onceFiles());
     const classified = classify(events, {
       root,
       tsconfig,
@@ -967,7 +1081,7 @@ export const createDev = (options: DevOptions): Dev => {
       closed = true;
       clearTimeout(timer);
       recursive.close();
-      for (const { watcher } of exact.values()) {
+      for (const { watcher } of [...exact.values(), ...waiting.values()]) {
         watcher.close();
       }
       try {

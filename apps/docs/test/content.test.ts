@@ -143,10 +143,12 @@ describe("the model samples", () => {
   // schema (and schema.ts) differ from what it would write.
   let checked: ReadonlyMap<string, { readonly failed: boolean; readonly output: string }>;
   const index = readIndex();
+  // About 4 s alone; more beside the other packages' tests, which `pnpm check` runs at the same
+  // time (the orders dev loop's among them), so a minute rather than the default 10 s.
   beforeAll(async () => {
     const runs = await runProjects(names.map(tsconfigOf), { check: true });
     checked = new Map(runs.map((run) => [run.tsconfig, run]));
-  });
+  }, 60_000);
 
   it.each(names)("%s compiles to the schema its page shows", (name) => {
     const result = checked.get(tsconfigOf(name));

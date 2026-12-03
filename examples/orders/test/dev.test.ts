@@ -136,6 +136,13 @@ const stopSupervisor = async (dev: Running): Promise<number> => {
   return performance.now() - startedAt;
 };
 
+/** A folder of models whose resolver reads a JSON file, which loads once. */
+const extraWithLabels = (name: string) => ({
+  "Extra.ts":
+    'import labels from "./labels.json" with { type: "json" };\n\n/** @gqlQueryField */\nexport function extra(): string {\n  return labels.name;\n}\n',
+  "labels.json": `{ "name": "${name}" }\n`,
+});
+
 /** The 1-based line of the first line of `source` that contains `text`. */
 const lineOf = (source: string, text: string): number =>
   source.split("\n").findIndex((line) => line.includes(text)) + 1;
@@ -677,6 +684,49 @@ describe("pnpm dev, in place", () => {
 
     rmSync(app.path("src/models/extra"), { recursive: true });
     await answerMentioning(dev, { query: "{ extra }" }, String.raw`Cannot query field \"extra\"`);
+  });
+
+  it("takes an extended config restored with its folder", async () => {
+    const { app, dev } = await startDev({
+      // Extends a config in a folder that does not exist yet.
+      prepare: (copy) => {
+        writeFileSync(
+          copy.path("src/tsconfig.json"),
+          copy
+            .read("src/tsconfig.json")
+            .replace(
+              '{\n  "compilerOptions"',
+              '{\n  "extends": "../settings/base.json",\n  "compilerOptions"',
+            ),
+        );
+      },
+    });
+    await answerMentioning(dev, ORDER, "GRATOS_ERROR");
+    mkdirSync(app.path("settings"));
+    writeFileSync(app.path("settings/base.json"), "{}\n");
+    await firstGood(dev, ORDER, OPEN, BOOT_MS);
+    expect(dev.pids()).toHaveLength(1);
+  });
+
+  it("restarts when a folder swap changes a file the app loaded once", async () => {
+    const { app, dev } = await startDev({
+      prepare: (copy) => {
+        mkdirSync(copy.path("src/models/extra"));
+        for (const [file, content] of Object.entries(extraWithLabels("first"))) {
+          writeFileSync(copy.path(`src/models/extra/${file}`), content);
+        }
+      },
+    });
+    await firstGood(dev, { query: "{ extra }" }, { extra: "first" }, BOOT_MS);
+    // The same Extra.ts, another labels.json: JSON loads once, so only a restart reads it.
+    mkdirSync(app.path("other"));
+    for (const [file, content] of Object.entries(extraWithLabels("second"))) {
+      writeFileSync(app.path(`other/${file}`), content);
+    }
+    renameSync(app.path("src/models/extra"), app.path("extra-old"));
+    renameSync(app.path("other"), app.path("src/models/extra"));
+    await firstGood(dev, { query: "{ extra }" }, { extra: "second" }, BOOT_MS);
+    expect(dev.restarts()).toBeGreaterThan(0);
   });
 
   it("recovers from a killed tsgo on the next save, with no GRATOS_ERROR", async () => {

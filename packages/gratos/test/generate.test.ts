@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join, posix, win32 } from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
@@ -549,6 +550,21 @@ describe("generate", () => {
       ]);
       expect(fs.writes).toEqual([sdlPath, tsPath, join(smokeDir, "schema.json")]);
     }).pipe(Effect.provide(fs.layer));
+  });
+});
+
+describe("a tsconfig that is not a file", () => {
+  it.effect("is a ConfigError, without waiting on a named pipe", () => {
+    const project = scratchProject("generate-fifo");
+    execFileSync("mkfifo", [project.path("tsconfig.json")]);
+    return Effect.gen(function* () {
+      const exit = yield* Effect.exit(Effect.scoped(generate(project.path("tsconfig.json"))));
+      assert(Exit.isFailure(exit));
+      expect(String(exit.cause)).toContain("is not a file");
+    }).pipe(
+      Effect.provide(NodeFileSystem.layer),
+      Effect.ensuring(Effect.sync(() => project.remove())),
+    );
   });
 });
 

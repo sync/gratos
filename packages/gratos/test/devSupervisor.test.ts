@@ -161,6 +161,22 @@ describe("gratos dev: the tsconfig's chain", () => {
     });
   });
 
+  it("reads a package's tsconfig field, not its main, and takes checkJs as allowJs's default", () => {
+    const project = scratchProject("dev-chain-package", {
+      "node_modules/shared/package.json":
+        '{ "name": "shared", "main": "index.js", "tsconfig": "base.json" }\n',
+      "node_modules/shared/index.js": "module.exports = {};\n",
+      "node_modules/shared/base.json": '{ "compilerOptions": { "checkJs": true } }\n',
+      "tsconfig.json": '{ "extends": "shared" }\n',
+    });
+    projects.push(project);
+    expect(configChain(project.path("tsconfig.json"))).toEqual({
+      chain: [project.path("node_modules/shared/base.json")],
+      missing: [],
+      allowJs: true,
+    });
+  });
+
   it("names the files a missing config would be, so restoring it is seen", () => {
     const project = scratchProject("dev-chain-missing", {
       "tsconfig.json": '{ "extends": "./gone" }\n',
