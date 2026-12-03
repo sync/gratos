@@ -1,6 +1,6 @@
 // The compile playground's worker (docs/plan.html "A compile playground", P1). It is the entry of
 // the compiler bundle (compiler.vite.config.ts writes it to compiler.js): in a worker it answers
-// each message ({ id, files }) with { id, result }, or { id, error } if the compile threw; a
+// each message ({ id, files, config? }) with { id, result }, or { id, error } if the compile threw; a
 // message of any other shape gets no answer. Once loaded, it posts { ready: true }. It also
 // exports `compile`, which test/compiler.test.ts calls on the bundle itself; compiler.d.ts
 // declares it for the typecheck.
@@ -13,10 +13,14 @@ import types from "gratos/compile/Types.ts?raw";
 export const compile = (files: Readonly<Record<string, string>>, config?: unknown): CompileResult =>
   compileSource({ files, config, types });
 
-/** A message from the page: an id, to match the answer, and the sources. */
+/**
+ * A message from the page: an id, to match the answer, the sources, and the `gratos` config, if
+ * not the defaults (compileSource decodes it as the CLI does a tsconfig's).
+ */
 const Request = Schema.Struct({
   id: Schema.Number,
   files: Schema.Record(Schema.String, Schema.String),
+  config: Schema.optional(Schema.Unknown),
 });
 const decodeRequest = Schema.decodeUnknownResult(Request);
 
@@ -27,9 +31,9 @@ if ("WorkerGlobalScope" in globalThis) {
     if (Result.isFailure(request)) {
       return;
     }
-    const { id, files } = request.success;
+    const { id, files, config } = request.success;
     try {
-      self.postMessage({ id, result: compile(files) });
+      self.postMessage({ id, result: compile(files, config) });
     } catch (error) {
       self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });
     }

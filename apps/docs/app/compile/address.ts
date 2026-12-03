@@ -3,8 +3,13 @@
 // new history entry), so a reload keeps the code, and the address is a link that opens it. The
 // fragment is never sent to the server: not in a request, not in a Referer.
 //
+// The option (P6, app/compile/options.ts) rides along: `&fields=non-null`, nothing for the
+// default.
+//
 // It is not compressed: encoding is synchronous, every browser can do it, and a link decodes to no
 // more text than it holds.
+import { DEFAULT_FIELDS, parseFields } from "./options.ts";
+import type { Fields } from "./options.ts";
 
 /** The source, as base64url (no padding) of its UTF-8 bytes. */
 export const encodeSource = (source: string): string => {
@@ -31,29 +36,33 @@ export const decodeSource = (encoded: string): string | undefined => {
 
 export type FragmentCode =
   | { readonly kind: "none" }
-  | { readonly kind: "code"; readonly source: string }
+  | { readonly kind: "code"; readonly source: string; readonly fields: Fields }
   | { readonly kind: "broken" };
 
-/** The code an address's fragment (`#code=…`) holds, if any. */
+/** The code an address's fragment (`#code=…`) holds, if any, and its option. */
 export const fragmentCode = (hash: string): FragmentCode => {
-  const encoded = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash).get("code");
+  const params = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  const encoded = params.get("code");
   if (encoded === null) {
     return { kind: "none" };
   }
   const source = decodeSource(encoded);
-  return source === undefined ? { kind: "broken" } : { kind: "code", source };
+  return source === undefined
+    ? { kind: "broken" }
+    : { kind: "code", source, fields: parseFields(params.get("fields")) };
 };
 
-/** The page's address for `source`. */
-export const codeHref = (source: string): string => `/compile#code=${encodeSource(source)}`;
+/** The page's address for `source`, compiled with `fields`. */
+export const codeHref = (source: string, fields: Fields = DEFAULT_FIELDS): string =>
+  `/compile#code=${encodeSource(source)}${fields === DEFAULT_FIELDS ? "" : `&fields=${fields}`}`;
 
 /**
  * Puts `source` in the address, in place of the current history entry. Safari throws past 100
  * calls in 30 s: the address then keeps the last one written.
  */
-export const saveToAddress = (source: string): void => {
+export const saveToAddress = (source: string, fields: Fields): void => {
   try {
-    window.history.replaceState(window.history.state, "", codeHref(source));
+    window.history.replaceState(window.history.state, "", codeHref(source, fields));
   } catch {
     // The next write, after a pause, catches up.
   }

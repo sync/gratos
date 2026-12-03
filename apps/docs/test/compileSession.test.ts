@@ -10,6 +10,7 @@ import type { SessionState } from "../app/compile/session.ts";
 interface Posted {
   readonly id: number;
   readonly files: Readonly<Record<string, string>>;
+  readonly config?: unknown;
 }
 
 /** The workers the session made, newest last. */
@@ -74,6 +75,15 @@ describe("CompileSession", () => {
     expect(worker().posted).toEqual([{ id: 1, files: { "models.ts": "a" } }]);
     worker().send({ id: 1, ...compiled("A") });
     expect(last()).toMatchObject({ kind: "compiled", result: { _tag: "Compiled" } });
+  });
+
+  it("posts the config beside the source", () => {
+    const current = session();
+    current.compile("a", { nullableByDefault: false });
+    worker().send({ ready: true });
+    expect(worker().posted).toEqual([
+      { id: 1, files: { "models.ts": "a" }, config: { nullableByDefault: false } },
+    ]);
   });
 
   it("keeps one compile in flight, with its own deadline, and only the latest source waiting", () => {

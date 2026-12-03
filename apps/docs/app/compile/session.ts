@@ -34,8 +34,8 @@ interface Answer {
 export class CompileSession {
   private worker: Worker | undefined;
   private ready = false;
-  /** The source to compile next, once the worker is free. */
-  private queued: string | undefined;
+  /** The source to compile next, and its config, once the worker is free. */
+  private queued: { readonly source: string; readonly config: unknown } | undefined;
   /** The compile the worker is running: one at a time, each with its own deadline. */
   private inFlight: { readonly id: number; readonly started: number } | undefined;
   /** The reader edited since the compile in flight started: its answer is out of date. */
@@ -88,11 +88,12 @@ export class CompileSession {
   }
 
   /**
-   * Compiles `source` once the worker is ready and free (a compile in flight finishes first, and
+   * Compiles `source` (with `config`, the `gratos` key's value, Gratos' defaults without one) once
+   * the worker is ready and free (a compile in flight finishes first, and
    * only the latest source waits); starts the worker if it is not running.
    */
-  compile(source: string): void {
-    this.queued = source;
+  compile(source: string, config?: unknown): void {
+    this.queued = { source, config };
     this.start();
     this.dispatch();
   }
@@ -128,7 +129,7 @@ export class CompileSession {
       this.onState({ kind: "timed-out" });
     }, COMPILE_TIMEOUT_MS);
     this.onState({ kind: "compiling" });
-    worker.postMessage({ id, files: { "models.ts": queued } });
+    worker.postMessage({ id, files: { "models.ts": queued.source }, config: queued.config });
   }
 
   private answer(data: Answer): void {
