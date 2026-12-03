@@ -60,8 +60,9 @@ const expectCommitted = (generated: string, committed: string): void => {
     cpSync(generated, committed);
     return;
   }
-  const text = readFileSync(generated, "utf8");
-  if (!existsSync(committed) || readFileSync(committed, "utf8") !== text) {
+  const bytes = readFileSync(generated);
+  if (!existsSync(committed) || !readFileSync(committed).equals(bytes)) {
+    const text = bytes.toString("utf8");
     throw new Error(`The generated ${committed} differs from the committed file.
 ${text}`);
   }
@@ -156,9 +157,8 @@ defineFixtureSuite({
       ...configOverridesOf(code),
     };
     const committedDir = dirname(join(integrationFixturesDir, fileName));
-    const copyDir = join(integrationCopies, fileName.split("/")[0] ?? fileName);
-    cpSync(committedDir, copyDir, { recursive: true });
     const filePath = join(integrationCopies, fileName);
+    cpSync(committedDir, dirname(filePath), { recursive: true });
     const schemaPath = join(dirname(filePath), "schema.ts");
 
     // A vendored suite: its synchronous build runs with upstream's wording (see the fixtures suite).

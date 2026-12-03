@@ -2175,7 +2175,7 @@ Round 4, approved by all three at 9/10, with these notes applied:
       <li>The suites are in three files: <code>upstreamFixtures</code>, <code>effectFixtures</code> and <code>fixtureWording</code>, with their shared parts in <code>test/support/schemaFixtures.ts</code>. The two runs are Vitest projects, <code>ts7</code> and <code>ts5</code>.</li>
       <li>The integration fixtures run in a per-run copy, <code>test/.integrationFixtures-*</code>, and fail when a generated file differs from the committed one.</li>
     </ul></li>
-  <li><strong>The same tests run.</strong> 980 on TypeScript 7 and 563 on 5.9.2 (27 skipped, as before), with the same snapshots. <code>vendor:verify</code> passes.</li>
+  <li><strong>The same tests run.</strong> 980 on TypeScript 7 and 563 on 5.9.2 (27 skipped, as before), with the same snapshots, plus the 2 new <code>facadeProgram.test.ts</code> tests (982 on TypeScript 7). <code>vendor:verify</code> passes.</li>
   <li><strong>Unchanged.</strong> <code>docs#test</code> keeps its dependency on <code>gratos-server#test</code>: it is not on the longest chain.</li>
 </ul></div>
 <ul>

@@ -1,6 +1,7 @@
 // The package's tests, as two Vitest projects that `vitest run` runs at the same time
 // (docs/plan.html "Faster everywhere", S1): every test on the TypeScript 7 facade, and the
-// fixture suites again on TypeScript 5.9.2 (vitest.parity.config.ts, parity bar (b)).
+// fixture suites again on TypeScript 5.9.2 (vitest.parity.config.ts, parity bar (b)). With
+// GRATOS_UPDATE_FIXTURES=1, which rewrites the snapshots, they run one after the other.
 import { defineConfig, mergeConfig } from "vitest/config";
 
 import shared from "../../vitest.shared.ts";
