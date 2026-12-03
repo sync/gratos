@@ -2497,7 +2497,7 @@ html[data-compile-pending] .compile .compile-files {
   border-color: var(--cobalt);
 }
 
-/* "Try it", beside Copy in a one-file sample's caption: its code in the compile playground. */
+/* "Try it", beside Copy in a sample's caption: its code in the compile playground. */
 .code-try {
   flex: none;
   padding: 0.1875rem 0.625rem;

@@ -9,19 +9,35 @@
 // The site's build (P3) emits that bundle as it is, under a hashed name (the page imports it with
 // `?url&no-inline`), and nothing else it builds holds TypeScript: no other asset, and not the
 // server build. Beside it, the build writes it precompressed with brotli (P4).
-import { readdirSync, readFileSync } from "node:fs";
+//
+// Every docs sample's caption has "Try it" (P7, P8), whose code compiles through it to the
+// sample's committed schema; a link joined from several files is exactly those files, and
+// typechecks as one (the compiler skips TypeScript's full typecheck).
+import { execFile } from "node:child_process";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { brotliDecompressSync } from "node:zlib";
 
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { fragmentCode } from "../app/compile/address.ts";
 import type { compile as Compile } from "../app/compile/compiler.js";
 import { fieldsConfig } from "../app/compile/options.ts";
+import { JOINED } from "../scripts/sampleCode.ts";
 import { sampleNames } from "../scripts/samples.ts";
 
-const samplesDir = join(import.meta.dirname, "..", "content", "samples");
+const appDir = join(import.meta.dirname, "..");
+const samplesDir = join(appDir, "content", "samples");
 
 const Tsconfig = Schema.Struct({ gratos: Schema.Unknown });
 
@@ -88,19 +104,83 @@ const sampleCaptions = (): Array<{
   );
 };
 
-/** Whether a sample is one source file (the compile playground compiles one). */
-const oneFile = (name: string) =>
-  readdirSync(join(samplesDir, name)).filter((file) => file.endsWith(".ts")).length === 1;
+/** The code a sample's link opens, decoded as the page decodes it. */
+const linkCode = (href: string | undefined): string | undefined => {
+  const fragment = fragmentCode(new URL(href ?? "", "https://gratos.dev").hash);
+  return fragment.kind === "code" ? fragment.source : undefined;
+};
 
-describe("the docs samples' Try it links (P7)", () => {
+const sampleFile = (sample: string, file: string) =>
+  readFileSync(join(samplesDir, sample, file), "utf8");
+
+describe("the docs samples' Try it links (P7, P8)", () => {
   const captions = sampleCaptions();
+  const codeOf = (sample: string) =>
+    linkCode(captions.find((caption) => caption.sample === sample)?.href);
 
-  it("are on every one-file sample's caption, and on no other", () => {
+  it("are on every sample's caption", () => {
     expect(captions.length).toBeGreaterThan(80);
     for (const { sample, href } of captions) {
-      expect(href !== undefined, sample).toBe(oneFile(sample));
+      expect(href, sample).toBeDefined();
     }
-    expect(captions.filter(({ href }) => href === undefined).length).toBeGreaterThan(0);
+  });
+
+  it("open a sample with several files as the files its schema comes from", () => {
+    // One listed file: that file, byte for byte, with no name line.
+    expect(codeOf("scalars-serialization")).toBe(sampleFile("scalars-serialization", "scalars.ts"));
+    expect(codeOf("schema-merging")).toBe(sampleFile("schema-merging", "greeting.ts"));
+    // Two: each under its name, the caption's first, and not the runtime file beside them.
+    const permissions = "permissions-directives";
+    expect(codeOf(permissions)).toBe(
+      [
+        `// getAllUsers.ts\n${sampleFile(permissions, "getAllUsers.ts").trimEnd()}\n`,
+        `// directives.ts\n${sampleFile(permissions, "directives.ts").trimEnd()}\n`,
+      ].join("\n"),
+    );
+    expect(codeOf(permissions)).not.toContain("applyRolePermissions");
+  });
+
+  // The compiler reports syntax errors, not type errors: a join that repeats an import still
+  // compiles to the same schema. tsc, with the samples' options, as an ES module that resolves the
+  // docs app's packages, in a directory outside the repo.
+  const joinedSamples = Object.entries(JOINED)
+    .filter(([, files]) => files.length > 1)
+    .map(([sample]) => sample);
+
+  it("join several files for at least one sample", () => {
+    expect(joinedSamples.length).toBeGreaterThan(0);
+  });
+
+  it.each(joinedSamples)("open %s's joined code, which typechecks", async (sample) => {
+    const code = codeOf(sample);
+    expect(code).toBeDefined();
+    const dir = mkdtempSync(join(tmpdir(), "docs-joined-"));
+    try {
+      writeFileSync(join(dir, "models.ts"), code ?? "");
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module" }));
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify({
+          extends: join(samplesDir, "tsconfig.base.json"),
+          include: ["models.ts"],
+        }),
+      );
+      symlinkSync(join(appDir, "node_modules"), join(dir, "node_modules"));
+      const output = await promisify(execFile)(
+        join(appDir, "node_modules", ".bin", "tsc"),
+        ["--noEmit", "-p", join(dir, "tsconfig.json")],
+        { cwd: dir },
+      ).then(
+        ({ stdout }) => stdout,
+        (error: unknown) =>
+          Predicate.hasProperty(error, "stdout") && typeof error.stdout === "string"
+            ? error.stdout || String(error)
+            : String(error),
+      );
+      expect(output).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(captions.filter(({ href }) => href !== undefined))(
@@ -144,7 +224,6 @@ const scripts = (dir: string): Array<string> =>
     .map((name) => join(dir, name));
 
 describe("the site's build", () => {
-  const appDir = join(import.meta.dirname, "..");
   const assetsDir = join(appDir, "build", "client", "assets");
   const bundle = readFileSync(join(appDir, "app", "compile", "compiler.js"));
 

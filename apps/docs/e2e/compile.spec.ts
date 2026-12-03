@@ -17,7 +17,8 @@
 // - the option (P6): "Non-null" makes the fields non-null, "Semantically non-null" marks them
 //   @semanticNonNull, the choice survives a reload through the address, and an unknown value in a
 //   link opens with the default;
-// - a docs sample's "Try it" (P7) opens its code here, with its option, compiled.
+// - a docs sample's "Try it" (P7) opens its code here, with its option, compiled; a sample with
+//   several files (P8) opens the files its schema comes from, joined under their names.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -535,4 +536,25 @@ test("a docs sample's Try it opens its code, compiled", async ({ page }) => {
   await expect(choice(page, "Semantically non-null")).toBeChecked();
   await compiled(page);
   expect(await fileText(page, "schema.graphql")).toContain("@semanticNonNull");
+});
+
+/** A file of the permissions-directives sample, without its trailing whitespace. */
+const permissionsFile = (name: string) =>
+  readFileSync(
+    new URL(`../content/samples/permissions-directives/${name}`, import.meta.url),
+    "utf8",
+  ).trimEnd();
+
+test("a sample with several files opens them joined, compiled", async ({ page }) => {
+  await open(page, "/docs/permissions");
+  const sample = page.locator('.code-sample[data-sample="permissions-directives"]');
+  await sample.getByRole("link", { name: "Try it in the compile playground" }).click();
+  await expect(page).toHaveURL(/\/compile#code=[\w-]+$/);
+  await expect(editor(page)).toHaveValue(
+    `// getAllUsers.ts\n${permissionsFile("getAllUsers.ts")}\n\n// directives.ts\n${permissionsFile("directives.ts")}\n`,
+  );
+  await compiled(page);
+  const schema = await fileText(page, "schema.graphql");
+  expect(schema).toContain("directive @assert(is: Role!) on FIELD_DEFINITION");
+  expect(schema).toContain("getAllUsers: [User!] @assert(is: ADMIN)");
 });

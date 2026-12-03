@@ -250,7 +250,7 @@ test("on a phone, a sample shows its shown tab's file on a row under the tabs", 
   await expect(file).toHaveText("MyClass.ts");
 
   // The tabs and Copy share the first row, 44 px tall; the file's row is under it, compact, with
-  // the one-file sample's "Try it" beside it, 44 px to touch.
+  // the sample's "Try it" beside it, 44 px to touch.
   const [tab, button, name, link] = await Promise.all(
     [typescript, copy, file, tryIt].map(async (locator) => locator.boundingBox()),
   );
