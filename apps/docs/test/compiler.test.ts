@@ -27,7 +27,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 
 import { Predicate, Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -261,15 +261,23 @@ describe("the site's build", () => {
     expect(eligible.length).toBeGreaterThan(10);
     for (const name of eligible) {
       const bytes = readFileSync(join(assetsDir, name));
-      const brotli = join(assetsDir, `${name}.br`);
-      // Every eligible asset brotli shrinks has its .br, which decodes to it byte for byte.
-      expect(names.includes(`${name}.br`), name).toBe(true);
-      expect(brotliDecompressSync(readFileSync(brotli)).equals(bytes), name).toBe(true);
+      if (names.includes(`${name}.br`)) {
+        // A smaller .br, which decodes to the asset byte for byte.
+        const brotli = readFileSync(join(assetsDir, `${name}.br`));
+        expect(brotli.length, name).toBeLessThan(bytes.length);
+        expect(brotliDecompressSync(brotli).equals(bytes), name).toBe(true);
+      } else {
+        // Skipped only when brotli does not shrink it.
+        const best = brotliCompressSync(bytes, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+        });
+        expect(best.length, name).toBeGreaterThanOrEqual(bytes.length);
+      }
     }
-    // And nothing else has one.
-    expect(names.filter((name) => name.endsWith(".br")).toSorted()).toEqual(
-      eligible.map((name) => `${name}.br`).toSorted(),
-    );
+    // Nothing else has one.
+    const sidecars = names.filter((name) => name.endsWith(".br"));
+    expect(sidecars.every((name) => eligible.includes(name.slice(0, -3)))).toBe(true);
+    expect(sidecars.length).toBeGreaterThan(10);
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {

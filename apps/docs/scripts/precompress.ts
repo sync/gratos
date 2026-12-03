@@ -7,9 +7,11 @@
 //
 //   node scripts/precompress.ts [build/client]
 //
-// It fails unless the build has exactly one compiler asset, and unless brotli makes it smaller;
-// another asset that brotli does not make smaller gets no `.br`. The assets compress in parallel.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+// It fails unless the build has exactly one compiler asset, and unless brotli makes it smaller
+// (whatever its size); another asset that is too small, or that brotli does not make smaller, gets
+// no `.br`, and loses one an earlier run left. The assets compress in parallel. It reads the
+// assets directory's own files: Vite writes them flat.
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
@@ -40,7 +42,9 @@ if (import.meta.main) {
       .filter((name) => PRECOMPRESSED.test(name))
       .map(async (name) => {
         const source = readFileSync(join(assets, name));
-        if (source.length < MIN_BYTES) {
+        const sidecar = join(assets, `${name}.br`);
+        if (source.length < MIN_BYTES && name !== compiler) {
+          rmSync(sidecar, { force: true });
           return undefined;
         }
         const brotli = await compress(source, {
@@ -56,9 +60,10 @@ if (import.meta.main) {
               `Brotli does not make ${name} smaller (${String(brotli.length)} bytes).`,
             );
           }
+          rmSync(sidecar, { force: true });
           return undefined;
         }
-        writeFileSync(join(assets, `${name}.br`), brotli);
+        writeFileSync(sidecar, brotli);
         return { name, bytes: source.length, brotli: brotli.length };
       }),
   );

@@ -2380,7 +2380,7 @@ Round 4, approved by all three at 9/10, with these notes applied:
 <h3>S7: the docs' scripts and stylesheets precompressed</h3>
 <div class="note"><strong>Landed (2026-12-04).</strong> S7 is the PR that adds this note.
 <ul>
-  <li><strong>What the build writes.</strong> <code>scripts/precompress.ts</code> writes a brotli 11 <code>.br</code> beside every <code>.js</code> and <code>.css</code> asset of at least 1 KiB that brotli shrinks: 24 files, in parallel, with the build's time unchanged (about 9 s alone). The compiler's <code>.br</code> is still required.</li>
+  <li><strong>What the build writes.</strong> <code>scripts/precompress.ts</code> writes a brotli 11 <code>.br</code> beside every <code>.js</code> and <code>.css</code> asset of at least 1 KiB that brotli shrinks: 24 files, in parallel, with the build's time unchanged (about 9 s alone). It removes a <code>.br</code> an earlier run left for an asset it now skips. The compiler's <code>.br</code> is required, whatever its size. It reads the assets directory's own files, which Vite writes flat, with names of letters, digits, <code>_</code>, <code>-</code> and <code>.</code>, the only names the host matches, and it sends only a script's or a stylesheet's <code>.br</code> (<code>test/precompress.test.ts</code>).</li>
   <li><strong>The bytes.</strong> Against what production sent on the fly at brotli 4:
     <ul>
       <li><code>entry.client</code>: 60.5 KB → 52.1 KB;</li>

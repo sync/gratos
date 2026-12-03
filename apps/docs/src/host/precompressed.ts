@@ -25,8 +25,11 @@ import type { HttpServerRequest } from "effect/http";
  */
 export const MAX_ACCEPT_ENCODING = 256;
 
-/** An asset's path, its file name captured. */
-const ASSET = /^\/assets\/([^/]+)$/;
+/**
+ * An asset's path, its file name captured: a name Vite writes (`[name]-[hash].js`), of letters,
+ * digits, `_`, `-` and `.`, so the path the static handler decodes is the same text.
+ */
+const ASSET = /^\/assets\/([\w.-]+)$/;
 
 /** One Accept-Encoding member, as Effect's compression parses it. */
 const ACCEPT_MEMBER = /^([a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/;
@@ -71,7 +74,10 @@ export const precompressedAssets = (staticRoot: string) =>
     const platform = yield* HttpPlatform.HttpPlatform;
     const assets = join(staticRoot, "assets");
     const brotli = new Set(
-      existsSync(assets) ? readdirSync(assets).filter((name) => name.endsWith(".br")) : [],
+      // A script's or stylesheet's: a `.br` is never sent for another `.br`.
+      existsSync(assets)
+        ? readdirSync(assets).filter((name) => /\.(?:js|css)\.br$/.test(name))
+        : [],
     );
     return (
       request: HttpServerRequest.HttpServerRequest,
