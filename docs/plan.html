@@ -1979,13 +1979,13 @@ Round 2: the page hides the example before first paint when a link holds code, a
 
 <h4>P7: "Try it" beside the docs samples</h4>
 <ul>
-  <li><strong>The link.</strong> Each one-file sample (80 of 83) gets a "Try it" link in its caption, beside Copy, as GraphQL blocks have "Open in playground". Its accessible name is "Try it in the compile playground". It points to <code>/compile#code=…</code>, with <code>&amp;fields=semantic</code> where the sample sets <code>strictSemanticNullability</code>, and <code>content</code> makes it at build time in P5's encoding. Samples with several files get no link.</li>
+  <li><strong>The link.</strong> Each one-file sample (80 of 83) gets a "Try it" link in its caption, beside Copy, as GraphQL blocks have "Open in playground". Its accessible name is "Try it in the compile playground". It points to <code>/compile#code=…</code>, with <code>&amp;fields=semantic</code> where the sample sets <code>strictSemanticNullability</code>, and <code>content</code> makes it at build time in P5's encoding. Samples with several files get no link. <em>(Amended 2026-12-03: P8, below, gives them one.)</em></li>
   <li><strong>On a phone</strong> (36 rem and narrower), the caption's first row stays the tabs and Copy, and the link sits on the second row with the file name, with a 44 px target. <code>site.css</code> and <code>design.spec.ts</code>'s 390 px caption check change with it.</li>
   <li><strong>What the reader sees.</strong> The page's <code>schema.graphql</code> is the sample's, with the default header comment, because the samples set <code>schemaHeader: null</code> and the page does not. The page's <code>schema.ts</code> imports <code>./models</code>, not the sample's file.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
 <ul>
-  <li>A docs test, over the generated content: every one-file sample's caption has the link, and no multi-file sample's caption does. Each link, decoded and compiled through the compiler bundle as the page compiles it (<code>models.ts</code>, the link's choice), gives the sample's committed <code>schema.graphql</code> below the header.</li>
+  <li>A docs test, over the generated content: every one-file sample's caption has the link, and no multi-file sample's caption does <em>(amended 2026-12-03: after P8, every caption has one)</em>. Each link, decoded and compiled through the compiler bundle as the page compiles it (<code>models.ts</code>, the link's choice), gives the sample's committed <code>schema.graphql</code> below the header.</li>
   <li>A browser test opens a <code>strictSemanticNullability</code> sample's link from its docs page and sees its schema compiled. The 390 px design check shows the tabs and Copy on the first row and the link on the second.</li>
   <li><code>content:check</code>, <code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
 </ul></div>
@@ -2020,6 +2020,50 @@ Round 2: the page hides the example before first paint when a link holds code, a
   <li><strong>Long addresses.</strong> The fragment is about a third longer than the source. Browsers accept megabytes; chat tools may cut a long one. Nothing caps it.</li>
   <li><strong>A stale precompressed file</strong> cannot be served: it is written from the asset beside it in the same build, and the asset is hashed.</li>
 </ul>
+
+<h3 id="compile-try-it-multi-file">"Try it" for the samples with several files (planned 2026-12-03)</h3>
+<p>After P7, you asked (2026-12-03) for "Try it" on the samples that have none, planned and reviewed by a council. One milestone, P8, one PR, run as a full send once this plan is merged.</p>
+<div class="note"><em>(Revised after council round 1: the files are listed per sample, not found by their tags; a relative import is refused in the forms the check reads; the caption's file must come first; the joined code is typechecked, since the compiler skips TypeScript's full typecheck; the tests pin each link's exact code; the logic is a pure module the tests call. Round 2: the join is stated byte for byte; the relative-import check covers every link and names the forms it reads; a list entry for a sample without several files, or a file listed twice, is refused; the typecheck runs on the code the generated content ships, as an ES module that resolves the docs app's packages. Round 3: the list is checked once against every sample folder, so an entry for a deleted sample fails too; the check reads only whitespace between an import's words; the typecheck's config and the links it covers are stated.)</em></div>
+
+<h4>Facts checked for P8 (2026-12-03)</h4>
+<ul>
+  <li><strong>Three captions have no link.</strong> The generated content has 84 sample captions (83 samples; <code>root-fields-query</code> is shown twice) and 81 links. The three without are the samples with several <code>.ts</code> files, each on one page:
+    <ul>
+      <li><code>permissions-directives</code> (<code>/docs/permissions</code>): <code>getAllUsers.ts</code> (the caption's file), <code>directives.ts</code>, <code>applyRolePermissions.ts</code>;</li>
+      <li><code>scalars-serialization</code> (<code>/docs/scalars</code>): <code>scalars.ts</code> (the caption's file), <code>server.ts</code>;</li>
+      <li><code>schema-merging</code> (<code>/docs/schema-merging</code>): <code>greeting.ts</code> (the caption's file), <code>legacySchema.ts</code>, <code>mergedSchema.ts</code>.</li>
+    </ul></li>
+  <li><strong>Only some files shape the schema.</strong> <code>applyRolePermissions.ts</code>, <code>server.ts</code>, <code>legacySchema.ts</code> and <code>mergedSchema.ts</code> have no Gratos tag. The first, second and fourth use the generated schema at runtime; <code>legacySchema.ts</code> builds another schema with graphql-js. The files that do shape it import none of their sample's other files.</li>
+  <li><strong>Spike.</strong> For each of the three, the schema's files joined into one <code>models.ts</code> and compiled through the compiler bundle, as the page compiles, give the sample's committed <code>schema.graphql</code> below the header. Two samples need only their caption's file; <code>permissions-directives</code> needs two (<code>getAllUsers.ts</code> uses the <code>@assert</code> directive and the <code>ADMIN</code> value that <code>directives.ts</code> defines).</li>
+  <li><strong>The compiler reports syntax errors, not type errors.</strong> It skips TypeScript's full typecheck, so a join that repeats an import (for example <code>GraphQLError</code> twice) still compiles to the same schema, so the schema check alone cannot catch a broken join.</li>
+  <li><strong>Size.</strong> The links add about 1.2 KB to <code>/docs/permissions</code> (67.6 KB) and less to the other two. <code>/docs/relay</code> (93.4 KB) stays the largest page, so P7's <code>Page.html</code> cost of 95 holds.</li>
+</ul>
+
+<h4>P8: "Try it" on every sample</h4>
+<ul>
+  <li><strong>Why not several files on the page.</strong> One sample needs two files. Several editors, a file list and an address that holds several files would be a large change to the page for one link, and "What stays out" keeps the page to one source file. P8 changes only the docs build.</li>
+  <li><strong>Which files.</strong> A one-file sample's link is its file, as in P7. A sample with several files names the files its link holds, in order, in a list in the docs build: <code>permissions-directives</code>: <code>getAllUsers.ts</code>, <code>directives.ts</code>; <code>scalars-serialization</code>: <code>scalars.ts</code>; <code>schema-merging</code>: <code>greeting.ts</code>. The list is explicit, not inferred from tags: a tag in a string or a helper with no tag cannot change it.</li>
+  <li><strong>The link's code.</strong> With one file, the code is that file's text, byte for byte, as for a one-file sample. With several, it is each file in the list's order as a name line (<code>// getAllUsers.ts</code>), then the file's text without its trailing whitespace, then a newline, these sections joined by one blank line: <code>files.map(({ name, text }) =&gt; `// ${name}\n${text.trimEnd()}\n`).join("\n")</code>. The option is the sample's, as in P7.</li>
+  <li><strong>What the build refuses.</strong> The content build fails, naming the sample (and the file, when one caused it), when:
+    <ul>
+      <li>a sample with several files has no list, or its list names a file the sample does not have, or names one twice;</li>
+      <li>the list names a sample that does not have several files (a sample removed, or down to one file): an entry is refused unless its sample's directory has two or more <code>.ts</code> files directly in it (not counting <code>generated/</code>), checked once per build against every directory in <code>content/samples/</code>, not only the samples a page shows;</li>
+      <li>the list's first file is not the caption's file;</li>
+      <li>a file of any link, one-file samples included, has a relative module specifier: a string in single or double quotes starting <code>./</code> or <code>../</code>, after <code>from</code> (an import or an <code>export … from</code>), after <code>import</code> (a side-effect import) or in <code>import(</code> (a dynamic or type import), with only whitespace between. A comment between those words is not read; no sample has one. In the page's one file, it would point at nothing. The check reads the text, so such a string in a comment also fails the build; that is accepted, as the failure names the file. A template-literal or computed specifier is not read; no sample has one.</li>
+    </ul>
+    Today no sample does any of these.</li>
+  <li><strong>Where it lives.</strong> A module of its own under <code>apps/docs/scripts/</code>, with the list and two pure functions, each taking the list as a parameter (the module's list by default): one gives a link's code from the sample's name, its caption's file and its files' texts, with the refusals for that sample; the other checks the list against every sample directory's name and number of <code>.ts</code> files directly in it. <code>content</code> calls the first for each caption and the second once per build; the tests call both with files and lists in memory. The comments that say only one-file samples have a link (<code>content.ts</code>, <code>site.css</code>, <code>design.spec.ts</code>) change with it.</li>
+  <li><strong>What the reader sees.</strong> For <code>permissions-directives</code>, the page opens one file holding both files, under their names, caption's file first, so <code>directives.ts</code>' <code>import</code> sits mid-file (valid in a module; the files stay as the docs show them). For <code>scalars-serialization</code> and <code>schema-merging</code>, it opens only the caption's file: the runtime files around it are not what the compiler reads. The generated <code>schema.ts</code> imports from <code>./models</code> where it refers to the source's exports, as for every link.</li>
+</ul>
+<div class="done"><span class="pill ok">Done when</span>
+<ul>
+  <li>P7's docs test changes with it: every caption in the generated content has the link (its assertion that some caption has none goes). Each link, decoded and compiled through the compiler bundle as the page compiles it, gives the sample's committed <code>schema.graphql</code> below the header. The three new links decode to exactly their code: <code>scalars.ts</code> and <code>greeting.ts</code> as they are, with no name line; <code>permissions-directives</code> to both files under their names, <code>getAllUsers.ts</code> first, and not <code>applyRolePermissions.ts</code>.</li>
+  <li>Every link built from more than one file (the list's entries with two files or more, at least one: today <code>permissions-directives</code>'), decoded from the generated content as the page decodes it, typechecks with no error. The test writes it as <code>models.ts</code> into a temporary directory outside the repo, with a <code>package.json</code> of <code>"type": "module"</code>, a symlink to the docs app's <code>node_modules</code> (as <code>persisted.test.ts</code> does) and a <code>tsconfig.json</code> that only <code>extends</code> <code>content/samples/tsconfig.base.json</code> by its absolute path and includes <code>models.ts</code>, and runs the docs app's <code>tsc -p</code> on it. It is checked as an ES module that resolves <code>graphql</code> and <code>@types/node</code>, with the samples' options unchanged.</li>
+  <li>Tests of each refusal, through the two pure functions (a deleted sample's entry included), each failing with a message naming the sample, and the file when one caused it, and of each specifier form the check reads.</li>
+  <li>A browser test opens <code>permissions-directives</code>' link from <code>/docs/permissions</code>: the editor holds the joined code, and the compiled schema has <code>directive @assert</code> and <code>getAllUsers: [User!] @assert(is: ADMIN)</code>.</li>
+  <li>P7's notes on samples with several files (its link and its done-when) are amended. The <code>Page.html</code> cost is unchanged.</li>
+  <li><code>content:check</code>, <code>npx turbo run check --force</code> and <code>docs-e2e</code> pass.</li>
+</ul></div>
 </section>
 
 <h2>Risks</h2>
