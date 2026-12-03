@@ -9,7 +9,7 @@ source of truth for scope, milestones and acceptance criteria.
 
 - `gratos` (`packages/gratos`): the Effect-aware compiler, vendored from Grats. Its CLI binary is `gratos` (never `grats`). The dev boot step is the lazy `gratos/dev` entry (types from `src/devApi.ts`, so consumers never typecheck the engine).
 - `gratos-server` (`packages/gratos-server`): the GraphQL server core and plugins, with the Effect layer at `gratos-server/effect`.
-- `examples/orders`: the example app. `pnpm dev` there is the live-rebuild loop (`node --watch-path`); its Gratos config is `src/tsconfig.json`.
+- `examples/orders`: the example app. `pnpm dev` there is the live-reload loop (`gratos dev`: a save regenerates the schema and reloads the app in the same process); its Gratos config is `src/tsconfig.json`.
 - `apps/docs`: the documentation site, which is also the demo (docs/plan.html, "Documentation site plan"): a Gratos schema served by gratos-server, and a React Router app on Relay, in one Node process (`src/host.ts`). `pnpm dev` there serves Vite, the pages and `/graphql` on one port; `pnpm build` then `pnpm start` runs the production build. Its Gratos config is `src/schema/tsconfig.json`; `relay-compiler` (the `relay` task, after `codegen`) writes `src/generated/relay/`. `pnpm test` is browserless; `pnpm test:e2e` runs Playwright against a running server (`DOCS_URL`, the production container in CI).
 
 `gratos` and `gratos-server` are publishable (public npm, docs/plan.html F7);

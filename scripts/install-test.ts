@@ -469,6 +469,121 @@ if (Result.isFailure(loaded)) {
 process.stdout.write(await ask(makeServer(loaded.success.getSchema()), QUERY));
 `;
 
+/** The app's entry under \`gratos dev\`: the generated schema on the server's Effect route. */
+const DEV_ENTRY = `import * as HttpRouter from "effect/http/HttpRouter";
+import { effectRouteLayer } from "gratos-server/effect";
+
+import { makeServer } from "./app.ts";
+import { getSchema } from "./generated/schema.ts";
+
+export const appLayer = () =>
+  HttpRouter.serve(effectRouteLayer(makeServer(getSchema())), {
+    disableListenLog: true,
+    disableLogger: true,
+  });
+`;
+
+/** The boot module \`gratos dev\` runs: serveDev on a NodeHttpServer. */
+const DEV_BOOT = `import { createServer } from "node:http";
+
+// Subpaths: the barrel's cluster and RPC modules need the DOM's types.
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect, Layer } from "effect";
+
+const app = Layer.unwrap(
+  Effect.promise(() => import("gratos/dev")).pipe(
+    Effect.map((gratos) =>
+      gratos.serveDev({
+        app: new URL("devEntry.ts", import.meta.url),
+        layer: (entry: typeof import("./devEntry.ts")) => entry.appLayer(),
+      }),
+    ),
+  ),
+);
+
+app.pipe(
+  Layer.provide(NodeServices.layer),
+  Layer.provide(
+    NodeHttpServer.layer(() => createServer(), {
+      port: Number(process.env.PORT),
+      host: "127.0.0.1",
+      gracefulShutdownTimeout: "100 millis",
+    }),
+  ),
+  Layer.launch,
+  NodeRuntime.runMain,
+);
+`;
+
+/**
+ * Runs \`gratos dev\` (the installed binary, GRATOS_BIN) on the project: it answers, then a save
+ * to a resolver's body is answered by the new code, in the same process. Prints what it saw.
+ */
+const DEV_SMOKE = `import { spawn } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+
+const port: number = await new Promise((resolve) => {
+  const server = createServer();
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    server.close(() => resolve(typeof address === "object" && address !== null ? address.port : 0));
+  });
+});
+const child = spawn(
+  process.execPath,
+  [String(process.env.GRATOS_BIN), "dev", "--tsconfig", "tsconfig.json", "src/devBoot.ts"],
+  { detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PORT: String(port), NO_COLOR: "1" } },
+);
+let output = "";
+child.stdout.on("data", (chunk) => (output += String(chunk)));
+child.stderr.on("data", (chunk) => (output += String(chunk)));
+const exited = new Promise((resolve) => child.once("exit", resolve));
+
+const answer = async (): Promise<string | undefined> => {
+  try {
+    const response = await fetch("http://127.0.0.1:" + port + "/graphql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "{ greeting }" }),
+      signal: AbortSignal.timeout(2000),
+    });
+    return await response.text();
+  } catch {
+    return undefined;
+  }
+};
+const until = async (expected: string, timeoutMs: number): Promise<boolean> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if ((await answer()) === expected) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return false;
+};
+
+const result = { served: false, reloaded: false, oneProcess: false, output: "" };
+try {
+  result.served = await until(JSON.stringify({ data: { greeting: "hello" } }), 30_000);
+  writeFileSync(
+    "src/models.ts",
+    readFileSync("src/models.ts", "utf8").replace('Effect.succeed("hello")', 'Effect.succeed("reloaded")'),
+  );
+  result.reloaded = await until(JSON.stringify({ data: { greeting: "reloaded" } }), 15_000);
+  result.oneProcess =
+    output.split("Gratos: app started (pid").length - 1 === 1 && output.includes("Gratos: reloaded (");
+} finally {
+  if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
+  const timer = setTimeout(() => child.pid !== undefined && process.kill(-child.pid, "SIGKILL"), 5000);
+  await exited;
+  clearTimeout(timer);
+  result.output = output;
+  process.stdout.write(JSON.stringify(result));
+}
+`;
+
 /** jit() from its own entry, past its threshold: the jit phase shows that graphql-jit ran. */
 const JIT = `import { createServer } from "gratos-server";
 import { jit } from "gratos-server/jit";
@@ -788,6 +903,9 @@ const main = (): void => {
     write("src/importServer.ts", IMPORT_SERVER);
     write("src/dev.ts", DEV);
     write("src/jit.ts", JIT);
+    write("src/devEntry.ts", DEV_ENTRY);
+    write("src/devBoot.ts", DEV_BOOT);
+    write("src/devSmoke.ts", DEV_SMOKE);
 
     // The CLI.
     const printed = run(project, "npx", ["--no", "--", "gratos", "--version"]);
@@ -935,6 +1053,34 @@ const main = (): void => {
     expect(
       !booted.urls.some((url) => url.includes("typescript-baseline")),
       "/dev never loads typescript-baseline",
+    );
+
+    // \`gratos dev\`, from the installed binary: it serves, and a save reloads the app in place.
+    const compilerDir = join(project, "node_modules", COMPILER);
+    const bin = recordAt(parseJson(readFileSync(join(compilerDir, "package.json"), "utf8")), "bin")[
+      "gratos"
+    ];
+    const smoke = run(project, process.execPath, ["src/devSmoke.ts"], {
+      GRATOS_BIN: typeof bin === "string" ? join(compilerDir, bin) : "",
+    });
+    // What devSmoke.ts printed: a JSON object, or nothing it could print.
+    const sawField = (key: string): Json | undefined => {
+      try {
+        const saw = parseJson(smoke.stdout);
+        return isRecord(saw) ? saw[key] : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    expect(
+      smoke.status === 0 && sawField("served") === true,
+      "gratos dev serves the app",
+      `${show(smoke)}\n${String(sawField("output"))}`,
+    );
+    expect(
+      sawField("reloaded") === true && sawField("oneProcess") === true,
+      "gratos dev reloads a resolver's new body in the same process",
+      String(sawField("output")),
     );
   }
 

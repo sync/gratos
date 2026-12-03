@@ -75,7 +75,7 @@ row: a removed one exits 1 and writes nothing; a kept one runs.
 
 | Grats        | In Gratos                                                                        |
 | ------------ | -------------------------------------------------------------------------------- |
-| `--watch`    | Removed. Use `node --watch-path` (below)                                         |
+| `--watch`    | Removed. Use `gratos dev` (below)                                                |
 | `--fix`      | Removed, with the code actions behind it. Fix the diagnostic by hand             |
 | `locate`     | Removed. There is no command to find where a type or field is defined            |
 | `--tsconfig` | Kept. Without it, the nearest `tsconfig.json` from the current directory         |
@@ -93,16 +93,20 @@ The scripts a package runs:
 `--help` (`-h`) prints effect/cli's help, which also lists its built-in flags (`--wizard`,
 `--completions`, `--log-level`).
 
+`gratos dev [--tsconfig <path>] [--restart] <entry>` is new: it runs the app, regenerates the
+schema on each save, and reloads the app in the same process (see "The dev loop" in
+[effect.md](./effect.md)). The build itself still has no `--watch`.
+
 ## Removed
 
 None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `docs/plan.html`):
 
-- **Watch mode** (`--watch`). The dev loop restarts the app with `node --watch-path` instead, and
-  the lazy `gratos/dev` step regenerates the schema when it boots (see "The dev loop"
-  in [effect.md](./effect.md)):
+- **Watch mode** (`--watch`). The dev loop is `gratos dev` instead: it regenerates the schema on
+  each save and reloads the app in the same process (see "The dev loop" in
+  [effect.md](./effect.md)):
 
   ```json file=examples/orders/package.json
-      "dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+      "dev": "gratos dev --tsconfig src/tsconfig.json src/server.ts",
   ```
 
 - **`--fix`** and the code actions it applied (a docblock tag's casing, a deprecated tag).
@@ -139,7 +143,7 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
 | `guides/strict-semantic-nullability.md`              | The key is `"gratos"`, not `"grats"`                                                         |
 | `docblock-tags/directive-annotations.md`             | Directives are in `extensions.gratos.directives`, not `extensions.grats.directives`         |
 | `guides/permissions.md`                              | Read `field.extensions.gratos`, not `field.extensions.grats`                                 |
-| `guides/workflows.md`                                | The script runs `gratos`; there is no `--watch` to pass it (use `node --watch-path`)        |
+| `guides/workflows.md`                                | The script runs `gratos`; there is no `--watch` to pass it (use `gratos dev`)               |
 | `guides/incremental-migration/gradual-annotation.md` | `gratos`, not `npx grats`                                                                   |
 | `guides/incremental-migration/schema-merging.md`     | The script runs `gratos`, not `grats`                                                       |
 | `guides/performance-profiling.md`                    | Profile `node_modules/gratos/dist/cli.js`                                         |

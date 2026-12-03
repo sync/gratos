@@ -9,8 +9,10 @@
 /** Spec targets (local). */
 export const TARGETS = { filesLoaded: 530, coldBuildMs: 900, peakRssMb: 380 } as const;
 export const CI_TOLERANCE = 1.2;
-/** M6's save-to-first-good-response budget (2 s) +50%: the dev loop's CI bound, reported only. */
+/** M6's save-to-first-good-response budget (2 s) +50%: a restart's CI bound, reported only. */
 export const DEV_LOOP_CI_BOUND_MS = 3000;
+/** S8's reload budget (250 ms) +50%: a reload's CI bound, reported only. */
+export const DEV_RELOAD_CI_BOUND_MS = 375;
 
 export const MEASURES = ["filesLoaded", "coldBuildMs", "peakRssMb"] as const;
 export type Measure = (typeof MEASURES)[number];

@@ -23,7 +23,14 @@ export type BuildResult = typeof BuildResult.Type;
 
 /** What examples/orders/test/dev.test.ts writes to GRATOS_DEV_TIMINGS_FILE. */
 export const DevTimings = Schema.Struct({
-  timings: Schema.Array(Schema.Struct({ name: Schema.String, ms: Schema.Number })),
+  timings: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      ms: Schema.Number,
+      /** A reload in place (S8) or a restart (M6); a timing without one is a restart. */
+      kind: Schema.optional(Schema.Literals(["reload", "restart"])),
+    }),
+  ),
 });
 export type DevTimings = typeof DevTimings.Type;
 
@@ -37,11 +44,21 @@ export type Input<A> =
   | { readonly ok: true; readonly value: A }
   | ({ readonly ok: false } & Missing);
 
-/** Every dev-loop timing above the bound. */
-export const devMisses = (dev: DevTimings, boundMs: number): ReadonlyArray<Miss> =>
-  dev.timings.flatMap((timing) =>
-    timing.ms > boundMs ? [{ measure: timing.name, value: timing.ms, bound: boundMs }] : [],
-  );
+/** The dev loop's CI bounds: a reload's and a restart's. */
+export interface DevBounds {
+  readonly reload: number;
+  readonly restart: number;
+}
+
+const boundOf = (timing: DevTimings["timings"][number], bounds: DevBounds): number =>
+  timing.kind === "reload" ? bounds.reload : bounds.restart;
+
+/** Every dev-loop timing above its bound. */
+export const devMisses = (dev: DevTimings, bounds: DevBounds): ReadonlyArray<Miss> =>
+  dev.timings.flatMap((timing) => {
+    const bound = boundOf(timing, bounds);
+    return timing.ms > bound ? [{ measure: timing.name, value: timing.ms, bound }] : [];
+  });
 
 const cell = (value: number, bound: number): string =>
   value > bound ? `**${value}** ⚠️ (bound ${bound})` : `${value} (bound ${bound})`;
@@ -61,7 +78,7 @@ export interface Summary {
 export const summarize = (
   builds: ReadonlyArray<Input<BuildResult>>,
   dev: Input<DevTimings>,
-  devBoundMs: number,
+  devBounds: DevBounds,
 ): Summary => {
   const lines = [
     "## Bench (informational)",
@@ -90,7 +107,7 @@ export const summarize = (
   );
   if (dev.ok) {
     for (const timing of dev.value.timings) {
-      lines.push(`| ${timing.name} | ${cell(timing.ms, devBoundMs)} |`);
+      lines.push(`| ${timing.name} | ${cell(timing.ms, boundOf(timing, devBounds))} |`);
     }
   } else {
     lines.push(missingRow(dev, 2));
@@ -104,7 +121,7 @@ export const summarize = (
   return {
     markdown: `${lines.join("\n")}\n`,
     warnings: dev.ok
-      ? devMisses(dev.value, devBoundMs).map((miss) => warningCommand("dev loop", miss))
+      ? devMisses(dev.value, devBounds).map((miss) => warningCommand("dev loop", miss))
       : [],
     complete: missing.length === 0,
   };

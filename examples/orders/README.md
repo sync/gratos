@@ -11,8 +11,9 @@ resolver in the request's fiber context, with one trace per request.
   `Match` (`src/graphql.ts`).
 - **Services:** `Api` (the orders backend) and `Bus` (order events), with `FakeApi.layer`, an
   in-memory backend for development and tests.
-- **Wiring:** `src/graphql.ts` (the server, the context factory, the plugins), `src/server.ts`
-  (NodeHttpServer) and `src/tracing.ts` (the optional OTLP tracer).
+- **Wiring:** `src/graphql.ts` (the server, the context factory, the plugins), `src/app.ts` (the
+  app's entry: the generated schema served by that wiring), `src/server.ts` (NodeHttpServer) and
+  `src/tracing.ts` (the optional OTLP tracer).
 
 The Effect chapter of the compiler's docs,
 [`packages/gratos/llm-docs/gratos/effect.md`](../../packages/gratos/llm-docs/gratos/effect.md),
@@ -22,7 +23,7 @@ explains every piece in depth.
 
 ```sh
 pnpm start   # production: the committed schema, no compiler
-pnpm dev     # live rebuild: a save in src/models or src/services restarts the server
+pnpm dev     # live reload: a save regenerates the schema and reloads the app in place
 ```
 
 The server listens on `http://127.0.0.1:4000/graphql` (`PORT` and `HOST` change it). The session

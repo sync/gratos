@@ -1,24 +1,24 @@
-// The orders server on NodeHttpServer: `pnpm start` (production) or `pnpm dev` (live rebuild).
+// The orders server on NodeHttpServer: `pnpm start` (production) or `pnpm dev` (live reload).
 //
-// `pnpm dev` runs this file under `GRATOS_DEV=1 node --watch-path=src/models
-// --watch-path=src/services`: GRATOS_DEV is explicit because Node removes --watch and --watch-path
-// from the child's process.execArgv. In dev, the boot step from gratos/dev, imported
-// only then, regenerates src/generated/ from the models, then loads the app: the generated schema
-// module and the wiring in graphql.ts (which imports the services). When either does not build or
-// load, every request, on any path, answers 500 GRATOS_ERROR with the diagnostics until the next
-// good save restarts the process. This file therefore imports nothing from the watched folders.
-// A production start loads the same two modules and never loads the compiler or TypeScript.
+// `pnpm dev` runs `gratos dev --tsconfig src/tsconfig.json src/server.ts`: the supervisor
+// regenerates src/generated/ on each save and runs this file with GRATOS_DEV=1. Here, serveDev
+// (from gratos/dev, imported only then) serves the app from src/app.ts, a new copy of it on each
+// save, in this same process; when the models, the app or its layer do not build, every request,
+// on any path, answers 500 GRATOS_ERROR with the diagnostics until the next good save. This file
+// and src/tracing.ts load once: an edit to either restarts the process. It imports src/app.ts
+// only dynamically, so in dev nothing loads the app outside serveDev.
+//
+// A production start loads src/app.ts once and never loads the compiler or TypeScript.
 //
 // Tracing is optional: set OTEL_EXPORTER_OTLP_ENDPOINT to export every request's trace over OTLP
 // (src/tracing.ts). Without it, the exporter is never loaded.
 import { createServer as createHttpServer } from "node:http";
 
-import type { GratosDevError } from "gratos/dev";
 import { NodeHttpServer, NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Config, Effect, Layer, Result } from "effect";
-import type { FileSystem } from "effect";
-import { FetchHttpClient, HttpServer, HttpServerResponse } from "effect/http";
+import { Config, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
 
+import type { app } from "./app.ts";
 import { tracingLayer } from "./tracing.ts";
 
 const dev = process.env["GRATOS_DEV"] === "1";
@@ -26,48 +26,21 @@ const dev = process.env["GRATOS_DEV"] === "1";
 /** The OTLP tracer when OTEL_EXPORTER_OTLP_ENDPOINT is set, posting with fetch; otherwise none. */
 const tracing = tracingLayer().pipe(Layer.provide(FetchHttpClient.layer));
 
-/**
- * The app: the generated schema served by the wiring in graphql.ts. Imported, never
- * statically: in dev the schema exists only once the boot step has written it, and a module that
- * fails to load must fail inside the boot step's error boundary, not before it.
- */
-const loadApp = async () => {
-  const [schema, app] = await Promise.all([
-    import("./generated/schema.ts"),
-    import("./graphql.ts"),
-  ]);
-  return app.appLayer(schema.getSchema(), { tracing });
-};
-
-type AppLayer = Awaited<ReturnType<typeof loadApp>>;
-
-/** The app, or (in dev) why the models or the app do not build or load. */
-const app: Effect.Effect<
-  Result.Result<AppLayer, GratosDevError>,
-  never,
-  FileSystem.FileSystem
-> = dev
-  ? Effect.promise(() => import("gratos/dev")).pipe(
-      Effect.flatMap((gratos) =>
-        gratos.devSchema({ tsconfig: new URL("tsconfig.json", import.meta.url), load: loadApp }),
+/** The app: reloaded by serveDev on each save in dev, loaded once in production. */
+const appLayer = dev
+  ? Layer.unwrap(
+      Effect.promise(() => import("gratos/dev")).pipe(
+        Effect.map((gratos) =>
+          gratos.serveDev({
+            app: new URL("app.ts", import.meta.url),
+            layer: (entry: { readonly app: typeof app }) => entry.app({ tracing }),
+          }),
+        ),
       ),
-      Effect.result,
     )
-  : Effect.map(Effect.promise(loadApp), Result.succeed);
-
-/**
- * The app, or GRATOS_ERROR for every request: served by the HTTP server itself, with no router, so
- * no path (not even one the router could not decode, such as `/%FF`) misses it.
- */
-const appLayer = Layer.unwrap(
-  Effect.map(app, (loaded) => {
-    if (Result.isSuccess(loaded)) {
-      return loaded.success;
-    }
-    const error = loaded.failure;
-    return HttpServer.serve(Effect.sync(() => HttpServerResponse.fromWeb(error.response())));
-  }),
-);
+  : Layer.unwrap(
+      Effect.promise(() => import("./app.ts")).pipe(Effect.map((entry) => entry.app({ tracing }))),
+    );
 
 const httpServerLayer = Layer.unwrap(
   Effect.gen(function* () {

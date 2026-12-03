@@ -13,13 +13,17 @@ Gratos' interface is a command-line tool, `gratos`, that extracts your project's
 
 ### Watch mode
 
-`gratos` has no `--watch`: TypeScript 7 does not expose the watch API it would need. To rebuild as you work, restart your app on every save with `node --watch-path`, and boot it through the lazy `gratos/dev` entry, which regenerates the schema before it loads the app. A save then gives you a fresh schema and a restarted server. The example app's `dev` script does both (`GRATOS_DEV=1` turns on the `gratos/dev` boot):
+`gratos` has no `--watch`. To rebuild as you work, run your app with `gratos dev`: it regenerates the schema on each save, on a TypeScript session it keeps warm, and reloads your app in the same process, in well under a second. The example app's `dev` script:
 
 ```json file=examples/orders/package.json
-"dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+"dev": "gratos dev --tsconfig src/tsconfig.json src/server.ts",
 ```
 
-A restart drops whatever the process held in memory: open subscriptions end, and caches start empty. [The development loop](/docs/effect#the-development-loop) shows the boot, and what the app serves while the models do not build.
+Each reload starts your app's layer over: open subscriptions end, and caches start empty. [The development loop](/docs/effect#the-development-loop) shows how the app serves under `gratos dev`, and what it answers while the models do not build.
+
+## Dev
+
+`gratos dev [--tsconfig <path>] [--restart] <entry>` runs `<entry>` with Node, with `GRATOS_DEV=1`. It reloads the app in place when a save changes the models, the services or the wiring, and restarts the process when the change is out of a reload's reach: the entry itself, a file it loaded only once, `package.json`. With `--restart`, it restarts the process on every save instead.
 
 ## Check
 
@@ -38,17 +42,22 @@ A restart drops whatever the process held in memory: open subscriptions end, and
 | `--tsconfig <path>`           | The `tsconfig.json` to read. Defaults to the nearest one from the current directory |
 | `--check`                     | Writes nothing; exits with status 1 if a generated file is missing or out of date |
 | `--version`, `-v`, `-V`       | Prints the version                                                              |
+| `dev <entry>`                 | Runs the app, regenerating the schema and reloading the app on each save        |
+| `dev --restart <entry>`       | The same, restarting the app's process on every save                           |
 | `--help`, `-h`                | Prints the help, which also lists the CLI framework's own flags (`--wizard`, `--completions`, `--log-level`) |
 
-The command's own options, as `gratos` defines them:
+The command's own options, as `gratos` defines them (`gratos dev` takes `--tsconfig` too):
 
 ```ts file=packages/gratos/src/cli.ts
-tsconfig: Flag.String("tsconfig").pipe(
+const tsconfigFlag = Flag.String("tsconfig").pipe(
   Flag.withDescription(
     "Path to tsconfig.json. Defaults to the nearest tsconfig.json from the current directory.",
   ),
   Flag.optional,
-),
+);
+```
+
+```ts file=packages/gratos/src/cli.ts
 check: Flag.Boolean("check").pipe(
   Flag.withDescription(
     "Write nothing; exit with status 1 if a generated file is missing or out of date.",

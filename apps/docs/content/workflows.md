@@ -15,13 +15,13 @@ Any contributor can then regenerate the schema by running `npm run codegen`.
 > **INFO:**
 > You can pass more arguments to `gratos` after `--`: `npm run codegen -- --check`, for example.
 
-To regenerate the schema as you work, restart your app on every change with `node --watch-path`, and boot it through the `gratos/dev` entry, which regenerates the schema before it loads the app (see [The development loop](/docs/effect#the-development-loop)). The example app's `dev` script:
+To regenerate the schema as you work, run your app with `gratos dev`, which regenerates it on each save and reloads the app in the same process (see [The development loop](/docs/effect#the-development-loop)). The example app's `dev` script:
 
 ```json file=examples/orders/package.json
-"dev": "GRATOS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts",
+"dev": "gratos dev --tsconfig src/tsconfig.json src/server.ts",
 ```
 
-`--watch-path` watches only the paths it lists, and turns off watching of the entry point and its imports. This script restarts on a change under `src/models` or `src/services`, but not on an edit of `src/server.ts`. To restart on that too, add the server's file to the watched paths: `--watch-path=src/server.ts`.
+It watches the tsconfig's folder, and the files your app loaded from elsewhere. An edit that a reload cannot reach, such as one to `src/server.ts` itself, restarts the process.
 
 ## Check in your schema
 
