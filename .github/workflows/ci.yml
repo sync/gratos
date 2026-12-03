@@ -139,8 +139,18 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      # The image's layers are cached between runs (GitHub Actions' cache): the install layer is
+      # reused until a manifest or the lockfile changes (Dockerfile).
+      - uses: docker/setup-buildx-action@v4
       - name: Build the production image
-        run: docker build --tag gratos-docs:ci .
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: gratos-docs:ci
+          load: true
+          cache-from: type=gha
+          # A cache that cannot be saved (the service is down, or full) never fails the job.
+          cache-to: type=gha,mode=max,ignore-error=true
       - name: Start the container
         run: >-
           docker run --detach --name docs --publish 3000:3000
@@ -151,6 +161,16 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "docs..."
+      # Chromium is cached by Playwright's version. The install always runs: it downloads only what
+      # the cache lacks (a browser it finds whole is kept), and installs the system libraries.
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Restore Chromium
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
         run: pnpm --filter docs exec playwright install --with-deps chromium
       - name: Wait for the container

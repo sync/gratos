@@ -2228,6 +2228,19 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S3: the browser-test job, about 2× faster</h3>
+<div class="note"><strong>Landed (2026-12-04).</strong> S3 is the PR that adds this note. The job got about 1.3× faster, not 2×: the projection did not hold on CI's 4 vCPUs.
+<ul>
+  <li><strong>CI's times for <code>docs-e2e</code></strong> (PR #70), against 10 min 48 s before:
+    <ul>
+      <li>cold: 8 min 16 s, with the image 2 min (building it, and writing the first layer cache), the parallel project 2.4 min, the serial one 1.4 min, and Lighthouse 73 s;</li>
+      <li>warm: 8 min 16 s, with the image 56 s, the parallel project 3.4 min, the serial one 1.4 min, and Lighthouse 78 s;</li>
+      <li>the browser tests: 7 min 32 s before, 3.9 to 5 min now.</li>
+    </ul>
+    The parallel project varies by a minute between runners. Splitting the browser tests across two jobs is what would take the job near the projection; it is not done here.</li>
+  <li><strong>What runs where.</strong> <code>search</code>, <code>playground</code>, <code>compile</code> and <code>compileSpeed</code> run in the serial project; <code>pnpm test:e2e</code> (<code>scripts/e2e.ts</code>) runs the two projects one after the other, and with arguments runs one plain <code>playwright test</code>.</li>
+  <li><strong>The axe audits.</strong> Each route loads once, and switches the theme as the theme control does (the event included), so <code>color-scheme</code> and the checked radio follow, as a load would.</li>
+  <li><strong>The CI caches.</strong> A failed layer-cache export never fails the job (<code>ignore-error=true</code>). Playwright's install always runs after Chromium's cache is restored.</li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong>
     <ul>

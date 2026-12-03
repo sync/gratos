@@ -2,8 +2,8 @@
 // production container in CI):
 //
 // - axe reports no serious or critical violation on any route (the home page, every page in
-//   content/nav.json, the changelog, /license, /search and /playground), in light and dark, at
-//   1440 and 390 px;
+//   content/nav.json, the changelog, /license, /search, /playground and /compile), in light and
+//   dark, at 1440 and 390 px: one load per route, the theme and the width switched in place;
 // - the keyboard works: the theme control, a sample's tabs (and, on a phone, the file each shows),
 //   the copy buttons, the sidebar's collapsible groups, "On this page" (the column and the row),
 //   the mobile drawer (open, focus trap, Escape, close on navigation) and the skip link;
@@ -88,29 +88,56 @@ test("the axe routes are every page in content/nav.json, and the site's own", ()
 });
 
 test.describe("axe: no serious or critical violation", () => {
+  // One test per route, the routes on every worker at once: each loads its page once, then
+  // switches the theme (as the theme control does) and the width in place, and runs axe in all
+  // four. The first paint in each theme is the no-flash
+  // test's (below).
+  test.describe.configure({ mode: "parallel" });
   for (const path of AXE_PAGES) {
-    for (const theme of THEMES) {
-      for (const width of WIDTHS) {
-        test(`${path}, ${theme}, ${width} px`, async ({ page }) => {
+    test(path, async ({ page }) => {
+      await page.setViewportSize({ width: WIDTHS[0], height: 900 });
+      await storeTheme(page, THEMES[0]);
+      await page.goto(path);
+      await hydrated(page);
+      const found: Array<unknown> = [];
+      for (const theme of THEMES) {
+        // As the theme control's chooseTheme does (app/components/theme.tsx): store the choice,
+        // set it on the root, and announce it, so the boot script applies it (data-theme and
+        // color-scheme) and the control checks its radio.
+        await page.evaluate((value) => {
+          localStorage.setItem("gratos-theme", value);
+          document.documentElement.dataset["themeChoice"] = value;
+          window.dispatchEvent(new Event("gratos-theme"));
+        }, theme);
+        const root = page.locator("html");
+        await expect(root).toHaveAttribute("data-theme", theme);
+        await expect(root).toHaveCSS("color-scheme", theme);
+        await expect(page.locator(`input[name="theme"][value="${theme}"]`).first()).toBeChecked();
+        // The page is painted in that theme, as a load in it would be.
+        await expect(page.locator("body")).toHaveCSS(
+          "background-color",
+          theme === "dark" ? DARK_PAPER : LIGHT_PAPER,
+        );
+        for (const width of WIDTHS) {
           await page.setViewportSize({ width, height: 900 });
-          await storeTheme(page, theme);
-          await page.goto(path);
-          await hydrated(page);
-          await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
           const results = await new AxeBuilder({ page }).analyze();
-          const serious = results.violations
-            .filter(
-              (violation) => violation.impact === "serious" || violation.impact === "critical",
-            )
-            .map((violation) => ({
-              id: violation.id,
-              impact: violation.impact,
-              nodes: violation.nodes.map((node) => node.target.join(" ")).slice(0, 5),
-            }));
-          expect(serious).toEqual([]);
-        });
+          found.push(
+            ...results.violations
+              .filter(
+                (violation) => violation.impact === "serious" || violation.impact === "critical",
+              )
+              .map((violation) => ({
+                theme,
+                width,
+                id: violation.id,
+                impact: violation.impact,
+                nodes: violation.nodes.map((node) => node.target.join(" ")).slice(0, 5),
+              })),
+          );
+        }
       }
-    }
+      expect(found).toEqual([]);
+    });
   }
 });
 
