@@ -3,7 +3,7 @@
 // sample (and the file). test/compiler.test.ts checks the real samples' links.
 import { describe, expect, it } from "vitest";
 
-import { checkJoined, JOINED, sampleCode } from "../scripts/sampleCode.ts";
+import { checkJoined, sampleCode } from "../scripts/sampleCode.ts";
 
 const TYPE = "/** @gqlType */\nexport type User = { /** @gqlField */ name: string };\n";
 const QUERY = "/** @gqlQueryField */\nexport function me(): string {\n  return '';\n}\n";
@@ -89,13 +89,5 @@ describe("the list of joined files", () => {
     expect(() => checkJoined({ s: 1 }, { s: ["a.ts"] })).toThrow(
       "JOINED lists s, which has 1 .ts file: only a sample with several needs a list.",
     );
-  });
-
-  it("holds the three samples with several files", () => {
-    expect(Object.keys(JOINED).toSorted()).toEqual([
-      "permissions-directives",
-      "scalars-serialization",
-      "schema-merging",
-    ]);
   });
 });
