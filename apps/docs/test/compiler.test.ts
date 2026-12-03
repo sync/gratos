@@ -27,7 +27,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliCompressSync, brotliDecompressSync, constants } from "node:zlib";
 
 import { Predicate, Schema } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -35,6 +35,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { fragmentCode } from "../app/compile/address.ts";
 import type { compile as Compile } from "../app/compile/compiler.js";
 import { fieldsConfig } from "../app/compile/options.ts";
+import { MIN_BYTES, PRECOMPRESSED } from "../scripts/precompress.ts";
 import { JOINED } from "../scripts/sampleCode.ts";
 import { sampleNames } from "../scripts/samples.ts";
 
@@ -241,13 +242,46 @@ describe("the site's build", () => {
 
   it("precompresses the compiler: a .br of at most 1 MiB that decodes to it byte for byte", () => {
     // scripts/precompress.ts, which the build runs (docs/plan.html "A compile playground", P4).
-    const emitted = readdirSync(assetsDir).filter((name) => name.endsWith(".br"));
-    expect(emitted).toEqual([expect.stringMatching(/^compiler-[\w-]+\.js\.br$/)]);
+    const emitted = readdirSync(assetsDir).filter((name) => /^compiler-[\w-]+\.js\.br$/.test(name));
+    expect(emitted).toHaveLength(1);
     const brotli = readFileSync(join(assetsDir, emitted[0] ?? ""));
     expect(brotli.length).toBeLessThan(bundle.length);
     expect(brotliDecompressSync(brotli).equals(bundle)).toBe(true);
     // What the first focus downloads.
     expect(brotli.length).toBeLessThanOrEqual(COMPILER_BROTLI_BOUND);
+  });
+
+  it("precompresses every script and stylesheet of 1 KiB or more that brotli shrinks", () => {
+    // scripts/precompress.ts (docs/plan.html "Faster everywhere", S7).
+    const names = readdirSync(assetsDir);
+    const eligible = names.filter(
+      (name) =>
+        PRECOMPRESSED.test(name) &&
+        // The compiler's .br is written whatever its size.
+        (/^compiler-[\w-]+\.js$/.test(name) ||
+          readFileSync(join(assetsDir, name)).length >= MIN_BYTES),
+    );
+    expect(eligible.some((name) => name.endsWith(".css"))).toBe(true);
+    expect(eligible.length).toBeGreaterThan(10);
+    for (const name of eligible) {
+      const bytes = readFileSync(join(assetsDir, name));
+      if (names.includes(`${name}.br`)) {
+        // A smaller .br, which decodes to the asset byte for byte.
+        const brotli = readFileSync(join(assetsDir, `${name}.br`));
+        expect(brotli.length, name).toBeLessThan(bytes.length);
+        expect(brotliDecompressSync(brotli).equals(bytes), name).toBe(true);
+      } else {
+        // Skipped only when brotli does not shrink it.
+        const best = brotliCompressSync(bytes, {
+          params: { [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY },
+        });
+        expect(best.length, name).toBeGreaterThanOrEqual(bytes.length);
+      }
+    }
+    // Nothing else has one.
+    const sidecars = names.filter((name) => name.endsWith(".br"));
+    expect(sidecars.every((name) => eligible.includes(name.slice(0, -3)))).toBe(true);
+    expect(sidecars.length).toBeGreaterThan(10);
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
