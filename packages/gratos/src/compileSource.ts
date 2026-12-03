@@ -17,7 +17,7 @@ import {
   ScriptTarget,
   version,
 } from "#typescript";
-import type { CompilerHost, CompilerOptions, FormatDiagnosticsHost } from "#typescript";
+import type { CompilerHost, CompilerOptions, FormatDiagnosticsHost, SourceFile } from "#typescript";
 
 import type {
   CompileInput,
@@ -33,6 +33,7 @@ import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
 const ROOT = "/playground";
 const CONFIG_PATH = `${ROOT}/tsconfig.json`;
 const TYPES_PACKAGE = `${ROOT}/node_modules/gratos`;
+const TYPES_FILE = `${TYPES_PACKAGE}/index.ts`;
 
 const COMPILER_OPTIONS: CompilerOptions = {
   noLib: true,
@@ -51,11 +52,31 @@ const formatHost: FormatDiagnosticsHost = {
   getNewLine: () => "\n",
 };
 
+/**
+ * Gratos' Types.ts, parsed once for every compile that gives it the same text (docs/plan.html
+ * "Faster everywhere", S4): the playground sends it with each keystroke's compile. A parsed file
+ * is reused across programs as TypeScript's language service does.
+ */
+let typesFile:
+  | { readonly text: string; readonly key: string; readonly file: SourceFile }
+  | undefined;
+
 const compilerHost = (files: ReadonlyMap<string, string>): CompilerHost => ({
   getSourceFile: (fileName, languageVersion) => {
     const text = files.get(fileName);
+    if (text === undefined) {
+      return undefined;
+    }
+    const key = JSON.stringify(languageVersion);
+    if (fileName === TYPES_FILE && typesFile?.text === text && typesFile.key === key) {
+      return typesFile.file;
+    }
     // setParentNodes: the engine reads JSDoc through parents.
-    return text === undefined ? undefined : createSourceFile(fileName, text, languageVersion, true);
+    const file = createSourceFile(fileName, text, languageVersion, true);
+    if (fileName === TYPES_FILE) {
+      typesFile = { text, key, file };
+    }
+    return file;
   },
   getDefaultLibFileName: () => `${ROOT}/lib.d.ts`,
   writeFile: () => {},
@@ -92,7 +113,7 @@ export const compileSource: typeof declaredCompileSource = (input: CompileInput)
   const files = new Map<string, string>([
     ...sources,
     [`${TYPES_PACKAGE}/package.json`, JSON.stringify({ name: "gratos", types: "index.ts" })],
-    [`${TYPES_PACKAGE}/index.ts`, input.types],
+    [TYPES_FILE, input.types],
   ]);
   const result = buildSchemaAndDocResultWithHost(
     {

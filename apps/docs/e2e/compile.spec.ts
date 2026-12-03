@@ -19,7 +19,11 @@
 //   @semanticNonNull, the choice survives a reload through the address, and an unknown value in a
 //   link opens with the default;
 // - a docs sample's "Try it" (P7) opens its code here, with its option, compiled; a sample with
-//   several files (P8) opens the files its schema comes from, joined under their names.
+//   several files (P8) opens the files its schema comes from, joined under their names;
+// - the worker serves every editor of the page ("Faster everywhere", S4): picking an example, once
+//   the compiler has run, starts no new worker; picked while the compiler still loads, the old
+//   example's code is never compiled into the new editor; a screen reader hears no compile while
+//   the reader types, the last one once they stop, and at once what no keystroke caused.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -149,10 +153,16 @@ test("a compile that never ends stops after 5 s, and the next edit compiles", as
 });
 
 test("a compiler that cannot load keeps the code, and Retry loads it", async ({ page }) => {
-  await page.route(COMPILER, (route) => route.fulfill({ status: 404, body: "" }));
+  let refused = 0;
+  await page.route(COMPILER, (route) => {
+    refused += 1;
+    return route.fulfill({ status: 404, body: "" });
+  });
   await open(page);
   const source = `${committed("first-type", "models.ts")}\n// kept\n`;
   await editor(page).fill(source);
+  // Two tries: the focus's compile and the edit's (one frame later), each a new worker.
+  await expect.poll(() => refused).toBe(2);
   await expect(status(page)).toHaveAttribute("data-state", "unavailable");
   await expect(status(page)).toContainText("could not load");
   await expect(editor(page)).toHaveValue(source);
@@ -582,4 +592,98 @@ test("a sample with several files opens them joined, compiled", async ({ page })
   const schema = await fileText(page, "schema.graphql");
   expect(schema).toContain("directive @assert(is: Role!) on FIELD_DEFINITION");
   expect(schema).toContain("getAllUsers: [User!] @assert(is: ADMIN)");
+});
+
+declare global {
+  interface Window {
+    /** How many workers the page started (countWorkers). */
+    __workers?: number;
+  }
+}
+
+/** Counts the workers the page starts (window.__workers). */
+const countWorkers = (page: Page) =>
+  page.addInitScript(() => {
+    const Original = window.Worker;
+    window.__workers = 0;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        window.__workers = (window.__workers ?? 0) + 1;
+      }
+    };
+  });
+const workers = (page: Page) => page.evaluate(() => window.__workers ?? 0);
+
+test.describe("one worker for the page's editors", () => {
+  test("picking an example, once the compiler has run, starts no new worker", async ({ page }) => {
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    await editor(page).focus();
+    await compiled(page);
+    expect(await workers(page)).toBe(1);
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    // The new editor's first focus compiles its example, on the same worker.
+    await editor(page).focus();
+    await expect(status(page)).toHaveText(/^Compiled in/);
+    expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
+    await editor(page).fill(`${committed("enum", "models.ts")}// edited\n`);
+    await compiled(page);
+    expect(await workers(page)).toBe(1);
+  });
+
+  test("picked while the compiler loads, the old example is never compiled", async ({ page }) => {
+    const compiler = Promise.withResolvers<void>();
+    await page.route(COMPILER, held(compiler.promise));
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    // The first example's compile waits for the worker.
+    await editor(page).focus();
+    await expect(status(page)).toHaveText("Loading compiler…");
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    compiler.resolve();
+    // The worker loads; nothing was queued for the new editor, which still shows its example.
+    await page.waitForTimeout(500);
+    await expect(status(page)).toHaveAttribute("data-state", "example");
+    expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
+    // Its first focus compiles its own example, on that worker.
+    await editor(page).focus();
+    await compiled(page);
+    expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
+    expect(await workers(page)).toBe(1);
+  });
+});
+
+test("a screen reader hears the last compile once typing stops, not each keystroke's", async ({
+  page,
+}) => {
+  await open(page);
+  const announced = page.getByTestId("compile-announced");
+  await expect(announced).toHaveAttribute("role", "status");
+  await editor(page).focus();
+  // What no keystroke caused is said at once: loading, then the first compile.
+  await expect(announced).toHaveText(/^Compiled in/);
+  // While typing (a key every 100 ms, each compiled), the region does not change: its changes
+  // are counted in data-changes.
+  await announced.evaluate((element) => {
+    element.dataset["changes"] = "0";
+    new MutationObserver(() => {
+      element.dataset["changes"] = String(Number(element.dataset["changes"]) + 1);
+    }).observe(element, { childList: true, subtree: true, characterData: true });
+  });
+  await field(page).evaluate((element: HTMLTextAreaElement) => {
+    element.setSelectionRange(element.value.length, element.value.length);
+  });
+  for (const key of "//typed") {
+    await editor(page).press(key);
+    await page.waitForTimeout(100);
+  }
+  // Each keystroke compiled: the visible status kept up.
+  await expect(status(page)).toHaveText(/^Compiled in/);
+  await expect(announced).toHaveAttribute("data-changes", "0");
+  // Once typing stops, it says the last compile.
+  await expect(announced).not.toHaveAttribute("data-changes", "0");
+  await expect(announced).toHaveText(/^Compiled in/);
 });

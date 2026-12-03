@@ -5,9 +5,13 @@
 // compiles within EDIT_BOUND_MS, from the page sending it to the worker to its answer. The download of the compiler (precompressed, test/compiler.test.ts bounds
 // its size) is most of the cold time; Chromium's CPU throttling slows the page, not the worker.
 //
-// The bounds are loose, about twice what a run takes, so a slow runner does not fail it and a
-// heavier compiler or a slower start does. Each run writes what it measured to the CI job's
-// summary.
+// And, unthrottled, once the compiler runs (docs/plan.html "Faster everywhere", S4), a keystroke's
+// output shows within KEYSTROKE_BOUND_MS, timed in the page from the input event to the new field
+// in schema.graphql: under the 300 ms the compile used to wait for typing to stop.
+//
+// The bounds are loose, about twice what a run takes (the keystroke's, five times), so a slow
+// runner does not fail it and a heavier compiler or a slower start does. Each run writes what it
+// measured to the CI job's summary.
 import { appendFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -16,6 +20,8 @@ import { expect, test } from "@playwright/test";
 const COLD_BOUND_MS = 10_000;
 /** One edit's compile round trip to the worker, as the page reports it (under 30 ms locally). */
 const EDIT_BOUND_MS = 1000;
+/** From a keystroke to its output, unthrottled (under 60 ms locally). */
+const KEYSTROKE_BOUND_MS = 250;
 
 /** The values of Lighthouse's simulated mobile profile (`mobileSlow4G`), applied through CDP. */
 const KBPS = 1024 / 8;
@@ -62,8 +68,8 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
   );
   await expect(page.getByTestId("compile-file-schema.graphql")).toContainText("edited: String");
   await expect(status).toHaveAttribute("data-state", "Compiled");
-  // "Compiled in N ms, in your browser.": that compile's round trip to the worker.
-  const edit = Number(/^Compiled in (\d+) ms/.exec((await status.textContent()) ?? "")?.[1]);
+  // data-ms: that compile's round trip to the worker, as "Compiled in N ms" says.
+  const edit = Number(await status.getAttribute("data-ms"));
 
   const summary = [
     "### The compile playground, cold, on a throttled phone",
@@ -85,4 +91,40 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
 
   expect(cold, "first focus to compiled files, ms").toBeLessThanOrEqual(COLD_BOUND_MS);
   expect(edit, "an edit's compile round trip, ms").toBeLessThanOrEqual(EDIT_BOUND_MS);
+});
+
+test("a keystroke's output shows within 250 ms, once the compiler runs", async ({ page }) => {
+  await page.goto("/compile");
+  await expect(page.locator("html[data-hydrated=true]")).toBeAttached();
+  await page.getByRole("textbox", { name: "models.ts" }).focus();
+  await expect(page.getByTestId("compile-status")).toHaveAttribute("data-state", "Compiled");
+  // Timed in the page: from the input event to the new field in schema.graphql.
+  const keystroke = await page.locator("#compile-source").evaluate(
+    (field: HTMLTextAreaElement) =>
+      new Promise<number>((resolve) => {
+        const output = document.querySelector('[data-testid="compile-file-schema.graphql"]');
+        if (output === null) {
+          throw new Error("no output");
+        }
+        const start = performance.now();
+        new MutationObserver((_, observer) => {
+          if (output.textContent.includes("typed: String")) {
+            observer.disconnect();
+            resolve(Math.round(performance.now() - start));
+          }
+        }).observe(output, { childList: true, subtree: true, characterData: true });
+        field.value +=
+          '\n/** @gqlQueryField */\nexport function typed(): string {\n  return "";\n}\n';
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }),
+  );
+  test.info().annotations.push({ type: "keystroke", description: `${String(keystroke)} ms` });
+  const stepSummary = process.env["GITHUB_STEP_SUMMARY"];
+  if (stepSummary !== undefined) {
+    appendFileSync(
+      stepSummary,
+      `| A keystroke to its output, unthrottled | ${String(keystroke)} ms | ${String(KEYSTROKE_BOUND_MS)} ms |\n\n`,
+    );
+  }
+  expect(keystroke, "a keystroke to its output, ms").toBeLessThanOrEqual(KEYSTROKE_BOUND_MS);
 });

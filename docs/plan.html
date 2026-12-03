@@ -2259,6 +2259,21 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S4: the playground answers each keystroke</h3>
+<div class="note"><strong>Landed (2026-12-04).</strong> S4 is the PR that adds this note.
+<ul>
+  <li><strong>The time.</strong> A keystroke's output now shows in 23 to 24 ms, unthrottled and timed in the page, against 337 ms before: about 14×. An edit's round trip to the worker is 5 to 7 ms. The cold load is unchanged (4.7 s throttled), and Lighthouse holds at 100 and 100 on <code>/compile</code>.</li>
+  <li><strong>The worker.</strong> <code>CompileSession.handOver</code> gives the page's one worker, a ref kept by the route, to each new editor, dropping the last editor's queued code. It stops a worker with a compile in flight, as before. Leaving <code>/compile</code> ends it.</li>
+  <li><strong>The status.</strong> The status line updates with each compile, and carries <code>data-ms</code>. A visually hidden live region beside it (<code>compile-announced</code>) takes the text 300 ms after typing stops, and at once otherwise.</li>
+  <li><strong>The compiler.</strong> <code>compileSource</code> keeps the last parsed <code>Types.ts</code>, keyed by its text.</li>
+  <li><strong>The tests.</strong>
+    <ul>
+      <li><code>compileSpeed.spec.ts</code> bounds a keystroke at 250 ms and reads the round trip from <code>data-ms</code>.</li>
+      <li><code>compile.spec.ts</code> shows that picking an example starts no new worker: once the compiler has run, and while it still loads, when the old example is never compiled into the new editor.</li>
+      <li>It also shows the live region does not change while typing, and speaks once typing stops.</li>
+      <li>The Retry test now waits for both refused loads (the focus's and the edit's, one frame apart).</li>
+    </ul></li>
+  <li><strong>No changeset.</strong> <code>gratos/compile</code> is workspace-only.</li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong>
     <ul>
