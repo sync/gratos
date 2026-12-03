@@ -2,8 +2,9 @@
 // S3). With no arguments, as CI runs it: two Playwright invocations, one after the other, the
 // `parallel` project on 4 workers, then the `serial` one on 1 worker, alone against the server;
 // it stops at the first that fails. With arguments (a spec file, -g <title>, --last-failed, …):
-// one plain `playwright test` with them, on the config's single worker, as before the split, so a
-// filter that matches nothing fails and no spec runs twice or beside a serial one.
+// one plain `playwright test` with them, as before the split: on the config's single worker
+// unless the arguments ask for more (--workers), a filter that matches nothing fails, and no spec
+// runs twice.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
