@@ -3,7 +3,7 @@
 // as the printer's context file): a file name, its text and a line map.
 import { join } from "node:path";
 
-import { Data } from "effect";
+import * as Data from "effect/Data";
 import {
   computeLineStarts,
   LanguageVariant,

@@ -7,6 +7,6 @@
     "node": "v26.13.0"
   },
   "filesLoaded": 363,
-  "coldBuildMs": 750,
-  "peakRssMb": 290
+  "coldBuildMs": 637,
+  "peakRssMb": 311
 }

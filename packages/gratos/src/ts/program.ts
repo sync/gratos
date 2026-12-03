@@ -11,7 +11,13 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 
 import { parse as parseJsonc } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
-import type { Checker, Project, Symbol as Ts7Symbol, SymbolFlags } from "typescript/unstable/sync";
+import type {
+  Checker,
+  Project,
+  Symbol as Ts7Symbol,
+  SymbolFlags,
+  Diagnostic as Ts7Diagnostic,
+} from "typescript/unstable/sync";
 import type { Node, SourceFile } from "typescript/unstable/ast";
 
 import { fromTs7Diagnostic, sortAndDeduplicateDiagnostics } from "./diagnostics.ts";
@@ -120,12 +126,30 @@ const makeChecker = (project: Project): FacadeChecker => {
     }
     return inner;
   };
+  // Each answer is kept for the checker's life (docs/plan.html "Faster everywhere", S6): the
+  // engine asks again about most nodes and symbols it has asked about (three quarters of its
+  // getSymbolAtLocation calls, half of its getAliasedSymbol ones), and each ask is a call to tsgo.
+  const atLocation = new WeakMap<Node, FacadeSymbol | null>();
+  const aliased = new WeakMap<FacadeSymbol, FacadeSymbol>();
   return {
     getSymbolAtLocation: (node) => {
+      const known = atLocation.get(node);
+      if (known !== undefined) {
+        return known ?? undefined;
+      }
       const symbol = checker.getSymbolAtLocation(node);
-      return symbol === undefined ? undefined : view(symbol);
+      const found = symbol === undefined ? undefined : view(symbol);
+      atLocation.set(node, found ?? null);
+      return found;
     },
-    getAliasedSymbol: (symbol) => view(checker.getAliasedSymbol(innerOf(symbol))),
+    getAliasedSymbol: (symbol) => {
+      let target = aliased.get(symbol);
+      if (target === undefined) {
+        target = view(checker.getAliasedSymbol(innerOf(symbol)));
+        aliased.set(symbol, target);
+      }
+      return target;
+    },
     getMergedSymbol: (symbol) => symbol,
   };
 };
@@ -159,6 +183,26 @@ const makeProgram = (session: Session, project: Project): FacadeProgram => {
   const convert = (diagnostics: ReadonlyArray<Parameters<typeof fromTs7Diagnostic>[0]>) =>
     diagnostics.map((diagnostic) => fromTs7Diagnostic(diagnostic, diagnosticFileOf));
   let checker: FacadeChecker | undefined;
+  /**
+   * The program's syntactic diagnostics, from one call to tsgo, by file name: the engine asks for
+   * each file's in turn, and one whole-program call costs less than one call per file. A file's
+   * diagnostics keep the order tsgo gives them.
+   */
+  let syntactic: ReadonlyArray<Ts7Diagnostic> | undefined;
+  const syntacticByFile = new Map<string, Array<Ts7Diagnostic>>();
+  const allSyntactic = (): ReadonlyArray<Ts7Diagnostic> => {
+    if (syntactic === undefined) {
+      syntactic = program.getSyntacticDiagnostics();
+      for (const diagnostic of syntactic) {
+        if (diagnostic.fileName !== undefined) {
+          const list = syntacticByFile.get(diagnostic.fileName) ?? [];
+          list.push(diagnostic);
+          syntacticByFile.set(diagnostic.fileName, list);
+        }
+      }
+    }
+    return syntactic;
+  };
   return {
     project,
     session,
@@ -181,8 +225,12 @@ const makeProgram = (session: Session, project: Project): FacadeProgram => {
       return checker;
     },
     getCompilerOptions: () => Object.fromEntries(Object.entries(project.compilerOptions)),
-    getSyntacticDiagnostics: (sourceFile) =>
-      convert(program.getSyntacticDiagnostics(sourceFile?.fileName)),
+    getSyntacticDiagnostics: (sourceFile) => {
+      const all = allSyntactic();
+      return convert(
+        sourceFile === undefined ? all : (syntacticByFile.get(sourceFile.fileName) ?? []),
+      );
+    },
     getSemanticDiagnostics: (sourceFile) =>
       convert(program.getSemanticDiagnostics(sourceFile?.fileName)),
     getGlobalDiagnostics: () => convert(program.getGlobalDiagnostics()),

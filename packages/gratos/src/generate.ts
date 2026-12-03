@@ -8,9 +8,13 @@
 // missing or out of date.
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
-import { Data, Effect, FileSystem, Option, Result } from "effect";
-import type { PlatformError } from "effect";
-import type { Scope } from "effect";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import type * as PlatformError from "effect/PlatformError";
+import type * as Scope from "effect/Scope";
 
 import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";

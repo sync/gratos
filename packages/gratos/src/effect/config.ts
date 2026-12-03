@@ -7,7 +7,8 @@
 // (src/upstream/configSpecRaw.json); test/config.test.ts proves the schema matches it.
 import { parse as parseJsonc, printParseErrorCode } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
-import { Result, Schema } from "effect";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 
 import { GratsConfigSpec } from "../upstream/configSpec.ts";
 import type { GratsConfig } from "../upstream/gratsConfig.ts";

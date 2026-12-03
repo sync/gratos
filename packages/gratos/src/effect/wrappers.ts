@@ -8,7 +8,7 @@
 // A renamed namespace import, such as `import { Effect as Fx } from "effect"` with
 // `Fx.Effect<A>`, is not detected either: it gets a hint toward `Effect.Effect` (see
 // renamedWrapper.ts).
-import { Predicate } from "effect";
+import * as Predicate from "effect/Predicate";
 
 import {
   isIdentifier,

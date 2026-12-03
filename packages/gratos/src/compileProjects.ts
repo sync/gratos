@@ -12,7 +12,10 @@
 // next. After a project writes a file, or fails (its session may be broken), the next project
 // gets new sessions. A check writes nothing, so a run of checks keeps its sessions.
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
-import { Cause, Effect, Exit, Scope } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 
 import type { ProjectRun } from "./compileProjectsApi.ts";
 import { checkOn, errorText, generateOn, resultLines } from "./generate.ts";
