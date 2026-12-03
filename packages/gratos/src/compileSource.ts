@@ -8,7 +8,7 @@
 // them. The one declaration file a source needs is gratos' Types.ts, as the module `gratos`.
 import { posix } from "node:path";
 
-import { Result } from "effect";
+import * as Result from "effect/Result";
 
 import {
   createSourceFile,

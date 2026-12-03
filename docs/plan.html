@@ -2333,6 +2333,31 @@ Round 4, approved by all three at 9/10, with these notes applied:
 </ul>
 
 <h3>S6: the compiler's CLI, about 1.5× faster</h3>
+<div class="note"><strong>Landed (2026-12-04).</strong> S6 is the PR that adds this note. The CLI got about 1.1× to 1.2× faster, short of the 1.5× estimate: most of what is left is loading modules.
+<ul>
+  <li><strong>The time</strong> (bench, cold, medians of 5):
+    <ul>
+      <li>300 models: 759 ms → 637 to 680 ms;</li>
+      <li><code>orders</code>: 410 ms → 366 to 388 ms;</li>
+      <li><code>gratos --version</code>: 319 ms → 280 ms.</li>
+    </ul>
+    Both baselines are recorded (<code>bench/baseline.json</code>, <code>bench/orders.json</code>; the latter's file count was stale, 135 against 141). <code>bench/bounds.ts</code> is unchanged: its CI headroom stands.</li>
+  <li><strong>The changes.</strong>
+    <ul>
+      <li>Effect by subpath in <code>src/</code> (<code>effect</code>'s barrel cost 124 ms to import, the modules used 86 ms), with oxlint's <code>import/no-namespace</code> ignoring <code>effect/*</code>. <code>src/devApi.ts</code> keeps the barrel: a user's program reads its types, and subpaths would load more declaration files there.</li>
+      <li><code>getSymbolAtLocation</code> per node and <code>getAliasedSymbol</code> per symbol kept for the checker's life (<code>src/ts/program.ts</code>; 27 ms left of the 84 ms measured).</li>
+      <li>A file's syntactic diagnostics taken from one whole-program call.</li>
+    </ul></li>
+  <li><strong>Left out, as the plan allows.</strong>
+    <ul>
+      <li><strong>Loading <code>generate</code> after the arguments:</strong> it only helps <code>--version</code> and <code>--help</code>, never a build.</li>
+      <li><strong>Tightening <code>bench/bounds.ts</code>:</strong> its targets keep the CI headroom they were set with. The baselines are recorded.</li>
+      <li><strong>The JSDoc fast path:</strong> <code>getJSDocTags</code> is 21 ms of the 300-model build.</li>
+      <li><strong>The JavaScript import printer:</strong> about 12 ms of <code>printNode</code>'s 51 ms. Neither is worth a parity risk.</li>
+      <li><strong>A narrower platform layer:</strong> <code>effect/cli</code> needs the file system, path and terminal too (100 ms against 113 ms).</li>
+    </ul></li>
+  <li><strong>The output is unchanged.</strong> Both parity runs pass with the same snapshots. Changeset: <code>gratos</code>, patch.</li>
+</ul></div>
 <ul>
   <li><strong>Change.</strong> TypeScript is reached only through <code>src/ts/</code>, and nothing in <code>src/upstream/</code> changes.
     <ul>

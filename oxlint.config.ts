@@ -27,6 +27,12 @@ export default defineConfig({
     "apps/docs/app/compile/compiler.js",
     ".agents/**",
   ],
+  rules: {
+    // Effect's modules, imported by subpath (`import * as Effect from "effect/Effect"`), are the
+    // namespaces the `effect` barrel re-exports, without loading the barrel's other modules: the
+    // compiler's CLI starts about 40 ms sooner (docs/plan.html "Faster everywhere", S6).
+    "import/no-namespace": ["error", { ignore: ["effect/*"] }],
+  },
   overrides: [
     {
       // The docs' code samples are Grats' reference examples, adapted (docs/plan.html D4): each one

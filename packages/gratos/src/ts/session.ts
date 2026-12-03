@@ -12,7 +12,10 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 
-import { Effect, Exit, Predicate, Scope } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Predicate from "effect/Predicate";
+import * as Scope from "effect/Scope";
 import { API } from "typescript/unstable/sync";
 import type { Project, Snapshot } from "typescript/unstable/sync";
 

@@ -10,7 +10,10 @@
 // TypeScript 5.9.2 baseline.
 import { runMain } from "@effect/platform-node/NodeRuntime";
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
-import { Console, Effect, Option, Schema } from "effect";
+import * as Console from "effect/Console";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
 
 import packageJson from "../package.json" with { type: "json" };

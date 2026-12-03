@@ -16,7 +16,9 @@ import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
-import { Cause, Effect, Predicate } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 
 import { GRATOS_ERROR, GratosDevError } from "./devApi.ts";
 import type {
