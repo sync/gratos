@@ -38,6 +38,7 @@ process.send({
   bootOnce: a.token === token && b.token === token,
   outsideOnce: a.shared === b.shared,
   commonJsOnce: a.legacy === b.legacy && a.typed === b.typed,
+  queriesApart: a.spaced !== a.plus,
   dependencyOnce: a.dep === b.dep,
   lazy: (await a.later()) !== (await b.later()),
 });
@@ -52,12 +53,15 @@ export { value } from "./leaf.ts";
 export { shared } from "../outside/shared.ts";
 export { dep } from "dep";
 export { default as legacy } from "./legacy.cjs";
+export { flag as spaced } from "./flags.ts?mode=a%20b";
+export { flag as plus } from "./flags.ts?mode=a+b";
 export { default as typed } from "./typed.cts";
 export const later = async () => (await import("./lazy.ts")).lazy;
 `,
   "src/leaf.ts":
     "globalThis.leafEvaluations = (globalThis.leafEvaluations ?? 0) + 1;\nexport const value = {};\n",
   "src/lazy.ts": "export const lazy = {};\n",
+  "src/flags.ts": "export const flag = {};\n",
   // CommonJS: one cache, by file name, so never versioned.
   "src/legacy.cjs": "module.exports = {};\n",
   "src/typed.cts": "const typed: object = {};\nmodule.exports = typed;\n",
@@ -76,6 +80,7 @@ const Result = Schema.Struct({
   bootOnce: Schema.Boolean,
   outsideOnce: Schema.Boolean,
   commonJsOnce: Schema.Boolean,
+  queriesApart: Schema.Boolean,
   dependencyOnce: Schema.Boolean,
   lazy: Schema.Boolean,
 });
@@ -132,6 +137,8 @@ describe("the dev hooks", () => {
       dependencyOnce: true,
       // CommonJS, which a query would not copy: loaded once, and reported.
       commonJsOnce: true,
+      // A query of the app's own keeps its bytes: two queries Node keeps apart stay apart.
+      queriesApart: true,
     });
     // Reported: what loaded without a version, outside node_modules.
     expect([...loaded].toSorted()).toEqual(

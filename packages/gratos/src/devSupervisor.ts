@@ -192,13 +192,15 @@ const resolveExtends = (
           Schema.decodeUnknownOption(PackageTsconfig)(parseJsonc(readFileSync(manifest, "utf8"))),
           (decoded) => decoded.tsconfig,
         );
-        const target = candidates(
+        const spellings = candidates(
           join(
             dirname(manifest),
             Option.getOrElse(field, () => "tsconfig.json"),
           ),
-        ).find((candidate) => isFile(candidate));
-        return target === undefined ? { missing: [] } : { target };
+        );
+        const found = spellings.find((candidate) => isFile(candidate));
+        // Deleted: the files it would be stay watched, so restoring it is seen.
+        return found === undefined ? { missing: spellings } : { target: found };
       }
       if (dirname(directory) === directory) {
         break;
@@ -578,7 +580,7 @@ export const createDev = (options: DevOptions): Dev => {
       ...chain.missing,
       ...unversioned,
     ]);
-  let onceStamps = stampsOf(onceFiles());
+  const onceStamps = stampsOf(onceFiles());
 
   // ---- Watching --------------------------------------------------------------------------------
 
@@ -663,9 +665,11 @@ export const createDev = (options: DevOptions): Dev => {
       }
       try {
         const watcher = watch(folder, (_event, name) => {
-          const path = name === null ? folder : join(folder, name.toString());
-          if (!ignoredUnderRoot(path)) {
-            changed(path);
+          if (name === null) {
+            // Nothing says what changed: as with the recursive watch.
+            changed(null);
+          } else if (!ignoredUnderRoot(join(folder, name.toString()))) {
+            changed(join(folder, name.toString()));
           }
           // A folder added, removed or swapped: watch the folders there now.
           syncFolderWatches();
@@ -694,6 +698,10 @@ export const createDev = (options: DevOptions): Dev => {
    */
   const waiting = new Map<string, { readonly watcher: FSWatcher; readonly targets: Set<string> }>();
   const syncExact = (): void => {
+    // After stop(): a late report from the app opens nothing.
+    if (closed) {
+      return;
+    }
     const wanted = new Map<string, Set<string>>();
     const files = [entry, ...(packageJson === undefined ? [] : [packageJson])];
     for (const path of [...files, ...chain.chain, ...chain.missing, ...unversioned]) {
@@ -827,17 +835,26 @@ export const createDev = (options: DevOptions): Dev => {
         syncExact();
       }
     });
-    child.once("exit", (code, signal) => {
+    /** The app is gone, or never started; once, whichever event says so first. */
+    const ended = (why: string): void => {
+      if (started.exited) {
+        return;
+      }
       started.exited = true;
       started.waiting?.done(false);
       started.waiting = undefined;
       exited();
       if (app === started && !closed) {
         app = undefined;
-        log(
-          `Gratos: the app exited (${signal ?? `code ${String(code)}`}); the next save starts it.`,
-        );
+        log(`Gratos: the app exited (${why}); the next save starts it.`);
       }
+    };
+    child.once("exit", (code, signal) => {
+      ended(signal ?? `code ${String(code)}`);
+    });
+    // A process that could not start emits no "exit".
+    child.once("error", (error) => {
+      ended(error.message);
     });
     log(`Gratos: app started (pid ${String(child.pid)}).`);
     return started;
@@ -1048,7 +1065,23 @@ export const createDev = (options: DevOptions): Dev => {
         stamps.set(file, stamp);
       }
     }
-    onceStamps = stampsOf(onceFiles());
+    // Each file's baseline moves only in the batch that judged it: one the events named, one under
+    // a folder judged here, or one not seen yet. Another batch must not hide a swap.
+    const judged = [...onceFiles()].filter(
+      (file) =>
+        events.includes(file) ||
+        folders.some((folder) => file.startsWith(`${folder}${sep}`)) ||
+        !onceStamps.has(file),
+    );
+    const judgedStamps = stampsOf(new Set(judged));
+    for (const file of judged) {
+      const stamp = judgedStamps.get(file);
+      if (stamp === undefined) {
+        onceStamps.delete(file);
+      } else {
+        onceStamps.set(file, stamp);
+      }
+    }
     const classified = classify(events, {
       root,
       tsconfig,

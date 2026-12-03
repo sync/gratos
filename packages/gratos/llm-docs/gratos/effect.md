@@ -329,5 +329,10 @@ reloads. `gratos dev --restart` restarts on every save, as M6 did (budget: 2 s).
 Keep resources in Layers: a reload releases them, but not a side effect at a module's top level
 (a timer started on import). The new copy's layer is built before the old one is released, so a
 layer that holds something exclusive (its own port, a file lock) fails to build on every second
-save: run such an app with `gratos dev --restart`. A production start never loads the compiler, TypeScript, or the dev
+save: run such an app with `gratos dev --restart` (for orders,
+`gratos dev --tsconfig src/tsconfig.json --restart src/server.ts`).
+
+One gap: a file the compiler reads from outside the tsconfig's folder, which the app never loads
+(a type-only import of `../shared/types.ts`, say), is not watched; a save of it is seen at the next
+save the supervisor watches. Include it under the tsconfig's folder to have it watched. A production start never loads the compiler, TypeScript, or the dev
 hooks.

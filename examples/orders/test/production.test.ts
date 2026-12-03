@@ -84,7 +84,8 @@ describe("a production start", () => {
     const prefix = join(scratch, "dev.json");
     try {
       const server: Running = await start(app.dir, devCommand().args, {
-        NODE_OPTIONS: `--import ${recorder}`,
+        // A file URL: a path with spaces would split NODE_OPTIONS into separate options.
+        NODE_OPTIONS: `--import ${pathToFileURL(recorder).href}`,
         GRATOS_RECORD_MODULES: prefix,
         GRATOS_RECORD_MODULES_BY_PID: "1",
       });

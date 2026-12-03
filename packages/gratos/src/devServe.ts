@@ -202,12 +202,18 @@ export const serveDev = <M, A, E, R>(
       /** Builds generation `number` against a stand-in server; never fails. */
       const build = (number: number): Effect.Effect<Generation> =>
         Effect.gen(function* () {
-          const url = new URL(app);
-          url.searchParams.set(GENERATION_PARAM, String(number));
-          const loaded = yield* Effect.tryPromise({
-            try: (): Promise<M> => import(url.href),
+          // An `app` that is not a URL fails like a module that does not load: GRATOS_ERROR.
+          const loaded = yield* Effect.try({
+            try: () => {
+              const url = new URL(app);
+              url.searchParams.set(GENERATION_PARAM, String(number));
+              return url.href;
+            },
             catch: loadError,
           }).pipe(
+            Effect.flatMap((href) =>
+              Effect.tryPromise({ try: (): Promise<M> => import(href), catch: loadError }),
+            ),
             Effect.flatMap((module) =>
               Effect.try({ try: () => options.layer(module), catch: loadError }),
             ),
@@ -241,7 +247,12 @@ export const serveDev = <M, A, E, R>(
           const exit = yield* Layer.buildWithScope(
             Layer.provide(loaded.success, Layer.succeed(HttpServer.HttpServer)(standIn)),
             scope,
-          ).pipe(Effect.provideContext(boot), Effect.exit);
+          ).pipe(
+            Effect.provideContext(boot),
+            // Interrupted mid-build (a shutdown): what was acquired is released.
+            Effect.onInterrupt(() => Effect.ignore(Scope.close(scope, Exit.void))),
+            Effect.exit,
+          );
           if (Exit.isFailure(exit) || served === undefined) {
             // What the layer had acquired is released; a release that fails is reported with the
             // rest, and never stops the reloads.
@@ -302,24 +313,28 @@ export const serveDev = <M, A, E, R>(
           }
         });
 
+      // Only the build can be interrupted: a generation built is always made current (and later
+      // retired), never dropped with its scope open.
       const apply = (message: SupervisorMessage): Effect.Effect<void> =>
-        Effect.gen(function* () {
-          const next: Generation =
-            message.error === undefined
-              ? yield* build(message.generation)
-              : {
-                  kind: "error",
-                  number: message.generation,
-                  error: new GratosDevError(message.error),
-                };
-          if (next.kind === "error" && message.error === undefined) {
-            // The supervisor printed its own errors; the app prints the ones it found.
-            log(next.error.formatted);
-            log(`Gratos: every request answers 500 ${GRATOS_ERROR} until the next good save.`);
-          }
-          yield* switchTo(next);
-          send({ type: "gratos-dev:applied", generation: message.generation });
-        });
+        Effect.uninterruptibleMask((restore) =>
+          Effect.gen(function* () {
+            const next: Generation =
+              message.error === undefined
+                ? yield* restore(build(message.generation))
+                : {
+                    kind: "error",
+                    number: message.generation,
+                    error: new GratosDevError(message.error),
+                  };
+            if (next.kind === "error" && message.error === undefined) {
+              // The supervisor printed its own errors; the app prints the ones it found.
+              log(next.error.formatted);
+              log(`Gratos: every request answers 500 ${GRATOS_ERROR} until the next good save.`);
+            }
+            yield* switchTo(next);
+            send({ type: "gratos-dev:applied", generation: message.generation });
+          }),
+        );
 
       // Generations arrive over IPC; the channel closing means the supervisor is gone.
       const messages = yield* Queue.unbounded<SupervisorMessage>();

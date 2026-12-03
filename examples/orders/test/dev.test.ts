@@ -504,7 +504,8 @@ describe("pnpm dev, in place", () => {
       prepare: (copy) => {
         writeFileSync(
           copy.path("src/models/Slow.ts"),
-          'import { Effect } from "effect";\n\n/** Settles after 1.5 s. @gqlMutationField */\nexport function slowly(): Effect.Effect<string> {\n  return Effect.sleep("1500 millis").pipe(\n    Effect.andThen(\n      Effect.sync(() => {\n        console.log("TEST: the slow mutation settled");\n        return "done";\n      }),\n    ),\n  );\n}\n',
+          // Says it started, then settles once the test writes the release file.
+          `import { existsSync } from "node:fs";\nimport { Effect } from "effect";\n\n/** Settles once released. @gqlMutationField */\nexport function slowly(): Effect.Effect<string> {\n  return Effect.sync(() => console.log("TEST: the slow mutation started")).pipe(\n    Effect.andThen(\n      Effect.promise(\n        () =>\n          new Promise<void>((resolve) => {\n            const timer = setInterval(() => {\n              if (existsSync(${JSON.stringify(copy.path("release"))})) {\n                clearInterval(timer);\n                resolve();\n              }\n            }, 20);\n          }),\n      ),\n    ),\n    Effect.andThen(\n      Effect.sync(() => {\n        console.log("TEST: the slow mutation settled");\n        return "done";\n      }),\n    ),\n  );\n}\n`,
         );
         writeFileSync(
           copy.path("src/services/FakeApi.ts"),
@@ -521,13 +522,15 @@ describe("pnpm dev, in place", () => {
 
     // The mutation starts on generation 1; its client may lose the answer at the reload.
     void post(dev.url, { query: "mutation { slowly }" });
-    await sleep(200);
+    await outputHas(dev, "TEST: the slow mutation started");
     save(app, MODEL, (source) => `${source}\n// saved\n`);
     await outputHas(dev, "Gratos: reloaded (");
     // The new generation answers while the old one still holds the mutation.
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
     expect(dev.output()).not.toContain("TEST: the slow mutation settled");
+    expect(dev.output()).not.toContain("TEST: the backend was released");
 
+    writeFileSync(app.path("release"), "");
     await outputHas(dev, "TEST: the backend was released");
     const output = dev.output();
     expect(output.indexOf("TEST: the slow mutation settled")).toBeGreaterThan(-1);

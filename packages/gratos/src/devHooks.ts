@@ -41,6 +41,36 @@ const report = (path: string): void => {
   pending.push(path);
 };
 
+/**
+ * `href` without its `gratos-dev` parameter. Only that parameter is touched, as text: the rest of
+ * the query keeps its bytes (URLSearchParams would write `%20` back as `+`, and two imports Node
+ * keeps apart would become one).
+ */
+const withoutGeneration = (href: string): string => {
+  const hash = href.indexOf("#");
+  const base = hash === -1 ? href : href.slice(0, hash);
+  const fragment = hash === -1 ? "" : href.slice(hash);
+  const question = base.indexOf("?");
+  if (question === -1) {
+    return href;
+  }
+  const kept = base
+    .slice(question + 1)
+    .split("&")
+    .filter((part) => part !== GENERATION_PARAM && !part.startsWith(`${GENERATION_PARAM}=`));
+  const query = kept.length === 0 ? "" : `?${kept.join("&")}`;
+  return `${base.slice(0, question)}${query}${fragment}`;
+};
+
+/** `href` (without the parameter) with `gratos-dev=<generation>` added to its query. */
+const withGeneration = (href: string, generation: string): string => {
+  const hash = href.indexOf("#");
+  const base = hash === -1 ? href : href.slice(0, hash);
+  const fragment = hash === -1 ? "" : href.slice(hash);
+  const joiner = base.includes("?") ? "&" : "?";
+  return `${base}${joiner}${GENERATION_PARAM}=${encodeURIComponent(generation)}${fragment}`;
+};
+
 const generationOf = (url: string | undefined): string | null => {
   if (url === undefined || !url.startsWith("file:")) {
     return null;
@@ -73,18 +103,16 @@ registerHooks({
     if (!result.url.startsWith("file:")) {
       return result;
     }
-    const url = new URL(result.url);
-    const generation = url.searchParams.get(GENERATION_PARAM) ?? generationOf(context.parentURL);
-    url.searchParams.delete(GENERATION_PARAM);
-    // The path alone: fileURLToPath ignores the rest of the query.
-    const path = fileURLToPath(url);
+    const generation = generationOf(result.url) ?? generationOf(context.parentURL);
+    const plain = withoutGeneration(result.url);
+    // The path alone: fileURLToPath ignores the query.
+    const path = fileURLToPath(plain);
     if (generation !== null && !isCommonJs(result.format) && versionable(path)) {
-      url.searchParams.set(GENERATION_PARAM, generation);
-      return { ...result, url: url.href };
+      return { ...result, url: withGeneration(plain, generation) };
     }
     loadedOnce(path);
     // A file that cannot be versioned loads once, whatever its importer's generation.
-    return { ...result, url: url.href };
+    return plain === result.url ? result : { ...result, url: plain };
   },
   load(url, context, nextLoad) {
     const result = nextLoad(url, context);
