@@ -216,7 +216,8 @@ test.describe("the code in the address", () => {
     await editor(page).fill(source);
     await expect(status(page)).toHaveAttribute("data-state", "unavailable");
     await expect(status(page)).toContainText("reload the page");
-    await expect.poll(() => addressCode(page)).toBe(source);
+    // Already there when the message says so (the write does not wait out its 300 ms).
+    expect(addressCode(page)).toBe(source);
     expect(new URL(page.url()).search).toBe("");
     expect(await page.evaluate(() => history.length)).toBe(entries);
 
@@ -305,6 +306,29 @@ test.describe("the code in the address", () => {
     // Past the compile's 5 s deadline: it ended with its worker, and says nothing.
     await page.waitForTimeout(6000);
     await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+  });
+
+  test("a code link pasted over a compile in flight compiles its own code", async ({ page }) => {
+    await page.route(COMPILER, (route) =>
+      route.fulfill({ contentType: "text/javascript", body: "self.postMessage({ ready: true });" }),
+    );
+    await open(page);
+    const paste = (name: string) =>
+      page.evaluate(
+        (hash) => {
+          location.hash = hash;
+        },
+        `code=${encodeSource(committed(name, "models.ts"))}`,
+      );
+    // The first paste remounts the editor; the second reaches it through hashchange.
+    await paste("enum");
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
+    await page.waitForTimeout(4000);
+    await paste("interface");
+    await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
+    // Past the first compile's deadline: it ended with its worker; the new code's compile runs.
+    await page.waitForTimeout(2000);
+    await expect(status(page)).toHaveAttribute("data-state", "compiling");
   });
 
   test("a new fragment drops the last one's pending write", async ({ page }) => {

@@ -165,8 +165,9 @@ function Editor({
   const field = useRef<HTMLTextAreaElement>(null);
   const session = useRef<CompileSession | undefined>(undefined);
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** The pending write of the code to the address. */
+  /** The pending write of the code to the address, and the address it was scheduled from. */
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingFrom = useRef<string | undefined>(undefined);
   /** The history entry this editor writes to (historyKey). */
   const entry = useRef<string | undefined>(undefined);
   const escaped = useRef(false);
@@ -183,8 +184,35 @@ function Editor({
     [],
   );
 
+  /** Drops the pending write, if any. */
+  const cancelSave = () => {
+    clearTimeout(saveTimer.current);
+    pendingFrom.current = undefined;
+  };
+
+  /**
+   * Writes the editor's text to the address, if it is still on the entry it was mounted on and,
+   * for a write scheduled `from` an address, still at that address (a fragment change can come
+   * in before its hashchange event).
+   */
+  const save = (from?: string) => {
+    cancelSave();
+    if (
+      field.current === null ||
+      historyKey() !== entry.current ||
+      (from !== undefined && window.location.href !== from)
+    ) {
+      return;
+    }
+    saveToAddress(field.current.value);
+  };
+
   const onState = (state: SessionState) => {
     setStatus(state);
+    // The message says the code is kept in the address: a write still pending lands now.
+    if (state.kind === "unavailable" && pendingFrom.current !== undefined) {
+      save(pendingFrom.current);
+    }
     if (state.kind === "compiled") {
       setShown(
         state.result._tag === "Compiled"
@@ -202,41 +230,23 @@ function Editor({
   };
 
   /**
-   * Writes the editor's text to the address, if it is still on the entry it was mounted on and,
-   * for a write scheduled `from` an address, still at that address (a fragment change can come
-   * in before its hashchange event).
-   */
-  const save = (from?: string) => {
-    clearTimeout(saveTimer.current);
-    if (
-      field.current === null ||
-      historyKey() !== entry.current ||
-      (from !== undefined && window.location.href !== from)
-    ) {
-      return;
-    }
-    saveToAddress(field.current.value);
-  };
-
-  /**
    * Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. Any new
    * fragment is a new history entry, so a write still pending for the last one is dropped.
    */
   const takeFragment = () => {
-    clearTimeout(saveTimer.current);
+    cancelSave();
     entry.current = historyKey();
     const fragment = fragmentCode(window.location.hash);
     if (fragment.kind === "none") {
       return;
     }
     clearTimeout(debounce.current);
-    // An answer in flight is for the code being replaced.
-    session.current?.edited();
+    // The worker compiling the code being replaced ends, its deadline with it: a new code starts a
+    // new one, and after a broken link the next use does.
+    session.current?.stop();
+    session.current = undefined;
     if (fragment.kind === "broken") {
-      // The example, as the message says, whatever the editor held; the worker that was compiling
-      // the code before ends (its deadline with it), and the next use starts a new one.
-      session.current?.stop();
-      session.current = undefined;
+      // The example, as the message says, whatever the editor held.
       if (field.current !== null) {
         field.current.value = source;
       }
@@ -332,8 +342,9 @@ function Editor({
               session.current?.edited();
               clearTimeout(debounce.current);
               debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
-              clearTimeout(saveTimer.current);
+              cancelSave();
               const from = window.location.href;
+              pendingFrom.current = from;
               saveTimer.current = setTimeout(() => {
                 save(from);
               }, DEBOUNCE_MS);
