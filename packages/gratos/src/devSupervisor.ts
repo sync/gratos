@@ -117,48 +117,78 @@ type TsconfigJson = typeof TsconfigJson.Type;
 /** A tsconfig's fields, or None when it cannot be read or does not have their shape. */
 const readTsconfig = (path: string): Option.Option<TsconfigJson> => {
   try {
-    return Schema.decodeUnknownOption(TsconfigJson)(parseJsonc(readFileSync(path, "utf8")));
+    return isFile(path)
+      ? Schema.decodeUnknownOption(TsconfigJson)(parseJsonc(readFileSync(path, "utf8")))
+      : Option.none();
   } catch {
     return Option.none();
+  }
+};
+
+const isDirectory = (path: string): boolean => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** A regular file: never a folder, a named pipe or a device, which reading could block on. */
+const isFile = (path: string): boolean => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
   }
 };
 
 /** The spellings TypeScript tries for an `extends` entry. */
 const candidates = (base: string) => [base, `${base}.json`, join(base, "tsconfig.json")];
 
-/** Where a tsconfig's `extends` entry points, as TypeScript resolves it; undefined if missing. */
-const resolveExtends = (from: string, specifier: string): string | undefined => {
+/**
+ * Where a tsconfig's `extends` entry points, as TypeScript resolves it, or, when it points
+ * nowhere yet, the files that would resolve it (a relative one only), to watch for it.
+ */
+const resolveExtends = (
+  from: string,
+  specifier: string,
+): { readonly target: string } | { readonly missing: ReadonlyArray<string> } => {
   if (specifier.startsWith(".") || specifier.startsWith("/")) {
-    return candidates(resolve(dirname(from), specifier)).find(
-      (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
-    );
+    const spellings = candidates(resolve(dirname(from), specifier));
+    const target = spellings.find((candidate) => isFile(candidate));
+    return target === undefined ? { missing: spellings } : { target };
   }
   const require = createRequire(from);
   for (const candidate of candidates(specifier)) {
     try {
-      return require.resolve(candidate);
+      return { target: require.resolve(candidate) };
     } catch {
       // Try the next spelling.
     }
   }
-  return undefined;
+  return { missing: [] };
 };
 
 /** A tsconfig's `extends` chain, and its effective `allowJs`. */
 export interface ConfigChain {
+  /** The configs it extends, nearest first, each once. */
   readonly chain: ReadonlyArray<string>;
+  /** The files an `extends` entry that resolves to nothing yet would resolve to. */
+  readonly missing: ReadonlyArray<string>;
   readonly allowJs: boolean;
 }
 
 /**
  * The configs `tsconfig` extends, nearest first, and whether `allowJs` is on, as TypeScript
  * decides it: a config's own value, else the value of the last entry of its `extends` that sets
- * one (a later entry overrides an earlier one).
+ * one (a later entry overrides an earlier one). A config extended twice (a diamond) gives each
+ * branch its value; only a cycle stops the walk.
  * @internal
  */
 export const configChain = (tsconfig: string): ConfigChain => {
   const chain: Array<string> = [];
-  const allowJsOf = (path: string, seen: Set<string>): boolean | undefined => {
+  const missing: Array<string> = [];
+  const allowJsOf = (path: string, visiting: ReadonlySet<string>): boolean | undefined => {
     const config = readTsconfig(path);
     if (Option.isNone(config)) {
       return undefined;
@@ -168,18 +198,24 @@ export const configChain = (tsconfig: string): ConfigChain => {
       extended === undefined ? [] : typeof extended === "string" ? [extended] : extended;
     let inherited: boolean | undefined;
     for (const specifier of specifiers) {
-      const target = resolveExtends(path, specifier);
-      if (target === undefined || seen.has(target)) {
+      const resolved = resolveExtends(path, specifier);
+      if (!("target" in resolved)) {
+        missing.push(...resolved.missing.filter((file) => !missing.includes(file)));
         continue;
       }
-      seen.add(target);
-      chain.push(target);
-      inherited = allowJsOf(target, seen) ?? inherited;
+      const { target } = resolved;
+      if (visiting.has(target)) {
+        continue;
+      }
+      if (!chain.includes(target)) {
+        chain.push(target);
+      }
+      inherited = allowJsOf(target, new Set([...visiting, target])) ?? inherited;
     }
     return config.value.compilerOptions?.allowJs ?? inherited;
   };
   const allowJs = allowJsOf(tsconfig, new Set([tsconfig]));
-  return { chain, allowJs: allowJs === true };
+  return { chain, missing, allowJs: allowJs === true };
 };
 
 /** The nearest package.json at or above `directory`. */
@@ -196,14 +232,6 @@ const nearestPackageJson = (directory: string): string | undefined => {
 };
 
 const utf8 = new TextEncoder();
-
-const isDirectory = (path: string): boolean => {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-};
 
 /** What one save's events mean. */
 export interface Classified {
@@ -400,6 +428,20 @@ interface App {
   readonly exit: Promise<void>;
 }
 
+/** Each known file's inode, size and modification time: a folder swapped for another shows. */
+const stampsOf = (files: ReadonlySet<string>): Map<string, string> => {
+  const stamps = new Map<string, string>();
+  for (const file of files) {
+    try {
+      const info = statSync(file);
+      stamps.set(file, `${String(info.ino)}:${String(info.size)}:${String(info.mtimeMs)}`);
+    } catch {
+      // Gone since the walk.
+    }
+  }
+  return stamps;
+};
+
 /** A `gratos dev`, watching from the moment it is created. */
 export interface Dev {
   /** The first build, then the app; it gives up when `stop` is called meanwhile. */
@@ -435,7 +477,7 @@ export const createDev = (options: DevOptions): Dev => {
    * each output's bytes as the supervisor wrote them. An event that changed nothing (a second
    * event for one save, the supervisor's own write) is dropped; a later edit is still seen.
    */
-  const lastSeen = new Map<string, Uint8Array | "folder" | "missing">();
+  const lastSeen = new Map<string, Uint8Array | "folder" | "other" | "missing">();
   /** Files the app loaded without a version (src/devHooks.ts), as real paths. */
   const unversioned = new Set<string>();
 
@@ -454,7 +496,7 @@ export const createDev = (options: DevOptions): Dev => {
       const path = join(directory, dirent.name);
       if (dirent.isDirectory()) {
         walk(path, into);
-      } else if (extensions.has(extname(dirent.name))) {
+      } else if (dirent.isFile() && extensions.has(extname(dirent.name))) {
         into.add(path);
       }
     }
@@ -462,6 +504,7 @@ export const createDev = (options: DevOptions): Dev => {
   };
   // The files the tsconfig can match, to tell an added or removed file from an edit.
   let known = walk(root);
+  let stamps = stampsOf(known);
 
   // ---- Watching --------------------------------------------------------------------------------
 
@@ -519,7 +562,7 @@ export const createDev = (options: DevOptions): Dev => {
   const syncExact = (): void => {
     const wanted = new Map<string, Set<string>>();
     const files = [entry, ...(packageJson === undefined ? [] : [packageJson])];
-    for (const path of [...files, ...chain.chain, ...unversioned]) {
+    for (const path of [...files, ...chain.chain, ...chain.missing, ...unversioned]) {
       if (needsExact(path)) {
         const names = wanted.get(dirname(path)) ?? new Set<string>();
         names.add(basename(path));
@@ -758,15 +801,19 @@ export const createDev = (options: DevOptions): Dev => {
 
   /** Whether `path` changed since it was last handled (or written by the supervisor). */
   const changedSinceSeen = (path: string): boolean => {
-    let now: Uint8Array | "folder" | "missing";
+    let now: Uint8Array | "folder" | "other" | "missing";
     try {
-      now = statSync(path).isDirectory() ? "folder" : readFileSync(path);
+      const info = statSync(path);
+      // Only a regular file is read: opening a named pipe would wait for a writer.
+      now = info.isDirectory() ? "folder" : info.isFile() ? readFileSync(path) : "other";
     } catch {
       now = "missing";
     }
     const seen = lastSeen.get(path);
     lastSeen.set(path, now);
-    if (seen === undefined) {
+    // A folder is always passed on: its files' stamps tell whether it changed (one swapped for
+    // another is a folder before and after).
+    if (seen === undefined || now === "folder") {
       return true;
     }
     if (typeof seen === "string" || typeof now === "string") {
@@ -787,19 +834,44 @@ export const createDev = (options: DevOptions): Dev => {
     const isFolderEvent = (path: string) =>
       !extensions.has(extname(path)) &&
       (isDirectory(path) || [...known].some((file) => file.startsWith(`${path}${sep}`)));
-    if (
-      events.some(
-        (path) => path !== null && path.startsWith(`${root}${sep}`) && isFolderEvent(path),
-      )
-    ) {
+    const folders = events.filter(
+      (path): path is string =>
+        path !== null && path.startsWith(`${root}${sep}`) && isFolderEvent(path),
+    );
+    let folderRestart: string | undefined;
+    let folderChanged = false;
+    if (folders.length > 0) {
+      // A folder event also comes with an ordinary save (its parent's): only a change of the
+      // files' names (a new session), or of a file under it the event did not name (a folder
+      // swapped for another with the same names), counts.
       const fresh = walk(root);
+      const freshStamps = stampsOf(fresh);
       membershipChanged = fresh.size !== known.size || [...fresh].some((file) => !known.has(file));
+      const under = (file: string) => folders.some((folder) => file.startsWith(`${folder}${sep}`));
+      folderChanged =
+        membershipChanged ||
+        [...freshStamps].some(([file, stamp]) => under(file) && stamps.get(file) !== stamp);
       known = fresh;
+      stamps = freshStamps;
+      const loadedOnce = folders.find((folder) =>
+        [...unversioned].some((file) => file.startsWith(`${folder}${sep}`)),
+      );
+      if (folderChanged && loadedOnce !== undefined) {
+        folderRestart = `${basename(loadedOnce)} changed`;
+      }
+    } else {
+      // The files the events named: their new stamps.
+      for (const [file, stamp] of stampsOf(
+        new Set(events.filter((path): path is string => path !== null && known.has(path))),
+      )) {
+        stamps.set(file, stamp);
+      }
     }
     const classified = classify(events, {
       root,
       tsconfig,
-      chain: chain.chain,
+      // A config extended but missing counts too: restoring it changes the options.
+      chain: [...chain.chain, ...chain.missing],
       entry,
       packageJson,
       extensions,
@@ -808,11 +880,11 @@ export const createDev = (options: DevOptions): Dev => {
       restartMode: options.restart,
       exists: existsSync,
     });
-    if (!classified.relevant && !membershipChanged) {
+    if (!classified.relevant && !folderChanged) {
       return;
     }
     const renew = classified.renew || membershipChanged;
-    let restart = classified.restart;
+    let restart = classified.restart ?? folderRestart;
     if (renew) {
       builder.renew();
       chain = configChain(tsconfig);
@@ -822,6 +894,7 @@ export const createDev = (options: DevOptions): Dev => {
         // The app's hooks took the extensions when it started.
         restart ??= "the program's extensions changed";
         known = walk(root);
+        stamps = stampsOf(known);
       }
       syncExact();
     }

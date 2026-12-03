@@ -57,7 +57,12 @@ const rewrite = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 /** The app, as its production layer would be: it serves itself (HttpRouter.serve). */
 export const app = (options: { readonly tracer: boolean }) =>
-  HttpRouter.serve(routes, { disableListenLog: true, middleware: rewrite }).pipe(
-    Layer.provide(resource),
-    Layer.provide(options.tracer ? printingTracer("generation") : Layer.empty),
-  );
+  // SERVE_NOTHING=<generation>: that generation's layer serves nothing, and fails to release.
+  process.env["SERVE_NOTHING"] === generation
+    ? Layer.effectDiscard(
+        Effect.addFinalizer(() => Effect.die(new Error(`generation ${generation} release failed`))),
+      )
+    : HttpRouter.serve(routes, { disableListenLog: true, middleware: rewrite }).pipe(
+        Layer.provide(resource),
+        Layer.provide(options.tracer ? printingTracer("generation") : Layer.empty),
+      );

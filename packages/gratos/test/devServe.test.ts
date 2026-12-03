@@ -203,11 +203,27 @@ describe("serveDev", () => {
   it("releases the current generation on shutdown even when a retiring one fails", async () => {
     const app = await startApp({ RELEASE_MS: "200", FAIL_RELEASE: "1" });
     await app.generation(2);
+    // Logged when the retirement ends, without waiting for a shutdown.
+    await until(
+      () => app.output().includes("generation 1 cannot be released"),
+      "the failed release was not logged",
+      app,
+    );
     app.child.kill("SIGTERM");
     await app.exited;
     const output = app.output();
     expect(output).toContain("generation 1 cannot be released");
     expect(output).toContain("released 2");
+  });
+
+  it("answers GRATOS_ERROR for a layer that serves nothing and fails to release, then reloads", async () => {
+    const app = await startApp({ SERVE_NOTHING: "2" });
+    await app.generation(2);
+    const failed = await fetch(app.url("/gen"));
+    expect(failed.status).toBe(500);
+    expect(JSON.stringify(await failed.json())).toContain("generation 2 release failed");
+    await app.generation(3);
+    expect(await text(app.url("/gen"))).toEqual({ status: 200, body: "3" });
   });
 
   it("refuses to run without the supervisor's channel", async () => {

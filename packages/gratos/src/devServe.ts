@@ -243,15 +243,23 @@ export const serveDev = <M, A, E, R>(
             scope,
           ).pipe(Effect.provideContext(boot), Effect.exit);
           if (Exit.isFailure(exit) || served === undefined) {
-            yield* Scope.close(scope, Exit.void);
-            const error = Exit.isFailure(exit)
-              ? startError(exit.cause)
-              : new GratosDevError({
-                  message: "Gratos could not start the app: its layer serves nothing.",
-                  diagnostics: [{ message: "The app's layer serves nothing." }],
-                  formatted:
-                    "Gratos could not start the app: its layer serves nothing (no HttpServer.serve, HttpRouter.serve or similar).",
-                });
+            // What the layer had acquired is released; a release that fails is reported with the
+            // rest, and never stops the reloads.
+            const closed = yield* Effect.exit(Scope.close(scope, Exit.void));
+            const failure = Exit.isFailure(exit)
+              ? exit.cause
+              : Exit.isFailure(closed)
+                ? closed.cause
+                : undefined;
+            const error =
+              failure === undefined
+                ? new GratosDevError({
+                    message: "Gratos could not start the app: its layer serves nothing.",
+                    diagnostics: [{ message: "The app's layer serves nothing." }],
+                    formatted:
+                      "Gratos could not start the app: its layer serves nothing (no HttpServer.serve, HttpRouter.serve or similar).",
+                  })
+                : startError(failure);
             return { kind: "error", number, error } as const;
           }
           return {
@@ -285,8 +293,11 @@ export const serveDev = <M, A, E, R>(
           if (previous !== undefined) {
             const fiber = yield* Effect.forkDetach(retire(previous, RETIRE_GRACE_MS));
             retiring.add(fiber);
-            fiber.addObserver(() => {
+            fiber.addObserver((exit) => {
               retiring.delete(fiber);
+              if (Exit.isFailure(exit)) {
+                log(`Gratos: a generation failed to release:\n${Cause.pretty(exit.cause)}`);
+              }
             });
           }
         });
@@ -329,15 +340,12 @@ export const serveDev = <M, A, E, R>(
       // Added before the real `serve`, so it runs after the real server has stopped.
       yield* Effect.addFinalizer(() =>
         Effect.gen(function* () {
-          // Every retirement's exit, a failed one included: the current generation is released
-          // whatever happened to the earlier ones.
+          // Every retirement still running ends first (each logs its own failure); the current
+          // generation is released whatever happened to the earlier ones.
           // A snapshot: a retirement removes itself from the set when it ends.
           // oxlint-disable-next-line unicorn/no-useless-spread
           for (const fiber of [...retiring]) {
-            const exit = yield* Fiber.await(fiber);
-            if (Exit.isFailure(exit)) {
-              log(`Gratos: a generation failed to release:\n${Cause.pretty(exit.cause)}`);
-            }
+            yield* Fiber.await(fiber);
           }
           const last = current;
           current = undefined;
@@ -389,6 +397,21 @@ export const serveDev = <M, A, E, R>(
         .serve(dispatchHandler, dispatch)
         .pipe(Effect.provideService(HttpMiddleware.TracerDisabledWhen, () => true));
 
-      yield* Effect.forkScoped(Effect.forever(Effect.flatMap(Queue.take(messages), apply)));
+      // A generation that fails in a way apply did not foresee is logged: the next one still comes.
+      yield* Effect.forkScoped(
+        Effect.forever(
+          Effect.flatMap(Queue.take(messages), (message) =>
+            apply(message).pipe(
+              Effect.catchCause((cause) =>
+                Effect.sync(() => {
+                  log(
+                    `Gratos: generation ${String(message.generation)} failed:\n${Cause.pretty(cause)}`,
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+      );
     }),
   );

@@ -128,6 +128,7 @@ describe("gratos dev: the tsconfig's chain", () => {
     // A later entry of `extends` overrides an earlier one.
     expect(configChain(project.path("later-wins.json"))).toEqual({
       chain: [project.path("base-off.json"), project.path("base-on.json")],
+      missing: [],
       allowJs: true,
     });
     // ...through a nested chain too (a folder resolves to its tsconfig.json).
@@ -137,9 +138,42 @@ describe("gratos dev: the tsconfig's chain", () => {
         project.path("nested/tsconfig.json"),
         project.path("base-off.json"),
       ],
+      missing: [],
       allowJs: false,
     });
     // A config's own option wins over what it extends.
     expect(configChain(project.path("own-wins.json")).allowJs).toBe(false);
+  });
+
+  it("gives each branch of a diamond its own value, as TypeScript does", () => {
+    const project = scratchProject("dev-chain-diamond", {
+      "base.json": '{ "compilerOptions": { "allowJs": true } }\n',
+      "left.json": '{ "extends": "./base.json", "compilerOptions": { "allowJs": false } }\n',
+      "right.json": '{ "extends": "./base.json" }\n',
+      "tsconfig.json": '{ "extends": ["./left.json", "./right.json"] }\n',
+    });
+    projects.push(project);
+    // right.json comes later and inherits base.json's true, though left.json read base.json first.
+    expect(configChain(project.path("tsconfig.json"))).toEqual({
+      chain: [project.path("left.json"), project.path("base.json"), project.path("right.json")],
+      missing: [],
+      allowJs: true,
+    });
+  });
+
+  it("names the files a missing config would be, so restoring it is seen", () => {
+    const project = scratchProject("dev-chain-missing", {
+      "tsconfig.json": '{ "extends": "./gone" }\n',
+    });
+    projects.push(project);
+    expect(configChain(project.path("tsconfig.json"))).toEqual({
+      chain: [],
+      missing: [
+        project.path("gone"),
+        project.path("gone.json"),
+        project.path("gone/tsconfig.json"),
+      ],
+      allowJs: false,
+    });
   });
 });

@@ -7,6 +7,7 @@
 // 10 s everywhere, and within the budgets (250 ms for a reload, 2 s for a restart) only when CI is
 // unset; in CI the bench job reports it (support/budget.ts, docs/plan.html F3).
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -603,6 +604,12 @@ describe("pnpm dev, in place", () => {
 
     save(app, "tsconfig.base.json", () => '{ "exclude": ["src/generated/**"] }\n');
     await firstGood(dev, { query: "{ hidden }" }, { hidden: "hidden" }, BOOT_MS);
+
+    // Deleted: TypeScript cannot read the tsconfig. Restored: it builds again.
+    rmSync(app.path("tsconfig.base.json"));
+    await answerMentioning(dev, { query: "{ hidden }" }, "GRATOS_ERROR");
+    writeFileSync(app.path("tsconfig.base.json"), '{ "exclude": ["src/generated/**"] }\n');
+    await firstGood(dev, { query: "{ hidden }" }, { hidden: "hidden" }, BOOT_MS);
     expect(dev.pids()).toHaveLength(1);
   });
 
@@ -653,9 +660,22 @@ describe("pnpm dev, in place", () => {
       },
     });
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
+    // A named pipe under the root: never opened, so it blocks nothing.
+    execFileSync("mkfifo", [app.path("src/models/pipe")]);
     renameSync(app.path("extra"), app.path("src/models/extra"));
     await firstGood(dev, { query: "{ extra }" }, { extra: "extra" }, BOOT_MS);
+
+    // Replaced by another folder with the same file names: its code is the new one.
+    mkdirSync(app.path("other"));
+    writeFileSync(
+      app.path("other/Extra.ts"),
+      '/** @gqlQueryField */\nexport function extra(): string {\n  return "replaced";\n}\n',
+    );
     renameSync(app.path("src/models/extra"), app.path("extra"));
+    renameSync(app.path("other"), app.path("src/models/extra"));
+    await firstGood(dev, { query: "{ extra }" }, { extra: "replaced" }, BOOT_MS);
+
+    rmSync(app.path("src/models/extra"), { recursive: true });
     await answerMentioning(dev, { query: "{ extra }" }, String.raw`Cannot query field \"extra\"`);
   });
 
@@ -704,14 +724,27 @@ describe("the restart fallback", () => {
   });
 
   it("stops the app when only the supervisor is signalled, even while it restarts it", async () => {
-    const { app, dev } = await startDev();
+    const { app, dev } = await startDev({
+      // The app's backend holds its release for 1.5 s: a restart is caught stopping it.
+      prepare: (copy) => {
+        writeFileSync(
+          copy.path("src/services/FakeApi.ts"),
+          copy
+            .read("src/services/FakeApi.ts")
+            .replace(
+              "  layer: withOrders(SEED_ORDERS),",
+              '  layer: Layer.merge(withOrders(SEED_ORDERS), Layer.effectDiscard(Effect.addFinalizer(() => Effect.andThen(Effect.sync(() => console.log("TEST: releasing")), Effect.sleep("1500 millis"))))),',
+            ),
+        );
+      },
+    });
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
     save(app, "src/server.ts", (source) => `${source}\n// saved\n`);
-    // Mid-restart: the old app is being stopped, or the new one is starting.
-    await sleep(30);
+    // The restart is stopping the old app, which holds its shutdown: now stop the supervisor.
+    await outputHas(dev, "TEST: releasing");
     await stopSupervisor(dev);
-    await sleep(200);
-    expect(dev.pids().length).toBeGreaterThan(0);
+    // It waited for the old app to exit, and started no new one.
+    expect(dev.pids()).toHaveLength(1);
     expect(dev.pids().filter(alive)).toEqual([]);
   });
 
