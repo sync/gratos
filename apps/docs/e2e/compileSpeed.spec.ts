@@ -1,8 +1,8 @@
 // How fast the compile playground compiles, cold, for a reader on a phone (docs/plan.html "A
-// compile playground", follow-ups): with Lighthouse's mobile throttling (1.6 Mbit/s down, 150 ms
-// round trip, the page's CPU 4× slower), and nothing cached, the first focus loads the compiler
-// and the compiled files show within COLD_BOUND_MS; an edit after that compiles, in the worker,
-// within EDIT_BOUND_MS. The download of the compiler (precompressed, test/compiler.test.ts bounds
+// compile playground", follow-ups): throttled as Lighthouse's simulated mobile profile is (1.6
+// Mbit/s down, 150 ms round trip, the page's CPU 4× slower), and with nothing cached, the first
+// focus loads the compiler and the compiled files show within COLD_BOUND_MS; an edit after that
+// compiles within EDIT_BOUND_MS, from the page sending it to the worker to its answer. The download of the compiler (precompressed, test/compiler.test.ts bounds
 // its size) is most of the cold time; Chromium's CPU throttling slows the page, not the worker.
 //
 // The bounds are loose, about twice what a run takes, so a slow runner does not fail it and a
@@ -14,10 +14,10 @@ import { expect, test } from "@playwright/test";
 
 /** From the first focus to the compiled files, cold (about 5 s locally). */
 const COLD_BOUND_MS = 10_000;
-/** One edit's compile in the worker, as the page reports it (under 30 ms locally). */
+/** One edit's compile round trip to the worker, as the page reports it (under 30 ms locally). */
 const EDIT_BOUND_MS = 1000;
 
-/** Lighthouse's mobile throttling (its `mobileSlow4G` settings). */
+/** The values of Lighthouse's simulated mobile profile (`mobileSlow4G`), applied through CDP. */
 const KBPS = 1024 / 8;
 const NETWORK = {
   offline: false,
@@ -40,10 +40,20 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
   const editor = page.getByRole("textbox", { name: "models.ts" });
   const status = page.getByTestId("compile-status");
 
-  const start = Date.now();
-  await editor.focus();
-  await expect(status).toHaveAttribute("data-state", "Compiled", { timeout: COLD_BOUND_MS * 2 });
-  const cold = Date.now() - start;
+  // Timed in the page, to the status change itself (Playwright's polling would add to it).
+  const cold = await status.evaluate(
+    (element) =>
+      new Promise<number>((resolve) => {
+        const start = performance.now();
+        new MutationObserver((_, observer) => {
+          if (element.getAttribute("data-state") === "Compiled") {
+            observer.disconnect();
+            resolve(Math.round(performance.now() - start));
+          }
+        }).observe(element, { attributes: true, attributeFilter: ["data-state"] });
+        document.getElementById("compile-source")?.focus();
+      }),
+  );
 
   // An edit that adds a field: its compile is the one that shows it.
   const source = await editor.inputValue();
@@ -52,7 +62,7 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
   );
   await expect(page.getByTestId("compile-file-schema.graphql")).toContainText("edited: String");
   await expect(status).toHaveAttribute("data-state", "Compiled");
-  // "Compiled in N ms, in your browser.": the worker's time for that compile.
+  // "Compiled in N ms, in your browser.": that compile's round trip to the worker.
   const edit = Number(/^Compiled in (\d+) ms/.exec((await status.textContent()) ?? "")?.[1]);
 
   const summary = [
@@ -61,7 +71,7 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
     "| Measure | Took | Bound |",
     "| --- | --: | --: |",
     `| First focus to compiled files | ${String(cold)} ms | ${String(COLD_BOUND_MS)} ms |`,
-    `| An edit's compile | ${String(edit)} ms | ${String(EDIT_BOUND_MS)} ms |`,
+    `| An edit's compile, round trip to the worker | ${String(edit)} ms | ${String(EDIT_BOUND_MS)} ms |`,
     "",
   ].join("\n");
   test.info().annotations.push({
@@ -74,5 +84,5 @@ test("a cold compile on a throttled phone shows the files in time, and an edit c
   }
 
   expect(cold, "first focus to compiled files, ms").toBeLessThanOrEqual(COLD_BOUND_MS);
-  expect(edit, "an edit's compile, ms").toBeLessThanOrEqual(EDIT_BOUND_MS);
+  expect(edit, "an edit's compile round trip, ms").toBeLessThanOrEqual(EDIT_BOUND_MS);
 });

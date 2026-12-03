@@ -2007,7 +2007,7 @@ Round 2: the page hides the example before first paint when a link holds code, a
   <li><strong>Done when:</strong>
     <ul>
       <li>P1's sample test passes through the new worker;</li>
-      <li>a Playwright run with Lighthouse's mobile throttling (1.6 Mbit/s, 150 ms round trip, 4× CPU) times <code>/compile</code> from the first focus to the compiled output, cold, at most 20 s; <em>(Amended 2026-12-03: that run exists now, <code>apps/docs/e2e/compileSpeed.spec.ts</code>, in <code>docs-e2e</code>, on TypeScript 5.9.2: at most 10 s cold (about 5 s locally, most of it the download), and an edit's compile in the worker at most 1 s, each written to the job's summary; Chromium's CPU throttling slows the page, not the worker. Beside it, <code>test/compiler.test.ts</code> keeps the precompressed compiler at most 1 MiB (893,070 bytes). T2 moves the cold bound to 20 s and the size bound to its 3 MB.)</em></li>
+      <li>a Playwright run with Lighthouse's mobile throttling (1.6 Mbit/s, 150 ms round trip, 4× CPU) times <code>/compile</code> from the first focus to the compiled output, cold, at most 20 s; <em>(Amended 2026-12-03: that run exists now, <code>apps/docs/e2e/compileSpeed.spec.ts</code>, in <code>docs-e2e</code>, on TypeScript 5.9.2: at most 10 s cold (about 5 s locally, most of it the download), and an edit's compile, its round trip to the worker, at most 1 s, each written to the job's summary; Chromium's CPU throttling slows the page, not the worker. Beside it, <code>test/compiler.test.ts</code> keeps the precompressed compiler at most 1 MiB (893,070 bytes). T2 moves the cold bound to 20 s and the size bound to its 3 MB.)</em></li>
       <li>the Lighthouse gate's medians hold.</li>
     </ul>
     Until then, the page stays on 5.9.2.</li>

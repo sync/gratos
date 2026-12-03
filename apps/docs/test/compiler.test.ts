@@ -239,20 +239,15 @@ describe("the site's build", () => {
     expect(holdsTypeScript(bundle.toString("utf8"))).toBe(true);
   });
 
-  it("precompresses the compiler: a smaller .br that decodes to it byte for byte", () => {
+  it("precompresses the compiler: a .br of at most 1 MiB that decodes to it byte for byte", () => {
     // scripts/precompress.ts, which the build runs (docs/plan.html "A compile playground", P4).
     const emitted = readdirSync(assetsDir).filter((name) => name.endsWith(".br"));
     expect(emitted).toEqual([expect.stringMatching(/^compiler-[\w-]+\.js\.br$/)]);
     const brotli = readFileSync(join(assetsDir, emitted[0] ?? ""));
     expect(brotli.length).toBeLessThan(bundle.length);
     expect(brotliDecompressSync(brotli).equals(bundle)).toBe(true);
-  });
-
-  it("keeps the precompressed compiler, what the first focus downloads, at most 1 MiB", () => {
-    const [emitted = ""] = readdirSync(assetsDir).filter((name) => name.endsWith(".js.br"));
-    expect(readFileSync(join(assetsDir, emitted)).length).toBeLessThanOrEqual(
-      COMPILER_BROTLI_BOUND,
-    );
+    // What the first focus downloads.
+    expect(brotli.length).toBeLessThanOrEqual(COMPILER_BROTLI_BOUND);
   });
 
   it("puts TypeScript in no other asset, and not in the server build", () => {
