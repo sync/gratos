@@ -202,21 +202,28 @@ function Editor({
   const hydrated = useHydrated();
   const [status, setStatus] = useState<Status>({ kind: "example" });
   /**
-   * What the live region says. A keystroke's compile (compiling, compiled) is said
-   * ANNOUNCE_AFTER_TYPING_MS after the last keystroke, and a new keystroke cancels it; every other
-   * status (loading, a load failure, a timeout, a link, the example) is said at once.
+   * What the live region says. A compile typing started (its compiling and compiled states) is
+   * said ANNOUNCE_AFTER_TYPING_MS after the last keystroke, on a timer a new keystroke cancels;
+   * every other status (loading, a load failure, a timeout, a link's compile, the example, the
+   * first focus, the option, Retry) is said at once, on a timer no keystroke touches.
    */
   const [announced, setAnnounced] = useState(() => statusText({ kind: "example" }));
-  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const nowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Whether the latest compile was started by typing (the input's debounce). */
+  const typedCompile = useRef(false);
   useEffect(() => {
-    clearTimeout(announceTimer.current);
-    const typed = status.kind === "compiling" || status.kind === "compiled";
-    const wait = typed
-      ? Math.max(0, typedAt.current + ANNOUNCE_AFTER_TYPING_MS - performance.now())
-      : 0;
-    announceTimer.current = setTimeout(() => {
+    clearTimeout(typingTimer.current);
+    clearTimeout(nowTimer.current);
+    const say = () => {
       setAnnounced(statusText(status));
-    }, wait);
+    };
+    if (typedCompile.current && (status.kind === "compiling" || status.kind === "compiled")) {
+      const wait = typedAt.current + ANNOUNCE_AFTER_TYPING_MS - performance.now();
+      typingTimer.current = setTimeout(say, Math.max(0, wait));
+    } else {
+      nowTimer.current = setTimeout(say, 0);
+    }
   }, [status]);
   const [shown, setShown] = useState<Shown>({ kind: "files", files });
   /** The option (P6): state for the controls, a ref for the compiles and writes it drives. */
@@ -241,7 +248,8 @@ function Editor({
     () => () => {
       clearTimeout(debounce.current);
       clearTimeout(saveTimer.current);
-      clearTimeout(announceTimer.current);
+      clearTimeout(typingTimer.current);
+      clearTimeout(nowTimer.current);
     },
     [],
   );
@@ -298,13 +306,19 @@ function Editor({
     }
   };
 
-  const compileNow = () => {
+  /** Compiles what the editor holds; `typed`: the input's debounce started it. */
+  const compile = (typed: boolean) => {
     // A timer that outlived this editor: its field is gone, and the session is another's now.
     if (field.current === null) {
       return;
     }
+    typedCompile.current = typed;
     started.current = true;
     sessionOf().compile(field.current?.value ?? "", fieldsConfig(fieldsRef.current));
+  };
+  /** A compile nothing typed: the first focus, a link, the option, Retry. */
+  const compileNow = () => {
+    compile(false);
   };
 
   /**
@@ -436,11 +450,13 @@ function Editor({
             }}
             onInput={() => {
               typedAt.current = performance.now();
-              // A keystroke's compile is said once typing stops: none still pending is said now.
-              clearTimeout(announceTimer.current);
+              // A typed compile is said once typing stops: none still pending is said now.
+              clearTimeout(typingTimer.current);
               sessionRef.current?.edited();
               clearTimeout(debounce.current);
-              debounce.current = setTimeout(compileNow, COMPILE_DEBOUNCE_MS);
+              debounce.current = setTimeout(() => {
+                compile(true);
+              }, COMPILE_DEBOUNCE_MS);
               cancelSave();
               const from = window.location.href;
               pendingFrom.current = from;
