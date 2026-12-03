@@ -12,7 +12,7 @@
 // next. After a project writes a file, or fails (its session may be broken), the next project
 // gets new sessions. A check writes nothing, so a run of checks keeps its sessions.
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
-import { Effect, Exit, Result, Scope } from "effect";
+import { Cause, Effect, Exit, Scope } from "effect";
 
 import type { ProjectRun } from "./compileProjectsApi.ts";
 import { checkOn, errorText, generateOn, resultLines } from "./generate.ts";
@@ -62,19 +62,29 @@ export const runProjects = (
         const runs: Array<ProjectRun> = [];
         for (const tsconfig of tsconfigs) {
           const run = options.check ? checkOn(tsconfig, shared) : generateOn(tsconfig, shared);
-          const result = yield* Effect.result(Effect.scoped(run));
-          if (Result.isSuccess(result)) {
+          // A defect too (a tsgo process that died mid-compile throws): it is this project's
+          // failure, as it would be its CLI run's.
+          const exit = yield* Effect.exit(Effect.scoped(run));
+          if (Exit.isSuccess(exit)) {
             runs.push({
               tsconfig,
               failed: false,
-              output: resultLines(result.success, options.check).join("\n"),
+              output: resultLines(exit.value, options.check).join("\n"),
             });
             // generate() wrote the files that were not up to date.
-            if (!options.check && result.success.files.some((file) => !file.upToDate)) {
+            if (!options.check && exit.value.files.some((file) => !file.upToDate)) {
               yield* closeSessions;
             }
           } else {
-            runs.push({ tsconfig, failed: true, output: errorText(result.failure) });
+            const error = Cause.findErrorOption(exit.cause);
+            runs.push({
+              tsconfig,
+              failed: true,
+              output:
+                error._tag === "Some"
+                  ? errorText(error.value)
+                  : `Gratos: unexpected error\n${Cause.pretty(exit.cause)}`,
+            });
             yield* closeSessions;
           }
         }

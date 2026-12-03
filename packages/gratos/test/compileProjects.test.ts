@@ -46,6 +46,23 @@ const copy = (name: string, { reportTypeErrors = false, typeError = false } = {}
 
 const TYPE_ERROR = "Type 'string' is not assignable to type 'number'.";
 
+/** Spies on every snapshot tsgo opens: `each` runs around the original. */
+const onSnapshot = (
+  each: (
+    api: API,
+    open: () => ReturnType<API["updateSnapshot"]>,
+  ) => ReturnType<API["updateSnapshot"]>,
+) => {
+  const update: API["updateSnapshot"] = API.prototype.updateSnapshot;
+  return vi.spyOn(API.prototype, "updateSnapshot").mockImplementation(function (
+    this: API,
+    ...args: Parameters<API["updateSnapshot"]>
+  ) {
+    // oxlint-disable-next-line typescript/no-unsafe-return -- the original method, typed by API.
+    return each(this, () => update.call(this, ...args));
+  });
+};
+
 describe("runProjects", () => {
   it("writes each project's files, and reports type errors only where its config asks", async () => {
     const plain = copy("projects-plain");
@@ -140,24 +157,48 @@ describe("runProjects", () => {
     expect(readFileSync(together.root.path("b/schema.graphql"), "utf8")).toBe(expected);
   });
 
-  it("gives the next project a new session when one dies", async () => {
-    const tsconfigs = ["projects-dies-1", "projects-dies-2", "projects-dies-3"].map((name) =>
-      copy(name).path("tsconfig.json"),
+  it("keeps one session per blanking mode across a run of checks", async () => {
+    const tsconfigs = [
+      copy("projects-mode-1"),
+      copy("projects-mode-2", { reportTypeErrors: true }),
+      copy("projects-mode-3"),
+      copy("projects-mode-4", { reportTypeErrors: true }),
+    ].map((project) => project.path("tsconfig.json"));
+    await runProjects(tsconfigs, { check: false });
+    const sessions = new Set<API>();
+    const spy = onSnapshot((api, open) => {
+      sessions.add(api);
+      return open();
+    });
+    try {
+      const runs = await runProjects(tsconfigs, { check: true });
+      expect(runs.map((run) => run.failed)).toEqual([false, false, false, false]);
+      // Two modes, two sessions: the third and fourth checks reuse the first two's.
+      expect(sessions.size).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([
+    ["as it opens", "before"],
+    ["once its snapshot is open (source discovery then fails)", "after"],
+  ] as const)("gives the next project a new session when tsgo dies %s", async (_when, moment) => {
+    const tsconfigs = [1, 2, 3].map((n) =>
+      copy(`projects-dies-${moment}-${String(n)}`).path("tsconfig.json"),
     );
     await runProjects(tsconfigs, { check: false });
-    // The tsgo process is killed as the second project opens.
-    const update: API["updateSnapshot"] = API.prototype.updateSnapshot;
     let opens = 0;
-    const spy = vi.spyOn(API.prototype, "updateSnapshot").mockImplementation(function (
-      this: API,
-      ...args: Parameters<API["updateSnapshot"]>
-    ) {
+    const spy = onSnapshot((api, open) => {
       opens += 1;
-      if (opens === 2) {
-        tsgoProcess(this)?.kill("SIGKILL");
+      if (opens === 2 && moment === "before") {
+        tsgoProcess(api)?.kill("SIGKILL");
       }
-      // oxlint-disable-next-line typescript/no-unsafe-return -- the original method, typed by API.
-      return update.call(this, ...args);
+      const snapshot = open();
+      if (opens === 2 && moment === "after") {
+        tsgoProcess(api)?.kill("SIGKILL");
+      }
+      return snapshot;
     });
     try {
       const runs = await runProjects(tsconfigs, { check: true });

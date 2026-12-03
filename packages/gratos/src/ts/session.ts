@@ -165,7 +165,11 @@ const closeSession = (session: Session): void => {
   // log "context canceled" to the stderr it shares with this process while it does, racing the
   // CLI's own output (seen on Linux). Nothing is left to say to it, so stop it outright first.
   tsgoProcess(session.api)?.kill("SIGKILL");
-  session.api.close();
+  try {
+    session.api.close();
+  } catch {
+    // A process that died with a snapshot still open: closing cannot release it (EPIPE).
+  }
 };
 
 /** A TypeScript 7 API session as a scoped resource: the tsgo process lives as long as the scope. */
