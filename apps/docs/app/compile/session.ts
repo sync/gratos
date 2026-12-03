@@ -9,7 +9,11 @@
 // - ends the worker when a compile takes more than COMPILE_TIMEOUT_MS: the next compile starts a
 //   new one;
 // - reports a worker that fails to load (offline, or a deploy removed its file), and starts again
-//   on the next compile.
+//   on the next compile;
+// - is handed from one editor to the next (picking an example, opening a link) while it has no
+//   compile in flight (docs/plan.html "Faster everywhere", S4): the source the last editor queued
+//   is dropped, and its states go to the new editor, so a worker still loading never compiles the
+//   last editor's code. A session with a compile in flight is stopped instead, as before.
 // Each answer is matched to its request by id.
 import compilerUrl from "./compiler.js?url&no-inline";
 import type { CompileResult } from "gratos/compile";
@@ -43,7 +47,7 @@ export class CompileSession {
   private nextId = 1;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  private readonly onState: (state: SessionState) => void;
+  private onState: (state: SessionState) => void;
 
   constructor(onState: (state: SessionState) => void) {
     this.onState = onState;
@@ -94,8 +98,28 @@ export class CompileSession {
    */
   compile(source: string, config?: unknown): void {
     this.queued = { source, config };
+    if (this.worker !== undefined && !this.ready) {
+      // A worker still loading, handed over from another editor: this one says so too.
+      this.onState({ kind: "loading" });
+    }
     this.start();
     this.dispatch();
+  }
+
+  /**
+   * Hands the session to a new editor, whose states go to `onState`: the source still waiting is
+   * dropped. Returns false, having stopped the worker, when a compile is in flight: its answer was
+   * for the last editor, and its deadline ends with it.
+   */
+  handOver(onState: (state: SessionState) => void): boolean {
+    if (this.inFlight !== undefined) {
+      this.stop();
+      return false;
+    }
+    this.queued = undefined;
+    this.stale = false;
+    this.onState = onState;
+    return true;
   }
 
   /** Ends the worker (the page is leaving, or a compile took too long). */

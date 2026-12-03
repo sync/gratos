@@ -4,9 +4,16 @@
 //
 // The page opens with an example (?example=<name>, app/compile/examples.ts) and the files the CLI
 // generated for it, so its first paint, with or without JavaScript, needs no worker. The worker
-// starts on the editor's first focus, never on load; each edit compiles 300 ms after the last
-// keystroke. The output is text, in two tabs (schema.graphql, schema.ts), or Gratos' errors. One
-// option (P6, app/compile/options.ts) picks what fields are by default.
+// starts on the editor's first focus, never on load; each edit compiles one frame after the last
+// keystroke (docs/plan.html "Faster everywhere", S4). The output is text, in two tabs
+// (schema.graphql, schema.ts), or Gratos' errors. One option (P6, app/compile/options.ts) picks
+// what fields are by default.
+//
+// The page keeps one worker for its editors: picking an example or opening a link hands it to the
+// new editor (CompileSession.handOver), unless a compile is in flight, and leaving /compile ends
+// it. The status line shows each compile as it lands; a screen reader hears it from a hidden live
+// region only once typing has stopped for ANNOUNCE_AFTER_TYPING_MS, so it is not told every
+// keystroke's compile, and at once for what no keystroke caused (loading, a link, a timeout).
 //
 // The editor is the query playground's plain textarea: Tab indents two spaces, and Escape then
 // Tab leaves it.
@@ -19,7 +26,7 @@
 // the reader has edited, or the address holds code, no example is marked current. When the code's
 // link is long (LONG_LINK_CHARS), a note under "Copy link" says some apps may cut it.
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import {
@@ -39,8 +46,12 @@ import type { SessionState } from "../compile/session.ts";
 import { COMPILE_PENDING } from "../components/boot.ts";
 import { copyText } from "../components/html.tsx";
 
-/** How long after the last keystroke an edit compiles. */
-const DEBOUNCE_MS = 300;
+/** How long after the last keystroke an edit compiles: one frame. */
+const COMPILE_DEBOUNCE_MS = 16;
+/** How long after the last keystroke an edit is written to the address. */
+const SAVE_DEBOUNCE_MS = 300;
+/** How long after the last keystroke a compile's status is announced. */
+const ANNOUNCE_AFTER_TYPING_MS = 300;
 
 /** The page's URL for an example. */
 export const compileHref = (name: string): string =>
@@ -166,15 +177,21 @@ function Output({ shown }: { readonly shown: Shown }) {
 function Editor({
   source,
   files,
+  sessionRef,
   onCustom,
 }: {
   readonly source: string;
   readonly files: ReadonlyArray<GeneratedFile>;
+  /** The page's one compile session, which this editor takes over on mount (see Compile). */
+  readonly sessionRef: RefObject<CompileSession | undefined>;
   /** Whether the editor holds the reader's code, not the example's: then no example is current. */
   readonly onCustom: (custom: boolean) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const session = useRef<CompileSession | undefined>(undefined);
+  /** Whether this editor has compiled yet: its first focus compiles. */
+  const started = useRef(false);
+  /** When the reader last typed, for the live region (performance.now()). */
+  const typedAt = useRef(Number.NEGATIVE_INFINITY);
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The pending write of the code to the address, and the address it was scheduled from. */
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -184,6 +201,30 @@ function Editor({
   const escaped = useRef(false);
   const hydrated = useHydrated();
   const [status, setStatus] = useState<Status>({ kind: "example" });
+  /**
+   * What the live region says. A compile typing started (its compiling and compiled states) is
+   * said ANNOUNCE_AFTER_TYPING_MS after the last keystroke, on a timer a new keystroke cancels;
+   * every other status (loading, a load failure, a timeout, a link's compile, the example, the
+   * first focus, the option, Retry) is said at once, on a timer no keystroke touches.
+   */
+  const [announced, setAnnounced] = useState(() => statusText({ kind: "example" }));
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const nowTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Whether the latest compile was started by typing (the input's debounce). */
+  const typedCompile = useRef(false);
+  useEffect(() => {
+    clearTimeout(typingTimer.current);
+    clearTimeout(nowTimer.current);
+    const say = () => {
+      setAnnounced(statusText(status));
+    };
+    if (typedCompile.current && (status.kind === "compiling" || status.kind === "compiled")) {
+      const wait = typedAt.current + ANNOUNCE_AFTER_TYPING_MS - performance.now();
+      typingTimer.current = setTimeout(say, Math.max(0, wait));
+    } else {
+      nowTimer.current = setTimeout(say, 0);
+    }
+  }, [status]);
   const [shown, setShown] = useState<Shown>({ kind: "files", files });
   /** The option (P6): state for the controls, a ref for the compiles and writes it drives. */
   const [fields, setFieldsState] = useState<Fields>(DEFAULT_FIELDS);
@@ -200,11 +241,15 @@ function Editor({
     );
   };
 
-  useEffect(
+  // The session is the page's: it outlives this editor (see Compile). This editor's timers end
+  // with it, before the next editor's layout effect takes the session (a layout cleanup runs
+  // first; a passive one could run after, and its pending compile reach the new editor).
+  useLayoutEffect(
     () => () => {
       clearTimeout(debounce.current);
       clearTimeout(saveTimer.current);
-      session.current?.stop();
+      clearTimeout(typingTimer.current);
+      clearTimeout(nowTimer.current);
     },
     [],
   );
@@ -248,11 +293,32 @@ function Editor({
     }
   };
 
-  /** The session, made on first use (the worker's file downloads only when it starts). */
-  const sessionOf = (): CompileSession => (session.current ??= new CompileSession(onState));
+  /** The page's session, made on first use (the worker's file downloads only when it starts). */
+  const sessionOf = (): CompileSession => (sessionRef.current ??= new CompileSession(onState));
 
-  const compileNow = () => {
+  /**
+   * Takes the page's session for this editor: its waiting source is dropped, and its states come
+   * here. One with a compile in flight is stopped instead (its answer is not this code's).
+   */
+  const takeSession = () => {
+    if (sessionRef.current !== undefined && !sessionRef.current.handOver(onState)) {
+      sessionRef.current = undefined;
+    }
+  };
+
+  /** Compiles what the editor holds; `typed`: the input's debounce started it. */
+  const compile = (typed: boolean) => {
+    // A timer that outlived this editor: its field is gone, and the session is another's now.
+    if (field.current === null) {
+      return;
+    }
+    typedCompile.current = typed;
+    started.current = true;
     sessionOf().compile(field.current?.value ?? "", fieldsConfig(fieldsRef.current));
+  };
+  /** A compile nothing typed: the first focus, a link, the option, Retry. */
+  const compileNow = () => {
+    compile(false);
   };
 
   /**
@@ -267,11 +333,11 @@ function Editor({
       return;
     }
     clearTimeout(debounce.current);
-    // The worker compiling the code being replaced ends, its deadline with it: a new code starts a
-    // new one, and after a broken link the next use does.
-    session.current?.stop();
-    session.current = undefined;
+    // A compile of the code being replaced ends, its deadline with it, and its worker; an idle
+    // worker stays, for the new code (or, after a broken link, the next use).
+    takeSession();
     if (fragment.kind === "broken") {
+      started.current = false;
       // The example, as the message says, whatever the editor held.
       if (field.current !== null) {
         field.current.value = source;
@@ -298,6 +364,7 @@ function Editor({
   // document's mark goes (the state set here renders before the browser paints).
   useLayoutEffect(() => {
     entry.current = historyKey();
+    takeSession();
     // oxlint-disable-next-line react/set-state-in-effect -- the address is outside React, and the server never sees it: its code can only come in after mounting, before the paint.
     takeFragment();
     delete document.documentElement.dataset[COMPILE_PENDING];
@@ -326,7 +393,7 @@ function Editor({
   /** A new choice counts as an edit: it compiles at once, and the address takes it with the code. */
   const onFields = (value: Fields) => {
     setFields(value);
-    session.current?.edited();
+    sessionRef.current?.edited();
     clearTimeout(debounce.current);
     compileNow();
     save();
@@ -375,21 +442,27 @@ function Editor({
             aria-describedby="compile-keys"
             onKeyDown={onKeyDown}
             onFocus={() => {
-              // The first focus starts the worker, which then compiles what the editor holds.
-              if (session.current === undefined) {
+              // The first focus starts the worker (or takes the page's), which then compiles what
+              // the editor holds.
+              if (!started.current) {
                 compileNow();
               }
             }}
             onInput={() => {
-              session.current?.edited();
+              typedAt.current = performance.now();
+              // A typed compile is said once typing stops: none still pending is said now.
+              clearTimeout(typingTimer.current);
+              sessionRef.current?.edited();
               clearTimeout(debounce.current);
-              debounce.current = setTimeout(compileNow, DEBOUNCE_MS);
+              debounce.current = setTimeout(() => {
+                compile(true);
+              }, COMPILE_DEBOUNCE_MS);
               cancelSave();
               const from = window.location.href;
               pendingFrom.current = from;
               saveTimer.current = setTimeout(() => {
                 save(from);
-              }, DEBOUNCE_MS);
+              }, SAVE_DEBOUNCE_MS);
               onCustom(true);
             }}
           />
@@ -445,10 +518,15 @@ function Editor({
             code, you can paste the code itself.
           </p>
         )}
+        {/* What a screen reader hears: the status, once typing has stopped. */}
+        <p className="visually-hidden" role="status" data-testid="compile-announced">
+          {announced}
+        </p>
+        {/* The status as it is, with the compile's round trip (data-ms) for the speed test. */}
         <p
           className="playground-status"
-          role="status"
           data-state={status.kind === "compiled" ? status.result._tag : status.kind}
+          data-ms={status.kind === "compiled" ? String(Math.round(status.ms)) : undefined}
           data-testid="compile-status"
         >
           {statusText(status)}{" "}
@@ -471,6 +549,15 @@ export default function Compile() {
   // The location whose editor holds the reader's code: no example is current there.
   const [customKey, setCustomKey] = useState<string | undefined>(undefined);
   const custom = customKey === key;
+  // One worker for the page's editors, ended when the reader leaves /compile.
+  const sessionRef = useRef<CompileSession | undefined>(undefined);
+  useEffect(
+    () => () => {
+      sessionRef.current?.stop();
+      sessionRef.current = undefined;
+    },
+    [],
+  );
   return (
     <main className="playground-page" id="content" tabIndex={-1}>
       <title>Compile · Gratos</title>
@@ -503,6 +590,7 @@ export default function Compile() {
         key={key}
         source={example.source}
         files={example.files}
+        sessionRef={sessionRef}
         onCustom={(holdsCode) => {
           setCustomKey(holdsCode ? key : undefined);
         }}
