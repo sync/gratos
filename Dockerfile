@@ -32,11 +32,20 @@ RUN set -eux; \
   npm i -g pnpm@12.23.0; \
   pnpm --version
 
-# The build: the docs app and the workspace packages it uses, then `react-router build`.
+# The build: the docs app and the workspace packages it uses, then `react-router build`. The
+# manifests come first, so the install is a layer of its own, reused (CI's layer cache) until a
+# manifest or the lockfile changes. After the sources, an offline install links what needed them
+# (the gratos bin, ./src/cli.ts), from the store the first one filled.
 FROM node AS build
 WORKDIR /repo
-COPY . .
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/gratos/package.json packages/gratos/
+COPY packages/gratos-server/package.json packages/gratos-server/
+COPY examples/orders/package.json examples/orders/
+COPY apps/docs/package.json apps/docs/
 RUN pnpm install --frozen-lockfile --filter "docs..."
+COPY . .
+RUN pnpm install --frozen-lockfile --offline --filter "docs..."
 RUN pnpm --filter docs build
 # The deployment a deploy uploaded (apps/docs/src/host/deployment.ts): docs-production.yml and
 # docs-preview.yml write apps/docs/deploy.json (the commit and the run's deploy id) into the tree
