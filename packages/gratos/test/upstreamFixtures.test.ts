@@ -48,9 +48,14 @@ import {
  * byte for byte (GRATOS_UPDATE_FIXTURES=1 copies it back instead), so the committed files, which
  * vendor:verify and parity.test.ts check, stay what codegen writes.
  */
-const integrationCopies = mkdtempSync(join(import.meta.dirname, ".integrationFixtures-"));
+let integrationCopiesDir: string | undefined;
+/** The run's copy directory, made when the first integration fixture runs (not on collection). */
+const integrationCopies = (): string =>
+  (integrationCopiesDir ??= mkdtempSync(join(import.meta.dirname, ".integrationFixtures-")));
 afterAll(() => {
-  rmSync(integrationCopies, { recursive: true, force: true });
+  if (integrationCopiesDir !== undefined) {
+    rmSync(integrationCopiesDir, { recursive: true, force: true });
+  }
 });
 const UPDATE_FIXTURES = process.env["GRATOS_UPDATE_FIXTURES"] === "1";
 
@@ -157,7 +162,7 @@ defineFixtureSuite({
       ...configOverridesOf(code),
     };
     const committedDir = dirname(join(integrationFixturesDir, fileName));
-    const filePath = join(integrationCopies, fileName);
+    const filePath = join(integrationCopies(), fileName);
     cpSync(committedDir, dirname(filePath), { recursive: true });
     const schemaPath = join(dirname(filePath), "schema.ts");
 

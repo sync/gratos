@@ -1,6 +1,6 @@
 // Gratos' wording on every schema fixture (docs/plan.html, the rename): no message a fixture
 // builds names Grats. A file of its own, so vitest runs it beside upstreamFixtures.test.ts.
-import { readdirSync, existsSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { Result } from "effect";
@@ -81,16 +81,14 @@ const shippedMessagesOf = (path: string, code: string): Array<string> => {
 };
 
 describe("Gratos' wording on every fixture", () => {
-  // The fixtures that report errors, as their snapshots show: a fixture that builds reports no
-  // message (the integration fixtures all build), so building it again would check nothing.
+  // The fixtures that report errors: the `.invalid.` ones, as the fixture runner requires (a
+  // fixture that builds reports no message, and the integration fixtures all build, so building
+  // it again would check nothing). Named, not read from the snapshots, which a run with
+  // GRATOS_UPDATE_FIXTURES=1 may be rewriting in another worker.
   const files = [fixturesDir, ts7FixturesDir, effectFixturesDir].flatMap((dir) =>
     readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((file) => file.endsWith(".ts"))
-      .map((file) => join(dir, file))
-      .filter((path) => {
-        const expected = `${path}.expected.md`;
-        return existsSync(expected) && readFileSync(expected, "utf8").includes("### Error Report");
-      }),
+      .filter((file) => file.endsWith(".ts") && file.includes(".invalid."))
+      .map((file) => join(dir, file)),
   );
 
   // The wording does not depend on TypeScript: one run is enough, and TypeScript 5's (the parity

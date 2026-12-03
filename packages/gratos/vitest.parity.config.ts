@@ -26,7 +26,7 @@ export default defineConfig({
     env: { GRATOS_FACADE: "ts5" },
     // GRATOS_UPDATE_FIXTURES=1 rewrites the snapshots: the two projects then run one after the
     // other, never writing the same files at once.
-    sequence: { groupOrder: process.env["GRATOS_UPDATE_FIXTURES"] === "1" ? 1 : 0 },
+    sequence: { groupOrder: process.env["GRATOS_UPDATE_FIXTURES"] === "1" ? 2 : 0 },
     passWithNoTests: false,
     testTimeout: 60_000,
   },

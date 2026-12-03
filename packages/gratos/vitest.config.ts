@@ -11,7 +11,17 @@ export default mergeConfig(
   defineConfig({
     test: {
       testTimeout: 60_000,
-      projects: [{ extends: true, test: { name: "ts7" } }, "./vitest.parity.config.ts"],
+      projects: [
+        {
+          extends: true,
+          test: {
+            name: "ts7",
+            // TypeScript 7 first when updating, then 5.9.2 (vitest.parity.config.ts).
+            sequence: { groupOrder: process.env["GRATOS_UPDATE_FIXTURES"] === "1" ? 1 : 0 },
+          },
+        },
+        "./vitest.parity.config.ts",
+      ],
     },
   }),
 );
