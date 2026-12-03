@@ -588,7 +588,7 @@ ol.q li{margin:0 0 10px}
 
 <details class="ms"><summary><span class="id">M6</span><span class="nm">Dev loop (live rebuild)</span><span class="br">PR 9 · feat/grats-dev</span></summary><div class="body">
 <ul>
-  <li><code>pnpm dev</code> runs <code>GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts</code>. The flag has to be explicit, because Node removes <code>--watch</code> and <code>--watch-path</code> from the child's <code>process.execArgv</code> (<em>verified</em>).</li>
+  <li><code>pnpm dev</code> runs <code>GRATS_DEV=1 node --watch-path=src/models --watch-path=src/services --watch-preserve-output src/server.ts</code>. The flag has to be explicit, because Node removes <code>--watch</code> and <code>--watch-path</code> from the child's <code>process.execArgv</code> (<em>verified</em>). <em>(Amended by <a href="#dev-loop">S8</a>: <code>pnpm dev</code> is <code>gratos dev</code>, which reloads in place; <code>gratos dev --restart</code> keeps this restart on every save.)</em></li>
   <li><code>@dblechoc/gratos/dev</code> is imported lazily, and only when <code>GRATS_DEV=1</code>. On boot it runs <code>generate()</code>, writes only the changed files into <code>src/generated/</code> (which is not watched), and then imports <code>schema.ts</code>.</li>
   <li>When the models do not build, the server still starts and every request answers 500 with code <code>GRATS_ERROR</code> and the diagnostics. <code>--watch-path</code> watches folders, not the import graph, so the next good save still restarts it.</li>
   <li>Each save resets the APQ and JIT caches, and open SSE subscriptions drop and reconnect.</li>
@@ -2433,7 +2433,8 @@ Round 4, approved by all three at 9/10, with these notes applied:
       <li>open subscriptions;</li>
       <li>M6's restart tests;</li>
       <li>a changeset.</li>
-    </ul></li>
+    </ul>
+    <em>(Answered 2026-12-04: you asked for it. Its plan is <a href="#dev-loop">S8</a>.)</em></li>
   <li><strong>Caching the docs' rendered pages.</strong> Not proposed. It would make the longest page about 40× cheaper to serve, but every page would stop going through Relay and <code>gratos-server</code>, which is what the site demonstrates, and a reader would not notice.</li>
   <li><strong>Brotli 11 in local checks.</strong> Proposed: keep it, so the tests check the file production serves. It is 6.5 s of <code>docs#build</code>.</li>
 </ol>
@@ -2443,6 +2444,331 @@ Round 4, approved by all three at 9/10, with these notes applied:
   <li><strong>Order:</strong> S1, S2 and S3 first, so that every later PR runs its checks and CI in a fraction of the time. Then S4, S5, S6 and S7. Each is one PR, run as a full send, one at a time.</li>
   <li><strong>Timing in required checks.</strong> A required check gets a new time bound only when it is loose: S4's 250 ms, against an expected time under 60 ms. Every other new number is milestone proof, recorded in the PR, or reported by the informational <code>bench</code> job, which never fails a PR (F3's rule).</li>
   <li><strong>What a user sees.</strong> Only speed changes. S5 and S6 ship changesets. The output, the spans and the errors stay the same, except the dropped frame location in S5's first step.</li>
+</ul>
+
+<h3 id="dev-loop">S8: the dev loop in place (planned 2026-12-04)</h3>
+<p>You asked (2026-12-04) for question 3: keep the dev process alive, with its own plan and council first. This is that plan: one PR, run as a full send once the council approves it. It replaces <a href="#defaults">default 2</a>'s restart on every save with a reload inside the same process, and keeps a restart for what a reload cannot reach.</p>
+<div class="note"><em>(Revised after council round 1:
+<ul>
+  <li><strong>The generation's entry.</strong> <code>serveDev</code> imports the app's entry module itself, at <code>?gratos-dev=N</code>. A <code>load</code> callback defined in a boot module would get the cached copy.</li>
+  <li><strong>No TypeScript in the app.</strong> <code>serveDev</code> and the hooks live in modules that import no compiler. <code>dev.ts</code> imports <code>generate</code> lazily, and only <code>devSchema</code> uses it.</li>
+  <li><strong>The handler.</strong> Each generation builds the app's own production <code>appLayer</code> against a stand-in <code>HttpServer</code>, which keeps the handler and its context. <code>HttpRouter.toHttpEffect</code> drops the context it built.</li>
+  <li><strong>Retiring a generation.</strong> It waits for requests that are still computing and interrupts only bodies still being sent. Routes are interruptible, so interrupting a whole request could cut a mutation short.</li>
+  <li><strong>Also:</strong>
+    <ul>
+      <li>a file loaded once is never loaded twice;</li>
+      <li>the rules for a new session;</li>
+      <li>an IPC protocol;</li>
+      <li>no unsupervised mode;</li>
+      <li>generations overlap for a moment;</li>
+      <li>budgets, packaging and the docs list.</li>
+    </ul></li>
+</ul>
+Round 2:
+<ul>
+  <li><strong>Retiring a generation</strong> works as a production shutdown does. It waits a short grace, interrupts what is left, then closes the scope. gratos-server never interrupts a mutation's work, and the drain waits for it.</li>
+  <li><strong>Shutdown order.</strong> <code>serveDev</code>'s finalizer is set before the real server's, so the real server stops first.</li>
+  <li><strong>The dispatch middleware.</strong> It pins the generation once per request and runs that generation's middleware and tracer around the whole response.</li>
+  <li><strong>A dead tsgo</strong> is checked before each compile and retried once on a new session. Opening a project wraps the failure as a <code>ConfigError</code>, not a defect.</li>
+  <li><strong>Watching:</strong>
+    <ul>
+      <li>parent folders, filtered to exact files;</li>
+      <li>the app's <code>package.json</code>;</li>
+      <li>no filtering of the files the app loaded without a version;</li>
+      <li>outputs outside the root.</li>
+    </ul></li>
+  <li><strong>Bounded stops</strong> with <code>SIGKILL</code>, a boot deadline, and <code>--restart</code> without the hooks.</li>
+  <li><strong>Also:</strong>
+    <ul>
+      <li><code>ts/diagnostics.ts</code> is lazy too;</li>
+      <li>internal thresholds;</li>
+      <li>the README and M6's note.</li>
+    </ul></li>
+</ul>
+Round 3:
+<ul>
+  <li><strong>The request span.</strong> The dispatch drops the hidden outer span Effect adds.</li>
+  <li><strong>The supervisor's own writes</strong> of an output are not seen as edits.</li>
+  <li><strong><code>--restart</code></strong> watches every file under the root.</li>
+  <li><strong>Also:</strong>
+    <ul>
+      <li>wording on closing a scope;</li>
+      <li>a mutation that never settles;</li>
+      <li>the extensions, by name;</li>
+      <li>the test helpers.</li>
+    </ul></li>
+</ul>
+Round 4:
+<ul>
+  <li><strong>The span fix</strong> applies only when the generation has a tracer of its own.</li>
+  <li><strong>A config the tsconfig extends</strong> renews the session.</li>
+  <li><strong>An output the app loads without a version</strong> is watched wherever it is.</li>
+  <li><strong>The log lines</strong> name the app's pid.</li>
+</ul>
+Round 5:
+<ul>
+  <li><strong>One server span per traced request.</strong> The real server's own wrapper does not trace, and the dispatch traces once with the effective tracer.</li>
+  <li><strong>Every config in the <code>extends</code> chain</strong> passes the filter.</li>
+  <li><strong>The output restart rule</strong> holds wherever the output is.</li>
+</ul>
+Round 6, approved by all three at 9/10, with these notes applied:
+<ul>
+  <li><strong>Tracing.</strong> The "always off" setting covers only the real <code>serve</code> call. The generation's tracer and its <code>TracerDisabledWhen</code> come from its own context, which includes what was provided at boot.</li>
+  <li><strong>Tests.</strong> A URL whose tracing is off at boot gets no span. The reload tests check the boot step's lines.</li>
+  <li><strong>A save that only restarts</strong> still builds first.</li>
+</ul>)</em></div>
+
+<h4>Facts checked for this plan (2026-12-04)</h4>
+<p>Spikes on the same Apple M1 Max, Node 26.13.0, on a copy of <code>examples/orders</code>:</p>
+<ul>
+  <li><strong>A new copy of the app's own modules.</strong> Importing the entry at <code>?gratos-dev=N</code>, with a <code>module.registerHooks</code> resolve hook that gives the importer's <code>?gratos-dev=N</code> to every file under the app's folder, makes Node evaluate those files again. <code>effect</code>, <code>graphql</code> and the rest of <code>node_modules</code> stay loaded once. Node 26.13 prints no warning for the hook. Reloading the orders app (schema, wiring, <code>FakeApi.layer</code>, one answered request) takes 5 to 7 ms; the first load takes 140 to 190 ms.
+    <ul>
+      <li>The hook passes on only the importer's own version. A plain <code>import()</code> in a boot module gets the cached copy every time, which the council checked.</li>
+      <li><code>nextResolve</code> returns real paths (<code>/private/tmp</code> on macOS), so the root is compared after <code>realpath</code>.</li>
+    </ul></li>
+  <li><strong>The memory each reload keeps.</strong> Node never frees a module record: the heap went from 33.0 MB to 46.3 MB over 60 reloads, about 0.2 MB each.</li>
+  <li><strong>A warm regeneration.</strong> On one TypeScript 7 session kept open, regenerating after a model edit takes 23 to 30 ms, against about 480 ms for a new process to start.
+    <ul>
+      <li>tsgo keeps a config's options and root files across snapshots, and <code>invalidateAll</code> does not list a folder again (S2), so the next session rules below apply.</li>
+      <li>On macOS, <code>fs.watch</code> reports <code>rename</code> for an in-place write and for an editor's write-then-rename, so the event type cannot tell an added file from an edit.</li>
+    </ul></li>
+  <li><strong>The whole loop.</strong> A recursive <code>fs.watch</code> with a 5 ms debounce, the warm regeneration, the reload and the first answer: <strong>59 to 83 ms</strong> from the save (the watch about 17 ms, generating 31 to 39 ms, reloading 5.5 to 7.8 ms). Today it is 875 ms for a new field: about 14×.</li>
+  <li><strong>The stand-in server.</strong> The orders app's production <code>appLayer</code>, unchanged, built against an <code>HttpServer.make({ serve, address })</code> stand-in that keeps the handler with its context. One real <code>NodeHttpServer</code> dispatches to it, and the stand-in answered with the app's services (<code>Api</code> from <code>FakeApi</code>), before and after a switch to a second generation whose predecessor's scope was closed.
+    <ul>
+      <li><code>HttpRouter.toHttpEffect</code> is no good here: it returns <code>router.asHttpEffect()</code> without the context it built, and the resolvers' services go missing (checked by the council).</li>
+    </ul></li>
+  <li><strong>Interrupting a request.</strong>
+    <ul>
+      <li><code>HttpRouter</code> routes are interruptible by default (<code>uninterruptible: false</code>).</li>
+      <li><code>NodeHttpServer</code> sends a body in an interruptible region, inside the request's scope, after the handler has returned. gratos-server's every answer is a stream body (<code>fromWeb</code>), so a JSON answer is still being sent for a moment after it is computed.</li>
+      <li>In gratos-server, the cancel signal reaches query and subscription execution, never a mutation's (<code>core/requestState.ts</code>, <code>effect/plugin.ts</code>), and the route's drain waits for started mutations.</li>
+    </ul></li>
+  <li><strong>The shutdown order.</strong>
+    <ul>
+      <li>A scope runs its finalizers last in, first out, and the real server's <code>serve</code> adds its own (stop accepting, the grace, interrupt) when it is called.</li>
+      <li>Closing a scope interrupts the fibers forked into it (and waits for them), so a retirement forked there would have its cleanup interrupted.</li>
+      <li>Without care, a shutdown would release the live generation's services while the real server still sends it requests (both checked by the council).</li>
+    </ul></li>
+  <li><strong>A dead tsgo.</strong> Killed between saves, it surfaces as a <code>ConfigError</code> on every later build on that session (<code>EBADF</code>), not as a defect. A new session builds.</li>
+  <li><strong>Tracing behind a dispatcher.</strong>
+    <ul>
+      <li><code>HttpEffect.toHandled</code> chooses the HTTP span middleware from the tracer the outer fiber has, before the handler runs. A dispatcher that only provides the generation's context to its handler loses the request spans.</li>
+      <li>When the real <code>serve</code> gets a middleware, <code>toHandled</code> wraps it in its own tracer on the outer fiber's native tracer. That makes an unexported span the parent of the generation's server span (both checked by the council).</li>
+    </ul></li>
+  <li><strong>Why not <code>replaceSchema</code> alone.</strong> The generated schema imports the models. Without new modules, a schema swap keeps running the old resolvers, and it does not rebuild the services.</li>
+</ul>
+
+<h4>The design</h4>
+<ul>
+  <li><strong>Two processes.</strong>
+    <ul>
+      <li><code>gratos dev</code> is a new command of the <code>gratos</code> CLI, loaded only for that command, so <code>gratos</code> alone stays as fast as S6 left it. It is the supervisor: it keeps the TypeScript 7 session warm, watches the files and generates.</li>
+      <li>It runs the app as <code>node --import &lt;hooks&gt; &lt;entry&gt;</code>, with <code>GRATOS_DEV=1</code> and an IPC channel (under <code>--restart</code>, without the hooks). The hooks module's URL is resolved beside the supervisor's own module (<code>.ts</code> in the workspace, <code>.js</code> in <code>dist/</code>).</li>
+      <li>The app process loads neither TypeScript nor the compiler.
+        <ul>
+          <li><code>serveDev</code> and the load-error helper live in a module that imports only <code>devApi.ts</code>, <code>effect</code> and Node's built-ins.</li>
+          <li><code>dev.ts</code> re-exports them, and imports <code>generate.ts</code> and <code>ts/diagnostics.ts</code> (both reach <code>typescript</code>) lazily, inside <code>devSchema</code>.</li>
+        </ul></li>
+      <li><code>examples/orders</code>' <code>pnpm dev</code> becomes <code>gratos dev --tsconfig src/tsconfig.json src/server.ts</code>.</li>
+    </ul></li>
+  <li><strong>The app's entry.</strong> The app moves its reloadable part behind one module: in orders, a new <code>src/app.ts</code> imports the generated schema and <code>graphql.ts</code> and exports the app layer.
+    <ul>
+      <li><code>server.ts</code> imports it dynamically, and only in production. In dev it names only its URL and its type (<code>typeof import</code>, which type stripping erases). A static import would load the app without a version, so it would never reload.</li>
+      <li>In dev, it hands it to <code>serveDev({ app: new URL("./app.ts", import.meta.url), layer: (app) =&gt; app.appLayer(…) })</code> (<code>serveDev&lt;typeof import("./app.ts")&gt;</code> keeps the types). <code>serveDev</code> imports <code>${app}?gratos-dev=N</code> itself.</li>
+      <li><code>graphql.ts</code>'s <code>appLayer</code>, and the docs that quote it, do not change.</li>
+    </ul></li>
+  <li><strong>The hooks.</strong>
+    <ul>
+      <li>A file the hook versions is an ESM file under the reload root, which is the tsconfig's folder after <code>realpath</code>. It must have one of the extensions the program accepts (<code>.ts</code>, <code>.tsx</code>, <code>.mts</code>, <code>.cts</code>, and with <code>allowJs</code>, <code>.js</code>, <code>.jsx</code>, <code>.mjs</code>, <code>.cjs</code>), and be imported by a module at <code>?gratos-dev=N</code>; it gets the same N.</li>
+      <li>A file already loaded without a version keeps that one copy in every generation, so a <code>Context</code> tag or class defined there has one identity. This covers the boot files (<code>server.ts</code>, <code>tracing.ts</code>), CommonJS files, and anything outside the root, a workspace package's source included.</li>
+      <li>The hooks send the supervisor each file loaded without a version as it loads (outside <code>node_modules</code>; a dependency change means <code>pnpm install</code> and a restart by hand). An import first made late is covered too.</li>
+    </ul></li>
+  <li><strong>The IPC protocol.</strong>
+    <ol>
+      <li>The supervisor generates first, then starts the app.</li>
+      <li>The app's <code>serveDev</code> sends <code>ready</code> once its receiver is set up.</li>
+      <li>The supervisor sends generation N: either "built", or the error's <code>{ message, diagnostics, formatted }</code> (a <code>GratosDevError</code>'s fields).</li>
+      <li>The app answers <code>applied N</code> once N's handler, or its <code>GRATOS_ERROR</code> answer, is serving.</li>
+    </ol>
+    <ul>
+      <li>Saves made while a generation is being applied or the app is restarting are gathered into the next generation.</li>
+      <li>The app exits when the IPC channel disconnects. The supervisor stops the app when it exits itself, and passes SIGINT and SIGTERM on to it.</li>
+      <li>Stopping the app means disconnecting and sending SIGTERM, then SIGKILL if it has not exited within 5 s.</li>
+      <li>A replacement app starts only once the old one has exited, since both use the same port.</li>
+      <li>A replacement that fails is tried once. After that, the supervisor waits for the next save.</li>
+    </ul></li>
+  <li><strong>Watching.</strong>
+    <ul>
+      <li>The supervisor starts watching before the first build: the tsconfig's folder, recursively, with <code>fs.watch</code>'s <code>ignore</code> for <code>node_modules</code>, <code>.git</code> and the configured outputs.</li>
+      <li>It also watches the entry, the app's nearest <code>package.json</code>, the configs the tsconfig extends, the files the app reports it loaded outside that folder, and any configured output the app loaded without a version, wherever it is. It watches each one's parent folder, not the file itself, because a direct watch loses an editor's write-then-rename save; events are filtered to the exact file.</li>
+      <li>It gathers one save's events for 10 ms. The restart rule is applied first. Then it ignores files without one of the program's extensions. That filter never drops the tsconfig, any config in its <code>extends</code> chain, the entry, the <code>package.json</code>, or a file the app loaded without a version.</li>
+      <li>An event for an output the supervisor has just written, with the bytes it wrote, is its own write and is dropped. A later edit to that output is still seen.</li>
+      <li>Under <code>--restart</code>, which has no hooks to report loaded files, any change under the reload root restarts, whatever its extension, with the same ignores. A file the app loads from outside the root, other than the entry and <code>package.json</code>, is not watched there.</li>
+      <li>An event with no file name counts as a change to everything.</li>
+    </ul></li>
+  <li><strong>The TypeScript session.</strong>
+    <ul>
+      <li>A new session is opened when:
+        <ul>
+          <li>the set of files the tsconfig matches changed, decided by checking which files exist against the last program's list, not by the event's type;</li>
+          <li>the tsconfig, or a config it extends, changed. The new session reads the outputs, the blanking mode and the <code>extends</code> chain again, and resets the exact watches on that chain. Those watches also cover a config under <code>node_modules</code>; the <code>node_modules</code> ignore applies only to the recursive watch of the root.</li>
+          <li>before a compile, its tsgo process has exited;</li>
+          <li>a compile on a reused session fails with anything but the models' diagnostics (a defect, or a <code>ConfigError</code> from a tsgo that died mid-compile). The compile is then tried once more on a new session, so a dead tsgo costs no <code>GRATOS_ERROR</code>;</li>
+          <li>a generation created or deleted one of its outputs.</li>
+        </ul></li>
+      <li>A model that does not build keeps the session warm.</li>
+    </ul></li>
+  <li><strong>Switching generations, in the app.</strong> <code>serveDev</code> is a Layer that needs the real <code>HttpServer</code>. It calls the real <code>serve</code> once, with a dispatcher handler and a dispatch middleware:
+    <ul>
+      <li>The dispatch middleware runs once per request. It pins the current generation for the whole request, so the middleware and the handler cannot come from two generations.</li>
+      <li>It runs that generation's middleware around the whole response, sending included, inside the generation's context.</li>
+      <li>One server span per request, made once:
+        <ul>
+          <li><code>serveDev</code> provides <code>HttpMiddleware.TracerDisabledWhen</code> set to always around the real <code>serve</code> call only, never around a generation's build, so Effect's own wrapper around a server middleware makes no span.</li>
+          <li>Inside the pinned generation, the dispatch runs <code>HttpMiddleware.tracer</code> once, with the generation's context. Its <code>Tracer</code> and <code>TracerDisabledWhen</code> are then the generation's own (orders gives its tracer to <code>appLayer</code>), or else those it inherited from boot, or else Effect's defaults. A URL whose tracing is turned off at boot therefore stays without a span.</li>
+          <li>The server span is then the root, or a child of the request's <code>traceparent</code>, as in production, and only one tracer exports it.</li>
+        </ul></li>
+      <li>The request log and spans stay as they are without <code>serveDev</code>.</li>
+      <li>Each generation builds the app's layer in a scope of its own, against a stand-in <code>HttpServer</code> (the real address, and a <code>serve</code> that keeps the handler, its middleware and its context). The kept context leaves out <code>Scope</code> and <code>HttpServer</code>, so a request's finalizers stay on the request's own scope.</li>
+      <li>Each generation logs the app's own "Listening on" line again, with the same address: that is accepted.</li>
+      <li>When the build succeeds, the dispatcher switches to it.</li>
+      <li>When it fails (the models, the module or the layer), the generation's partial scope is closed, and the dispatcher switches to the <code>GRATOS_ERROR</code> answer with the diagnostics, on every path, as today. The next good save recovers, with no restart. A layer that fails to build used to end the process.</li>
+    </ul></li>
+  <li><strong>Retiring a generation</strong> works as a production shutdown does:
+    <ol>
+      <li>Each request is tracked until its request scope closes, which is after its body is sent.</li>
+      <li>After the switch, the generation's requests get a grace of 100 ms (the dev <code>gracefulShutdownTimeout</code> today), which lets a computed JSON answer finish sending.</li>
+      <li>The rest are interrupted. That ends an SSE subscription, or a <code>@defer</code> or <code>@stream</code> body, and stops its source. gratos-server never interrupts a mutation's work (its client may lose the answer, as on a restart).</li>
+      <li>The generation's scope closes: the route's drain waits for started mutations, then the services are released.</li>
+    </ol>
+    <ul>
+      <li>The app reports <code>applied N</code> once the switch is made: it never waits for a retirement.</li>
+      <li>Retirements run as fibers <code>serveDev</code> keeps and joins, not ones its scope would interrupt.</li>
+    </ul></li>
+  <li><strong>The shutdown order.</strong> <code>serveDev</code> adds its own finalizer before it calls the real <code>serve</code>, so the scope's last-in, first-out order runs:
+    <ol>
+      <li>the real server's finalizer: stop accepting, the grace, interrupt;</li>
+      <li>then <code>serveDev</code>'s: join the retirements under way, then retire the current generation.</li>
+    </ol>
+    A query that never returns therefore blocks neither Ctrl-C nor a restart. A mutation that never settles holds the app until the supervisor's SIGKILL, 5 s later, just as a production shutdown would wait for it.</li>
+  <li><strong>The restart fallback.</strong> The supervisor restarts the app process, which loads the files already generated and does not generate itself, instead of reloading when:
+    <ol>
+      <li>a changed file is one the app loaded without a version, or the app's <code>package.json</code>;</li>
+      <li>the app exited or crashed: the next save starts it, as <code>node --watch</code> did;</li>
+      <li>the app did not answer <code>applied N</code> within 30 s of being sent N, or, for a new app, of its start (a layer can take time to connect);</li>
+      <li>a build rewrote a configured output that the app loaded without a version, wherever it is;</li>
+      <li>the app has reloaded 200 times since it started (about 40 MB at the measured 0.2 MB each);</li>
+      <li>it runs as <code>gratos dev --restart</code>: every save restarts, as M6 does, with the session kept warm.</li>
+    </ol>
+    The thresholds, the grace and the debounce are internal defaults that the tests can make small. <code>--restart</code> is the only user-facing control.</li>
+  <li><strong>The log.</strong>
+    <ul>
+      <li>Every generation, at boot and on each save, prints the boot step's lines as today (<code>Gratos: wrote …</code> or <code>Gratos: the schema is up to date</code>, and the diagnostics). A save that only restarts the app (<code>server.ts</code>, <code>package.json</code>) still builds first, and prints its line too.</li>
+      <li>Then one line per save: <code>Gratos: reloaded (generation N, X ms).</code> or <code>Gratos: restarted (reason).</code></li>
+      <li>Each app start prints <code>Gratos: app started (pid P).</code></li>
+    </ul></li>
+  <li><strong>Caches and subscriptions.</strong> Each generation is a new <code>createServer</code>, so the APQ and JIT caches start over. Open subscriptions end when their generation retires, and a client that reconnects gets the new one. That is the contract a restart had (default 2), without the new process.</li>
+  <li><strong>What a reload does not undo, and overlap.</strong>
+    <ul>
+      <li>A side effect at a module's top level (a timer started on import) keeps running in the old copy.</li>
+      <li>For a moment, the old generation's layer and the new one are both alive. A layer that holds something exclusive (its own port, a file lock) therefore fails to build on every second save, and answers <code>GRATOS_ERROR</code>.</li>
+    </ul>
+    The docs say: keep resources in a Layer, or use <code>--restart</code>.</li>
+  <li><strong>Only with the supervisor.</strong> <code>serveDev</code> fails with a clear message without the IPC channel. <code>devSchema</code> and <code>loadSchema</code> stay exported and keep their contracts, for M6's <code>node --watch-path</code>.</li>
+  <li><strong>Development only.</strong> Only the supervisor's <code>--import</code> registers the hooks. A production start loads neither <code>gratos/dev</code> nor the hooks, nor TypeScript.</li>
+</ul>
+
+<h4>Expected</h4>
+<p>Save to first good response, for a new field or a resolver's body: 875 ms → about 60 to 100 ms, about 10× to 14×. A restart by the fallback stays about 0.5 s, the new process with nothing to generate. 100× is out of reach: the file watch and one compile are the floor.</p>
+
+<h4>Done when</h4>
+<ul>
+  <li><code>examples/orders/test/dev.test.ts</code>, on the real <code>pnpm dev</code>. The tests tell a reload from a restart by the app's pid and by the supervisor's log line.
+    <ul>
+      <li>An edit to a resolver's body answers with the new code. The generated files keep their bytes, the pid is the same, and the log says <code>Gratos: the schema is up to date</code>.</li>
+      <li>A new field shows after one reload, with the same pid, and the log says <code>Gratos: wrote …</code>.</li>
+      <li>A broken model, a service that fails to load, and a layer that fails to build each answer <code>GRATOS_ERROR</code> on every path, and recover on the fix with the same pid.</li>
+      <li>On a reload:
+        <ul>
+          <li>the APQ cache starts over;</li>
+          <li>an open subscription ends, and a new one gets the new generation's events;</li>
+          <li>a mutation that outlives the switch settles before its generation's services are released, while the new generation answers.</li>
+        </ul></li>
+      <li>A new model file, a deleted one, and a tsconfig-only change (a file newly included) are each seen.</li>
+      <li>A killed tsgo recovers on the next save.</li>
+      <li>The restart fallback:
+        <ul>
+          <li>an edit to <code>src/server.ts</code> restarts once, with a new pid;</li>
+          <li>after the app is killed, the next save starts it;</li>
+          <li>an app that never answers <code>applied</code> is replaced once;</li>
+          <li>a query that never returns blocks neither a restart nor Ctrl-C;</li>
+          <li>under <code>--restart</code>, M6's restart tests pass as they do today, within M6's 2 s budget;</li>
+          <li>a rewritten output that the app loaded without a version restarts the app exactly once, and a later edit to it by hand is still seen. This runs on a copy of the app whose output sits inside the root, where the recursive watch ignores it, and is loaded without a version; orders' is not.</li>
+          <li>an edit to a <code>.json</code> config the tsconfig extends takes effect (a new session). This runs on a copy whose tsconfig extends a config the test writes outside the copied <code>src/</code>; orders' tsconfig extends nothing.</li>
+        </ul></li>
+      <li>Save to first good response for a reload: at most 250 ms locally, and within the 10 s correctness bound in CI. The bench job reports it against 375 ms (+50%), and the restart against M6's 3 s (F3's rule). <code>support/budget.ts</code> and <code>bench/bounds.ts</code> gain the reload values beside the restart ones.</li>
+    </ul></li>
+  <li>The tests in <code>packages/gratos</code> cover:
+    <ul>
+      <li>the hooks:
+        <ul>
+          <li>the entry <code>serveDev</code> imports gets N, and so does what it imports;</li>
+          <li>a file loaded without a version is never loaded twice;</li>
+          <li><code>node_modules</code> and files outside the root are never versioned;</li>
+          <li>the root is compared after <code>realpath</code>;</li>
+        </ul></li>
+      <li><code>serveDev</code>'s switch:
+        <ul>
+          <li>a request inside the grace finishes on its generation, its JSON answer included;</li>
+          <li>a streamed body is interrupted after the grace;</li>
+          <li>a held mutation settles before its services are released;</li>
+          <li>the generation's request log and spans come out as without <code>serveDev</code>:
+            <ul>
+              <li>with the tracer in the generation, the server span has no parent without a <code>traceparent</code>, and keeps the header's parent with one;</li>
+              <li>with the tracer provided outside <code>serveDev</code>, there is one exported server span, and it is the operation span's parent;</li>
+              <li>with one exporting tracer at boot and another in the generation, only the generation's exports a server span, and it is the operation span's parent;</li>
+              <li>a URL whose tracing is turned off at boot gets no span;</li>
+            </ul></li>
+          <li>a failed generation answers <code>GRATOS_ERROR</code> and retires the one before it;</li>
+          <li>a shutdown waits for the generations still retiring;</li>
+        </ul></li>
+      <li>the supervisor's choice between a reload, a new session and a restart, for each case above.</li>
+    </ul></li>
+  <li><code>examples/orders/test/support/app.ts</code> follows:
+    <ul>
+      <li>the dev command is <code>gratos dev …</code>, with <code>--restart</code> added for M6's tests;</li>
+      <li>restarts are counted from <code>Gratos: restarted</code>;</li>
+      <li>boots are counted by the pid in <code>Gratos: app started (pid P)</code>, not by <code>Listening on</code>;</li>
+      <li>M6's assertions on <code>Gratos: wrote …</code> and <code>Gratos: the schema is up to date</code> keep holding, since the supervisor prints those lines.</li>
+    </ul></li>
+  <li><code>examples/orders/test/production.test.ts</code> asserts that a production start loads no <code>typescript</code>, no <code>gratos/dev</code> and no hooks, and that the app process under <code>gratos dev</code> loads no <code>typescript</code>. Its control, the recording that does find TypeScript, becomes the supervisor process.</li>
+  <li><code>scripts/install-test.ts</code> runs <code>gratos dev</code> from the packed tarball once: it serves, and one save reloads. <code>serveDev</code>'s declaration lives in <code>src/devApi.ts</code>, and the hooks module stays internal (no new <code>.d.ts</code>).</li>
+  <li>The docs follow:
+    <ul>
+      <li><code>llm-docs/gratos/effect.md</code>'s "The dev loop", and <code>differences.md</code> (<code>gratos dev</code> is new; the build still has no <code>--watch</code>);</li>
+      <li><code>apps/docs/content/cli.md</code>, <code>workflows.md</code> and <code>effect.md</code>, then <code>pnpm codegen</code> for <code>content.json</code>;</li>
+      <li>the header comments of <code>examples/orders/src/server.ts</code> and <code>packages/gratos/src/dev.ts</code>, and <code>examples/orders/README.md</code>;</li>
+      <li>AGENTS.md's <code>pnpm dev</code> line.</li>
+    </ul></li>
+  <li>A changeset: <code>gratos</code> minor (the <code>gratos dev</code> command and <code>serveDev</code>).</li>
+</ul>
+
+<h4>Stays out</h4>
+<ul>
+  <li><strong>Keeping subscriptions open across a reload.</strong> They would keep running the old code and the old services.</li>
+  <li><strong>Carrying the APQ cache over.</strong> It is a few entries, and it would tie the generations together.</li>
+  <li><strong><code>serveDev</code> without the supervisor.</strong> It would generate inside the app (TypeScript again) and double the modes to test. <code>--restart</code> covers M6's behaviour.</li>
+  <li><strong>Reloading CommonJS or a workspace package's source in place.</strong> Editing one restarts the app.</li>
+  <li><strong><code>process.execve</code></strong> for a restart. It is Unix only, and it would replace the process the supervisor talks to.</li>
+  <li><strong>A dev loop for <code>apps/docs</code>.</strong> Its dev server is Vite's.</li>
+</ul>
+
+<h4>Risks</h4>
+<ul>
+  <li><strong>The hooks are newer than the rest of Node's module API.</strong> They are used only in dev, behind one internal module, and <code>--restart</code> stays one flag away.</li>
+  <li><strong>Memory.</strong> Each reload keeps about 0.2 MB in this app, more in a larger one; the restart after 200 reloads bounds it.</li>
+  <li><strong>Overlapping generations.</strong> A layer that holds an exclusive resource fails on every second save; the docs point it at <code>--restart</code>.</li>
+  <li><strong>A recursive <code>fs.watch</code> on Linux.</strong> Node implements it in JavaScript there. The dev tests run on CI's Linux runners, and the watch ignores <code>node_modules</code> and <code>.git</code>.</li>
 </ul>
 </section>
 
@@ -2455,13 +2781,13 @@ Round 4, approved by all three at 9/10, with these notes applied:
 <tr><td><code>HttpServerRequest.toWeb</code> and <code>NodeHttpServer</code> internals are <code>@stability unstable</code></td><td><span class="pill dev">medium</span></td><td>Effect is pinned exactly at 4.1.5, and the route has its own end-to-end tests</td></tr>
 <tr><td><code>Stream.toAsyncIterableWith</code> forks two fibers per pull</td><td><span class="pill dev">low</span></td><td>Benchmark subscription throughput in M7, on <code>examples/orders</code>. If needed, pull in chunks. <em>(Amended during M5 review: moved from M5, which has no app to measure; M7 re-measures performance on <code>examples/orders</code>.)</em></td></tr>
 <tr><td><code>@effect/language-service</code> does not support the Go-native TS 7</td><td><span class="pill dev">low</span></td><td>It is optional. Record its status in M0</td></tr>
-<tr><td>Each dev restart rebuilds the program from scratch</td><td><span class="pill dev">low</span></td><td>tsgo plus empty third-party files. M6 sets the ≤ 2 s bound</td></tr>
+<tr><td>Each dev restart rebuilds the program from scratch</td><td><span class="pill dev">low</span></td><td>tsgo plus empty third-party files. M6 sets the ≤ 2 s bound. <em>(Amended by <a href="#dev-loop">S8</a>: <code>gratos dev</code> keeps one session warm and reloads in place; a restart no longer generates.)</em></td></tr>
 </table></div>
 
 <h2 id="defaults">Proposed defaults (applied unless the council overrules)</h2>
 <ol class="q">
   <li><strong>Wrapper names:</strong> only the qualified <code>Effect.Effect</code>/<code>Stream.Stream</code> count, as Fig. 3 says. A bare <code>Effect&lt;…&gt;</code> gets a diagnostic that suggests the qualified form. The spec's bare samples are read as shorthand.</li>
-  <li><strong>Dev reload:</strong> <code>node --watch-path</code> restarts. Losing the APQ and JIT caches and open subscriptions on each save is accepted for development.</li>
+  <li><strong>Dev reload:</strong> <code>node --watch-path</code> restarts. Losing the APQ and JIT caches and open subscriptions on each save is accepted for development. <em>(Amended by <a href="#dev-loop">S8</a>: <code>gratos dev</code> reloads the app in the same process, and restarts it only for what a reload cannot reach. The caches and subscriptions still start over on each save.)</em></li>
   <li><strong>TS 7 escape hatch:</strong> if M2 hits a missing API or a cold build above 1.5 s, M2 stops before merging, asks you, and suggests a council. Moving Grats back to 5.9.2 is your decision, and the facade makes it a one-line change. Nothing ships on 5.9.2 silently.</li>
   <li><strong><code>ctx.guard</code> boundary:</strong> the library ships a generic <code>makeGuard</code>, and the app supplies the policy (scopes, flags, session headers).</li>
   <li><strong>Packaging:</strong> workspace packages <code>@dblechoc/gratos</code> (compiler, CLI binary <code>gratos</code>) and <code>@dblechoc/gratos-server</code> (server core, plus <code>/effect</code>), both <code>private: true</code>. Publishing is decided after M7: it needs a build step, because Node does not type-strip <code>.ts</code> inside <code>node_modules</code>.</li>
