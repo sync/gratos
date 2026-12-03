@@ -2,9 +2,9 @@
 // and without (docs/plan.html "Faster everywhere", S5). 200 orders of 7 fields each: about 1,400
 // fields, every one an Effect.sync in the "effect" variant (effectSchema and the effect() plugin,
 // so each field runs on a fiber with its span), and a plain value in "plain". Each variant warms
-// up, then times `--requests` requests one after the other, and reports requests a second and the
-// median latency. It prints the result as JSON; `--out <file>` also writes it there, and with
-// GITHUB_STEP_SUMMARY set, a summary is appended to it.
+// up, then times `--requests` requests one after the other, twice, in both orders, and reports
+// the mean requests a second and median latency. It prints the result as JSON; `--out <file>`
+// also writes it there, and with GITHUB_STEP_SUMMARY set, a summary is appended to it.
 //
 // The bound is the Effect variant's speed as a share of the plain one's, which holds across
 // runners: at least BOUND_EFFECT_VERSUS_PLAIN (0.15 locally after S5, 0.10 before). Below it, the
@@ -123,7 +123,23 @@ const requests = Number(values.requests);
 if (!Number.isSafeInteger(requests) || requests <= 0) {
   throw new Error(`--requests must be a positive whole number, not ${values.requests}`);
 }
-const [plain, effectRun] = [await measure("plain", requests), await measure("effect", requests)];
+// Each variant runs twice, in both orders (plain then Effect, Effect then plain), so neither gets
+// the process's warm-up alone; each variant's result is the mean of its two runs.
+const first = [await measure("plain", requests), await measure("effect", requests)];
+const second = [await measure("effect", requests), await measure("plain", requests)];
+const mean = (variant: Variant) => {
+  const both = [...first, ...second].filter((run) => run.variant === variant);
+  const exactPerSecond = both.reduce((sum, run) => sum + run.exactPerSecond, 0) / both.length;
+  return {
+    variant,
+    requests,
+    exactPerSecond,
+    requestsPerSecond: Math.round(exactPerSecond),
+    medianMs:
+      Math.round((both.reduce((sum, run) => sum + run.medianMs, 0) / both.length) * 1000) / 1000,
+  };
+};
+const [plain, effectRun] = [mean("plain"), mean("effect")];
 const runs = [plain, effectRun];
 const ratio = effectRun.exactPerSecond / plain.exactPerSecond;
 // Rounded for the report only: the bound is checked on the ratio itself.
