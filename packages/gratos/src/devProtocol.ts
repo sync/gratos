@@ -35,6 +35,36 @@ export type AppMessage =
 /** The query parameter that gives a module its generation. */
 export const GENERATION_PARAM = "gratos-dev";
 
+/**
+ * `href` without its `gratos-dev` parameter. Only that parameter is touched, as text: the rest of
+ * the query keeps its bytes (URLSearchParams would write `%20` back as `+`, and two imports Node
+ * keeps apart would become one).
+ */
+export const withoutGeneration = (href: string): string => {
+  const hash = href.indexOf("#");
+  const base = hash === -1 ? href : href.slice(0, hash);
+  const fragment = hash === -1 ? "" : href.slice(hash);
+  const question = base.indexOf("?");
+  if (question === -1) {
+    return href;
+  }
+  const kept = base
+    .slice(question + 1)
+    .split("&")
+    .filter((part) => part !== GENERATION_PARAM && !part.startsWith(`${GENERATION_PARAM}=`));
+  const query = kept.length === 0 ? "" : `?${kept.join("&")}`;
+  return `${base.slice(0, question)}${query}${fragment}`;
+};
+
+/** `href` (without the parameter) with `gratos-dev=<generation>` added to its query. */
+export const withGeneration = (href: string, generation: string): string => {
+  const hash = href.indexOf("#");
+  const base = hash === -1 ? href : href.slice(0, hash);
+  const fragment = hash === -1 ? "" : href.slice(hash);
+  const joiner = base.includes("?") ? "&" : "?";
+  return `${base}${joiner}${GENERATION_PARAM}=${encodeURIComponent(generation)}${fragment}`;
+};
+
 /** Environment the supervisor gives the app: the reload root (a real path) and the extensions. */
 export const ROOT_ENV = "GRATOS_DEV_ROOT";
 export const EXTENSIONS_ENV = "GRATOS_DEV_EXTENSIONS";

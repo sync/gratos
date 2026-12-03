@@ -18,7 +18,13 @@ import { registerHooks } from "node:module";
 import { extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { EXTENSIONS_ENV, GENERATION_PARAM, ROOT_ENV } from "./devProtocol.ts";
+import {
+  EXTENSIONS_ENV,
+  GENERATION_PARAM,
+  ROOT_ENV,
+  withGeneration,
+  withoutGeneration,
+} from "./devProtocol.ts";
 import type { AppMessage } from "./devProtocol.ts";
 
 const root = process.env[ROOT_ENV];
@@ -39,36 +45,6 @@ const report = (path: string): void => {
     });
   }
   pending.push(path);
-};
-
-/**
- * `href` without its `gratos-dev` parameter. Only that parameter is touched, as text: the rest of
- * the query keeps its bytes (URLSearchParams would write `%20` back as `+`, and two imports Node
- * keeps apart would become one).
- */
-const withoutGeneration = (href: string): string => {
-  const hash = href.indexOf("#");
-  const base = hash === -1 ? href : href.slice(0, hash);
-  const fragment = hash === -1 ? "" : href.slice(hash);
-  const question = base.indexOf("?");
-  if (question === -1) {
-    return href;
-  }
-  const kept = base
-    .slice(question + 1)
-    .split("&")
-    .filter((part) => part !== GENERATION_PARAM && !part.startsWith(`${GENERATION_PARAM}=`));
-  const query = kept.length === 0 ? "" : `?${kept.join("&")}`;
-  return `${base.slice(0, question)}${query}${fragment}`;
-};
-
-/** `href` (without the parameter) with `gratos-dev=<generation>` added to its query. */
-const withGeneration = (href: string, generation: string): string => {
-  const hash = href.indexOf("#");
-  const base = hash === -1 ? href : href.slice(0, hash);
-  const fragment = hash === -1 ? "" : href.slice(hash);
-  const joiner = base.includes("?") ? "&" : "?";
-  return `${base}${joiner}${GENERATION_PARAM}=${encodeURIComponent(generation)}${fragment}`;
 };
 
 const generationOf = (url: string | undefined): string | null => {

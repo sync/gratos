@@ -1040,7 +1040,17 @@ export const createDev = (options: DevOptions): Dev => {
         membershipChanged ||
         [...freshStamps].some(([file, stamp]) => under(file) && stamps.get(file) !== stamp);
       known = fresh;
-      stamps = freshStamps;
+      // Only this batch's folders: another folder's change is judged by its own batch.
+      for (const file of stamps.keys()) {
+        if (under(file) && !freshStamps.has(file)) {
+          stamps.delete(file);
+        }
+      }
+      for (const [file, stamp] of freshStamps) {
+        if (under(file) || !stamps.has(file)) {
+          stamps.set(file, stamp);
+        }
+      }
       // A file a reload cannot reach (one the app loaded once, a config), swapped with its
       // folder: no event names it, its stamp tells.
       const configs = new Set([tsconfig, ...chain.chain, ...chain.missing]);

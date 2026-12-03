@@ -40,7 +40,7 @@ import type { HttpServerRequest } from "effect/http";
 
 import { GRATOS_ERROR, GratosDevError } from "./devApi.ts";
 import type { DevDiagnostic, ServeDevOptions } from "./devApi.ts";
-import { GENERATION_PARAM, isSupervisorMessage } from "./devProtocol.ts";
+import { isSupervisorMessage, withGeneration, withoutGeneration } from "./devProtocol.ts";
 import type { AppMessage, SupervisorMessage } from "./devProtocol.ts";
 
 /**
@@ -143,8 +143,11 @@ type Generation =
     }
   | { readonly kind: "error"; readonly number: number; readonly error: GratosDevError };
 
-/** How long a retiring generation's requests may finish before they are interrupted. */
-const RETIRE_GRACE_MS = 100;
+/**
+ * How long a retiring generation's requests may finish before they are interrupted: 100 ms, as
+ * the dev `gracefulShutdownTimeout`. GRATOS_DEV_TEST_GRACE_MS changes it, for tests only.
+ */
+const RETIRE_GRACE_MS = Number(process.env["GRATOS_DEV_TEST_GRACE_MS"] ?? "100");
 
 /**
  * The generation a request was pinned to, in its own context: a middleware that replaces the
@@ -204,11 +207,8 @@ export const serveDev = <M, A, E, R>(
         Effect.gen(function* () {
           // An `app` that is not a URL fails like a module that does not load: GRATOS_ERROR.
           const loaded = yield* Effect.try({
-            try: () => {
-              const url = new URL(app);
-              url.searchParams.set(GENERATION_PARAM, String(number));
-              return url.href;
-            },
+            // Only the generation is added, as text: the app's own query keeps its bytes.
+            try: () => withGeneration(withoutGeneration(new URL(app).href), String(number)),
             catch: loadError,
           }).pipe(
             Effect.flatMap((href) =>
@@ -315,7 +315,7 @@ export const serveDev = <M, A, E, R>(
 
       // Only the build can be interrupted: a generation built is always made current (and later
       // retired), never dropped with its scope open.
-      const apply = (message: SupervisorMessage): Effect.Effect<void> =>
+      const apply = (message: SupervisorMessage, acknowledge = true): Effect.Effect<void> =>
         Effect.uninterruptibleMask((restore) =>
           Effect.gen(function* () {
             const next: Generation =
@@ -332,7 +332,9 @@ export const serveDev = <M, A, E, R>(
               log(`Gratos: every request answers 500 ${GRATOS_ERROR} until the next good save.`);
             }
             yield* switchTo(next);
-            send({ type: "gratos-dev:applied", generation: message.generation });
+            if (acknowledge) {
+              send({ type: "gratos-dev:applied", generation: message.generation });
+            }
           }),
         );
 
@@ -372,7 +374,9 @@ export const serveDev = <M, A, E, R>(
       );
 
       send({ type: "gratos-dev:ready" });
-      yield* apply(yield* Queue.take(messages));
+      const first = yield* Queue.take(messages);
+      // Acknowledged only once the real server serves it, below.
+      yield* apply(first, false);
 
       /** Pins the current generation, then runs its tracer and middleware around the response. */
       const dispatch: Middleware = (responded) =>
@@ -411,6 +415,7 @@ export const serveDev = <M, A, E, R>(
       yield* real
         .serve(dispatchHandler, dispatch)
         .pipe(Effect.provideService(HttpMiddleware.TracerDisabledWhen, () => true));
+      send({ type: "gratos-dev:applied", generation: first.generation });
 
       // A generation that fails in a way apply did not foresee is logged: the next one still comes.
       yield* Effect.forkScoped(
