@@ -89,8 +89,8 @@ test("the axe routes are every page in content/nav.json, and the site's own", ()
 
 test.describe("axe: no serious or critical violation", () => {
   // One test per route, the routes on every worker at once: each loads its page once, then
-  // switches the theme (as the theme control does: the stored choice and data-theme) and the
-  // width in place, and runs axe in all four. The first paint in each theme is the no-flash
+  // switches the theme (as the theme control does) and the width in place, and runs axe in all
+  // four. The first paint in each theme is the no-flash
   // test's (below).
   test.describe.configure({ mode: "parallel" });
   for (const path of AXE_PAGES) {
@@ -101,12 +101,18 @@ test.describe("axe: no serious or critical violation", () => {
       await hydrated(page);
       const found: Array<unknown> = [];
       for (const theme of THEMES) {
+        // As the theme control's chooseTheme does (app/components/theme.tsx): store the choice,
+        // set it on the root, and announce it, so the boot script applies it (data-theme and
+        // color-scheme) and the control checks its radio.
         await page.evaluate((value) => {
           localStorage.setItem("gratos-theme", value);
           document.documentElement.dataset["themeChoice"] = value;
-          document.documentElement.dataset["theme"] = value;
+          window.dispatchEvent(new Event("gratos-theme"));
         }, theme);
-        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        const root = page.locator("html");
+        await expect(root).toHaveAttribute("data-theme", theme);
+        await expect(root).toHaveCSS("color-scheme", theme);
+        await expect(page.locator(`input[name="theme"][value="${theme}"]`).first()).toBeChecked();
         // The page is painted in that theme, as a load in it would be.
         await expect(page.locator("body")).toHaveCSS(
           "background-color",
