@@ -11,7 +11,7 @@ import { formatDiagnosticsWithColorAndContext } from "../src/ts/diagnostics.ts";
 import type { Diagnostic } from "../src/ts/diagnostics.ts";
 import { createProgram, getParsedCommandLineOfConfigFile } from "../src/ts/program.ts";
 import type { FacadeProgram } from "../src/ts/program.ts";
-import { closeDefaultSessions } from "../src/ts/session.ts";
+import { closeDefaultSessions, withUnchangedFiles } from "../src/ts/session.ts";
 
 const directories: Array<string> = [];
 
@@ -272,6 +272,39 @@ describe("createProgram with the options of a parsed config", () => {
     expect(allDiagnosticCodes(parsed.program)).toEqual([]);
     // A clone is not the parsed object, so every option goes through the tsconfig conversion.
     expect(allDiagnosticCodes(createProgram(parsed.fileNames, { ...parsed.options }))).toEqual([]);
+  });
+});
+
+describe("createProgram on the default session", () => {
+  // TypeScript 5's createProgram(rootNames, options), as the vendored engine calls it: a virtual
+  // project on the process-wide session, which every open after the first invalidates.
+  const options = { strict: true };
+
+  it("sees a file edited since the last program", () => {
+    const directory = project({ "a.ts": "export const a = 1;\n" });
+    const fileName = join(directory, "a.ts");
+    expect(createProgram([fileName], options).getSourceFile(fileName)?.text).toBe(
+      "export const a = 1;\n",
+    );
+    writeFileSync(fileName, "export const a = 2;\n");
+    expect(createProgram([fileName], options).getSourceFile(fileName)?.text).toBe(
+      "export const a = 2;\n",
+    );
+  });
+
+  it("keeps the files it read only within withUnchangedFiles, which only the fixture tests use", () => {
+    const directory = project({ "a.ts": "export const a = 1;\n" });
+    const fileName = join(directory, "a.ts");
+    createProgram([fileName], options);
+    writeFileSync(fileName, "export const a = 2;\n");
+    // The switch is for runs that write no file a program reads: an edit is not seen.
+    expect(
+      withUnchangedFiles(() => createProgram([fileName], options).getSourceFile(fileName)?.text),
+    ).toBe("export const a = 1;\n");
+    // Outside it, the next open invalidates again.
+    expect(createProgram([fileName], options).getSourceFile(fileName)?.text).toBe(
+      "export const a = 2;\n",
+    );
   });
 });
 

@@ -221,10 +221,34 @@ export const defaultSessionList = (): ReadonlyArray<Session> =>
   [...defaultSessions.values()].map(({ session }) => session);
 
 /**
+ * Whether the files programs read cannot change between opens, so tsgo may keep the files it
+ * read (docs/plan.html "Faster everywhere", S1). Only the fixture tests set it, around runs that
+ * write no file a program reads: TypeScript's lib files, declaration files and fixtures. The
+ * compiler and the dev loop never do, so they always see an edited file.
+ * @internal
+ */
+let filesUnchangedBetweenOpens = false;
+
+/**
+ * Runs `run` with tsgo keeping its cached files between opens (see filesUnchangedBetweenOpens),
+ * for tests whose programs read only files nothing writes while they run.
+ * @internal
+ */
+export const withUnchangedFiles = <A>(run: () => A): A => {
+  const previous = filesUnchangedBetweenOpens;
+  filesUnchangedBetweenOpens = true;
+  try {
+    return run();
+  } finally {
+    filesUnchangedBetweenOpens = previous;
+  }
+};
+
+/**
  * Opens `configPath` (a real or virtual tsconfig) in a new snapshot, releasing the session's
  * previous project. The returned project stays usable until the next open on this session.
  * Every open after the first invalidates tsgo's cached files, so files edited since the previous
- * open (or created or deleted) are read again.
+ * open (or created or deleted) are read again, except within withUnchangedFiles.
  */
 export const openProject = (session: Session, configPath: string): Project => {
   const previous = session.current;
@@ -233,7 +257,8 @@ export const openProject = (session: Session, configPath: string): Project => {
   const snapshot = session.api.updateSnapshot({
     openProjects: [configPath],
     closeProjects,
-    fileChanges: previous === null ? undefined : { invalidateAll: true },
+    fileChanges:
+      previous === null || filesUnchangedBetweenOpens ? undefined : { invalidateAll: true },
   });
   previous?.snapshot.dispose();
   if (previous !== null && previous.config !== configPath) {

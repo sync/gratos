@@ -37,8 +37,9 @@ devDependencies.
 - All TypeScript compiler API access goes through `packages/gratos/src/ts/`.
 - The engine imports TypeScript as `#typescript`: the TypeScript 7 facade in `src/ts/` at runtime,
   TypeScript 5.9.2's declarations for typechecking (`paths` in `packages/gratos/tsconfig.json`).
-  The package's `test` script runs the fixture suite twice: on TypeScript 7, then on TypeScript 5.9.2
-  through `vitest.parity.config.ts` (parity bar (b)). Both must stay green with the same snapshots.
+  The package's `test` script runs the fixture suites twice, at the same time, as two Vitest projects:
+  on TypeScript 7, and on TypeScript 5.9.2 through `vitest.parity.config.ts` (parity bar (b)). Both
+  must stay green with the same snapshots. One project alone: `vitest run --project ts7` or `--project ts5`.
 - Never use `--preserve-symlinks`, injected dependencies or `pnpm deploy`: they break type stripping of workspace packages.
 - Only erasable TypeScript syntax (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.
 - The installed grats skill refers to `node_modules/grats/llm-docs/…`. In this repo those docs are vendored at `packages/gratos/llm-docs/`. Gratos' own chapter (Effect resolvers, the server's Effect layer and its contracts) is `packages/gratos/llm-docs/gratos/effect.md`: read it before writing an Effect resolver. Beside it, `differences.md` says what Gratos removed or renamed from Grats (the `gratos` binary, the `gratos` import, no `--watch`, `--fix` or `locate`): read it before following a vendored page. `server.md` documents the server core (`createServer` and its options, the hooks in call order, the HTTP matrix, the plugins and their order). `llm-docs/gratos/` is not vendored, and `vendor:verify` skips it (and fails if upstream ever has files there).
@@ -50,7 +51,7 @@ devDependencies.
 Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekly canary (`.github/workflows/canary.yml`) shows which newer release breaks `pnpm check`. An upgrade is its own PR:
 
 1. Bump the `catalog:` entry, with the `@effect/*` packages at the same version as `effect`, then run `pnpm install` (a release younger than `minimumReleaseAge` needs `minimumReleaseAgeExclude` lines).
-2. Run both parity runs with `pnpm --filter gratos test` (TypeScript 7, then 5.9.2, same snapshots), then `npx turbo run check --force`.
+2. Run both parity runs with `pnpm --filter gratos test` (TypeScript 7 and 5.9.2, same snapshots), then `npx turbo run check --force`.
 3. Run `GITHUB_TOKEN=$(gh auth token) pnpm --filter gratos vendor:verify`.
 4. Run the bench: `pnpm --filter gratos bench` and `pnpm --filter orders-example bench:compiler`. If the file count changes, `test/filesLoaded.test.ts` fails: record it with `bench --record`.
 5. Run the upstream-fact tests: `pnpm --filter gratos-server exec vitest run test/jit.test.ts -t "the premise|upstream facts"` and the late-source test in `test/subscriptions.test.ts` ("while the source is set up"). A changed fact means a workaround to review: the failure names it.

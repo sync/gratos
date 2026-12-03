@@ -68,7 +68,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run && vitest run --config vitest.parity.config.ts",
+    "test": "vitest run",
     "codegen": "node src/cli.ts --tsconfig test/smoke/tsconfig.json",
     "codegen:check": "node src/cli.ts --check --tsconfig test/smoke/tsconfig.json",
     "vendor:verify": "node scripts/verify-vendor.ts",

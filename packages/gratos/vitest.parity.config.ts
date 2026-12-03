@@ -3,8 +3,9 @@
 // `#typescript` normally resolves to the TypeScript 7 port (src/ts/index.ts, package.json
 // `imports`). Here it is aliased to src/ts/ts5.js, a pass-through to the `typescript-baseline`
 // devDependency, so the same engine code and the same snapshots are checked on both TypeScripts.
-// It runs after the default config (see the `test` script) because the integration fixtures
-// write their generated schema.ts next to the fixture.
+// It is a project of vitest.config.ts, so `vitest run` runs it beside the TypeScript 7 tests: the
+// integration fixtures write their generated files into a per-run copy, never next to the
+// fixture.
 import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
@@ -17,6 +18,8 @@ export default defineConfig({
     name: "ts5",
     include: [
       "test/upstreamFixtures.test.ts",
+      "test/effectFixtures.test.ts",
+      "test/fixtureWording.test.ts",
       "test/facadeVersion.test.ts",
       "test/compileSource.test.ts",
     ],
