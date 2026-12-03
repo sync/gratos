@@ -7,7 +7,8 @@
 // default.
 //
 // It is not compressed: encoding is synchronous, every browser can do it, and a link decodes to no
-// more text than it holds.
+// more text than it holds. Nothing caps its length, but past LONG_LINK_CHARS the page says some
+// apps may cut it.
 import { DEFAULT_FIELDS, parseFields } from "./options.ts";
 import type { Fields } from "./options.ts";
 
@@ -55,6 +56,17 @@ export const fragmentCode = (hash: string): FragmentCode => {
 /** The page's address for `source`, compiled with `fields`. */
 export const codeHref = (source: string, fields: Fields = DEFAULT_FIELDS): string =>
   `/compile#code=${encodeSource(source)}${fields === DEFAULT_FIELDS ? "" : `&fields=${fields}`}`;
+
+/**
+ * The length, in characters, past which a link may not survive being shared: browsers take
+ * megabytes, but a chat app can cut a long link or refuse the message (Discord's limit is 2,000
+ * characters a message), and 2,000 is the length long held to be safe everywhere.
+ */
+export const LONG_LINK_CHARS = 2000;
+
+/** The length of `href`, an absolute link, when it is longer than LONG_LINK_CHARS. */
+export const longLinkChars = (href: string): number | undefined =>
+  href.length > LONG_LINK_CHARS ? href.length : undefined;
 
 /**
  * Puts `source` in the address, in place of the current history entry. Safari throws past 100
