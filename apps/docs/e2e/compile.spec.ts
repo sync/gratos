@@ -13,7 +13,10 @@
 //   new fragment in the same tab loads; picking an example drops the code, even within 300 ms of
 //   an edit; no example is current while the editor holds the reader's code; "Copy link" copies
 //   the typed code; a focus alone writes nothing; no request carries the code; "Skip to content"
-//   keeps it, before and after hydration.
+//   keeps it, before and after hydration;
+// - the option (P6): "Non-null" makes the fields non-null, "Semantically non-null" marks them
+//   @semanticNonNull, the choice survives a reload through the address, and an unknown value in a
+//   link opens with the default.
 import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
@@ -410,7 +413,7 @@ test.describe("the code in the address", () => {
     await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     const fragment = fragmentCode(new URL(copied).hash);
-    expect(fragment).toEqual({ kind: "code", source: "// copied at once\n" });
+    expect(fragment).toEqual({ kind: "code", source: "// copied at once\n", fields: "nullable" });
   });
 
   test("a focus alone leaves the address as it is", async ({ page }) => {
@@ -471,5 +474,45 @@ test.describe("the code in the address", () => {
     await page.reload();
     await hydrated(page);
     await expect(editor(page)).toHaveValue(source);
+  });
+});
+
+/** One of the fields option's choices, by its exact label. */
+const choice = (page: Page, label: string) => page.getByRole("radio", { name: label, exact: true });
+
+test.describe("the fields option", () => {
+  test("Non-null makes the fields non-null, and survives a reload", async ({ page }) => {
+    await open(page);
+    await expect(choice(page, "Nullable")).toBeChecked();
+    await choice(page, "Non-null").check();
+    await compiled(page);
+    const sdl = await fileText(page, "schema.graphql");
+    expect(sdl).toContain("viewer: User!");
+    expect(sdl).toContain("name: String!");
+    expect(new URL(page.url()).hash).toContain("&fields=non-null");
+    await expect(examples(page).locator("[aria-current]")).toHaveCount(0);
+
+    await page.reload();
+    await hydrated(page);
+    await expect(choice(page, "Non-null")).toBeChecked();
+    await compiled(page);
+    expect(await fileText(page, "schema.graphql")).toContain("name: String!");
+  });
+
+  test("Semantically non-null marks the fields @semanticNonNull", async ({ page }) => {
+    await open(page);
+    await choice(page, "Semantically non-null").check();
+    await compiled(page);
+    const sdl = await fileText(page, "schema.graphql");
+    expect(sdl).toContain("name: String @semanticNonNull");
+    expect(sdl).toContain("directive @semanticNonNull");
+  });
+
+  test("a link with an unknown value opens with the default", async ({ page }) => {
+    await page.goto(`${codeHref(committed("first-type", "models.ts"))}&fields=bogus`);
+    await hydrated(page);
+    await expect(choice(page, "Nullable")).toBeChecked();
+    await compiled(page);
+    expect(await fileText(page, "schema.graphql")).toBe(committed("first-type", "schema.graphql"));
   });
 });

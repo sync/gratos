@@ -1,7 +1,7 @@
 // The compile playground's code in the address (app/compile/address.ts, docs/plan.html "A compile
 // playground", P5): the source round-trips through its base64url, whatever its characters; a
-// fragment that is not base64url of UTF-8 text decodes to nothing; and the fragment's `code` is
-// found beside other parameters.
+// fragment that is not base64url of UTF-8 text decodes to nothing; the fragment's `code` is found
+// beside other parameters; and the option (P6) rides along, the default left out.
 import { describe, expect, it } from "vitest";
 
 import { codeHref, decodeSource, encodeSource, fragmentCode } from "../app/compile/address.ts";
@@ -34,10 +34,26 @@ describe("the code in the address", () => {
     const href = codeHref(source);
     expect(href).toBe(`/compile#code=${encodeSource(source)}`);
     const hash = href.slice(href.indexOf("#"));
-    expect(fragmentCode(hash)).toEqual({ kind: "code", source });
-    expect(fragmentCode(`${hash}&other=1`)).toEqual({ kind: "code", source });
+    expect(fragmentCode(hash)).toEqual({ kind: "code", source, fields: "nullable" });
+    expect(fragmentCode(`${hash}&other=1`)).toEqual({ kind: "code", source, fields: "nullable" });
     expect(fragmentCode("#code=a+b")).toEqual({ kind: "broken" });
     expect(fragmentCode("#content")).toEqual({ kind: "none" });
     expect(fragmentCode("")).toEqual({ kind: "none" });
+  });
+
+  it("carries the option beside the code, nothing for the default", () => {
+    const source = "export class A {}\n";
+    expect(codeHref(source, "nullable")).toBe(codeHref(source));
+    for (const fields of ["non-null", "semantic"] as const) {
+      const href = codeHref(source, fields);
+      expect(href).toBe(`/compile#code=${encodeSource(source)}&fields=${fields}`);
+      expect(fragmentCode(href.slice(href.indexOf("#")))).toEqual({ kind: "code", source, fields });
+    }
+    // An unknown value opens with the default.
+    expect(fragmentCode(`#code=${encodeSource(source)}&fields=bogus`)).toEqual({
+      kind: "code",
+      source,
+      fields: "nullable",
+    });
   });
 });

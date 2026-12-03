@@ -5,7 +5,8 @@
 // The page opens with an example (?example=<name>, app/compile/examples.ts) and the files the CLI
 // generated for it, so its first paint, with or without JavaScript, needs no worker. The worker
 // starts on the editor's first focus, never on load; each edit compiles 300 ms after the last
-// keystroke. The output is text, in two tabs (schema.graphql, schema.ts), or Gratos' errors.
+// keystroke. The output is text, in two tabs (schema.graphql, schema.ts), or Gratos' errors. One
+// option (P6, app/compile/options.ts) picks what fields are by default.
 //
 // The editor is the query playground's plain textarea: Tab indents two spaces, and Escape then
 // Tab leaves it.
@@ -22,6 +23,8 @@ import { Link, useLocation, useSearchParams } from "react-router";
 
 import { codeHref, fragmentCode, historyKey, saveToAddress } from "../compile/address.ts";
 import { COMPILE_EXAMPLES, compileExample } from "../compile/examples.ts";
+import { DEFAULT_FIELDS, FIELDS, FIELDS_LABELS, fieldsConfig } from "../compile/options.ts";
+import type { Fields } from "../compile/options.ts";
 import type { GeneratedFile } from "../compile/examples.ts";
 import { COMPILE_TIMEOUT_MS, CompileSession } from "../compile/session.ts";
 import type { SessionState } from "../compile/session.ts";
@@ -174,6 +177,13 @@ function Editor({
   const hydrated = useHydrated();
   const [status, setStatus] = useState<Status>({ kind: "example" });
   const [shown, setShown] = useState<Shown>({ kind: "files", files });
+  /** The option (P6): state for the controls, a ref for the compiles and writes it drives. */
+  const [fields, setFieldsState] = useState<Fields>(DEFAULT_FIELDS);
+  const fieldsRef = useRef<Fields>(DEFAULT_FIELDS);
+  const setFields = (value: Fields) => {
+    fieldsRef.current = value;
+    setFieldsState(value);
+  };
 
   useEffect(
     () => () => {
@@ -204,7 +214,7 @@ function Editor({
     ) {
       return;
     }
-    saveToAddress(field.current.value);
+    saveToAddress(field.current.value, fieldsRef.current);
   };
 
   const onState = (state: SessionState) => {
@@ -226,7 +236,7 @@ function Editor({
   const sessionOf = (): CompileSession => (session.current ??= new CompileSession(onState));
 
   const compileNow = () => {
-    sessionOf().compile(field.current?.value ?? "");
+    sessionOf().compile(field.current?.value ?? "", fieldsConfig(fieldsRef.current));
   };
 
   /**
@@ -252,12 +262,14 @@ function Editor({
       }
       setShown({ kind: "files", files });
       setStatus({ kind: "broken-link" });
+      setFields(DEFAULT_FIELDS);
       onCustom(false);
       return;
     }
     if (field.current !== null) {
       field.current.value = fragment.source;
     }
+    setFields(fragment.fields);
     setShown({ kind: "none" });
     onCustom(true);
     compileNow();
@@ -285,10 +297,20 @@ function Editor({
     onCustom(true);
     // The link to the text itself: the address may lag when Safari refuses a write.
     void copyText(
-      new URL(codeHref(text), window.location.href).href,
+      new URL(codeHref(text, fieldsRef.current), window.location.href).href,
       event.currentTarget,
       "Copy link",
     );
+  };
+
+  /** A new choice counts as an edit: it compiles at once, and the address takes it with the code. */
+  const onFields = (value: Fields) => {
+    setFields(value);
+    session.current?.edited();
+    clearTimeout(debounce.current);
+    compileNow();
+    save();
+    onCustom(true);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -355,6 +377,24 @@ function Editor({
             Tab indents; Esc, then Tab, leaves the editor. Each edit compiles as you type.
           </p>
         </div>
+        {/* Disabled until the page runs: without JavaScript nothing compiles. */}
+        <fieldset className="compile-options" disabled={!hydrated}>
+          <legend className="playground-label">Fields are</legend>
+          {FIELDS.map((value) => (
+            <label key={value} className="compile-option">
+              <input
+                type="radio"
+                name="fields"
+                value={value}
+                checked={fields === value}
+                onChange={() => {
+                  onFields(value);
+                }}
+              />
+              {FIELDS_LABELS[value]}
+            </label>
+          ))}
+        </fieldset>
         <noscript>
           <p className="playground-noscript">
             Compiling needs JavaScript. The files shown are the ones the Gratos CLI generates for
@@ -408,8 +448,10 @@ export default function Compile() {
         <p className="playground-lede">
           Write models with Gratos&apos; docblock tags, and see the schema Gratos generates for
           them. It compiles in your browser, with Gratos on TypeScript 5.9.2: your code never leaves
-          this page. TypeScript&apos;s own type errors are not reported, as with the CLI&apos;s
-          defaults; see <Link to="/docs/getting-started">Getting started</Link> to set up a project.
+          this page. The CLI runs on TypeScript 7, which has no browser build yet; Gratos generates
+          the same files on both, as every docs sample is checked to. TypeScript&apos;s own type
+          errors are not reported, as with the CLI&apos;s defaults; see{" "}
+          <Link to="/docs/getting-started">Getting started</Link> to set up a project.
         </p>
         <nav className="playground-examples" aria-label="Examples">
           <span className="playground-examples-title">Examples</span>
