@@ -2504,6 +2504,12 @@ Round 4:
   <li><strong>A config the tsconfig extends</strong> renews the session.</li>
   <li><strong>An output the app loads without a version</strong> is watched wherever it is.</li>
   <li><strong>The log lines</strong> name the app's pid.</li>
+</ul>
+Round 5:
+<ul>
+  <li><strong>One server span always.</strong> The real server's own wrapper does not trace, and the dispatch traces once with the effective tracer.</li>
+  <li><strong>Every config in the <code>extends</code> chain</strong> passes the filter.</li>
+  <li><strong>The output restart rule</strong> holds wherever the output is.</li>
 </ul>)</em></div>
 
 <h4>Facts checked for this plan (2026-12-04)</h4>
@@ -2589,7 +2595,7 @@ Round 4:
     <ul>
       <li>The supervisor starts watching before the first build: the tsconfig's folder, recursively, with <code>fs.watch</code>'s <code>ignore</code> for <code>node_modules</code>, <code>.git</code> and the configured outputs.</li>
       <li>It also watches the entry, the app's nearest <code>package.json</code>, the configs the tsconfig extends, the files the app reports it loaded outside that folder, and any configured output the app loaded without a version, wherever it is. It watches each one's parent folder, not the file itself, because a direct watch loses an editor's write-then-rename save; events are filtered to the exact file.</li>
-      <li>It gathers one save's events for 10 ms. The restart rule is applied first. Then it ignores files without one of the program's extensions. That filter never drops the tsconfig, the entry, the <code>package.json</code>, or a file the app loaded without a version.</li>
+      <li>It gathers one save's events for 10 ms. The restart rule is applied first. Then it ignores files without one of the program's extensions. That filter never drops the tsconfig, any config in its <code>extends</code> chain, the entry, the <code>package.json</code>, or a file the app loaded without a version.</li>
       <li>An event for an output the supervisor has just written, with the bytes it wrote, is its own write and is dropped. A later edit to that output is still seen.</li>
       <li>Under <code>--restart</code>, which has no hooks to report loaded files, any change under the reload root restarts, whatever its extension, with the same ignores. A file the app loads from outside the root, other than the entry and <code>package.json</code>, is not watched there.</li>
       <li>An event with no file name counts as a change to everything.</li>
@@ -2610,9 +2616,13 @@ Round 4:
     <ul>
       <li>The dispatch middleware runs once per request. It pins the current generation for the whole request, so the middleware and the handler cannot come from two generations.</li>
       <li>It runs that generation's middleware around the whole response, sending included, inside the generation's context.</li>
-      <li>When the generation's tracer differs from the outer fiber's (orders gives its tracer to <code>appLayer</code>), the dispatch also removes the outer span that Effect's own wrapper made (<code>Tracer.ParentSpan</code>) and runs <code>HttpMiddleware.tracer</code> with the generation's tracer. The server span is then the root, or a child of the request's <code>traceparent</code>, as in production.</li>
-      <li>When the tracers are the same (one provided at boot, outside <code>serveDev</code>), or the generation sets none, the dispatch keeps the outer span, which is then the production server span.</li>
-      <li>Either way, the request log and spans stay as they are without <code>serveDev</code>.</li>
+      <li>One server span per request, made once:
+        <ul>
+          <li><code>serveDev</code> calls the real <code>serve</code> with <code>HttpMiddleware.TracerDisabledWhen</code> set to always, so Effect's own wrapper around a server middleware makes no span.</li>
+          <li>Inside the pinned generation, the dispatch restores the effective <code>TracerDisabledWhen</code> (the generation's, or Effect's default). It then runs <code>HttpMiddleware.tracer</code> once, with the effective tracer: the generation's own when it has one (orders gives its tracer to <code>appLayer</code>), otherwise the one provided at boot.</li>
+          <li>The server span is then the root, or a child of the request's <code>traceparent</code>, as in production, and only one tracer exports it.</li>
+        </ul></li>
+      <li>The request log and spans stay as they are without <code>serveDev</code>.</li>
       <li>Each generation builds the app's layer in a scope of its own, against a stand-in <code>HttpServer</code> (the real address, and a <code>serve</code> that keeps the handler, its middleware and its context). The kept context leaves out <code>Scope</code> and <code>HttpServer</code>, so a request's finalizers stay on the request's own scope.</li>
       <li>Each generation logs the app's own "Listening on" line again, with the same address: that is accepted.</li>
       <li>When the build succeeds, the dispatcher switches to it.</li>
@@ -2640,7 +2650,7 @@ Round 4:
       <li>a changed file is one the app loaded without a version, or the app's <code>package.json</code>;</li>
       <li>the app exited or crashed: the next save starts it, as <code>node --watch</code> did;</li>
       <li>the app did not answer <code>applied N</code> within 30 s of being sent N, or, for a new app, of its start (a layer can take time to connect);</li>
-      <li>a build rewrote a configured output that the app loaded without a version (one outside the reload root);</li>
+      <li>a build rewrote a configured output that the app loaded without a version, wherever it is;</li>
       <li>the app has reloaded 200 times since it started (about 40 MB at the measured 0.2 MB each);</li>
       <li>it runs as <code>gratos dev --restart</code>: every save restarts, as M6 does, with the session kept warm.</li>
     </ol>
@@ -2687,8 +2697,8 @@ Round 4:
           <li>an app that never answers <code>applied</code> is replaced once;</li>
           <li>a query that never returns blocks neither a restart nor Ctrl-C;</li>
           <li>under <code>--restart</code>, M6's restart tests pass as they do today, within M6's 2 s budget;</li>
-          <li>a rewritten output that the app loaded without a version restarts the app exactly once, and a later edit to it by hand is still seen (on a copy of the app whose output is loaded without a version, since orders' is not);</li>
-          <li>an edit to a config the tsconfig extends takes effect (a new session).</li>
+          <li>a rewritten output that the app loaded without a version restarts the app exactly once, and a later edit to it by hand is still seen. This runs on a copy of the app whose output sits inside the root, where the recursive watch ignores it, and is loaded without a version; orders' is not.</li>
+          <li>an edit to a <code>.json</code> config the tsconfig extends takes effect (a new session).</li>
         </ul></li>
       <li>Save to first good response for a reload: at most 250 ms locally, and within the 10 s correctness bound in CI. The bench job reports it against 375 ms (+50%), and the restart against M6's 3 s (F3's rule). <code>support/budget.ts</code> and <code>bench/bounds.ts</code> gain the reload values beside the restart ones.</li>
     </ul></li>
@@ -2710,6 +2720,7 @@ Round 4:
             <ul>
               <li>with the tracer in the generation, the server span has no parent without a <code>traceparent</code>, and keeps the header's parent with one;</li>
               <li>with the tracer provided outside <code>serveDev</code>, there is one exported server span, and it is the operation span's parent;</li>
+              <li>with one exporting tracer at boot and another in the generation, only the generation's exports a server span, and it is the operation span's parent;</li>
             </ul></li>
           <li>a failed generation answers <code>GRATOS_ERROR</code> and retires the one before it;</li>
           <li>a shutdown waits for the generations still retiring;</li>
