@@ -2507,9 +2507,15 @@ Round 4:
 </ul>
 Round 5:
 <ul>
-  <li><strong>One server span always.</strong> The real server's own wrapper does not trace, and the dispatch traces once with the effective tracer.</li>
+  <li><strong>One server span per traced request.</strong> The real server's own wrapper does not trace, and the dispatch traces once with the effective tracer.</li>
   <li><strong>Every config in the <code>extends</code> chain</strong> passes the filter.</li>
   <li><strong>The output restart rule</strong> holds wherever the output is.</li>
+</ul>
+Round 6, approved by all three at 9/10, with these notes applied:
+<ul>
+  <li><strong>Tracing.</strong> The "always off" setting covers only the real <code>serve</code> call. The generation's tracer and its <code>TracerDisabledWhen</code> come from its own context, which includes what was provided at boot.</li>
+  <li><strong>Tests.</strong> A URL whose tracing is off at boot gets no span. The reload tests check the boot step's lines.</li>
+  <li><strong>A save that only restarts</strong> still builds first.</li>
 </ul>)</em></div>
 
 <h4>Facts checked for this plan (2026-12-04)</h4>
@@ -2618,8 +2624,8 @@ Round 5:
       <li>It runs that generation's middleware around the whole response, sending included, inside the generation's context.</li>
       <li>One server span per request, made once:
         <ul>
-          <li><code>serveDev</code> calls the real <code>serve</code> with <code>HttpMiddleware.TracerDisabledWhen</code> set to always, so Effect's own wrapper around a server middleware makes no span.</li>
-          <li>Inside the pinned generation, the dispatch restores the effective <code>TracerDisabledWhen</code> (the generation's, or Effect's default). It then runs <code>HttpMiddleware.tracer</code> once, with the effective tracer: the generation's own when it has one (orders gives its tracer to <code>appLayer</code>), otherwise the one provided at boot. "Its own" means the generation's <code>Tracer</code> differs, by reference, from the outer fiber's: a tracer provided at boot is inherited by the generation's build, and a tracer layer inside the app's layer is a new instance in each generation.</li>
+          <li><code>serveDev</code> provides <code>HttpMiddleware.TracerDisabledWhen</code> set to always around the real <code>serve</code> call only, never around a generation's build, so Effect's own wrapper around a server middleware makes no span.</li>
+          <li>Inside the pinned generation, the dispatch runs <code>HttpMiddleware.tracer</code> once, with the generation's context. Its <code>Tracer</code> and <code>TracerDisabledWhen</code> are then the generation's own (orders gives its tracer to <code>appLayer</code>), or else those it inherited from boot, or else Effect's defaults. A URL whose tracing is turned off at boot therefore stays without a span.</li>
           <li>The server span is then the root, or a child of the request's <code>traceparent</code>, as in production, and only one tracer exports it.</li>
         </ul></li>
       <li>The request log and spans stay as they are without <code>serveDev</code>.</li>
@@ -2657,7 +2663,7 @@ Round 5:
     The thresholds, the grace and the debounce are internal defaults that the tests can make small. <code>--restart</code> is the only user-facing control.</li>
   <li><strong>The log.</strong>
     <ul>
-      <li>Every generation, at boot and on each save, prints the boot step's lines as today (<code>Gratos: wrote …</code> or <code>Gratos: the schema is up to date</code>, and the diagnostics).</li>
+      <li>Every generation, at boot and on each save, prints the boot step's lines as today (<code>Gratos: wrote …</code> or <code>Gratos: the schema is up to date</code>, and the diagnostics). A save that only restarts the app (<code>server.ts</code>, <code>package.json</code>) still builds first, and prints its line too.</li>
       <li>Then one line per save: <code>Gratos: reloaded (generation N, X ms).</code> or <code>Gratos: restarted (reason).</code></li>
       <li>Each app start prints <code>Gratos: app started (pid P).</code></li>
     </ul></li>
@@ -2679,8 +2685,8 @@ Round 5:
 <ul>
   <li><code>examples/orders/test/dev.test.ts</code>, on the real <code>pnpm dev</code>. The tests tell a reload from a restart by the app's pid and by the supervisor's log line.
     <ul>
-      <li>An edit to a resolver's body answers with the new code. The generated files keep their bytes, and the pid is the same.</li>
-      <li>A new field shows after one reload, with the same pid.</li>
+      <li>An edit to a resolver's body answers with the new code. The generated files keep their bytes, the pid is the same, and the log says <code>Gratos: the schema is up to date</code>.</li>
+      <li>A new field shows after one reload, with the same pid, and the log says <code>Gratos: wrote …</code>.</li>
       <li>A broken model, a service that fails to load, and a layer that fails to build each answer <code>GRATOS_ERROR</code> on every path, and recover on the fix with the same pid.</li>
       <li>On a reload:
         <ul>
@@ -2721,6 +2727,7 @@ Round 5:
               <li>with the tracer in the generation, the server span has no parent without a <code>traceparent</code>, and keeps the header's parent with one;</li>
               <li>with the tracer provided outside <code>serveDev</code>, there is one exported server span, and it is the operation span's parent;</li>
               <li>with one exporting tracer at boot and another in the generation, only the generation's exports a server span, and it is the operation span's parent;</li>
+              <li>a URL whose tracing is turned off at boot gets no span;</li>
             </ul></li>
           <li>a failed generation answers <code>GRATOS_ERROR</code> and retires the one before it;</li>
           <li>a shutdown waits for the generations still retiring;</li>
