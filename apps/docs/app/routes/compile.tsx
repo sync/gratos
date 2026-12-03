@@ -266,8 +266,6 @@ function Editor({
     if (fragment.kind === "none") {
       return;
     }
-    // The example, or the link's code (with its option, set below).
-    setLongLink(undefined);
     clearTimeout(debounce.current);
     // The worker compiling the code being replaced ends, its deadline with it: a new code starts a
     // new one, and after a broken link the next use does.
@@ -281,6 +279,7 @@ function Editor({
       setShown({ kind: "files", files });
       setStatus({ kind: "broken-link" });
       setFields(DEFAULT_FIELDS);
+      setLongLink(undefined);
       onCustom(false);
       return;
     }
@@ -288,7 +287,8 @@ function Editor({
       field.current.value = fragment.source;
     }
     setFields(fragment.fields);
-    measureLink(fragment.source);
+    // As the field holds it (its line endings normalized), as Copy link would copy it.
+    measureLink(field.current?.value ?? fragment.source);
     setShown({ kind: "none" });
     onCustom(true);
     compileNow();
