@@ -207,4 +207,29 @@ describe("runProjects", () => {
       spy.mockRestore();
     }
   });
+
+  it("prints each project through its own session, whatever the other mode's does", async () => {
+    // The printer needs an open project: the current project's, not the oldest session's. Here
+    // the first session (the other mode's) dies once idle; the second project still builds.
+    const tsconfigs = [
+      copy("projects-print-1"),
+      copy("projects-print-2", { reportTypeErrors: true }),
+    ].map((project) => project.path("tsconfig.json"));
+    await runProjects(tsconfigs, { check: false });
+    let first: API | undefined;
+    const spy = onSnapshot((api, open) => {
+      if (first === undefined) {
+        first = api;
+      } else if (api !== first) {
+        tsgoProcess(first)?.kill("SIGKILL");
+      }
+      return open();
+    });
+    try {
+      const runs = await runProjects(tsconfigs, { check: true });
+      expect(runs.map((run) => run.failed)).toEqual([false, false]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });

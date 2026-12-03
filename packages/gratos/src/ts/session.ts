@@ -109,10 +109,16 @@ export const readFileOverride = (
   return BLANK_SOURCE;
 };
 
-/** Every session not yet closed, in the order they were opened: default and scoped ones. */
+/**
+ * Every session not yet closed, default and scoped ones, the one that opened a project last at the
+ * end (openProject moves it there).
+ */
 const liveSessions = new Set<Session>();
 
-/** Every session not yet closed, oldest first, for the printer, which needs any open project. */
+/**
+ * Every session not yet closed, the one that opened a project last at the end, for the printer,
+ * which prints through the most recent project.
+ */
 export const openSessionList = (): ReadonlyArray<Session> => [...liveSessions];
 
 const openSession = (options: SessionOptions): Session => {
@@ -168,7 +174,13 @@ const closeSession = (session: Session): void => {
   try {
     session.api.close();
   } catch {
-    // A process that died with a snapshot still open: closing cannot release it (EPIPE).
+    // A process that died with a snapshot still open: releasing it fails (EPIPE) before the
+    // transport is closed, and a second close() closes it.
+    try {
+      session.api.close();
+    } catch {
+      // Nothing more to close.
+    }
   }
 };
 
@@ -282,5 +294,9 @@ export const openProject = (session: Session, configPath: string): Project => {
     throw new Error(`Gratos: TypeScript did not open a project for ${configPath}`);
   }
   session.current = { snapshot, project, config: configPath };
+  // The printer uses the most recent project, on the session that opened it.
+  if (liveSessions.delete(session)) {
+    liveSessions.add(session);
+  }
   return project;
 };
