@@ -2497,6 +2497,13 @@ Round 3:
       <li>the extensions, by name;</li>
       <li>the test helpers.</li>
     </ul></li>
+</ul>
+Round 4:
+<ul>
+  <li><strong>The span fix</strong> applies only when the generation has a tracer of its own.</li>
+  <li><strong>A config the tsconfig extends</strong> renews the session.</li>
+  <li><strong>An output the app loads without a version</strong> is watched wherever it is.</li>
+  <li><strong>The log lines</strong> name the app's pid.</li>
 </ul>)</em></div>
 
 <h4>Facts checked for this plan (2026-12-04)</h4>
@@ -2581,7 +2588,7 @@ Round 3:
   <li><strong>Watching.</strong>
     <ul>
       <li>The supervisor starts watching before the first build: the tsconfig's folder, recursively, with <code>fs.watch</code>'s <code>ignore</code> for <code>node_modules</code>, <code>.git</code> and the configured outputs.</li>
-      <li>It also watches the entry, the app's nearest <code>package.json</code>, and the files the app reports it loaded outside that folder. It watches each one's parent folder, not the file itself, because a direct watch loses an editor's write-then-rename save; events are filtered to the exact file.</li>
+      <li>It also watches the entry, the app's nearest <code>package.json</code>, the configs the tsconfig extends, the files the app reports it loaded outside that folder, and any configured output the app loaded without a version, wherever it is. It watches each one's parent folder, not the file itself, because a direct watch loses an editor's write-then-rename save; events are filtered to the exact file.</li>
       <li>It gathers one save's events for 10 ms. The restart rule is applied first. Then it ignores files without one of the program's extensions. That filter never drops the tsconfig, the entry, the <code>package.json</code>, or a file the app loaded without a version.</li>
       <li>An event for an output the supervisor has just written, with the bytes it wrote, is its own write and is dropped. A later edit to that output is still seen.</li>
       <li>Under <code>--restart</code>, which has no hooks to report loaded files, any change under the reload root restarts, whatever its extension, with the same ignores. A file the app loads from outside the root, other than the entry and <code>package.json</code>, is not watched there.</li>
@@ -2592,7 +2599,7 @@ Round 3:
       <li>A new session is opened when:
         <ul>
           <li>the set of files the tsconfig matches changed, decided by checking which files exist against the last program's list, not by the event's type;</li>
-          <li>the tsconfig changed, which also reads its outputs and blanking mode again;</li>
+          <li>the tsconfig, or a config it extends, changed, which also reads its outputs and blanking mode again;</li>
           <li>before a compile, its tsgo process has exited;</li>
           <li>a compile on a reused session fails with anything but the models' diagnostics (a defect, or a <code>ConfigError</code> from a tsgo that died mid-compile). The compile is then tried once more on a new session, so a dead tsgo costs no <code>GRATOS_ERROR</code>;</li>
           <li>a generation created or deleted one of its outputs.</li>
@@ -2602,7 +2609,10 @@ Round 3:
   <li><strong>Switching generations, in the app.</strong> <code>serveDev</code> is a Layer that needs the real <code>HttpServer</code>. It calls the real <code>serve</code> once, with a dispatcher handler and a dispatch middleware:
     <ul>
       <li>The dispatch middleware runs once per request. It pins the current generation for the whole request, so the middleware and the handler cannot come from two generations.</li>
-      <li>It runs that generation's middleware (and <code>HttpMiddleware.tracer</code> when the generation has its own tracer) around the whole response, sending included, inside the generation's context. Before that, it removes the outer span that Effect's own wrapper made (<code>Tracer.ParentSpan</code>). The generation's server span is then the root, or a child of the request's <code>traceparent</code>, as in production, and the request log and spans stay as they are without <code>serveDev</code>.</li>
+      <li>It runs that generation's middleware around the whole response, sending included, inside the generation's context.</li>
+      <li>When the generation's tracer differs from the outer fiber's (orders gives its tracer to <code>appLayer</code>), the dispatch also removes the outer span that Effect's own wrapper made (<code>Tracer.ParentSpan</code>) and runs <code>HttpMiddleware.tracer</code> with the generation's tracer. The server span is then the root, or a child of the request's <code>traceparent</code>, as in production.</li>
+      <li>When the tracers are the same (one provided at boot, outside <code>serveDev</code>), or the generation sets none, the dispatch keeps the outer span, which is then the production server span.</li>
+      <li>Either way, the request log and spans stay as they are without <code>serveDev</code>.</li>
       <li>Each generation builds the app's layer in a scope of its own, against a stand-in <code>HttpServer</code> (the real address, and a <code>serve</code> that keeps the handler, its middleware and its context). The kept context leaves out <code>Scope</code> and <code>HttpServer</code>, so a request's finalizers stay on the request's own scope.</li>
       <li>Each generation logs the app's own "Listening on" line again, with the same address: that is accepted.</li>
       <li>When the build succeeds, the dispatcher switches to it.</li>
@@ -2635,7 +2645,12 @@ Round 3:
       <li>it runs as <code>gratos dev --restart</code>: every save restarts, as M6 does, with the session kept warm.</li>
     </ol>
     The thresholds, the grace and the debounce are internal defaults that the tests can make small. <code>--restart</code> is the only user-facing control.</li>
-  <li><strong>The log.</strong> One line per save: <code>Gratos: reloaded (generation N, X ms).</code>, or <code>Gratos: restarted (reason).</code></li>
+  <li><strong>The log.</strong>
+    <ul>
+      <li>The supervisor prints the boot step's lines as today (<code>Gratos: wrote …</code>, <code>Gratos: the schema is up to date</code>, the diagnostics).</li>
+      <li>Then one line per save: <code>Gratos: reloaded (generation N, X ms).</code> or <code>Gratos: restarted (reason).</code></li>
+      <li>Each app start prints <code>Gratos: app started (pid P).</code></li>
+    </ul></li>
   <li><strong>Caches and subscriptions.</strong> Each generation is a new <code>createServer</code>, so the APQ and JIT caches start over. Open subscriptions end when their generation retires, and a client that reconnects gets the new one. That is the contract a restart had (default 2), without the new process.</li>
   <li><strong>What a reload does not undo, and overlap.</strong>
     <ul>
@@ -2672,7 +2687,8 @@ Round 3:
           <li>an app that never answers <code>applied</code> is replaced once;</li>
           <li>a query that never returns blocks neither a restart nor Ctrl-C;</li>
           <li>under <code>--restart</code>, M6's restart tests pass as they do today, within M6's 2 s budget;</li>
-          <li>a rewritten output that the app loaded without a version restarts the app exactly once.</li>
+          <li>a rewritten output that the app loaded without a version restarts the app exactly once, and a later edit to it by hand is still seen (on a copy of the app whose output is loaded without a version, since orders' is not);</li>
+          <li>an edit to a config the tsconfig extends takes effect (a new session).</li>
         </ul></li>
       <li>Save to first good response for a reload: at most 250 ms locally, and within the 10 s correctness bound in CI. The bench job reports it against 375 ms (+50%), and the restart against M6's 3 s (F3's rule). <code>support/budget.ts</code> and <code>bench/bounds.ts</code> gain the reload values beside the restart ones.</li>
     </ul></li>
@@ -2690,7 +2706,11 @@ Round 3:
           <li>a request inside the grace finishes on its generation, its JSON answer included;</li>
           <li>a streamed body is interrupted after the grace;</li>
           <li>a held mutation settles before its services are released;</li>
-          <li>the generation's request log and spans come out as without <code>serveDev</code>: with no <code>traceparent</code> the server span has no parent, and with one it keeps the header's parent;</li>
+          <li>the generation's request log and spans come out as without <code>serveDev</code>:
+            <ul>
+              <li>with the tracer in the generation, the server span has no parent without a <code>traceparent</code>, and keeps the header's parent with one;</li>
+              <li>with the tracer provided outside <code>serveDev</code>, there is one exported server span, and it is the operation span's parent;</li>
+            </ul></li>
           <li>a failed generation answers <code>GRATOS_ERROR</code> and retires the one before it;</li>
           <li>a shutdown waits for the generations still retiring;</li>
         </ul></li>
@@ -2700,7 +2720,8 @@ Round 3:
     <ul>
       <li>the dev command is <code>gratos dev …</code>, with <code>--restart</code> added for M6's tests;</li>
       <li>restarts are counted from <code>Gratos: restarted</code>;</li>
-      <li>boots are counted by the app's pid, not by <code>Listening on</code>.</li>
+      <li>boots are counted by the pid in <code>Gratos: app started (pid P)</code>, not by <code>Listening on</code>;</li>
+      <li>M6's assertions on <code>Gratos: wrote …</code> and <code>Gratos: the schema is up to date</code> keep holding, since the supervisor prints those lines.</li>
     </ul></li>
   <li><code>examples/orders/test/production.test.ts</code> asserts that a production start loads no <code>typescript</code>, no <code>gratos/dev</code> and no hooks, and that the app process under <code>gratos dev</code> loads no <code>typescript</code>. Its control, the recording that does find TypeScript, becomes the supervisor process.</li>
   <li><code>scripts/install-test.ts</code> runs <code>gratos dev</code> from the packed tarball once: it serves, and one save reloads. <code>serveDev</code>'s declaration lives in <code>src/devApi.ts</code>, and the hooks module stays internal (no new <code>.d.ts</code>).</li>
