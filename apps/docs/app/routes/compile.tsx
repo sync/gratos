@@ -201,19 +201,22 @@ function Editor({
   const escaped = useRef(false);
   const hydrated = useHydrated();
   const [status, setStatus] = useState<Status>({ kind: "example" });
-  /** What the live region says: the status, once typing has stopped. */
+  /**
+   * What the live region says. A keystroke's compile (compiling, compiled) is said
+   * ANNOUNCE_AFTER_TYPING_MS after the last keystroke, and a new keystroke cancels it; every other
+   * status (loading, a load failure, a timeout, a link, the example) is said at once.
+   */
   const [announced, setAnnounced] = useState(() => statusText({ kind: "example" }));
+  const announceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
-    const typing = performance.now() - typedAt.current < ANNOUNCE_AFTER_TYPING_MS;
-    const timer = setTimeout(
-      () => {
-        setAnnounced(statusText(status));
-      },
-      typing ? ANNOUNCE_AFTER_TYPING_MS : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-    };
+    clearTimeout(announceTimer.current);
+    const typed = status.kind === "compiling" || status.kind === "compiled";
+    const wait = typed
+      ? Math.max(0, typedAt.current + ANNOUNCE_AFTER_TYPING_MS - performance.now())
+      : 0;
+    announceTimer.current = setTimeout(() => {
+      setAnnounced(statusText(status));
+    }, wait);
   }, [status]);
   const [shown, setShown] = useState<Shown>({ kind: "files", files });
   /** The option (P6): state for the controls, a ref for the compiles and writes it drives. */
@@ -231,11 +234,14 @@ function Editor({
     );
   };
 
-  // The session is the page's: it outlives this editor (see Compile).
-  useEffect(
+  // The session is the page's: it outlives this editor (see Compile). This editor's timers end
+  // with it, before the next editor's layout effect takes the session (a layout cleanup runs
+  // first; a passive one could run after, and its pending compile reach the new editor).
+  useLayoutEffect(
     () => () => {
       clearTimeout(debounce.current);
       clearTimeout(saveTimer.current);
+      clearTimeout(announceTimer.current);
     },
     [],
   );
@@ -293,6 +299,10 @@ function Editor({
   };
 
   const compileNow = () => {
+    // A timer that outlived this editor: its field is gone, and the session is another's now.
+    if (field.current === null) {
+      return;
+    }
     started.current = true;
     sessionOf().compile(field.current?.value ?? "", fieldsConfig(fieldsRef.current));
   };
@@ -426,6 +436,8 @@ function Editor({
             }}
             onInput={() => {
               typedAt.current = performance.now();
+              // A keystroke's compile is said once typing stops: none still pending is said now.
+              clearTimeout(announceTimer.current);
               sessionRef.current?.edited();
               clearTimeout(debounce.current);
               debounce.current = setTimeout(compileNow, COMPILE_DEBOUNCE_MS);

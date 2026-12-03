@@ -160,8 +160,11 @@ test("a compiler that cannot load keeps the code, and Retry loads it", async ({ 
   });
   await open(page);
   const source = `${committed("first-type", "models.ts")}\n// kept\n`;
+  // The focus's compile fails to load the worker; then the edit's tries a new one, and fails too.
+  await editor(page).focus();
+  await expect.poll(() => refused).toBe(1);
+  await expect(status(page)).toHaveAttribute("data-state", "unavailable");
   await editor(page).fill(source);
-  // Two tries: the focus's compile and the edit's (one frame later), each a new worker.
   await expect.poll(() => refused).toBe(2);
   await expect(status(page)).toHaveAttribute("data-state", "unavailable");
   await expect(status(page)).toContainText("could not load");
@@ -598,21 +601,39 @@ declare global {
   interface Window {
     /** How many workers the page started (countWorkers). */
     __workers?: number;
+    /** Whether a worker said it is ready (countWorkers). */
+    __ready?: boolean;
+    /** The models.ts of every compile the page sent a worker (countWorkers). */
+    __posted?: Array<string>;
   }
 }
 
-/** Counts the workers the page starts (window.__workers). */
+/** Counts the workers the page starts, and records their readiness and the sources sent. */
 const countWorkers = (page: Page) =>
   page.addInitScript(() => {
     const Original = window.Worker;
     window.__workers = 0;
+    window.__ready = false;
+    window.__posted = [];
     window.Worker = class extends Original {
       constructor(url: string | URL, options?: WorkerOptions) {
         super(url, options);
         window.__workers = (window.__workers ?? 0) + 1;
+        this.addEventListener("message", (event: MessageEvent<{ ready?: unknown }>) => {
+          if (event.data.ready === true) {
+            window.__ready = true;
+          }
+        });
+      }
+
+      override postMessage(message: { files?: { "models.ts"?: string } }): void {
+        window.__posted?.push(message.files?.["models.ts"] ?? "");
+        super.postMessage(message);
       }
     };
   });
+const ready = (page: Page) => page.evaluate(() => window.__ready === true);
+const posted = (page: Page) => page.evaluate(() => window.__posted ?? []);
 const workers = (page: Page) => page.evaluate(() => window.__workers ?? 0);
 
 test.describe("one worker for the page's editors", () => {
@@ -643,16 +664,66 @@ test.describe("one worker for the page's editors", () => {
     await expect(status(page)).toHaveText("Loading compiler…");
     await examples(page).getByRole("link", { name: "An enum" }).click();
     await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    // A client navigation: the same document, so the worker it started is still the count's.
+    expect(await workers(page)).toBe(1);
     compiler.resolve();
-    // The worker loads; nothing was queued for the new editor, which still shows its example.
-    await page.waitForTimeout(500);
+    // The worker loads, and is sent nothing: the first example's queued code was dropped, and the
+    // new editor, not yet focused, still shows its example.
+    await expect.poll(() => ready(page)).toBe(true);
+    expect(await posted(page)).toEqual([]);
     await expect(status(page)).toHaveAttribute("data-state", "example");
     expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
     // Its first focus compiles its own example, on that worker.
     await editor(page).focus();
     await compiled(page);
     expect(await fileText(page, "schema.graphql")).toBe(committed("enum", "schema.graphql"));
+    expect(await posted(page)).toEqual([committed("enum", "models.ts")]);
     expect(await workers(page)).toBe(1);
+  });
+});
+
+test.describe("one worker for the page's editors, handed over", () => {
+  test("focused while the handed-over worker loads, the new editor says so", async ({ page }) => {
+    const compiler = Promise.withResolvers<void>();
+    await page.route(COMPILER, held(compiler.promise));
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    await editor(page).focus();
+    await expect(status(page)).toHaveText("Loading compiler…");
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await editor(page).focus();
+    await expect(status(page)).toHaveText("Loading compiler…");
+    compiler.resolve();
+    await compiled(page);
+    expect(await posted(page)).toEqual([committed("enum", "models.ts")]);
+    expect(await workers(page)).toBe(1);
+  });
+
+  test("an edit still waiting when an example is picked never reaches the new editor", async ({
+    page,
+  }) => {
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    await editor(page).focus();
+    await compiled(page);
+    const before = (await posted(page)).length;
+    // An edit, and the example picked in the same task: the edit's compile is still waiting.
+    await page.evaluate(() => {
+      const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+      const link = document.querySelector<HTMLAnchorElement>('nav a[href="/compile?example=enum"]');
+      if (field === null || link === null) {
+        throw new Error("no editor or example link");
+      }
+      field.value += "// waiting\n";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      link.click();
+    });
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.waitForTimeout(200);
+    // Nothing was sent after the switch, and the new editor still shows its example.
+    expect((await posted(page)).slice(before)).toEqual([]);
+    await expect(status(page)).toHaveAttribute("data-state", "example");
   });
 });
 
@@ -676,14 +747,14 @@ test("a screen reader hears the last compile once typing stops, not each keystro
   await field(page).evaluate((element: HTMLTextAreaElement) => {
     element.setSelectionRange(element.value.length, element.value.length);
   });
-  for (const key of "//typed") {
+  // The last keys leave a syntax error, so the last status differs from the first compile's.
+  for (const key of ["/", "/", "a", "b", "Enter", "x", "("]) {
     await editor(page).press(key);
     await page.waitForTimeout(100);
   }
   // Each keystroke compiled: the visible status kept up.
-  await expect(status(page)).toHaveText(/^Compiled in/);
+  await expect(status(page)).toHaveAttribute("data-state", "Failed");
   await expect(announced).toHaveAttribute("data-changes", "0");
   // Once typing stops, it says the last compile.
-  await expect(announced).not.toHaveAttribute("data-changes", "0");
-  await expect(announced).toHaveText(/^Compiled in/);
+  await expect(announced).toHaveText(/^Gratos reported errors\./);
 });

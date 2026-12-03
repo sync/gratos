@@ -98,6 +98,10 @@ export class CompileSession {
    */
   compile(source: string, config?: unknown): void {
     this.queued = { source, config };
+    if (this.worker !== undefined && !this.ready) {
+      // A worker still loading, handed over from another editor: this one says so too.
+      this.onState({ kind: "loading" });
+    }
     this.start();
     this.dispatch();
   }
