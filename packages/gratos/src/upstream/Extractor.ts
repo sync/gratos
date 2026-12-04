@@ -27,7 +27,12 @@ import {
 } from "./utils/DiagnosticError.ts";
 import { err, ok } from "./utils/Result.ts";
 import * as ts from "#typescript";
-import { jsDocComment, jsDocCommentStart, questionTokenOf } from "../ts/compat.ts";
+import {
+  heritageElementExpression,
+  jsDocComment,
+  jsDocCommentStart,
+  questionTokenOf,
+} from "../ts/compat.ts";
 import {
   type DeclarationDefinition,
   type NameDefinition,
@@ -1582,7 +1587,7 @@ class Extractor {
       })
       .flatMap((clause): Array<NamedTypeNode | null> => {
         return clause.types
-          .map((type) => type.expression)
+          .map((type) => heritageElementExpression(type))
           .filter((expression): expression is ts.Identifier =>
             ts.isIdentifier(expression),
           )
