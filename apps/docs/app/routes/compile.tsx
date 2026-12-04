@@ -460,15 +460,19 @@ function Editor({
               clearTimeout(typingTimer.current);
               sessionRef.current?.edited();
               clearTimeout(debounce.current);
-              debounce.current = setTimeout(() => {
-                // A navigation has left this editor's history entry (an example picked): its
-                // editor is still mounted until React renders the new one, which can take longer
-                // than the debounce, and this edit must not reach the worker the new one takes.
+              // A navigation can leave this editor's history entry (an example picked) while
+              // the editor is still mounted, until React renders the new one, which can take
+              // longer than the debounce: this edit must not reach the worker the new one takes.
+              // So it waits another frame, until React replaces this editor (whose cleanup
+              // clears the timer) or the reader comes back first (Back), and then compiles.
+              const typed = () => {
                 if (historyKey() !== entry.current) {
+                  debounce.current = setTimeout(typed, COMPILE_DEBOUNCE_MS);
                   return;
                 }
                 compile(true);
-              }, COMPILE_DEBOUNCE_MS);
+              };
+              debounce.current = setTimeout(typed, COMPILE_DEBOUNCE_MS);
               cancelSave();
               const from = window.location.href;
               pendingFrom.current = from;
