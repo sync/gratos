@@ -252,7 +252,7 @@ last export carries the drained requests' spans.
 ```
 
 The exporter is Effect's own (`effect/observability`; its OTLP modules are marked unstable in
-Effect 4.1.5). It posts buffered spans every 5 s and once more on shutdown, which waits for that
+Effect 4.2.0). It posts buffered spans every 5 s and once more on shutdown, which waits for that
 last post up to 3 s. A test swaps the tracer with `appLayer`'s `tracing` option:
 `test/support/serve.ts` passes the in-memory one, and `test/otlp.test.ts` runs the OTLP one
 against a controlled HTTP client.

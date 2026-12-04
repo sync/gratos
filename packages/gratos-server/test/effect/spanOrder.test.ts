@@ -4,13 +4,11 @@
 import { Cause, Context, Effect, Exit, Fiber, Predicate, Stream, Tracer } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import { Kind, parse } from "graphql";
 import type {
   GraphQLError,
   GraphQLFieldResolver,
   GraphQLResolveInfo,
   GraphQLSchema,
-  OperationDefinitionNode,
 } from "graphql";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -20,9 +18,6 @@ import type { Plugin, Server } from "../../src/index.ts";
 import { jit } from "../../src/jit.ts";
 import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
-import { tracked } from "../../src/effect/schema.ts";
-import { Starts } from "../../src/effect/state.ts";
-import type { RequestScope } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, send } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
 import { readApolloMultipart, readSse, readUntil } from "../support/stream.ts";
@@ -346,6 +341,19 @@ const pendingPull = (log: Array<string>, name: string): Stream.Stream<never> =>
     ),
   );
 
+/** `resource`, logging `${name} fiber exit` once the fiber that runs it (the pull's) exits. */
+const observed = <A, R>(
+  log: Array<string>,
+  name: string,
+  resource: Effect.Effect<A, never, R>,
+): Effect.Effect<A, never, R> =>
+  Effect.withFiber((fiber) => {
+    fiber.addObserver(() => {
+      log.push(`${name} fiber exit`);
+    });
+    return resource;
+  });
+
 /** How many times `entry` is in the log. */
 const count = (log: ReadonlyArray<string>, entry: string): number =>
   log.filter((logged) => logged === entry).length;
@@ -353,14 +361,16 @@ const count = (log: ReadonlyArray<string>, entry: string): number =>
 describe("F5: a source aborts the request during a pull's synchronous start (subscription path)", () => {
   // The client's abort inside the pull closes the stream at once, and the iterator's return()
   // reaches Stream.toAsyncIterableWith re-entrantly, while next() is still forking the pull's
-  // fiber. tracked() waits for that next() to return before it closes the inner iterator, which
-  // then interrupts the fiber and waits for the release (see "upstream facts" below).
+  // fiber. The iterator (src/effect/streamIterable.ts) records that fiber before the pull starts,
+  // so the close interrupts it and waits for the release (see "upstream facts" below).
   it.each([
     {
       pull: "first",
       events: 0,
       streamOf: (log: Array<string>, resource: Effect.Effect<void, never, Scope.Scope>) =>
-        Stream.unwrap(resource.pipe(Effect.as(pendingPull(log, "source")))),
+        Stream.unwrap(
+          observed(log, "source", resource).pipe(Effect.as(pendingPull(log, "source"))),
+        ),
     },
     {
       pull: "a later",
@@ -368,7 +378,11 @@ describe("F5: a source aborts the request during a pull's synchronous start (sub
       // The first pull's batch runs out; the next pull forks again and aborts in its acquire.
       streamOf: (log: Array<string>, resource: Effect.Effect<void, never, Scope.Scope>) =>
         Stream.make("first").pipe(
-          Stream.concat(Stream.unwrap(resource.pipe(Effect.as(pendingPull(log, "source"))))),
+          Stream.concat(
+            Stream.unwrap(
+              observed(log, "source", resource).pipe(Effect.as(pendingPull(log, "source"))),
+            ),
+          ),
         ),
     },
   ])(
@@ -397,7 +411,7 @@ describe("F5: a source aborts the request during a pull's synchronous start (sub
       acquired.hold.resolve();
       await built.spanEnded();
       // The pull's fiber was interrupted (it never leaks), then the scope ran the release.
-      expect(at(log, "source pull exit")).toBeLessThan(at(log, "source finalizer"));
+      expect(at(log, "source fiber exit")).toBeLessThan(at(log, "source finalizer"));
       expect(at(log, "source released")).toBeLessThan(at(log, "end graphql Pulled"));
       expect(count(log, "source finalizer")).toBe(1);
       expect(count(log, "end graphql Pulled")).toBe(1);
@@ -996,168 +1010,11 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
   });
 });
 
-/** A bound request scope, for tracked() on its own. */
-const boundScope = (): RequestScope => {
-  const [operation] = parse("subscription Pulled { source }").definitions.filter(
-    (definition): definition is OperationDefinitionNode =>
-      definition.kind === Kind.OPERATION_DEFINITION,
-  );
-  if (operation === undefined) {
-    throw new Error("no operation");
-  }
-  return {
-    operations: new Set([operation]),
-    context: Context.empty(),
-    fibers: new Set(),
-    starts: new Starts(),
-    streams: new Set(),
-    interruptOnAbort: true,
-    signal: undefined,
-    stopped: undefined,
-    spanEnded: () => {},
-  };
-};
-
-/**
- * A stub inner iterator that logs its calls. Its `next()` runs `during` synchronously (where a
- * test closes the tracked iterator re-entrantly), then returns; `closed` holds its `return()` and
- * `throw()` open.
- */
-const stubIterator = (
-  log: Array<string>,
-  during: () => void,
-  closed: Promise<void> = Promise.resolve(),
-) => {
-  const calls = { next: 0 };
-  const iterator: AsyncIterator<string> = {
-    next: () => {
-      calls.next += 1;
-      log.push("inner next");
-      during();
-      log.push("inner next returned");
-      return Promise.resolve({ done: false, value: "a" });
-    },
-    return: () => {
-      log.push("inner return");
-      return closed.then(() => ({ done: true, value: undefined }));
-    },
-    throw: () => {
-      log.push("inner throw");
-      return closed.then(() => ({ done: true, value: undefined }));
-    },
-  };
-  return { calls, iterator };
-};
-
-describe("F5: tracked() waits for a pull's synchronous start before it closes the iterator", () => {
-  it("(a) calls the inner return() of a re-entrant return() only once next() has returned", async () => {
-    const log: Array<string> = [];
-    const scope = boundScope();
-    let returned: Promise<IteratorResult<string>> | undefined;
-    const { iterator } = stubIterator(log, () => {
-      returned = wrapped.return?.();
-    });
-    const wrapped = tracked(iterator, scope);
-    const pulled = wrapped.next();
-    expect(log).toEqual(["inner next", "inner next returned"]);
-    expect(scope.streams.size).toBe(1);
-    expect(await returned).toEqual({ done: true, value: undefined });
-    expect(log).toEqual(["inner next", "inner next returned", "inner return"]);
-    expect(scope.streams.size).toBe(0);
-    await pulled;
-  });
-
-  it("(b) calls the inner return() of any other return() in the same tick (pinning)", async () => {
-    const log: Array<string> = [];
-    const scope = boundScope();
-    const { iterator } = stubIterator(log, () => {});
-    const wrapped = tracked(iterator, scope);
-    await wrapped.next();
-    const returned = wrapped.return?.();
-    expect(log).toEqual(["inner next", "inner next returned", "inner return"]);
-    await returned;
-    expect(scope.streams.size).toBe(0);
-  });
-
-  it("(c) releases the gate when the inner next() throws synchronously", async () => {
-    const log: Array<string> = [];
-    const scope = boundScope();
-    let returned: Promise<IteratorResult<string>> | undefined;
-    let settled = false;
-    const iterator: AsyncIterator<string> = {
-      next: () => {
-        log.push("inner next");
-        returned = wrapped.return?.();
-        void returned?.then(() => {
-          settled = true;
-        });
-        log.push("inner next throws");
-        throw new Error("pull failed");
-      },
-      return: () => {
-        log.push("inner return");
-        return Promise.resolve({ done: true, value: undefined });
-      },
-    };
-    const wrapped = tracked(iterator, scope);
-    await expect(wrapped.next()).rejects.toThrow("pull failed");
-    await flush();
-    // The re-entrant return() went on once the throw left the stack.
-    expect(settled).toBe(true);
-    expect(log).toEqual(["inner next", "inner next throws", "inner return"]);
-    expect(scope.streams.size).toBe(0);
-  });
-
-  it("(d) resolves a next() called while the return is in progress as done, without the inner next()", async () => {
-    const log: Array<string> = [];
-    const scope = boundScope();
-    const hold = gate();
-    let returned: Promise<IteratorResult<string>> | undefined;
-    const { calls, iterator } = stubIterator(
-      log,
-      () => {
-        returned = wrapped.return?.();
-      },
-      hold.promise,
-    );
-    const wrapped = tracked(iterator, scope);
-    const pulled = wrapped.next();
-    // Before the waiting return() has called the inner one, then while that is held open.
-    const early = wrapped.next();
-    await flush();
-    expect(log).toEqual(["inner next", "inner next returned", "inner return"]);
-    const late = wrapped.next();
-    expect(await early).toEqual({ done: true, value: undefined });
-    expect(await late).toEqual({ done: true, value: undefined });
-    expect(calls.next).toBe(1);
-    hold.resolve();
-    await returned;
-    await pulled;
-    expect(calls.next).toBe(1);
-  });
-
-  it("(e) gates a re-entrant throw() the same way", async () => {
-    const log: Array<string> = [];
-    const scope = boundScope();
-    let thrown: Promise<IteratorResult<string>> | undefined;
-    const { iterator } = stubIterator(log, () => {
-      thrown = wrapped.throw?.(new Error("closed"));
-    });
-    const wrapped = tracked(iterator, scope);
-    const pulled = wrapped.next();
-    expect(log).toEqual(["inner next", "inner next returned"]);
-    expect(await thrown).toEqual({ done: true, value: undefined });
-    expect(log).toEqual(["inner next", "inner next returned", "inner throw"]);
-    expect(scope.streams.size).toBe(0);
-    await pulled;
-  });
-});
-
-// Upstream facts (docs/plan.html F3's style, test/jit.test.ts): the raw library behaviour behind a
-// workaround. It fails when Effect changes the behaviour, and its message names the workaround to
-// review then.
+// Upstream facts (docs/plan.html F3's style, test/jit.test.ts): the raw library behaviour that
+// src/effect/streamIterable.ts copies. It fails when Effect changes the behaviour, and its message
+// names the copy to review then.
 describe("upstream facts", () => {
-  it("Stream.toAsyncIterableWith resolves a re-entrant return() before the release has finished (workaround: tracked()'s first-pull gate)", async () => {
+  it("Stream.toAsyncIterableWith settles a re-entrant return() only once the release has finished (copied by streamIterable.ts)", async () => {
     const log: Array<string> = [];
     // The release's latch, which the test holds until it has seen whether return() settled.
     const hold = gate();
@@ -1196,10 +1053,9 @@ describe("upstream facts", () => {
       ),
       Context.empty(),
     )[Symbol.asyncIterator]();
-    // The pull itself stays pending on 4.1.5, released or not: only return() is joined.
     void iterator.next();
     try {
-      // Bounded by event-loop turns: a return() that waits for the release never settles here.
+      // Bounded by event-loop turns: a return() that waits for the release does not settle here.
       await settles(() => settledWhileHeld !== undefined);
     } finally {
       holding = false;
@@ -1209,8 +1065,8 @@ describe("upstream facts", () => {
     await Promise.all([returned, released.promise]);
     expect(
       settledWhileHeld,
-      "An upstream fact changed: review the workaround in src/effect/schema.ts, tracked() (the first-pull gate)",
-    ).toBe(true);
-    expect(log).toEqual(["release", "returned", "released"]);
+      "An upstream fact changed: review the copy of Stream.toAsyncIterableWith in src/effect/streamIterable.ts",
+    ).toBe(false);
+    expect(log).toEqual(["release", "released", "returned"]);
   });
 });

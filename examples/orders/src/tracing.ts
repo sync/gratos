@@ -6,7 +6,7 @@
 //
 // The exporter batches spans and posts them every 5 s and when the layer is released; on shutdown
 // it waits for that last export up to `shutdownTimeout` (3 s by default). Effect marks these modules
-// unstable in 4.1.5.
+// unstable in 4.2.0.
 import { Config, Effect, Layer, Option } from "effect";
 import type { Duration } from "effect";
 import type { HttpClient } from "effect/http";
