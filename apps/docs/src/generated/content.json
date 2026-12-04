@@ -5002,6 +5002,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.6.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.0: <code>effect</code> and <code>@effect/platform-node</code> are now peers at <code>^4.2.0</code>. A Stream subscription source that the request closes while its pull is starting is interrupted and released by Effect&#39;s own iterator, as it is in 4.2.0, with no extra wait in Gratos.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/78\">#78</a> · <a href=\"https://github.com/sync/gratos/commit/9a65f1118ad5cad314fa573920f9b4d710904fc0\"><code>9a65f11</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.6.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.0: <code>effect</code> and <code>@effect/platform-node</code> are now peers at <code>^4.2.0</code>. A Stream subscription source that the request closes while its pull is starting is interrupted and released by Effect&#39;s own iterator, as it is in 4.2.0, with no extra wait in Gratos.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/78\">#78</a> · <a href=\"https://github.com/sync/gratos/commit/9a65f1118ad5cad314fa573920f9b4d710904fc0\"><code>9a65f11</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.5.0",
       "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>New: <code>gratos dev [--tsconfig &lt;path&gt;] [--restart] &lt;entry&gt;</code>, a dev loop that reloads your app in the same process. It keeps a TypeScript session warm, regenerates the schema on each save, and runs your app, where the new <code>serveDev</code> from <code>gratos/dev</code> serves it: each save that changes the models, the services or the wiring builds a new copy of the app and switches the requests to it, in well under a second (about 60 to 100 ms on the example app, against about 0.9 s for a restart). A failed build answers every request with a 500 <code>GRATOS_ERROR</code> until the next good save. A change a reload cannot reach (the entry, a file it loaded only once, <code>package.json</code>) restarts the process, and <code>--restart</code> restarts it on every save. Importing <code>gratos/dev</code> no longer loads TypeScript: <code>devSchema</code> and <code>loadSchema</code>, which still work as before, load the compiler only when they run.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/77\">#77</a> · <a href=\"https://github.com/sync/gratos/commit/80873520f4efd97fee17ad1cfb2044d087c21da8\"><code>8087352</code></a></p></li>\n</ul>\n<h3>Patch Changes</h3>\n<ul>\n<li><p>The <code>gratos</code> CLI builds faster: about 1.1× to 1.2× on a 300-model project. It imports Effect&#39;s modules by subpath, keeps the answers to the TypeScript symbol lookups it repeats, and reads a program&#39;s syntactic diagnostics in one call. Its output is unchanged.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/74\">#74</a> · <a href=\"https://github.com/sync/gratos/commit/b0a9d3f86e2a3e2e70d7c2e0158a3438e94ab376\"><code>b0a9d3f</code></a></p></li>\n</ul>\n"
     },
