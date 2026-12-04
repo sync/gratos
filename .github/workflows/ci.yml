@@ -184,7 +184,7 @@ jobs:
           echo 'APT::Get::Download-Only "true";' > "$download_only"
           for attempt in 1 2 3; do
             status=0
-            sudo timeout --kill-after=15s 3m env "APT_CONFIG=$download_only" \
+            sudo timeout --kill-after=15s "$([ "$attempt" = 1 ] && echo 6s || echo 3m)" env "APT_CONFIG=$download_only" \
               "$(command -v node)" apps/docs/node_modules/@playwright/test/cli.js \
               install-deps chromium || status=$?
             if [ "$status" = 0 ]; then exit 0; fi
@@ -206,6 +206,7 @@ jobs:
               ' "$mirrors" "$mirrors" | sudo tee "$mirrors.next" > /dev/null
               sudo mv "$mirrors.next" "$mirrors"
             fi
+            echo "PROOF mirrors:"; cat "$mirrors"
           done
           exit 1
       # Chromium is cached by Playwright's version. The install always runs: it downloads only what
