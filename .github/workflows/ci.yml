@@ -173,9 +173,10 @@ jobs:
       # has taken 11 to 22 minutes (26.8 kB/s), and the job has 30. So their packages are downloaded
       # first, in apt's download-only mode, where no package is installed and dpkg never runs: an
       # attempt stops after 3 minutes (`timeout` signals its whole process group: Playwright's
-      # `sh -c`, apt-get and its download processes), and the next one moves the first mirror in
-      # the runner's list (Azure's) to the end, and resumes from the files apt kept. 3 attempts at
-      # most. "Install Chromium" below then installs them from those files.
+      # `sh -c`, apt-get and its download processes), and the next one resumes from the files apt
+      # kept, from another mirror: apt takes the mirror with the lowest `priority:` in the runner's
+      # list (Azure's), so that one gets the highest. 3 attempts at most. "Install Chromium" below
+      # then installs them from those files.
       - name: Download Chromium's system libraries
         run: |
           mirrors=/etc/apt/apt-mirrors.txt
@@ -183,17 +184,28 @@ jobs:
           echo 'APT::Get::Download-Only "true";' > "$download_only"
           for attempt in 1 2 3; do
             status=0
-            sudo timeout --kill-after=15s "$([ "$attempt" = 1 ] && echo 6s || echo 3m)" env "APT_CONFIG=$download_only" \
+            sudo timeout --kill-after=15s 3m env "APT_CONFIG=$download_only" \
               "$(command -v node)" apps/docs/node_modules/@playwright/test/cli.js \
               install-deps chromium || status=$?
             if [ "$status" = 0 ]; then exit 0; fi
             echo "::warning::Chromium's system libraries, download attempt $attempt: exit $status (124: stopped after 3 minutes)"
             if [ -f "$mirrors" ]; then
-              awk 'NR == 1 { first = $0; next } { print } END { print first }' "$mirrors" \
-                | sudo tee "$mirrors.next" > /dev/null
+              awk '
+                NR == FNR {
+                  if (match($0, /priority:[0-9]+/)) {
+                    n = substr($0, RSTART + 9, RLENGTH - 9) + 0
+                    if (min == "" || n < min) min = n
+                    if (n > max) max = n
+                  }
+                  next
+                }
+                match($0, /priority:[0-9]+/) && substr($0, RSTART + 9, RLENGTH - 9) + 0 == min {
+                  sub(/priority:[0-9]+/, "priority:" max + 1)
+                }
+                { print }
+              ' "$mirrors" "$mirrors" | sudo tee "$mirrors.next" > /dev/null
               sudo mv "$mirrors.next" "$mirrors"
             fi
-            sleep 2; echo "PROOF left running:"; pgrep -a "apt|dpkg|playwright|http|node" || echo "PROOF none"; echo "PROOF mirrors:"; cat "$mirrors"; ls -la /var/cache/apt/archives/partial | head -5
           done
           exit 1
       # Chromium is cached by Playwright's version. The install always runs: it downloads only what
