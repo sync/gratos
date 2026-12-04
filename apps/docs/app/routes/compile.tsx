@@ -455,6 +455,12 @@ function Editor({
               sessionRef.current?.edited();
               clearTimeout(debounce.current);
               debounce.current = setTimeout(() => {
+                // A navigation has left this editor's history entry (an example picked): its
+                // editor is still mounted until React renders the new one, which can take longer
+                // than the debounce, and this edit must not reach the worker the new one takes.
+                if (historyKey() !== entry.current) {
+                  return;
+                }
                 compile(true);
               }, COMPILE_DEBOUNCE_MS);
               cancelSave();

@@ -703,6 +703,11 @@ test.describe("one worker for the page's editors, handed over", () => {
   test("an edit still waiting when an example is picked never reaches the new editor", async ({
     page,
   }) => {
+    // A slow CPU, so React renders the new editor well after the edit's debounce (one frame): the
+    // old editor is still mounted when it fires, as on a loaded CI runner. On a fast one, the new
+    // editor could take over first, and the test pass without the check it is here for.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await countWorkers(page);
     await open(page, "/compile?example=first-type");
     await editor(page).focus();
