@@ -8,7 +8,7 @@
 // `GqlInfo` from them). `package.json` and other non-code files are always read in full, and so
 // are workspace packages, whose realpath is outside `node_modules`.
 import type { ChildProcess } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 
@@ -37,6 +37,23 @@ export const bundledLibDirectory: string = (() => {
   const typescriptRequire = createRequire(import.meta.resolve("typescript/package.json"));
   const platformPackage = `@typescript/typescript-${process.platform}-${process.arch}/package.json`;
   return realpathOrSelf(join(dirname(typescriptRequire.resolve(platformPackage)), "lib"));
+})();
+
+/**
+ * TypeScript's lib files, by name: the regular files directly in bundledLibDirectory (a symlink
+ * there goes through the realpath check). They are always served in full, so they skip the
+ * realpath, whose cost for each lib file on every open showed on TypeScript 7.1's warm rebuilds.
+ */
+export const bundledLibFiles: ReadonlySet<string> = (() => {
+  try {
+    return new Set(
+      readdirSync(bundledLibDirectory, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(bundledLibDirectory, entry.name)),
+    );
+  } catch {
+    return new Set();
+  }
 })();
 
 /**
@@ -93,7 +110,7 @@ export const readFileOverride = (
     return virtual;
   }
   session.filesRead.add(fileName);
-  if (!session.blankThirdParty || !BLANKABLE_FILE.test(fileName)) {
+  if (!session.blankThirdParty || !BLANKABLE_FILE.test(fileName) || bundledLibFiles.has(fileName)) {
     return undefined;
   }
   const realpath = realpathOrSelf(fileName);

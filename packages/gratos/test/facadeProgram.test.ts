@@ -413,6 +413,13 @@ describe("getParsedCommandLineOfConfigFile", () => {
     expect(program.session).toBe(parsed.program.session);
     expect(sourceFileNames(program)).toEqual([link]);
     expect(program.getSourceFile(link)?.text).toBe(text);
+
+    // And blanked again once it points back into node_modules.
+    unlinkSync(link);
+    symlinkSync(join(directory, "node_modules", "dep", "shared.ts"), link);
+    const back = createProgram([link], parsed.options);
+    expect(back.session).toBe(parsed.program.session);
+    expect(sourceFileNames(back)).toEqual([]);
   });
 
   it("reports an invalid compiler option at its place in the tsconfig", () => {
