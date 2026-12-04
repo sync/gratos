@@ -323,17 +323,20 @@ function Editor({
 
   /**
    * Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. Any new
-   * fragment is a new history entry, so a write still pending for the last one is dropped, and
-   * so is a compile still pending, when the entry is another (Back from a fragment): React Router
-   * renders that entry's own editor next, and the edit must not reach the worker it takes.
+   * fragment is a new history entry, so a write still pending for the last one is dropped.
+   *
+   * A `hashchange` can also land on an entry with another React Router key: a new one, or one it
+   * restores (Back from a fragment). React Router renders that entry's own editor next, which
+   * takes its fragment on mount; this one is leaving. Its pending compile is dropped, and it keeps
+   * its own key, so nothing typed in it from now on reaches the address or the worker the new
+   * editor takes (the debounce waits for a key this editor's entry no longer has).
    */
   const takeFragment = () => {
     cancelSave();
-    const key = historyKey();
-    if (key !== entry.current) {
+    if (historyKey() !== entry.current) {
       clearTimeout(debounce.current);
+      return;
     }
-    entry.current = key;
     const fragment = fragmentCode(window.location.hash);
     if (fragment.kind === "none") {
       return;

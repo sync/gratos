@@ -703,10 +703,10 @@ test.describe("one worker for the page's editors, handed over", () => {
   test("an edit still waiting when an example is picked never reaches the new editor", async ({
     page,
   }) => {
-    // A slow CPU, as on a loaded CI runner, so React renders the new editor after the edit's
-    // debounce (one frame) fires, while the old editor is still mounted: without the check, the
-    // test failed on every run at this rate. On a fast CPU the new editor can take over first,
-    // and the test pass without exercising the check.
+    // A slow CPU, as on a loaded CI runner, makes it likely that React renders the new editor
+    // after the edit's debounce (one frame) fires, while the old editor is still mounted: without
+    // the check, the test failed on every run at this rate. When the new editor takes over first,
+    // the test passes without exercising the check.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await countWorkers(page);
@@ -746,24 +746,38 @@ test.describe("one worker for the page's editors, handed over", () => {
     await expect(page).toHaveURL(/#content$/);
     await editor(page).focus();
     await compiled(page);
-    // A slow CPU, so React renders the restored entry's editor after the edit's debounce fires:
-    // the fragment's editor is still mounted, and its hashchange has given it the entry's key.
+    // A slow CPU makes it likely that React renders the restored entry's editor only after the
+    // fragment's editor has had its hashchange and its debounce has fired (without the check,
+    // the test failed on every run at this rate); when the new editor takes over first, the test
+    // passes without exercising it.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     const before = (await posted(page)).length;
-    // Back, and an edit made as it lands (on popstate, before hashchange): still waiting then.
+    // Back, and an edit to the fragment's editor on each side of its hashchange: one made as
+    // Back lands (popstate, before it), still waiting then, and one made right after it.
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
+          const type = (text: string) => {
+            const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+            if (field === null) {
+              throw new Error("no editor");
+            }
+            field.value += text;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          };
           window.addEventListener(
             "popstate",
             () => {
-              const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
-              if (field === null) {
-                throw new Error("no editor");
-              }
-              field.value += "// waiting\n";
-              field.dispatchEvent(new Event("input", { bubbles: true }));
+              type("// waiting\n");
+            },
+            { once: true },
+          );
+          // After the editor's own listener, added on mount.
+          window.addEventListener(
+            "hashchange",
+            () => {
+              type("// after\n");
               resolve();
             },
             { once: true },
