@@ -13,8 +13,8 @@ import {
   SyntaxKind as SyntaxKind5,
 } from "typescript-baseline";
 import type { Node as Node5 } from "typescript-baseline";
-import { SyntaxKind } from "typescript/unstable/ast";
-import type { Node } from "typescript/unstable/ast";
+import { SyntaxKind } from "typescript/ast";
+import type { Node } from "typescript/ast";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { getJSDocTags } from "../src/ts/jsdoc.ts";

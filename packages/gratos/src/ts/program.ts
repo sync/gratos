@@ -17,8 +17,8 @@ import type {
   Symbol as Ts7Symbol,
   SymbolFlags,
   Diagnostic as Ts7Diagnostic,
-} from "typescript/unstable/sync";
-import type { Node, SourceFile } from "typescript/unstable/ast";
+} from "typescript/sync";
+import type { Node, SourceFile } from "typescript/ast";
 
 import { fromTs7Diagnostic, sortAndDeduplicateDiagnostics } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticFile } from "./diagnostics.ts";
@@ -224,7 +224,7 @@ const makeProgram = (session: Session, project: Project): FacadeProgram => {
       checker ??= makeChecker(project);
       return checker;
     },
-    getCompilerOptions: () => Object.fromEntries(Object.entries(project.compilerOptions)),
+    getCompilerOptions: () => Object.fromEntries(Object.entries(project.parsedCommandLine.options)),
     getSyntacticDiagnostics: (sourceFile) => {
       const all = allSyntactic();
       return convert(
@@ -504,10 +504,6 @@ export const createProgram = (
   });
 };
 
-/** The project of the most recent program on any session, for the printer. */
-export const anyOpenProject = (sessions: ReadonlyArray<Session>): Project | undefined =>
-  sessions.findLast((session) => session.current !== null)?.current?.project;
-
 // ---- Config files ----
 
 /** Drops a leading UTF-8 byte order mark, as TypeScript does when it reads a file. */
@@ -619,10 +615,10 @@ const parseConfigOn = (
     throw unparsableConfig(configPath);
   }
   const options = {
-    ...Object.fromEntries(Object.entries(program.project.compilerOptions)),
+    ...Object.fromEntries(Object.entries(program.project.parsedCommandLine.options)),
     configFilePath: configPath,
   };
-  const fileNames = program.project.rootFiles;
+  const fileNames = program.project.parsedCommandLine.fileNames;
   parsedConfigs.set(options, {
     configPath,
     session: sessionOf,

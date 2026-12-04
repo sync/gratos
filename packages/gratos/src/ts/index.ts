@@ -3,8 +3,9 @@
 // The vendored engine imports `* as ts from "#typescript"` and is typechecked against TypeScript
 // 5.9.2's declarations (see tsconfig.json `paths`). At runtime `#typescript` resolves here
 // (package.json `imports`), so every value the engine reads from `ts` is exported below under its
-// TypeScript 5 name, implemented on `typescript/unstable/*`. This folder is the only importer of
-// the TypeScript 7 API. The parity run swaps in ./ts5.ts, a pass-through to TypeScript 5.9.2.
+// TypeScript 5 name, implemented on TypeScript 7's API (`typescript/ast`, `typescript/sync`, …).
+// This folder is the only importer of the TypeScript 7 API. The parity run swaps in ./ts5.ts, a
+// pass-through to TypeScript 5.9.2.
 import { version as typescriptVersion } from "typescript";
 import {
   createScanner as createScanner7,
@@ -25,14 +26,14 @@ import {
   ScriptKind,
   ScriptTarget,
   SyntaxKind as Ts7SyntaxKind,
-} from "typescript/unstable/ast";
-import type { DeclarationName, Node, NodeArray, Scanner } from "typescript/unstable/ast";
+} from "typescript/ast";
+import type { DeclarationName, Node, NodeArray, Scanner } from "typescript/ast";
 import {
   isMethodSignatureDeclaration,
   isParameterDeclaration,
   isPropertySignatureDeclaration,
-} from "typescript/unstable/ast/is";
-import { DiagnosticCategory, ModuleKind, SymbolFlags } from "typescript/unstable/sync";
+} from "typescript/ast/is";
+import { DiagnosticCategory, ModuleKind, SymbolFlags } from "typescript/sync";
 
 // The node guards the engine calls (TypeScript 7 has the same names and semantics).
 export {
@@ -72,7 +73,7 @@ export {
   isTypeReferenceNode,
   isUnionTypeNode,
   isVariableStatement,
-} from "typescript/unstable/ast/is";
+} from "typescript/ast/is";
 export { formatDiagnosticsWithColorAndContext } from "./diagnostics.ts";
 export { factory } from "./factory.ts";
 export { getJSDocCommentsAndTags, getJSDocTags } from "./jsdoc.ts";

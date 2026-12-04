@@ -6,7 +6,7 @@
     "memoryGb": 32,
     "node": "v26.13.0"
   },
-  "filesLoaded": 141,
-  "coldBuildMs": 367,
+  "filesLoaded": 149,
+  "coldBuildMs": 402,
   "peakRssMb": 207
 }

@@ -8,7 +8,7 @@
 // `GqlInfo` from them). `package.json` and other non-code files are always read in full, and so
 // are workspace packages, whose realpath is outside `node_modules`.
 import type { ChildProcess } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 
@@ -16,8 +16,9 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Predicate from "effect/Predicate";
 import * as Scope from "effect/Scope";
-import { API } from "typescript/unstable/sync";
-import type { Project, Snapshot } from "typescript/unstable/sync";
+import { serverFS } from "typescript/fs";
+import { API } from "typescript/sync";
+import type { Project, Snapshot } from "typescript/sync";
 
 /** The code files that fast loading may blank; `.json` and everything else is never blanked. */
 export const BLANKABLE_FILE = /\.(d\.)?[cm]?[tj]sx?$/;
@@ -36,6 +37,23 @@ export const bundledLibDirectory: string = (() => {
   const typescriptRequire = createRequire(import.meta.resolve("typescript/package.json"));
   const platformPackage = `@typescript/typescript-${process.platform}-${process.arch}/package.json`;
   return realpathOrSelf(join(dirname(typescriptRequire.resolve(platformPackage)), "lib"));
+})();
+
+/**
+ * TypeScript's lib files, by name: the regular files directly in bundledLibDirectory when the
+ * process starts (a symlink there goes through the realpath check). They are always served in full, so they skip the
+ * realpath, whose cost for each lib file on every open showed on TypeScript 7.1's warm rebuilds.
+ */
+export const bundledLibFiles: ReadonlySet<string> = (() => {
+  try {
+    return new Set(
+      readdirSync(bundledLibDirectory, { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(bundledLibDirectory, entry.name)),
+    );
+  } catch {
+    return new Set();
+  }
 })();
 
 /**
@@ -92,7 +110,7 @@ export const readFileOverride = (
     return virtual;
   }
   session.filesRead.add(fileName);
-  if (!session.blankThirdParty || !BLANKABLE_FILE.test(fileName)) {
+  if (!session.blankThirdParty || !BLANKABLE_FILE.test(fileName) || bundledLibFiles.has(fileName)) {
     return undefined;
   }
   const realpath = realpathOrSelf(fileName);
@@ -131,9 +149,21 @@ const openSession = (options: SessionOptions): Session => {
     filesRead: new Set<string>(),
     blanked: new Set<string>(),
   };
+  // Given `fs`, tsgo asks for all eight operations. Only readFile is ours; the rest, and every
+  // file readFileOverride leaves alone, go to tsgo's own file system (`undefined` from readFile
+  // would mean the file does not exist).
   const api = new API({
     cwd: process.cwd(),
-    fs: { readFile: (fileName) => readFileOverride(state, fileName) },
+    fs: {
+      readFile: (fileName) => readFileOverride(state, fileName) ?? serverFS.useOS,
+      directoryExists: serverFS.useOS,
+      fileExists: serverFS.useOS,
+      getAccessibleEntries: serverFS.useOS,
+      realpath: serverFS.useOS,
+      stat: serverFS.useOS,
+      writeFile: serverFS.useOS,
+      removeFile: serverFS.useOS,
+    },
   });
   const session: Session = { ...state, api, current: null };
   liveSessions.add(session);
@@ -148,7 +178,7 @@ const isChildProcess = (value: unknown): value is ChildProcess =>
   Predicate.isFunction(value.once);
 
 /**
- * The tsgo child process behind an API (`api.client.channel.child` in TypeScript 7.0.2). Exported
+ * The tsgo child process behind an API (`api.client.channel.child` in TypeScript 7.1.1-rc). Exported
  * for the test that proves closing a session reaches it.
  * @internal
  */
@@ -271,25 +301,33 @@ export const withUnchangedFiles = <A>(run: () => A): A => {
 /**
  * Opens `configPath` (a real or virtual tsconfig) in a new snapshot, releasing the session's
  * previous project. The returned project stays usable until the next open on this session.
- * Every open after the first invalidates tsgo's cached files, so files edited since the previous
- * open (or created or deleted) are read again, except within withUnchangedFiles.
+ * The first open creates the session's snapshot; every later one updates the previous snapshot,
+ * which keeps tsgo's cached files. Every open after the first invalidates them, so files edited
+ * since the previous open (or created or deleted) are read again, except within
+ * withUnchangedFiles.
  */
 export const openProject = (session: Session, configPath: string): Project => {
   const previous = session.current;
   const closeProjects =
     previous !== null && previous.config !== configPath ? [previous.config] : [];
-  const snapshot = session.api.updateSnapshot({
-    openProjects: [configPath],
-    closeProjects,
-    fileChanges:
-      previous === null || filesUnchangedBetweenOpens ? undefined : { invalidateAll: true },
-  });
-  previous?.snapshot.dispose();
+  const snapshot =
+    previous === null
+      ? session.api.createSnapshot({ openProjects: [configPath] })
+      : previous.snapshot.update({
+          openProjects: [configPath],
+          closeProjects,
+          fileNotifications: filesUnchangedBetweenOpens ? undefined : { invalidateAll: true },
+        });
+  // An update that changed nothing returns its base snapshot, already released once by
+  // TypeScript; it stays the session's.
+  if (previous !== null && snapshot !== previous.snapshot) {
+    previous.snapshot.dispose();
+  }
   if (previous !== null && previous.config !== configPath) {
     session.virtualFiles.delete(previous.config);
   }
   const project =
-    snapshot.getProject(configPath) ??
+    snapshot.getConfiguredProject(configPath) ??
     snapshot.getProjects().find((candidate) => candidate.configFileName === configPath);
   if (project === undefined) {
     snapshot.dispose();
