@@ -179,10 +179,11 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             status=0
-            sudo env "PATH=$PATH" timeout --kill-after=15s 3m \
+            sudo env "PATH=$PATH" timeout --kill-after=15s "$([ "$attempt" = 1 ] && echo 4s || echo 3m)" \
               apps/docs/node_modules/.bin/playwright install-deps chromium || status=$?
             if [ "$status" = 0 ]; then exit 0; fi
             echo "::warning::Chromium's system libraries, attempt $attempt: exit $status (124: stopped after 3 minutes)"
+            sleep 2; echo "PROOF left running:"; pgrep -a "apt|dpkg|playwright|http" || echo "PROOF none"
             sudo dpkg --configure -a
           done
           exit 1
