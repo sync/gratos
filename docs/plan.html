@@ -1991,7 +1991,7 @@ Round 2: the page hides the example before first paint when a link holds code, a
 </ul></div>
 
 <h4>T1: TypeScript 7.1 (when it is released)</h4>
-<p>This starts when <code>typescript@7.1.0</code> is under <code>latest</code>. It is a pinned-dependency upgrade (<code>AGENTS.md</code>, "Upgrading a pinned dependency"), with the API move it needs and nothing more: <code>src/ts/</code> moves to <code>typescript/sync</code>, <code>typescript/ast*</code>, and <code>createSnapshot</code> and <code>snapshot.update</code>. The CLI's output does not change: both parity runs pass with the same snapshots, and so do the benches.</p>
+<p>This starts when a 7.1 release is under <code>typescript</code>'s <code>latest</code> (the trigger in <a href="#ts71">TypeScript 7.1</a>). It is a pinned-dependency upgrade (<code>AGENTS.md</code>, "Upgrading a pinned dependency"), with the API move it needs and nothing more: <code>src/ts/</code> moves to <code>typescript/sync</code>, <code>typescript/ast*</code>, and <code>createSnapshot</code> and <code>snapshot.update</code>. The CLI's output does not change: both parity runs pass with the same snapshots, and so do the benches. <em>(Amended 2026-12-04: detailed in <a href="#ts71">TypeScript 7.1</a>, which lists the API move found on 7.1.0-beta and the one fixture that quotes a TypeScript lib line.)</em></p>
 
 <h4>T2: the compile page on TypeScript 7 (when it fits)</h4>
 <ul>
@@ -2803,13 +2803,201 @@ Round 6, approved by all three at 9/10, with these notes applied:
 </ul>
 </section>
 
+<section id="ts71">
+<h2>TypeScript 7.1 (planned 2026-12-04)</h2>
+<p>Since 2026-11-30 the weekly canary's <code>typescript@beta</code> job has failed: TypeScript 7.1.0-beta moved the API that the compiler's facade (<code>packages/gratos/src/ts/</code>) is built on. No user is affected today. <code>gratos</code> depends on <code>typescript</code> through <code>catalog:</code>, which pnpm packs as the exact version, so an install keeps 7.0.2 after 7.1 ships. This section details <a href="#compile-playground">the compile playground plan</a>'s T1, so the upgrade is ready when 7.1.0 is.</p>
+<p><strong>When.</strong> One PR, <strong>T1</strong>, run as a full send, once <code>typescript</code>'s <code>latest</code> tag is a 7.1 release. Never on the beta: a beta inside a published package would reach every user. The pin stays exact, on that one release. Before writing code, T1 repeats the inventory below on it; if the API moved again, T1 amends this section first. Below, 7.1.0 means the 7.1 release T1 pins.</p>
+
+<h3>What 7.1 changes for the facade</h3>
+<p>Found by a throwaway port of <code>main</code> to 7.1.0-beta, outside this repository. With the changes below, the port passed <code>tsc</code>, both parity projects (TypeScript 7 and 5.9.2, the same snapshots), <code>vendor:verify</code> and <code>turbo run check --force</code>. Paths are in the <code>typescript</code> package.</p>
+<div class="tw"><table>
+<tr><th>What moved</th><th>In 7.1</th><th>What T1 changes</th></tr>
+<tr><td>The entry points <code>typescript/unstable/ast</code>, <code>/sync</code>, <code>/fs</code>, <code>/ast/is</code>, <code>/ast/factory</code>, …</td><td>The same modules without <code>unstable/</code>: <code>typescript/ast</code>, <code>typescript/sync</code>, <code>typescript/fs</code>, …</td><td>The imports in <code>src/ts/</code> and two tests</td></tr>
+<tr><td><code>new API({ fs: { readFile } })</code>: seven optional operations, of which the facade gives only <code>readFile</code>, whose <code>undefined</code> meant "read the real file"</td><td>When <code>fs</code> is given, all eight operations are required, each a function or a <code>serverFS</code> sentinel (<code>dist/api/fs.d.ts:35-51</code>); a missing one throws a <code>TypeError</code> at <code>new API</code>. <code>undefined</code> from <code>readFile</code> now means the file does not exist; the real file is <code>serverFS.useOS</code></td><td><code>session.ts</code>: <code>readFile</code> returns <code>readFileOverride(…) ?? serverFS.useOS</code>, and the other seven are <code>serverFS.useOS</code>, which adds no callback kind. The one break that stays silent is a missing <code>?? serverFS.useOS</code>: it typechecks, and every real file reads as missing. <code>facadeProgram.test.ts</code>'s "sees a file edited since the last program", which asserts a file's exact text from disk, is the regression check</td></tr>
+<tr><td><code>api.updateSnapshot({ openProjects, closeProjects, fileChanges })</code>, where <code>fileChanges</code> was a union with a separate <code>{ invalidateAll: true }</code> branch</td><td>Private. A snapshot starts from <code>api.createSnapshot(…)</code> and moves on with <code>snapshot.update(…)</code> (<code>dist/api/sync/api.d.ts:181, 348</code>). <code>fileChanges</code> is <code>fileNotifications</code>: one object with four optional fields, <code>invalidateAll</code>, <code>changed</code>, <code>created</code> and <code>deleted</code> (<code>dist/api/proto.generated.d.ts:1070-1081</code>). An update can return its base snapshot, when the server answers with the base's id, and then releases the extra reference itself (<code>dist/api/sync/api.js:454-468</code>)</td><td><code>openProject</code>: the first open creates the session's snapshot, every later one updates the previous snapshot, which keeps tsgo's cached files (the warm session). The previous snapshot is disposed only when the update returned another one. <code>getProject(configPath)</code> takes a branded id now, so it becomes <code>getConfiguredProject(configPath)</code></td></tr>
+<tr><td><code>Project.compilerOptions</code>, <code>Project.rootFiles</code></td><td>Gone; <code>project.parsedCommandLine.options</code> and <code>.fileNames</code></td><td><code>program.ts</code>, three call sites</td></tr>
+<tr><td><code>Project.emitter.printNode</code></td><td>Gone; <code>api.printer.printNode(node)</code> (<code>dist/api/sync/api.d.ts:86, 1269</code>), which needs no project</td><td><code>printer.ts</code> prints through the most recent session's API. The empty virtual project it opened only to reach a printer goes, and so does <code>anyOpenProject</code>, which only it called</td></tr>
+<tr><td>The AST of a heritage clause</td><td>A class's <code>implements</code> and an interface's <code>extends</code> elements are <code>TypeReference</code> nodes (<code>typeName</code>, qualified names included); a class's <code>extends</code> stays <code>ExpressionWithTypeArguments</code> (<code>dist/ast/ast.generated.d.ts:292, 624, 984</code>)</td><td>A <code>heritageElementExpression()</code> helper in <code>src/ts/compat.ts</code>, used at the one call site in the vendored <code>src/upstream/Extractor.ts</code> (<code>collectHeritageInterfaces</code>), which keeps that function's identifier filter. The Extractor change and its <code>vendor-changes.json</code> entry are their own commit (AGENTS.md). Without it, 49 fixtures throw. The other vendored heritage site, <code>getReferenceNode</code> in <code>src/upstream/transforms/resolveTypes.ts:344-357</code>, already checks <code>isTypeReferenceNode</code> first, and needs nothing</td></tr>
+<tr><td>Test data</td><td>The version, a <code>lib.dom.d.ts</code> line, the snapshot method</td><td>The version in <code>facadeVersion.test.ts</code> and <code>cli.test.ts</code>; the <code>InterfaceMergedIntoNode</code> TypeScript 7 fixture's expected line (26035 to 26617) and its README. <code>compileProjects.test.ts</code> spied on <code>API.prototype.updateSnapshot</code>. It moves to Gratos' own <code>openProject(session, configPath)</code>, so the test keeps its assertions (which session opens, killing tsgo before or after an open) without wrapping TypeScript's caching getters or reading a snapshot's private <code>api</code>. T1 first tries a partial <code>vi.mock</code> of <code>session.ts</code> that wraps the real <code>openProject</code> (<code>program.ts</code> imports it across the module boundary). Only if that cannot keep the assertions does <code>session.ts</code> gain an <code>@internal</code> hook: a module-level slot that does nothing by default, which the test sets and resets in <code>finally</code></td></tr>
+</table></div>
+<p>Unchanged: <code>tsgoProcess</code> still finds the child process at <code>api.client.channel.child</code>.</p>
+
+<h3>The choices</h3>
+<ul>
+  <li><strong>The heritage change goes through <code>compat.ts</code>, with one listed change to a vendored file.</strong> That is how the facade already handles engine call sites where TypeScript 5 and 7 nodes differ. The other way, a pass in the facade that adds <code>expression</code> to each such node, would walk every source file to spare one line of vendored code.</li>
+  <li><strong>Only <code>readFile</code> is a function.</strong> Every other operation stays in tsgo, as in 7.0, so fast loading and the virtual tsconfigs work as they do now.</li>
+  <li><strong><code>invalidateAll</code> stays.</strong> Every reopen still invalidates everything. A list of changed files would need <code>gratos dev</code> to know every change, and it does not: a watch event can come without a file name, <code>node_modules</code> and files outside the root are not watched, and the CLI, <code>compileProjects</code> and <code>generate()</code> open projects with no watcher at all.</li>
+  <li><strong>One TypeScript at a time.</strong> The pin is exact, so the facade targets 7.1 only. Supporting 7.0 and 7.1 together would double the facade for no user.</li>
+</ul>
+
+<h3>The warm session, measured</h3>
+<p>The procedure, which T1 repeats on its port before merging. The script below, not committed, builds as <code>gratos dev</code>'s Builder does: one cached session, <code>generateOn</code> for each build, on throwaway copies of the synthetic fixture and of <code>examples/orders/src</code>. Every timed build must succeed. Each edited build adds a new <code>@gqlQueryField</code> to one model file, and must emit it in the schema. Per fixture, it times:</p>
+<ul>
+  <li><strong>the cold build:</strong> 5 fresh sessions;</li>
+  <li><strong>edited builds:</strong> 20 on one session, each after a new edit;</li>
+  <li><strong>unchanged builds:</strong> then 20 with no edit.</li>
+</ul>
+<p>It reports the median of each (the mean of the middle two for an even count) and the nearest-rank p90; for the 5 cold builds, that p90 is the slowest. Both versions run on the same base commit and the same dependencies, differing only in TypeScript and the port, in three alternating rounds on one machine and one Node. For each fixture and kind, the gated value is the median of the three rounds' medians. Measured on 2026-12-04, on <code>main</code> (Effect 4.2.0), on an M1 Max under other load (a load average near 10), with the 7.1 time divided by the 7.0.2 time in the last column:</p>
+<div class="tw"><table>
+<tr><th>Fixture</th><th>Kind</th><th>7.0.2</th><th>7.1.0-beta</th><th>Ratio</th></tr>
+<tr><td>Synthetic</td><td>Cold build</td><td>282.5 ms</td><td>284.8 ms</td><td>1.01</td></tr>
+<tr><td>Synthetic</td><td>Edited</td><td>203.1 ms</td><td>197.3 ms</td><td>0.97</td></tr>
+<tr><td>Synthetic</td><td>Unchanged (reported only)</td><td>207.4 ms</td><td>194.4 ms</td><td>0.94</td></tr>
+<tr><td><code>examples/orders</code></td><td>Cold build</td><td>58.5 ms</td><td>55.4 ms</td><td>0.95</td></tr>
+<tr><td><code>examples/orders</code></td><td>Edited</td><td>30.1 ms</td><td>24.1 ms</td><td>0.80</td></tr>
+<tr><td><code>examples/orders</code></td><td>Unchanged (reported only)</td><td>26.1 ms</td><td>23.6 ms</td><td>0.90</td></tr>
+</table></div>
+<p>The gate: on each fixture, the edited and cold-build values are at most 1.2 times 7.0.2's. The unchanged value and every p90 are reported only. T1's PR gives this table for 7.1.0, with each round's medians and p90s. If 7.1.0 misses the gate, T1 stops before merging, and this section is amended, with a council, before any fix.</p>
+<details><summary>The script (<code>packages/gratos/bench/warm.tmp.ts</code> while it runs, then deleted)</summary>
+<pre><code>// Throwaway: the warm session&#x27;s timings, as gratos dev&#x27;s Builder uses it (one cached session,
+// generateOn per build), on disposable copies. Run from packages/gratos/bench/ of a checkout.
+// Every timed build must succeed, and an edited build must emit the field the edit added.
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from &quot;node:fs&quot;;
+import { dirname, join } from &quot;node:path&quot;;
+import { performance } from &quot;node:perf_hooks&quot;;
+
+import { NodeFileSystem } from &quot;@effect/platform-node&quot;;
+import { Effect, Exit, Scope } from &quot;effect&quot;;
+
+import { generateOn } from &quot;../src/generate.ts&quot;;
+import { acquireSession } from &quot;../src/ts/session.ts&quot;;
+import type { Session, SessionOptions } from &quot;../src/ts/session.ts&quot;;
+import { syntheticFixtureFiles } from &quot;./fixture.ts&quot;;
+
+const N = Number(process.env[&quot;N&quot;] ?? &quot;20&quot;);
+const COLD = Number(process.env[&quot;COLD&quot;] ?? &quot;5&quot;);
+
+const probe = (name: string) =&gt;
+  `\n/** @gqlQueryField */\nexport function ${name}(): string {\n  return &quot;${name}&quot;;\n}\n`;
+
+const openBuilder = (tsconfig: string) =&gt; {
+  const scope = Effect.runSync(Scope.make());
+  const sessions = new Map&lt;boolean, Session&gt;();
+  const source = (options: SessionOptions) =&gt; {
+    const existing = sessions.get(options.blankThirdParty);
+    if (existing) return Effect.succeed(existing);
+    return Scope.provide(scope)(acquireSession(options)).pipe(
+      Effect.tap((s) =&gt; Effect.sync(() =&gt; sessions.set(options.blankThirdParty, s))),
+    );
+  };
+  const build = async (expected: string | undefined) =&gt; {
+    const start = performance.now();
+    const exit = await Effect.runPromiseExit(
+      Effect.scoped(generateOn(tsconfig, source)).pipe(Effect.provide(NodeFileSystem.layer)),
+    );
+    const ms = performance.now() - start;
+    if (Exit.isFailure(exit)) throw new Error(`build failed: ${String(exit.cause)}`);
+    if (expected !== undefined &amp;&amp; !exit.value.sdl.includes(`${expected}: String`)) {
+      throw new Error(`build did not see the edit: no ${expected} in the schema`);
+    }
+    return ms;
+  };
+  const close = () =&gt; Effect.runSync(Scope.close(scope, Exit.void));
+  return { build, close };
+};
+
+/** The median (the mean of the middle two for an even count) and the nearest-rank p90. */
+const stat = (xs: number[]) =&gt; {
+  const s = [...xs].sort((a, b) =&gt; a - b);
+  const mid = s.length / 2;
+  const median = s.length % 2 === 1 ? s[Math.floor(mid)]! : (s[mid - 1]! + s[mid]!) / 2;
+  const p90 = s[Math.ceil(s.length * 0.9) - 1]!;
+  return `median ${median.toFixed(1)} p90 ${p90.toFixed(1)}`;
+};
+
+const measure = async (label: string, tsconfig: string, editFile: string) =&gt; {
+  const original = readFileSync(editFile, &quot;utf8&quot;);
+  try {
+    const cold: number[] = [];
+    for (let i = 0; i &lt; COLD; i++) {
+      const builder = openBuilder(tsconfig);
+      try {
+        cold.push(await builder.build(undefined));
+      } finally {
+        builder.close();
+      }
+    }
+    const builder = openBuilder(tsconfig);
+    const edited: number[] = [];
+    const unchanged: number[] = [];
+    try {
+      await builder.build(undefined);
+      let last = &quot;&quot;;
+      for (let i = 0; i &lt; N; i++) {
+        last = `warmProbe${process.pid}x${i}`;
+        writeFileSync(editFile, original + probe(last));
+        edited.push(await builder.build(last));
+      }
+      for (let i = 0; i &lt; N; i++) unchanged.push(await builder.build(last));
+    } finally {
+      builder.close();
+    }
+    console.log(
+      `${label}: cold ${stat(cold)} | edited ${stat(edited)} | unchanged ${stat(unchanged)}`,
+    );
+  } finally {
+    writeFileSync(editFile, original);
+  }
+};
+
+const synthetic = join(import.meta.dirname, &quot;.warm-fixture&quot;);
+rmSync(synthetic, { recursive: true, force: true });
+for (const file of syntheticFixtureFiles()) {
+  const path = join(synthetic, file.path);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, file.content);
+}
+const orders = join(import.meta.dirname, &quot;../../../examples/orders/.warm-src&quot;);
+rmSync(orders, { recursive: true, force: true });
+cpSync(join(import.meta.dirname, &quot;../../../examples/orders/src&quot;), orders, { recursive: true });
+try {
+  await measure(&quot;synthetic&quot;, join(synthetic, &quot;tsconfig.json&quot;), join(synthetic, &quot;models/Model0.ts&quot;));
+  await measure(&quot;orders&quot;, join(orders, &quot;tsconfig.json&quot;), join(orders, &quot;models/Order.ts&quot;));
+} finally {
+  rmSync(synthetic, { recursive: true, force: true });
+  rmSync(orders, { recursive: true, force: true });
+}
+</code></pre>
+</details>
+
+<h3>Done when</h3>
+<ul>
+  <li>The upgrade steps in AGENTS.md pass on 7.1.0: both parity runs with the same snapshots, <code>npx turbo run check --force</code>, <code>vendor:verify</code>, the two benches, and the upstream-fact tests.</li>
+  <li>The warm-session gate above passes, with the table filled in for 7.1.0 in the PR.</li>
+  <li><strong>File counts.</strong> T1 compares the files loaded on both fixtures with 7.0.2's. On the beta, the synthetic fixture (<code>es2022</code>, checked by <code>filesLoaded.test.ts</code> against <code>bench/baseline.json</code>) stayed at 363. <code>examples/orders</code> (<code>lib: ["esnext"]</code>) went from 142 to 149, all bundled lib files (87 to 94): <code>lib.es2026.*</code> files came in, and some <code>lib.esnext.*</code> files went. <code>bench/orders.json</code> still records 141, from before S8 added <code>src/app.ts</code>. If only bundled lib files change, T1 records the new counts: <code>pnpm --filter gratos bench --record</code> for <code>bench/baseline.json</code>, and <code>pnpm --filter orders-example bench:compiler --record</code> for <code>bench/orders.json</code> (with no <code>--</code>: pnpm 12 would pass it on, and the script refuses it). <code>--record</code> rewrites the whole baseline, its timings and memory included, so T1 records on the machine class the baseline names (an M1 Max). Any other file stops T1, and this section is amended.</li>
+  <li><code>gratos dev</code>'s tests pass (<code>examples/orders/test/dev.test.ts</code>: the 10 s bound everywhere, and the 250 ms reload and 2 s restart budgets when <code>CI</code> is unset; the CI bench job reports reloads against 375 ms). The install test passes for <code>min</code>, <code>newest</code> and <code>core</code>.</li>
+  <li><strong>S2's premise.</strong> <code>gratos dev</code> and <code>compileProjects</code> renew a session when the files a tsconfig matches change, because on 7.0.2 an <code>invalidateAll</code> reopen does not list an <code>include</code> folder again. On 7.1.0-beta it does: on one session, a project with <code>include: ["*.ts"]</code> and <code>a.ts</code>, then a created <code>b.ts</code>, then a reopen lists <code>a.ts</code> on 7.0.2 and <code>a.ts, b.ts</code> on the beta, as 7.1 documents ("reevaluate tsconfig.json <code>include</code> globs"). T1 repeats that one-session probe on 7.1.0. If it holds, T1 rewrites the comments that state the premise (<code>src/compileProjects.ts</code>, <code>test/compileProjects.test.ts</code>, three in <code>src/devSupervisor.ts</code>, and <code>runProjects</code>' doc comment in <code>src/compileProjectsApi.ts</code>, which the <code>gratos/compile/projects</code> API publishes) to say the renewals are now cautious, not required. The renewal rules stay as they are.</li>
+  <li><strong>Output.</strong> The generated files and the shared parity snapshots do not change; only the TypeScript 7 fixtures that quote TypeScript itself (the <code>lib.dom.d.ts</code> line above) do.</li>
+  <li><strong>Docs:</strong> <code>packages/gratos/README.md</code>'s TypeScript line (it names 7.0.2 and <code>typescript/unstable/</code>); in this plan, the Toolchain row, the layout tree's <code>src/ts/</code> line and the Risks row on <code>unstable/</code> (the historical sections stay); and AGENTS.md if a step changes.</li>
+  <li><strong>A <code>gratos</code> changeset, minor:</strong> users who set <code>reportTypeScriptTypeErrors</code> get 7.1's checker and lib files, which can report errors 7.0.2 did not. In 0.x a minor leaves <code>^0.5</code> ranges, so users take on 7.1's checker when they choose to.</li>
+</ul>
+
+<h3>Stays out</h3>
+<ul>
+  <li>7.1's new API (<code>api.createProgram</code>, the async API, the module resolver). T1 ports what the facade uses, nothing more.</li>
+  <li>Changed-file notifications in place of <code>invalidateAll</code> (see the choices).</li>
+  <li>Dropping the TypeScript 5.9.2 parity run. It is what proves the facade still matches upstream Grats.</li>
+</ul>
+
+<h3>Risks</h3>
+<ul>
+  <li><strong>The beta is not the release.</strong> T1 repeats the inventory on 7.1.0 before any code, and the measurements on its port before merging; this section is amended if either differs.</li>
+  <li><strong>A file-system break shows only at run time.</strong> If every file reads as missing, the whole suite fails loudly, and the disk-text test above names the cause.</li>
+  <li><strong>Private details.</strong> Two are relied on:
+    <ul>
+      <li><code>tsgoProcess</code> uses <code>api.client.channel.child</code>, and returns <code>undefined</code> if that moves; the <code>assert.isDefined</code> in <code>generate.test.ts</code> fails then.</li>
+      <li>Printing on a session that opened nothing relies on tsgo answering <code>printNode</code> before <code>initialize</code> (<code>Printer.printNode</code> does not call <code>ensureInitialized</code>, <code>dist/api/sync/api.js:4320-4330</code>); <code>facade.test.ts</code> prints on a fresh default session.</li>
+    </ul></li>
+</ul>
+</section>
+
 <h2>Risks</h2>
 <div class="tw"><table>
 <tr><th>Risk</th><th></th><th>Mitigation</th></tr>
-<tr><td>The TS 7 API lives under <code>unstable/</code> and can change in a minor release</td><td><span class="pill risk">high</span></td><td>Pin exactly, upgrade on purpose, and keep all access in <code>src/ts/</code>. The fixture suite on both facades catches drift. Escape hatch: <a href="#defaults">default 3</a></td></tr>
+<tr><td>The TS 7 API lives under <code>unstable/</code> and can change in a minor release</td><td><span class="pill risk">high</span></td><td>Pin exactly, upgrade on purpose, and keep all access in <code>src/ts/</code>. The fixture suite on both facades catches drift. Escape hatch: <a href="#defaults">default 3</a> <em>(Amended 2026-12-04: 7.1.0-beta moves the API out of <code>unstable/</code> and still changes it; <a href="#ts71">T1</a> plans that upgrade.)</em></td></tr>
 <tr><td>The Go printer formats <code>schema.ts</code> differently from the 5.9 printer</td><td><span class="pill dev">medium</span></td><td>A sample already matched byte for byte. Parity bar (b) allows only listed formatting diffs</td></tr>
 <tr><td>The M2 port is larger than a rename</td><td><span class="pill dev">medium</span></td><td>The TS5-shaped facade isolates it. The inventory in the facts above is the M2 checklist, and checker latency is measured (200 unbatched calls take 5.7 ms)</td></tr>
-<tr><td><code>HttpServerRequest.toWeb</code> and <code>NodeHttpServer</code> internals are <code>@stability unstable</code></td><td><span class="pill dev">medium</span></td><td>Effect is pinned exactly at 4.1.5, and the route has its own end-to-end tests</td></tr>
+<tr><td><code>HttpServerRequest.toWeb</code> and <code>NodeHttpServer</code> internals are <code>@stability unstable</code></td><td><span class="pill dev">medium</span></td><td>Effect is pinned exactly (4.1.5 then; 4.2.0 since the upgrade after S8), and the route has its own end-to-end tests</td></tr>
 <tr><td><code>Stream.toAsyncIterableWith</code> forks two fibers per pull</td><td><span class="pill dev">low</span></td><td>Benchmark subscription throughput in M7, on <code>examples/orders</code>. If needed, pull in chunks. <em>(Amended during M5 review: moved from M5, which has no app to measure; M7 re-measures performance on <code>examples/orders</code>.)</em></td></tr>
 <tr><td><code>@effect/language-service</code> does not support the Go-native TS 7</td><td><span class="pill dev">low</span></td><td>It is optional. Record its status in M0</td></tr>
 <tr><td>Each dev restart rebuilds the program from scratch</td><td><span class="pill dev">low</span></td><td>tsgo plus empty third-party files. M6 sets the ≤ 2 s bound. <em>(Amended by <a href="#dev-loop">S8</a>: <code>gratos dev</code> keeps one session warm and reloads in place; a restart no longer generates.)</em></td></tr>
