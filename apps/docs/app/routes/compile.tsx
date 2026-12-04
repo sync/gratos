@@ -323,11 +323,17 @@ function Editor({
 
   /**
    * Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. Any new
-   * fragment is a new history entry, so a write still pending for the last one is dropped.
+   * fragment is a new history entry, so a write still pending for the last one is dropped, and
+   * so is a compile still pending, when the entry is another (Back from a fragment): React Router
+   * renders that entry's own editor next, and the edit must not reach the worker it takes.
    */
   const takeFragment = () => {
     cancelSave();
-    entry.current = historyKey();
+    const key = historyKey();
+    if (key !== entry.current) {
+      clearTimeout(debounce.current);
+    }
+    entry.current = key;
     const fragment = fragmentCode(window.location.hash);
     if (fragment.kind === "none") {
       return;

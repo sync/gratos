@@ -703,9 +703,10 @@ test.describe("one worker for the page's editors, handed over", () => {
   test("an edit still waiting when an example is picked never reaches the new editor", async ({
     page,
   }) => {
-    // A slow CPU, so React renders the new editor well after the edit's debounce (one frame): the
-    // old editor is still mounted when it fires, as on a loaded CI runner. On a fast one, the new
-    // editor could take over first, and the test pass without the check it is here for.
+    // A slow CPU, as on a loaded CI runner, so React renders the new editor after the edit's
+    // debounce (one frame) fires, while the old editor is still mounted: without the check, the
+    // test failed on every run at this rate. On a fast CPU the new editor can take over first,
+    // and the test pass without exercising the check.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await countWorkers(page);
@@ -729,6 +730,50 @@ test.describe("one worker for the page's editors, handed over", () => {
     // Nothing was sent after the switch, and the new editor still shows its example.
     expect((await posted(page)).slice(before)).toEqual([]);
     await expect(status(page)).toHaveAttribute("data-state", "example");
+  });
+
+  test("an edit still waiting when Back leaves a fragment never reaches the entry's editor", async ({
+    page,
+  }) => {
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    // An entry with React Router's key, then one a fragment made, with its own editor.
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.evaluate(() => {
+      window.location.hash = "content";
+    });
+    await expect(page).toHaveURL(/#content$/);
+    await editor(page).focus();
+    await compiled(page);
+    // A slow CPU, so React renders the restored entry's editor after the edit's debounce fires:
+    // the fragment's editor is still mounted, and its hashchange has given it the entry's key.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+    const before = (await posted(page)).length;
+    // Back, and an edit made as it lands (on popstate, before hashchange): still waiting then.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          window.addEventListener(
+            "popstate",
+            () => {
+              const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+              if (field === null) {
+                throw new Error("no editor");
+              }
+              field.value += "// waiting\n";
+              field.dispatchEvent(new Event("input", { bubbles: true }));
+              resolve();
+            },
+            { once: true },
+          );
+          window.history.back();
+        }),
+    );
+    await expect(page).not.toHaveURL(/#content/);
+    await page.waitForTimeout(300);
+    expect((await posted(page)).slice(before)).toEqual([]);
   });
 });
 
