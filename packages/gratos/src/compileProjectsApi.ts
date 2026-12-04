@@ -16,9 +16,10 @@ export interface ProjectRun {
  * Generates (or with `check`, checks) each of `tsconfigs` in turn, in this process, as the CLI
  * would one at a time. A project that fails does not stop the others.
  *
- * Its own writes are seen by the projects after them (it starts new sessions then), but nothing
- * else may create or delete a project's source files while it runs: a session reused across
- * projects does not list their directories again, so the result could then differ from the CLI's.
+ * Its own writes are seen by the projects after them (it starts new sessions then). Nothing else
+ * should create or delete a project's source files while it runs: a session is reused across
+ * projects, and on TypeScript 7.0 it did not list their directories again, so the result could
+ * then differ from the CLI's (TypeScript 7.1 lists them again).
  */
 export declare const runProjects: (
   tsconfigs: ReadonlyArray<string>,

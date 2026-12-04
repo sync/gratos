@@ -19,5 +19,5 @@ platform package.
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `comments/blockCommentThreeStars.invalid`             | none                                                                                                                |
 | `descriptions/DescriptionWithGitHubHandle`            | none                                                                                                                |
-| `interfaces/InterfaceMergedIntoNode.invalid`          | the related `lib.dom.d.ts` declaration of `Node` is at line 21658 on TypeScript 5.9.2 and 26035 on TypeScript 7.0.2 |
+| `interfaces/InterfaceMergedIntoNode.invalid`          | the related `lib.dom.d.ts` declaration of `Node` is at line 21658 on TypeScript 5.9.2 and 26617 on TypeScript 7.1.1-rc |
 | `user_error/TypeErrorWithTypeCheckingEnabled.invalid` | none (upstream's name has no `.invalid`)                                                                            |
