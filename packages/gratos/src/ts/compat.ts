@@ -13,6 +13,7 @@ import {
   SyntaxKind,
 } from "#typescript";
 import type {
+  ExpressionWithTypeArguments,
   JSDocComment,
   LanguageVariant,
   Node,
@@ -80,6 +81,21 @@ export const questionTokenOf = (node: {
   const postfix: { readonly kind?: unknown } | undefined = Reflect.get(node, "postfixToken");
   // The kind check makes it a QuestionToken.
   return postfix?.kind === SyntaxKind.QuestionToken ? (postfix as QuestionToken) : undefined;
+};
+
+/**
+ * A heritage clause element's `expression`, as TypeScript 5 has it on every element. TypeScript
+ * 7.1 parses a class's `implements` and an interface's `extends` elements as type references,
+ * whose name (an identifier or a qualified name) is `typeName`; a class's `extends` elements stay
+ * expressions with type arguments.
+ */
+export const heritageElementExpression = (element: ExpressionWithTypeArguments): Node => {
+  // The kind check makes it a type reference, which TypeScript 5's types do not expect here.
+  if ((element.kind as SyntaxKind) === SyntaxKind.TypeReference) {
+    const typeName: Node = Reflect.get(element, "typeName");
+    return typeName;
+  }
+  return element.expression;
 };
 
 /** A token synthesized from the scanner, as TypeScript 5's services create for getChildren. */

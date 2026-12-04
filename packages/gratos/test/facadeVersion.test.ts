@@ -6,6 +6,6 @@ import { version } from "#typescript";
 
 describe("the #typescript facade", () => {
   it("is the implementation this run asked for", () => {
-    expect(version).toBe(process.env["GRATOS_FACADE"] === "ts5" ? "5.9.2" : "7.0.2");
+    expect(version).toBe(process.env["GRATOS_FACADE"] === "ts5" ? "5.9.2" : "7.1.1-rc");
   });
 });

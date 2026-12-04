@@ -111,7 +111,7 @@ describe("gratos CLI", () => {
   it("never loads the TypeScript 5.9.2 baseline", () => {
     const urls = decodeUrls(JSON.parse(readFileSync(modulesFile, "utf8")));
     expect(
-      urls.some((url) => url.includes("/typescript@7.0.2/") && url.includes("/api/sync/")),
+      urls.some((url) => url.includes("/typescript@7.1.1-rc/") && url.includes("/api/sync/")),
     ).toBe(true);
     expect(urls.some((url) => url.endsWith("/src/cli.ts"))).toBe(true);
     expect(

@@ -13,8 +13,8 @@ npm install gratos effect @effect/platform-node graphql
 
 `effect`, `@effect/platform-node` and `graphql` are peers, so the app's own copies are the ones
 the compiler's `/dev` entry and the generated schema use. `typescript` is an exact dependency
-(7.0.2): the compiler uses TypeScript 7's API under `typescript/unstable/`, which can change in
-any release, so an app on another TypeScript 7 version gets a second copy for the compiler, on
+(7.1.1-rc): the compiler uses TypeScript 7's API (`typescript/sync`, `typescript/ast`), which
+can change in any release, so an app on another TypeScript 7 version gets a second copy for the compiler, on
 purpose. The package is ESM only and needs Node 26.13 or later.
 
 - [How Gratos differs from Grats](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/differences.md): what was removed (watch mode,
