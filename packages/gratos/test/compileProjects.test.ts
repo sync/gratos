@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runProjects } from "../src/compileProjects.ts";
 import { tsgoProcess } from "../src/ts/session.ts";
-import type * as SessionModule from "../src/ts/session.ts";
+import type { openProject as OpenProject } from "../src/ts/session.ts";
 
 import { scratchProject, smokeCopy } from "./support/scratch.ts";
 import type { ScratchProject } from "./support/scratch.ts";
@@ -54,8 +54,8 @@ const opens = vi.hoisted(() => ({
 
 // The real session module, with openProject wrapped: program.ts opens every project through it.
 vi.mock("../src/ts/session.ts", async (importOriginal) => {
-  const original = await importOriginal<typeof SessionModule>();
-  const openProject: typeof original.openProject = (session, configPath) => {
+  const original = await importOriginal<{ readonly openProject: typeof OpenProject }>();
+  const openProject: typeof OpenProject = (session, configPath) => {
     const open = () => original.openProject(session, configPath);
     return opens.each === undefined ? open() : opens.each(session.api, open);
   };
