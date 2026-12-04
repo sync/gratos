@@ -175,11 +175,20 @@ function Output({ shown }: { readonly shown: Shown }) {
 }
 
 function Editor({
+  entryKey,
+  hash,
   source,
   files,
   sessionRef,
   onCustom,
 }: {
+  /**
+   * The history entry React Router rendered this editor for: its key (historyKey), and its
+   * fragment. The browser can be on a later entry by the time the editor mounts (a navigation
+   * waiting for its data): the editor is still this entry's.
+   */
+  readonly entryKey: string | undefined;
+  readonly hash: string;
   readonly source: string;
   readonly files: ReadonlyArray<GeneratedFile>;
   /** The page's one compile session, which this editor takes over on mount (see Compile). */
@@ -322,22 +331,13 @@ function Editor({
   };
 
   /**
-   * Takes the code a link holds (`#code=…`), if any: on mount, and on a new fragment. Any new
-   * fragment is a new history entry, so a write still pending for the last one is dropped.
-   *
-   * A `hashchange` can also land on an entry with another React Router key: a new one, or one it
-   * restores (Back from a fragment). React Router renders that entry's own editor next, which
-   * takes its fragment on mount; this one is leaving. Its pending compile is dropped, and it keeps
-   * its own key, so nothing typed in it from now on reaches the address or the worker the new
-   * editor takes (the debounce waits for a key this editor's entry no longer has).
+   * Takes the code a link holds (`#code=…`) in `hash`, if any: the entry's on mount, and a new
+   * one's in the same tab. Any new fragment is a new history entry, so a write still pending for
+   * the last one is dropped.
    */
-  const takeFragment = () => {
+  const takeFragment = (fragmentHash: string) => {
     cancelSave();
-    if (historyKey() !== entry.current) {
-      clearTimeout(debounce.current);
-      return;
-    }
-    const fragment = fragmentCode(window.location.hash);
+    const fragment = fragmentCode(fragmentHash);
     if (fragment.kind === "none") {
       return;
     }
@@ -372,17 +372,28 @@ function Editor({
   // Before the first paint after mounting: the link's code replaces the example, then the
   // document's mark goes (the state set here renders before the browser paints).
   useLayoutEffect(() => {
-    entry.current = historyKey();
+    entry.current = entryKey;
     takeSession();
-    // oxlint-disable-next-line react/set-state-in-effect -- the address is outside React, and the server never sees it: its code can only come in after mounting, before the paint.
-    takeFragment();
+    // oxlint-disable-next-line react/set-state-in-effect -- the fragment is outside React's markup, and the server never sees it: its code can only come in after mounting, before the paint.
+    takeFragment(hash);
     delete document.documentElement.dataset[COMPILE_PENDING];
-    // A new fragment in the same tab (a pasted link), when React Router keeps this editor.
-    window.addEventListener("hashchange", takeFragment);
-    return () => {
-      window.removeEventListener("hashchange", takeFragment);
+    // A new fragment in the same tab (a pasted link), when React Router keeps this editor: one on
+    // an entry with this editor's key. A hashchange can also land on an entry with another key, a
+    // new one or one it restores (Back from a fragment): React Router renders that entry's own
+    // editor next, and this one is leaving. It keeps its own key, so nothing typed in it from now
+    // on reaches the address or the worker the new editor takes: its debounce compiles only on
+    // its own entry, and waits until then (the reader comes back first) or until React replaces
+    // it (its cleanup clears the timer).
+    const onHashChange = () => {
+      if (historyKey() === entry.current) {
+        takeFragment(window.location.hash);
+      }
     };
-    // Mount only: takeFragment reads refs and the address, not props that change.
+    window.addEventListener("hashchange", onHashChange);
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+    };
+    // Mount only: the entry it was rendered for is its own for good.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -563,7 +574,7 @@ function Editor({
 
 export default function Compile() {
   const [params] = useSearchParams();
-  const { key } = useLocation();
+  const { key, hash } = useLocation();
   const example = compileExample(params.get("example"));
   // The location whose editor holds the reader's code: no example is current there.
   const [customKey, setCustomKey] = useState<string | undefined>(undefined);
@@ -607,6 +618,9 @@ export default function Compile() {
       {/* A new address (an example) opens a new editor, with that example's files. */}
       <Editor
         key={key}
+        // React Router's key for an entry without one (historyKey reads undefined there).
+        entryKey={key === "default" ? undefined : key}
+        hash={hash}
         source={example.source}
         files={example.files}
         sessionRef={sessionRef}
