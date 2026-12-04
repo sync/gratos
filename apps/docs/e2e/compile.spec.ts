@@ -758,11 +758,12 @@ test.describe("one worker for the page's editors, handed over", () => {
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
+          // The fragment's editor, which both edits go to.
+          const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+          if (field === null) {
+            throw new Error("no editor");
+          }
           const type = (text: string) => {
-            const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
-            if (field === null) {
-              throw new Error("no editor");
-            }
             field.value += text;
             field.dispatchEvent(new Event("input", { bubbles: true }));
           };
