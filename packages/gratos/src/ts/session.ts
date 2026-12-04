@@ -40,8 +40,8 @@ export const bundledLibDirectory: string = (() => {
 })();
 
 /**
- * TypeScript's lib files, by name: the regular files directly in bundledLibDirectory (a symlink
- * there goes through the realpath check). They are always served in full, so they skip the
+ * TypeScript's lib files, by name: the regular files directly in bundledLibDirectory when the
+ * process starts (a symlink there goes through the realpath check). They are always served in full, so they skip the
  * realpath, whose cost for each lib file on every open showed on TypeScript 7.1's warm rebuilds.
  */
 export const bundledLibFiles: ReadonlySet<string> = (() => {
