@@ -169,26 +169,35 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "docs..."
-      # Chromium's system libraries, from Ubuntu's mirror: usually 10 to 60 s, but a slow mirror has
-      # taken 11 to 22 minutes (26.8 kB/s), and the job has 30. So an attempt stops after 3 minutes,
-      # and the next one, on new connections, resumes the download (apt keeps the partial files):
-      # 3 attempts at most. It runs as root under `timeout`, which signals its whole process group,
-      # so the stop reaches apt-get and its download processes, and frees apt's lock for the next
-      # attempt; `dpkg --configure -a` finishes an install a stop cut short.
-      - name: Install Chromium's system libraries
+      # Chromium's system libraries come from Ubuntu's mirror: usually 10 to 60 s, but a slow mirror
+      # has taken 11 to 22 minutes (26.8 kB/s), and the job has 30. So their packages are downloaded
+      # first, in apt's download-only mode, where no package is installed and dpkg never runs: an
+      # attempt stops after 3 minutes (`timeout` signals its whole process group: Playwright's
+      # `sh -c`, apt-get and its download processes), and the next one moves the first mirror in
+      # the runner's list (Azure's) to the end, and resumes from the files apt kept. 3 attempts at
+      # most. "Install Chromium" below then installs them from those files.
+      - name: Download Chromium's system libraries
         run: |
+          mirrors=/etc/apt/apt-mirrors.txt
+          download_only="$RUNNER_TEMP/apt-download-only.conf"
+          echo 'APT::Get::Download-Only "true";' > "$download_only"
           for attempt in 1 2 3; do
             status=0
-            sudo env "PATH=$PATH" timeout --kill-after=15s "$([ "$attempt" = 1 ] && echo 4s || echo 3m)" \
-              apps/docs/node_modules/.bin/playwright install-deps chromium || status=$?
+            sudo timeout --kill-after=15s "$([ "$attempt" = 1 ] && echo 6s || echo 3m)" env "APT_CONFIG=$download_only" \
+              "$(command -v node)" apps/docs/node_modules/@playwright/test/cli.js \
+              install-deps chromium || status=$?
             if [ "$status" = 0 ]; then exit 0; fi
-            echo "::warning::Chromium's system libraries, attempt $attempt: exit $status (124: stopped after 3 minutes)"
-            sleep 2; echo "PROOF left running:"; pgrep -a "apt|dpkg|playwright|http" || echo "PROOF none"
-            sudo dpkg --configure -a
+            echo "::warning::Chromium's system libraries, download attempt $attempt: exit $status (124: stopped after 3 minutes)"
+            if [ -f "$mirrors" ]; then
+              awk 'NR == 1 { first = $0; next } { print } END { print first }' "$mirrors" \
+                | sudo tee "$mirrors.next" > /dev/null
+              sudo mv "$mirrors.next" "$mirrors"
+            fi
+            sleep 2; echo "PROOF left running:"; pgrep -a "apt|dpkg|playwright|http|node" || echo "PROOF none"; echo "PROOF mirrors:"; cat "$mirrors"; ls -la /var/cache/apt/archives/partial | head -5
           done
           exit 1
       # Chromium is cached by Playwright's version. The install always runs: it downloads only what
-      # the cache lacks (a browser it finds whole is kept).
+      # the cache lacks (a browser it finds whole is kept), and installs the system libraries.
       - name: Playwright's version
         id: playwright
         run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -198,7 +207,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
-        run: pnpm --filter docs exec playwright install chromium
+        run: pnpm --filter docs exec playwright install --with-deps chromium
       - name: Wait for the container
         run: |
           for attempt in $(seq 1 60); do
