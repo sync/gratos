@@ -4,7 +4,7 @@
 // HttpClient that answers every export with 400, a status the exporter never retries, so the one
 // export the client sees is the shutdown flush and shutdown completes once that answer is seen.
 // Periodic exports are off and shutdownTimeout is short, so no network timeout can hide a hang.
-// (A refused port would not do: Effect 4.1.5's exporter retries transport errors.)
+// (A refused port would not do: Effect 4.2.0's exporter retries transport errors.)
 import { ConfigProvider, Duration, Effect, Layer, Logger, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { describe, expect, it } from "vitest";

@@ -35,7 +35,7 @@ const ASSET = /^\/assets\/([\w.-]+)$/;
 const ACCEPT_MEMBER = /^([a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/;
 
 /**
- * Whether Effect's compression (HttpMiddleware.compression, effect 4.1.5) would answer this
+ * Whether Effect's compression (HttpMiddleware.compression, effect 4.2.0) would answer this
  * Accept-Encoding with br, its first choice: `br`, else `*`, with a positive q-value, in a header
  * whose every member parses (a malformed one gets no encoding at all). Effect does not export its
  * negotiation, so this is the same rule, over headers no longer than MAX_ACCEPT_ENCODING.

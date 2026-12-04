@@ -72,7 +72,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "effect": "^4.1.5",
+    "effect": "^4.2.0",
     "graphql": "^17.1.0",
     "graphql-jit": "^0.10.1"
   },
