@@ -18,7 +18,8 @@ export class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
  * printNode is an RPC that needs no project: print through the session that opened a project
  * last (a default one, or one the Effect shell scoped to a generate() call), or a default one.
  */
-const printingApi = (): API => (openSessionList().at(-1) ?? defaultSession(false)).api;
+const printingApi = (): API =>
+  (openSessionList().findLast((session) => session.current !== null) ?? defaultSession(false)).api;
 
 export const printNode = (node: Node): string => {
   try {
