@@ -703,6 +703,12 @@ test.describe("one worker for the page's editors, handed over", () => {
   test("an edit still waiting when an example is picked never reaches the new editor", async ({
     page,
   }) => {
+    // A slow CPU, as on a loaded CI runner, makes it likely that React renders the new editor
+    // after the edit's debounce (one frame) fires, while the old editor is still mounted: without
+    // the check, the test failed on every run at this rate. When the new editor takes over first,
+    // the test passes without exercising the check.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     await countWorkers(page);
     await open(page, "/compile?example=first-type");
     await editor(page).focus();
@@ -724,6 +730,121 @@ test.describe("one worker for the page's editors, handed over", () => {
     // Nothing was sent after the switch, and the new editor still shows its example.
     expect((await posted(page)).slice(before)).toEqual([]);
     await expect(status(page)).toHaveAttribute("data-state", "example");
+  });
+
+  test("an edit still waiting when Back leaves a fragment never reaches the entry's editor", async ({
+    page,
+  }) => {
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    // An entry with React Router's key, then one a fragment made, with its own editor.
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.evaluate(() => {
+      window.location.hash = "content";
+    });
+    await expect(page).toHaveURL(/#content$/);
+    await editor(page).focus();
+    await compiled(page);
+    // A slow CPU makes it likely that React renders the restored entry's editor only after the
+    // fragment's editor has had its hashchange and its debounce has fired (without the check,
+    // the test failed on every run at this rate). The test checks that the fragment's editor was
+    // still mounted at its hashchange, so that the edit made then reached it; React can still
+    // replace it before the debounce fires, and the test then passes without exercising the check.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+    const before = (await posted(page)).length;
+    // Back, and an edit to the fragment's editor on each side of its hashchange: one made as
+    // Back lands (popstate, before it), still waiting then, and one made right after it.
+    const mounted = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          // The fragment's editor, which both edits go to.
+          const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+          if (field === null) {
+            throw new Error("no editor");
+          }
+          const type = (text: string) => {
+            field.value += text;
+            field.dispatchEvent(new Event("input", { bubbles: true }));
+          };
+          window.addEventListener(
+            "popstate",
+            () => {
+              type("// waiting\n");
+            },
+            { once: true },
+          );
+          // After the editor's own listener, added on mount.
+          window.addEventListener(
+            "hashchange",
+            () => {
+              type("// after\n");
+              resolve(field.isConnected);
+            },
+            { once: true },
+          );
+          window.history.back();
+        }),
+    );
+    expect(mounted).toBe(true);
+    await expect(page).not.toHaveURL(/#content/);
+    await page.waitForTimeout(300);
+    expect((await posted(page)).slice(before)).toEqual([]);
+  });
+
+  test("an editor React mounts once the browser is on a later entry is still its own entry's", async ({
+    page,
+  }) => {
+    await countWorkers(page);
+    await open(page, "/compile?example=first-type");
+    // Three entries: an example, a draft (an example's editor holding typed code), a docs page.
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await editor(page).focus();
+    await compiled(page);
+    await editor(page).press("End");
+    await editor(page).pressSequentially("// draft");
+    await expect(page).toHaveURL(/#code=/);
+    const draft = await editor(page).inputValue();
+    // The docs page's first load fails, so it has nothing cached and its next one fetches.
+    await page.route("**/graphql**", (route) => route.abort());
+    await page.getByRole("link", { name: "Getting started" }).first().click();
+    await expect(page).toHaveURL(/getting-started/);
+    await page.unroute("**/graphql**");
+    await page.goBack();
+    await expect(page).toHaveURL(/#code=/);
+    await page.goBack();
+    await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+    // Forward twice, with the docs page's data held: the browser is on the docs page's entry by
+    // the time React (on a slow CPU) mounts the draft's editor, which stays while the data loads.
+    await page.route("**/graphql**", () => {
+      // Held: Back cancels the navigation that waits for it.
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
+    await page.evaluate(() => {
+      window.history.forward();
+      window.history.forward();
+    });
+    await expect(page).toHaveURL(/getting-started/);
+    // The draft's editor shows the draft's code, not the docs page's address's (none).
+    await expect(editor(page)).toHaveValue(draft);
+    await page.evaluate(() => {
+      window.history.back();
+    });
+    await expect(page).toHaveURL(/#code=/);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    const draftUrl = page.url();
+    const before = (await posted(page)).length;
+    // Back on its own entry, the editor compiles an edit and writes it to the address.
+    await editor(page).focus();
+    await editor(page).press("End");
+    await editor(page).pressSequentially("// typed");
+    await expect
+      .poll(async () => (await posted(page)).slice(before).some((s) => s.includes("// typed")))
+      .toBe(true);
+    await expect(page).not.toHaveURL(draftUrl);
   });
 });
 
