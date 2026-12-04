@@ -749,7 +749,8 @@ test.describe("one worker for the page's editors, handed over", () => {
     // A slow CPU makes it likely that React renders the restored entry's editor only after the
     // fragment's editor has had its hashchange and its debounce has fired (without the check,
     // the test failed on every run at this rate). The test checks that the fragment's editor was
-    // still mounted at its hashchange, so that it exercised the check.
+    // still mounted at its hashchange, so that the edit made then reached it; React can still
+    // replace it before the debounce fires, and the test then passes without exercising the check.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 20 });
     const before = (await posted(page)).length;

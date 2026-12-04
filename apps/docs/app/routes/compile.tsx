@@ -476,9 +476,10 @@ function Editor({
               clearTimeout(debounce.current);
               // A navigation can leave this editor's history entry (an example picked) while
               // the editor is still mounted, until React renders the new one, which can take
-              // longer than the debounce: this edit must not reach the worker the new one takes.
-              // So it waits another frame, until React replaces this editor (whose cleanup
-              // clears the timer) or the reader comes back first (Back), and then compiles.
+              // longer than the debounce: the debounce sends nothing once its entry is left. It
+              // waits another frame, until React replaces this editor (whose cleanup clears the
+              // timer) or the reader comes back first (Back), and then compiles. (A compile sent
+              // before, still queued or in flight, the new editor's handover drops or stops.)
               const typed = () => {
                 if (historyKey() !== entry.current) {
                   debounce.current = setTimeout(typed, COMPILE_DEBOUNCE_MS);
