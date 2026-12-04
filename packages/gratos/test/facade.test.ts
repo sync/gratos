@@ -1,6 +1,6 @@
 // The TypeScript 7 facade (src/ts/): fast loading, the printer and config reading.
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 import { Result } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
@@ -123,6 +123,11 @@ describe("a program from a real tsconfig", () => {
     );
     expect(libFiles.length).toBeGreaterThan(0);
     expect(libFiles.filter((fileName) => session.blanked.has(fileName))).toEqual([]);
+    // tsgo asks for them by the names bundledLibFiles holds, so they skip the realpath (a miss
+    // would only be slower). Windows paths use another separator: not compared there.
+    if (sep === "/") {
+      expect(libFiles.filter((fileName) => !bundledLibFiles.has(fileName))).toEqual([]);
+    }
     // The lib's Promise declaration is really there: the checker resolves it.
     const orderFile = parsed.program.getSourceFile(
       join(import.meta.dirname, "smoke", "models", "Order.ts"),
