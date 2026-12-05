@@ -1,5 +1,11 @@
 # gratos
 
+## 0.6.0
+
+### Minor Changes
+
+- [#78](https://github.com/sync/gratos/pull/78) [`9a65f11`](https://github.com/sync/gratos/commit/9a65f1118ad5cad314fa573920f9b4d710904fc0) Thanks [@sync](https://github.com/sync)! - Effect 4.2.0: `effect` and `@effect/platform-node` are now peers at `^4.2.0`. A Stream subscription source that the request closes while its pull is starting is interrupted and released by Effect's own iterator, as it is in 4.2.0, with no extra wait in Gratos.
+
 ## 0.5.0
 
 ### Minor Changes
