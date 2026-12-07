@@ -1,7 +1,7 @@
 // The compile playground's compiler (docs/plan.html "A compile playground", P1): one bundle,
 // app/compile/compiler.js, built by this configuration alone (`pnpm run compiler`, which the
-// package's build, dev and test scripts run first), so the page, `pnpm dev` and the tests all
-// run the same file. Its entry is the worker, app/compile/worker.ts, around gratos/compile.
+// package's dev and test scripts run first, and scripts/build.ts, which the build script runs),
+// so the page, `pnpm dev` and the tests all run the same file. Its entry is the worker, app/compile/worker.ts, around gratos/compile.
 //
 // The engine runs on TypeScript 5.9.2 in a browser, so `#typescript` is the facade's 5.9.2
 // pass-through (packages/gratos/src/ts/ts5.js), and the Node modules the engine imports are
@@ -45,6 +45,7 @@ export default defineConfig({
     outDir: "app/compile",
     // The output directory holds the playground's sources too: never clear it.
     emptyOutDir: false,
+    reportCompressedSize: false,
     target: "es2022",
     lib: {
       entry: "app/compile/worker.ts",

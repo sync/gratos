@@ -10,6 +10,8 @@ import { brotliDecompressSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { compressAsset, precompressClient } from "../scripts/precompress.ts";
+
 const script = join(import.meta.dirname, "..", "scripts", "precompress.ts");
 const run = promisify(execFile);
 
@@ -74,5 +76,25 @@ describe("precompress", () => {
     await expect(run(process.execPath, [script, build({}).root])).rejects.toThrow(
       "Expected one compiler asset",
     );
+  });
+
+  it("reuses a compiler .br compressed ahead of time only when the bytes are equal", async () => {
+    const compilerSource = Buffer.from(text(8192));
+    const { root, assets } = build({ "compiler-abc123.js": compilerSource });
+    // A sentinel that is smaller than the source but is not its brotli: reused only if the bytes
+    // match, so the sidecar shows which path ran.
+    const sentinel = Buffer.from("reused");
+
+    await precompressClient(root, { source: compilerSource, brotli: sentinel });
+    expect(readFileSync(join(assets, "compiler-abc123.js.br"))).toEqual(sentinel);
+
+    // Same length, one byte different: reuse must compare the bytes, not only their length.
+    const almost = Buffer.from(compilerSource);
+    almost[0] = almost[0] === 0x61 ? 0x62 : 0x61;
+    await precompressClient(root, { source: almost, brotli: sentinel });
+    const recompressed = readFileSync(join(assets, "compiler-abc123.js.br"));
+    expect(recompressed).not.toEqual(sentinel);
+    expect(brotliDecompressSync(recompressed)).toEqual(compilerSource);
+    expect(recompressed).toEqual(await compressAsset(compilerSource));
   });
 });

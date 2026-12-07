@@ -4,6 +4,9 @@
 // it needs, and a chunk a deploy removed loads the page again, once (app/reload.ts). A page that
 // reload loaded carries `_reload` in its address, which is removed here, before the router reads
 // the address.
+//
+// Its static imports are listed in vite.config.ts's ROOT_SHARED (the `shared` chunk): keep both
+// in step.
 import { startTransition } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { RelayEnvironmentProvider } from "react-relay";
