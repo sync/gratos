@@ -18,10 +18,10 @@ name: release
 #                nothing runs between the pack and the upload;
 #       none     nothing to do, and nothing runs: no gate on a push with nothing to publish.
 #   test          (contents: read; only when release uploaded a pack)
-#     runs the full gate (`pnpm check`, all 18 tasks, from scratch with no cache) sharded across
-#     five parallel matrix legs (`checks`, `gratos-ts7`, `gratos-ts5`, `orders`, `docs`), so the
-#     heavy suites do not contend for 4 vCPUs or wait behind each other. `apps/docs/test/
-#     releaseWorkflow.test.ts` verifies that the union of legs matches `pnpm check` exactly.
+#     runs the full gate (`pnpm check`, from scratch with no cache) sharded across four parallel
+#     turbo legs (`checks`, `gratos`, `orders`, `docs`), so the heavy suites do not contend for
+#     4 vCPUs or wait behind each other. `apps/docs/test/releaseWorkflow.test.ts` verifies against
+#     `turbo run check --dry=json` that the union of legs matches `pnpm check` exactly.
 #   install-test  (contents: read; only when release uploaded a pack; parallel with `test`)
 #     runs the three install-test variants (min, newest, core) as a parallel matrix, with Node and
 #     npm only (no pnpm setup or workspace install). Each leg downloads the artifact by its id,
@@ -176,12 +176,13 @@ jobs:
               //#fmt:check //#lint //#typecheck:root
               typecheck codegen:check relay:check content:check
               gratos-server#test
-          - name: gratos-ts7
-            command: pnpm --filter gratos exec vitest run --project ts7
-          - name: gratos-ts5
-            command: pnpm --filter gratos exec vitest run --project ts5
+          - name: gratos
+            command: pnpm exec turbo run test --filter=gratos
+          # `orders-example#test` depends on `gratos#test` and `gratos-server#test` only to keep
+          # its timing test off the CPU while those run on one machine (docs/plan.html S1); its
+          # own runner already meets that intent, so `--only` skips those order-only edges.
           - name: orders
-            command: pnpm --filter orders-example test
+            command: pnpm exec turbo run test --filter=orders-example --only
           - name: docs
             command: pnpm exec turbo run test --filter=docs
     steps:

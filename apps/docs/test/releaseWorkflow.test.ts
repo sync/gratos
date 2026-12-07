@@ -5,17 +5,21 @@
 //   off by name on every setup-node step;
 // - one release run at a time, never cancelled;
 // - immutable artifact handoff by id with digest-mismatch: error and verify-pack --plan-sha256 in
-//   every install-test leg and in publish;
-// - minimal permissions per job (only publish holds id-token: write, and runs --ignore-scripts);
-// - the sharded `test` matrix executes the exact set of tasks of `pnpm check` (`turbo run check`),
-//   including both TypeScript parity projects of `gratos#test`, so a new package or check task
-//   never slips past the release gate.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+//   every install-test leg and in publish, before install-test and publish run;
+// - minimal permissions per job (only publish holds id-token: write, and runs a root-only
+//   `--ignore-scripts` install);
+// - every `test` matrix leg is a `turbo run` command whose `--dry=json` graph, combined across legs
+//   with no duplicates, equals `turbo run check --dry=json`, with only the allowlisted order-only
+//   dependency edges skipped by `--only`.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
 const root = new URL("../../../", import.meta.url);
+const rootDir = fileURLToPath(root);
 const read = (path: string): string => readFileSync(new URL(path, root), "utf8");
 
 type Data =
@@ -49,9 +53,9 @@ const toData = (value: unknown): Data => {
 const isObject = (value: Data | undefined): value is DataObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const asObject = (value: Data | undefined): DataObject => (isObject(value) ? value : {});
-
 const isList = (value: Data | undefined): value is ReadonlyArray<Data> => Array.isArray(value);
+
+const asObject = (value: Data | undefined): DataObject => (isObject(value) ? value : {});
 
 const asList = (value: Data | undefined): ReadonlyArray<Data> => (isList(value) ? value : []);
 
@@ -60,7 +64,51 @@ const asString = (value: Data | undefined): string => (typeof value === "string"
 const asStringList = (value: Data | undefined): ReadonlyArray<string> =>
   asList(value).flatMap((entry) => (typeof entry === "string" ? [entry] : []));
 
-const parseJson = (text: string): DataObject => asObject(toData(JSON.parse(text)));
+interface DryRunTask {
+  readonly taskId: string;
+  readonly command: string;
+  readonly dependencies: ReadonlyArray<string>;
+}
+
+interface DryRun {
+  readonly envMode: string;
+  readonly executable: ReadonlyMap<string, DryRunTask>;
+}
+
+/** Runs `pnpm exec turbo run <args> --dry=json` from the repo root and returns its executable tasks. */
+const turboDryRun = (turboArgs: ReadonlyArray<string>): DryRun => {
+  const stdout = execFileSync("pnpm", ["exec", "turbo", "run", ...turboArgs, "--dry=json"], {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const parsed = asObject(toData(JSON.parse(stdout)));
+  const executable = new Map<string, DryRunTask>();
+  for (const rawTask of asList(parsed["tasks"])) {
+    const task = asObject(rawTask);
+    const command = asString(task["command"]);
+    if (command === "<NONEXISTENT>") {
+      continue;
+    }
+    const taskId = asString(task["taskId"]);
+    executable.set(taskId, {
+      taskId,
+      command,
+      dependencies: asStringList(task["dependencies"]),
+    });
+  }
+  return { envMode: asString(parsed["envMode"]), executable };
+};
+
+/**
+ * Dependency edges in `turbo run check` that exist only for single-machine CPU isolation (plan S1,
+ * PR #9) and may be skipped with `--only` when the dependent runs on its own runner. Any other
+ * skipped edge (such as `docs#test -> docs#build`) fails the coverage test.
+ */
+const ALLOWED_SKIPPED_EDGES = new Set([
+  "orders-example#test -> gratos#test",
+  "orders-example#test -> gratos-server#test",
+]);
 
 const releaseText = read(".github/workflows/release.yml");
 const releaseWorkflow = asObject(toData(parse(releaseText)));
@@ -68,159 +116,6 @@ const jobs = asObject(releaseWorkflow["jobs"]);
 
 const jobSteps = (jobName: string): ReadonlyArray<DataObject> =>
   asList(asObject(jobs[jobName])["steps"]).map(asObject);
-
-/** Every workspace package directory declared in pnpm-workspace.yaml, with its manifest and turbo.json. */
-interface WorkspacePackage {
-  readonly name: string;
-  readonly dir: string;
-  readonly scripts: DataObject;
-  readonly turboTasks: DataObject;
-}
-
-const workspacePackages = (): ReadonlyArray<WorkspacePackage> => {
-  const workspace = asObject(toData(parse(read("pnpm-workspace.yaml"))));
-  const patterns = asStringList(workspace["packages"]);
-  const packages: Array<WorkspacePackage> = [];
-  for (const pattern of patterns) {
-    if (!pattern.endsWith("/*")) {
-      throw new Error(`Unsupported workspace pattern in pnpm-workspace.yaml: ${pattern}`);
-    }
-    const parent = pattern.slice(0, -2);
-    for (const entry of readdirSync(new URL(parent, root), { withFileTypes: true })) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      const dir = `${parent}/${entry.name}`;
-      const manifestPath = `${dir}/package.json`;
-      if (!existsSync(new URL(manifestPath, root))) {
-        continue;
-      }
-      const manifest = parseJson(read(manifestPath));
-      const name = asString(manifest["name"]);
-      const turboPath = `${dir}/turbo.json`;
-      const turboTasks = existsSync(new URL(turboPath, root))
-        ? asObject(parseJson(read(turboPath))["tasks"])
-        : {};
-      packages.push({
-        name,
-        dir,
-        scripts: asObject(manifest["scripts"]),
-        turboTasks,
-      });
-    }
-  }
-  return packages;
-};
-
-/** The exact set of executable task IDs that `turbo run check` executes across the workspace. */
-const expectedCheckTasks = (): ReadonlySet<string> => {
-  const rootTurbo = asObject(parseJson(read("turbo.json"))["tasks"]);
-  const rootScripts = asObject(parseJson(read("package.json"))["scripts"]);
-  const checkDeps = asStringList(asObject(rootTurbo["check"])["dependsOn"]);
-  const packages = workspacePackages();
-  const tasks = new Set<string>();
-
-  const addPackageTask = (pkg: WorkspacePackage, task: string): void => {
-    if (typeof pkg.scripts[task] !== "string") {
-      return;
-    }
-    const id = `${pkg.name}#${task}`;
-    if (tasks.has(id)) {
-      return;
-    }
-    tasks.add(id);
-    // Include same-package `dependsOn` tasks from both root and package turbo.json (e.g. docs#build).
-    const depLists = [
-      ...asStringList(asObject(rootTurbo[task])["dependsOn"]),
-      ...asStringList(asObject(pkg.turboTasks[task])["dependsOn"]),
-    ];
-    for (const dep of depLists) {
-      if (dep === "$TURBO_EXTENDS$" || dep.startsWith("^") || dep.includes("#")) {
-        continue;
-      }
-      addPackageTask(pkg, dep);
-    }
-  };
-
-  for (const dep of checkDeps) {
-    if (dep.startsWith("//#")) {
-      const rootTask = dep.slice(3);
-      if (typeof rootScripts[rootTask] === "string") {
-        tasks.add(dep);
-      }
-      continue;
-    }
-    for (const pkg of packages) {
-      addPackageTask(pkg, dep);
-    }
-  }
-  return tasks;
-};
-
-/** Expands a single `test` matrix leg's command into the turbo task IDs it runs. */
-const coveredTasksForCommand = (
-  command: string,
-  packages: ReadonlyArray<WorkspacePackage>,
-  rootTurbo: DataObject,
-): ReadonlyArray<string> => {
-  const normalized = command.trim().replaceAll(/\s+/g, " ");
-  if (normalized.startsWith("pnpm exec turbo run ")) {
-    const tokens = normalized.slice("pnpm exec turbo run ".length).split(" ");
-    const filter = tokens.find((token) => token.startsWith("--filter="))?.slice("--filter=".length);
-    const taskTokens = tokens.filter((token) => !token.startsWith("--"));
-    const scope = filter === undefined ? packages : packages.filter((pkg) => pkg.name === filter);
-    const covered: Array<string> = [];
-
-    const addPkgTask = (pkg: WorkspacePackage, task: string): void => {
-      if (typeof pkg.scripts[task] !== "string") {
-        return;
-      }
-      const id = `${pkg.name}#${task}`;
-      if (!covered.includes(id)) {
-        covered.push(id);
-      }
-      const deps = [
-        ...asStringList(asObject(rootTurbo[task])["dependsOn"]),
-        ...asStringList(asObject(pkg.turboTasks[task])["dependsOn"]),
-      ];
-      for (const dep of deps) {
-        if (dep === "$TURBO_EXTENDS$" || dep.startsWith("^") || dep.includes("#")) {
-          continue;
-        }
-        addPkgTask(pkg, dep);
-      }
-    };
-
-    for (const token of taskTokens) {
-      if (token.startsWith("//#")) {
-        covered.push(token);
-      } else if (token.includes("#")) {
-        const [pkgName, task] = token.split("#");
-        const pkg = scope.find((candidate) => candidate.name === pkgName);
-        if (pkg !== undefined && task !== undefined) {
-          addPkgTask(pkg, task);
-        }
-      } else {
-        for (const pkg of scope) {
-          addPkgTask(pkg, token);
-        }
-      }
-    }
-    return covered;
-  }
-
-  const filterTest = /^pnpm --filter (\S+) test$/.exec(normalized);
-  if (filterTest?.[1] !== undefined) {
-    return [`${filterTest[1]}#test`];
-  }
-
-  const gratosProject = /^pnpm --filter gratos exec vitest run --project (\S+)$/.exec(normalized);
-  if (gratosProject?.[1] !== undefined) {
-    return [`gratos#test:${gratosProject[1]}`];
-  }
-
-  throw new Error(`Unrecognized release test leg command: ${normalized}`);
-};
 
 describe("release.yml", () => {
   it("keeps concurrency non-cancelling and disables all caches across every job", () => {
@@ -257,7 +152,7 @@ describe("release.yml", () => {
     expect(setupNodeCount).toBe(Object.keys(jobs).length);
   });
 
-  it("preserves release, install-test and publish permissions and artifact handoff", () => {
+  it("preserves permissions, artifact handoff and execution steps in release, install-test and publish", () => {
     const releaseJob = asObject(jobs["release"]);
     expect(releaseJob["permissions"]).toEqual({ contents: "write", "pull-requests": "write" });
     expect(releaseJob["outputs"]).toEqual({
@@ -285,25 +180,37 @@ describe("release.yml", () => {
 
     for (const jobName of ["install-test", "publish"]) {
       const steps = jobSteps(jobName);
-      const download = steps.find((step) =>
+      const downloadIndex = steps.findIndex((step) =>
         asString(step["uses"]).startsWith("actions/download-artifact@"),
       );
-      expect(download, `${jobName} downloads the pack artifact`).toBeDefined();
-      expect(asObject(download?.["with"])).toEqual({
+      expect(downloadIndex, `${jobName} downloads the pack artifact`).toBeGreaterThan(-1);
+      expect(asObject(steps[downloadIndex]?.["with"])).toEqual({
         "artifact-ids": "${{ needs.release.outputs.pack-artifact-id }}",
         path: ".pack",
         "merge-multiple": true,
         "digest-mismatch": "error",
       });
-      const verify = steps.find((step) =>
+      const verifyIndex = steps.findIndex((step) =>
         asString(step["run"]).includes(
           'node scripts/verify-pack.ts .pack --plan-sha256 "$PLAN_SHA256"',
         ),
       );
-      expect(verify, `${jobName} runs verify-pack`).toBeDefined();
-      expect(asObject(verify?.["env"])["PLAN_SHA256"]).toBe(
+      expect(verifyIndex, `${jobName} runs verify-pack after download`).toBeGreaterThan(
+        downloadIndex,
+      );
+      expect(asObject(steps[verifyIndex]?.["env"])["PLAN_SHA256"]).toBe(
         "${{ needs.release.outputs.plan-sha256 }}",
       );
+      if (jobName === "install-test") {
+        const runIndex = steps.findIndex(
+          (step) =>
+            asString(step["run"]) ===
+            'node scripts/install-test.ts .pack --peers "${{ matrix.peers }}"',
+        );
+        expect(runIndex, "install-test runs install-test.ts after verify-pack").toBeGreaterThan(
+          verifyIndex,
+        );
+      }
     }
 
     const publishSteps = jobSteps("publish");
@@ -315,46 +222,64 @@ describe("release.yml", () => {
     );
   });
 
-  it("shards the test gate across the exact task set of `pnpm check`", () => {
+  it("shards the test gate across turbo legs matching `turbo run check --dry=json`", () => {
     const testJob = asObject(jobs["test"]);
     expect(testJob["needs"]).toBe("release");
     expect(testJob["if"]).toBe("needs.release.outputs.pack-artifact-id != ''");
     expect(testJob["permissions"]).toEqual({ contents: "read" });
 
+    const testSteps = jobSteps("test");
+    const installIndex = testSteps.findIndex(
+      (step) => asString(step["run"]) === "pnpm install --frozen-lockfile",
+    );
+    const gateIndex = testSteps.findIndex(
+      (step) => asString(step["run"]) === "${{ matrix.command }}",
+    );
+    expect(installIndex, "test installs dependencies with --frozen-lockfile").toBeGreaterThan(-1);
+    expect(gateIndex, "test executes ${{ matrix.command }} after install").toBeGreaterThan(
+      installIndex,
+    );
+
     const matrix = asObject(asObject(testJob["strategy"])["matrix"]);
     const legs = asList(matrix["include"]).map(asObject);
     expect(legs.length).toBeGreaterThan(1);
 
-    const packages = workspacePackages();
-    const rootTurbo = asObject(parseJson(read("turbo.json"))["tasks"]);
-    const coveredRaw: Array<string> = [];
+    const checkGraph = turboDryRun(["check"]);
+    const covered: Array<string> = [];
+    const skippedEdges = new Set<string>();
+
     for (const leg of legs) {
-      coveredRaw.push(...coveredTasksForCommand(asString(leg["command"]), packages, rootTurbo));
+      const name = asString(leg["name"]);
+      const command = asString(leg["command"]).trim().replaceAll(/\s+/g, " ");
+      expect(
+        command.startsWith("pnpm exec turbo run "),
+        `leg ${name} runs through turbo so strict env mode and package scripts apply`,
+      ).toBe(true);
+
+      const turboArgs = command.slice("pnpm exec turbo run ".length).split(" ");
+      const legGraph = turboDryRun(turboArgs);
+      expect(legGraph.envMode, `leg ${name} uses strict env mode`).toBe("strict");
+
+      for (const [taskId, legTask] of legGraph.executable) {
+        covered.push(taskId);
+        const checkTask = checkGraph.executable.get(taskId);
+        if (checkTask === undefined) {
+          continue;
+        }
+        const legDeps = new Set(legTask.dependencies);
+        for (const dep of checkTask.dependencies) {
+          if (checkGraph.executable.has(dep) && !legDeps.has(dep)) {
+            skippedEdges.add(`${taskId} -> ${dep}`);
+          }
+        }
+      }
     }
 
-    // No task is duplicated across two legs.
-    expect(new Set(coveredRaw).size).toBe(coveredRaw.length);
+    // Union of legs matches `pnpm check` exactly, with no duplicates.
+    expect(new Set(covered).size).toBe(covered.length);
+    expect([...new Set(covered)].toSorted()).toEqual([...checkGraph.executable.keys()].toSorted());
 
-    // `gratos#test` is split by Vitest project; verify every project in vitest.config.ts is covered.
-    const gratosVitest = read("packages/gratos/vitest.config.ts");
-    const gratosParity = read("packages/gratos/vitest.parity.config.ts");
-    const gratosProjects = [
-      ...[...gratosVitest.matchAll(/name:\s*"([^"]+)"/g)].map((match) => match[1] ?? ""),
-      ...[...gratosParity.matchAll(/name:\s*"([^"]+)"/g)].map((match) => match[1] ?? ""),
-    ].toSorted();
-    expect(gratosProjects).toEqual(["ts5", "ts7"]);
-
-    const coveredProjects = coveredRaw
-      .flatMap((task) =>
-        task.startsWith("gratos#test:") ? [task.slice("gratos#test:".length)] : [],
-      )
-      .toSorted();
-    expect(coveredProjects).toEqual(gratosProjects);
-
-    // Collapse the covered `gratos#test:<project>` entries back to `gratos#test` and compare to `pnpm check`.
-    const coveredTasks = new Set(
-      coveredRaw.map((task) => (task.startsWith("gratos#test:") ? "gratos#test" : task)),
-    );
-    expect([...coveredTasks].toSorted()).toEqual([...expectedCheckTasks()].toSorted());
+    // Only the allowlisted order-only CPU-isolation edges may be skipped via `--only`.
+    expect([...skippedEdges].toSorted()).toEqual([...ALLOWED_SKIPPED_EDGES].toSorted());
   });
 });

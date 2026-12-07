@@ -11,7 +11,7 @@
 //
 // `pnpm run release:pack` (`--pack-only`) is steps 1 and 3 only, for the release workflow's
 // `release` job: that job uploads .pack, and records its plan's sha256, before any test runs, and
-// the `test` job then runs the gate and the install test on the uploaded pack.
+// the `test` and `install-test` jobs then run the gate and the install test in parallel.
 //
 // It never publishes: `changeset publish --from-pack-dir .pack` (`release:publish`) does, from
 // the release workflow's publish job or by hand. Node's built-ins only.
@@ -85,7 +85,7 @@ const release = (planFile: string): number => {
   }
   log(
     packOnly
-      ? `${packDir} is packed, untested: the release workflow's \`test\` job gates and tests it`
+      ? `${packDir} is packed, untested: the release workflow's \`test\` and \`install-test\` jobs gate and test it`
       : `${packDir} is packed and tested; \`pnpm run release:publish\` publishes it`,
   );
   return 0;

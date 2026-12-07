@@ -1,14 +1,14 @@
-// The check the release workflow's `test` and `publish` jobs run (AGENTS.md "Releasing"), each on
-// its own download of the pack output the `release` job uploaded, before the install test and
-// before `changeset publish --from-pack-dir <dir>`:
+// The check the release workflow's `install-test` and `publish` jobs run (AGENTS.md "Releasing"),
+// each on its own download of the pack output the `release` job uploaded, before the install test
+// and before `changeset publish --from-pack-dir <dir>`:
 //
 //   node scripts/verify-pack.ts <dir> --plan-sha256 <hex>
 //
 // It passes only when <dir>/publish-plan.json has the sha256 the release job recorded right after
 // packing, publishes something, and every tarball it names is a regular .tgz file inside <dir>
 // (no symlink), has the plan's integrity, and holds the package and version of its own plan
-// entry, with nothing else in <dir> (scripts/publish-plan.ts). So the test job tests, and the
-// publish job publishes, the bytes the release job packed, or nothing. It runs no dependency's
+// entry, with nothing else in <dir> (scripts/publish-plan.ts). So the install-test job tests, and
+// the publish job publishes, the bytes the release job packed, or nothing. It runs no dependency's
 // code: Node's built-ins only.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
