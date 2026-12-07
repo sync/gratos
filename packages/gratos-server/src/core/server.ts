@@ -464,14 +464,8 @@ const serve = <Ctx>(
   const singleWrapper = wrapExecution.length === 1 ? wrapExecution[0] : undefined;
   const noWrappers = wrapExecution.length === 0;
 
-  /** Runs `run` inside every plugin's execution wrapper (directly when there is none). */
+  /** Composes 2+ plugin execution wrappers around `run` (entryOf handles 0 and 1 directly). */
   const enterExecution = <T>(request: Request, run: () => T): T => {
-    if (noWrappers) {
-      return run();
-    }
-    if (singleWrapper !== undefined) {
-      return singleWrapper(request, run);
-    }
     let wrapped = run;
     for (const hook of wrapExecution) {
       const inner = wrapped;
