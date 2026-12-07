@@ -317,9 +317,17 @@ const negotiateRanges = (accept: string): Accepted | undefined => {
 };
 
 /** True when the Content-Type is application/json (any parameters). */
-export const isJsonContentType = (contentType: string | null): boolean =>
-  contentType !== null &&
-  (contentType.split(";")[0] ?? "").trim().toLowerCase() === APPLICATION_JSON;
+export const isJsonContentType = (contentType: string | null): boolean => {
+  if (contentType === null) {
+    return false;
+  }
+  if (contentType === APPLICATION_JSON) {
+    return true;
+  }
+  const semi = contentType.indexOf(";");
+  const media = semi === -1 ? contentType : contentType.slice(0, semi);
+  return media.trim().toLowerCase() === APPLICATION_JSON;
+};
 
 /** Why a body is not a well-formed GraphQL-over-HTTP request, or the params it holds. */
 export type ReadParams =
@@ -345,6 +353,10 @@ const optional = <T extends JsonValue>(
   }
   return is(value) ? { ok: true, value } : { ok: false };
 };
+
+/** Reused UTF-8 encoder and non-streaming single-chunk decoder. */
+const textEncoder = new TextEncoder();
+const singleChunkDecoder = new TextDecoder();
 
 /** A Content-Length the core trusts for its fast path: plain decimal digits (RFC 9110 §8.6). */
 const DECIMAL_DIGITS = /^[0-9]+$/;
@@ -395,7 +407,8 @@ const readBody = async (
   if (request.bodyUsed) {
     return UNREADABLE;
   }
-  const chunks: Array<Uint8Array> = [];
+  let first: Uint8Array | undefined;
+  let chunks: Array<Uint8Array> | undefined;
   let received = 0;
   try {
     // A body already read or locked throws here, as `request.text()` would reject.
@@ -422,10 +435,22 @@ const readBody = async (
         reader.cancel().catch(() => {});
         return TOO_LARGE;
       }
-      chunks.push(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      // Capture a fixed-length view at receipt (so a length-tracking view over a resizable buffer
+      // cannot grow past maxBodyBytes before decoding, and cross-realm chunks become same-realm).
+      const view = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+      if (first === undefined) {
+        first = view;
+      } else if (chunks === undefined) {
+        chunks = [first, view];
+      } else {
+        chunks.push(view);
+      }
     }
   } catch {
     return UNREADABLE;
+  }
+  if (chunks === undefined) {
+    return first === undefined ? "" : singleChunkDecoder.decode(first);
   }
   const decoder = new TextDecoder();
   let text = "";
@@ -511,12 +536,17 @@ export const statusOf = (result: ExecutionResult, mediaType: MediaType): number 
   return 200;
 };
 
+const JSON_HEADERS: Readonly<Record<MediaType, { readonly "content-type": string }>> = {
+  [GRAPHQL_RESPONSE_JSON]: { "content-type": `${GRAPHQL_RESPONSE_JSON}; charset=utf-8` },
+  [APPLICATION_JSON]: { "content-type": `${APPLICATION_JSON}; charset=utf-8` },
+};
+
 /**
  * A one-chunk JSON body that calls `onCancel` when the consumer cancels it. It is pulled only on
  * demand (highWaterMark 0), so a cancel that comes before the transport reads still reaches it.
  */
 const jsonBody = (text: string, onCancel: () => void): ReadableStream<Uint8Array> => {
-  const bytes = new TextEncoder().encode(text);
+  const bytes = textEncoder.encode(text);
   return new ReadableStream<Uint8Array>(
     {
       pull: (controller) => {
@@ -539,7 +569,7 @@ export const jsonResponse = (
 ): Response =>
   new Response(jsonBody(JSON.stringify(result), onCancel), {
     status,
-    headers: { "content-type": `${mediaType}; charset=utf-8` },
+    headers: JSON_HEADERS[mediaType],
   });
 
 /** An errors-only result. */

@@ -61,7 +61,13 @@ export interface RequestScope {
    * the request's resolver set) does not belong to this scope.
    */
   readonly operations: ReadonlySet<OperationDefinitionNode>;
-  readonly context: Context.Context<never>;
+  /**
+   * The request's fork context, built lazily on the first Effect fork or Stream source in a bound
+   * scope (so requests with no Effect resolvers never copy the service map) and cached thereafter.
+   */
+  context: Context.Context<never> | undefined;
+  /** Builds and returns the flattened fork context once for a bound request scope. */
+  readonly buildContext: () => Context.Context<never>;
   readonly fibers: Set<Fiber.Fiber<unknown, unknown>>;
   /**
    * The resolver fibers being started: each is counted before runForkWith and until its fiber is
@@ -154,6 +160,10 @@ export const currentScope = (info: GraphQLResolveInfo): RequestScope | undefined
   const scope = executionScope.getStore();
   return scope?.operations.has(info.operation) === true ? scope : undefined;
 };
+
+/** Returns the scope's fork context, flattening and caching it on first Effect use. */
+export const forkContextOf = (scope: RequestScope): Context.Context<never> =>
+  (scope.context ??= scope.buildContext());
 
 /**
  * The request's fork context as providing what an app's resolvers require. graphql-js hands the

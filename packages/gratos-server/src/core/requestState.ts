@@ -4,14 +4,34 @@ import type { OperationDefinitionNode } from "graphql";
 
 import type { MutationState } from "./types.ts";
 
-const signals = new WeakMap<Request, AbortSignal>();
-const starts = new WeakMap<Request, number>();
-const mutations = new WeakMap<Request, MutationState>();
-const endedStreams = new WeakSet<Request>();
-const operations = new WeakMap<Request, Set<OperationDefinitionNode>>();
-const answers = new WeakMap<Request, number>();
-/** How many `handle()` calls (of any server) are working on each Request, until each one ends. */
-const handling = new WeakMap<Request, number>();
+interface RequestEntry {
+  active: number;
+  signal: AbortSignal | undefined;
+  start: number | undefined;
+  mutation: MutationState | undefined;
+  streamEnded: boolean;
+  operations: Set<OperationDefinitionNode> | undefined;
+  answer: number | undefined;
+}
+
+const entries = new WeakMap<Request, RequestEntry>();
+
+const entryOf = (request: Request): RequestEntry => {
+  let entry = entries.get(request);
+  if (entry === undefined) {
+    entry = {
+      active: 0,
+      signal: undefined,
+      start: undefined,
+      mutation: undefined,
+      streamEnded: false,
+      operations: undefined,
+      answer: undefined,
+    };
+    entries.set(request, entry);
+  }
+  return entry;
+};
 
 /**
  * Counts a `handle()` call on `request`. Returns false when another call on the same Request
@@ -21,18 +41,17 @@ const handling = new WeakMap<Request, number>();
  * @internal
  */
 export const beginHandling = (request: Request): boolean => {
-  const active = handling.get(request) ?? 0;
-  handling.set(request, active + 1);
-  return active === 0;
+  const entry = entryOf(request);
+  const first = entry.active === 0;
+  entry.active += 1;
+  return first;
 };
 
 /** Ends one call counted by `beginHandling`. @internal */
 export const endHandling = (request: Request): void => {
-  const active = (handling.get(request) ?? 1) - 1;
-  if (active === 0) {
-    handling.delete(request);
-  } else {
-    handling.set(request, active);
+  const entry = entries.get(request);
+  if (entry !== undefined && entry.active > 0) {
+    entry.active -= 1;
   }
 };
 
@@ -40,13 +59,14 @@ export const endHandling = (request: Request): void => {
  * The core's abort signal for a request: linked to `Request.signal` and aborted when the response
  * body is cancelled. It is the signal query and subscription execution receive (never mutations).
  */
-export const signalOf = (request: Request): AbortSignal | undefined => signals.get(request);
+export const signalOf = (request: Request): AbortSignal | undefined => entries.get(request)?.signal;
 
 /** When `handle()` received the request, in `performance.now()` milliseconds. */
-export const startOf = (request: Request): number | undefined => starts.get(request);
+export const startOf = (request: Request): number | undefined => entries.get(request)?.start;
 
 /** The mutation state of a request whose selected operation is a mutation, else `undefined`. */
-export const mutationOf = (request: Request): MutationState | undefined => mutations.get(request);
+export const mutationOf = (request: Request): MutationState | undefined =>
+  entries.get(request)?.mutation;
 
 /**
  * Whether the core has ended the request's streamed response itself (GraphQL-over-SSE or
@@ -54,11 +74,12 @@ export const mutationOf = (request: Request): MutationState | undefined => mutat
  * are in the body, which is closed after them. That is how the response ended, also when the
  * client leaves before it reads them to the end.
  */
-export const streamEnded = (request: Request): boolean => endedStreams.has(request);
+export const streamEnded = (request: Request): boolean =>
+  entries.get(request)?.streamEnded === true;
 
 /** Records that the core has ended the request's streamed response (see streamEnded). */
 export const endStream = (request: Request): void => {
-  endedStreams.add(request);
+  entryOf(request).streamEnded = true;
 };
 
 /**
@@ -67,15 +88,15 @@ export const endStream = (request: Request): void => {
  * re-parsed document). A resolver whose `info.operation` is one of them belongs to the request.
  */
 export const operationsOf = (request: Request): ReadonlySet<OperationDefinitionNode> | undefined =>
-  operations.get(request);
+  entries.get(request)?.operations;
 
 /** Binds an operation node to the request's execution (see operationsOf). */
 export const bindOperation = (request: Request, operation: OperationDefinitionNode): void => {
-  const bound = operations.get(request);
-  if (bound === undefined) {
-    operations.set(request, new Set([operation]));
+  const entry = entryOf(request);
+  if (entry.operations === undefined) {
+    entry.operations = new Set([operation]);
   } else {
-    bound.add(operation);
+    entry.operations.add(operation);
   }
 };
 
@@ -86,11 +107,12 @@ export const bindOperation = (request: Request, operation: OperationDefinitionNo
  * would have got. `undefined` for a streamed result (its payloads carry its outcome) and for a
  * transport answer (its status is the response's).
  */
-export const answerStatusOf = (request: Request): number | undefined => answers.get(request);
+export const answerStatusOf = (request: Request): number | undefined =>
+  entries.get(request)?.answer;
 
 /** Records the status of the answer the core built for the request (see answerStatusOf). */
 export const recordAnswer = (request: Request, status: number): void => {
-  answers.set(request, status);
+  entryOf(request).answer = status;
 };
 
 /** A mutation's started/settled signals, with the functions that publish them. */
@@ -106,9 +128,10 @@ export interface MutationTracker {
 }
 
 export const registerRequest = (request: Request, signal: AbortSignal, start: number): void => {
-  signals.set(request, signal);
-  starts.set(request, start);
-  answers.delete(request);
+  const entry = entryOf(request);
+  entry.signal = signal;
+  entry.start = start;
+  entry.answer = undefined;
 };
 
 export const registerMutation = (request: Request): MutationTracker => {
@@ -137,6 +160,6 @@ export const registerMutation = (request: Request): MutationTracker => {
     },
     isStarted: () => state === "started",
   };
-  mutations.set(request, tracker.state);
+  entryOf(request).mutation = tracker.state;
   return tracker;
 };

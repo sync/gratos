@@ -34,7 +34,7 @@ import type { PromiseOrValue } from "../core/types.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
-import { currentScope, servicesFor, Starts, stopAnnotation } from "./state.ts";
+import { currentScope, forkContextOf, servicesFor, Starts, stopAnnotation } from "./state.ts";
 import type { RequestScope } from "./state.ts";
 import { toAsyncIterable } from "./streamIterable.ts";
 
@@ -51,17 +51,21 @@ export const internals = {
 type OperationKind = GraphQLResolveInfo["operation"]["operation"];
 
 /** A scope for resolvers that run with no request scope, carrying only their operation's type. */
-const unboundScopeOf = (type: OperationKind): RequestScope => ({
-  operations: new Set(),
-  context: Context.make(OperationType, type),
-  fibers: new Set(),
-  starts: new Starts(),
-  streams: new Set(),
-  interruptOnAbort: false,
-  signal: undefined,
-  stopped: undefined,
-  spanEnded: () => {},
-});
+const unboundScopeOf = (type: OperationKind): RequestScope => {
+  const context = Context.make(OperationType, type);
+  return {
+    operations: new Set(),
+    context,
+    buildContext: () => context,
+    fibers: new Set(),
+    starts: new Starts(),
+    streams: new Set(),
+    interruptOnAbort: false,
+    signal: undefined,
+    stopped: undefined,
+    spanEnded: () => {},
+  };
+};
 
 const unboundScopes: Readonly<Record<OperationKind, RequestScope>> = {
   query: unboundScopeOf("query"),
@@ -86,6 +90,9 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
+/** Shared span option: avoids stack capture and per-field option object allocation. */
+const NO_STACK_TRACE = { captureStackTrace: false } as const;
+
 /** Reads `extensions.gratos.semanticNonNull`, the Gratos marker for an Effect resolve. */
 const isSemanticNonNull = (field: GraphQLField<unknown, unknown>): boolean => {
   const gratos: unknown = field.extensions["gratos"];
@@ -99,22 +106,6 @@ const isSemanticNonNull = (field: GraphQLField<unknown, unknown>): boolean => {
 const signalOfExecution = (info: GraphQLResolveInfo): AbortSignal | undefined => {
   const execution: { readonly getAbortSignal?: () => AbortSignal | undefined } = info;
   return execution.getAbortSignal?.();
-};
-
-/**
- * Records a fiber about to start in its request scope (see RequestScope.starts), until `done`.
- * An unbound scope tracks nothing.
- */
-const beginStart = (scope: RequestScope): { readonly done: () => void } | undefined => {
-  if (isUnbound(scope)) {
-    return undefined;
-  }
-  scope.starts.begin();
-  return {
-    done: () => {
-      scope.starts.end();
-    },
-  };
 };
 
 /**
@@ -184,27 +175,25 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
       // stop.
       throw cancelled();
     }
+    const bound = !isUnbound(scope);
+    const runFork = internals.runForkWith(servicesFor<unknown>(forkContextOf(scope)));
     // As Effect.withSpan, keeping the span to report its end time to the request scope.
     let span: Tracer.Span | undefined;
-    /** The span ends in the fiber, before its exit is observed. */
-    const spanEnded = (): void => {
-      if (span?.status._tag === "Ended") {
-        scope.spanEnded(span.status.endTime);
-      }
-    };
     // Registered before the fiber starts: a stop during its synchronous start waits for it.
-    const start = beginStart(scope);
+    if (bound) {
+      scope.starts.begin();
+    }
     let fiber: Fiber.Fiber<unknown, unknown>;
     let exit: Exit.Exit<unknown, unknown> | undefined;
     try {
-      fiber = internals.runForkWith(servicesFor<unknown>(scope.context))(
+      fiber = runFork(
         // oxlint-disable-next-line react-hooks/rules-of-hooks -- Effect.useSpan is not a React hook.
         Effect.useSpan(spanName, (opened) => {
           span = opened;
           // No stack capture (docs/plan.html "Faster everywhere", S5): it was a fifth of an
           // Effect query's time, and the frame it records is this line's, not the resolver's.
           // The frame keeps the span's name, which a logged defect shows.
-          return Effect.withParentSpan(effect, opened, { captureStackTrace: false });
+          return Effect.withParentSpan(effect, opened, NO_STACK_TRACE);
         }),
       );
       exit = fiber.pollUnsafe();
@@ -212,15 +201,21 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
         track(scope, fiber, signalOfExecution(info));
       }
     } finally {
-      start?.done();
+      if (bound) {
+        scope.starts.end();
+      }
     }
     if (exit !== undefined) {
-      spanEnded();
+      if (span?.status._tag === "Ended") {
+        scope.spanEnded(span.status.endTime);
+      }
       return settleExit(exit);
     }
     return new Promise<unknown>((resolve, reject) => {
       fiber.addObserver((done) => {
-        spanEnded();
+        if (span?.status._tag === "Ended") {
+          scope.spanEnded(span.status.endTime);
+        }
         try {
           resolve(settleExit(done));
         } catch (error) {
@@ -286,7 +281,7 @@ const streamSource = <A, E, R, F>(
 ): AsyncIterable<A> => {
   const iterable = toAsyncIterable(
     stream.pipe(Stream.catchCause((cause) => Stream.die(fromCause(cause, options)))),
-    servicesFor<R>(scope.context),
+    servicesFor<R>(forkContextOf(scope)),
     // An unbound scope has no signal and never stops: its close is upstream's, unannotated.
     () => stopAnnotation(scope, undefined),
   );

@@ -975,7 +975,85 @@ describe("effectSchema", () => {
     const result = await graphql({ schema, source: "{ boom }" });
     const defect = result.errors?.[0]?.originalError;
     expect(defect?.name).toBe("ResolverDefect");
-    expect(defect?.stack).toContain("resolve Query.boom");
+    expect(defect?.stack).toMatch(/(?:^|\n)\s*at resolve Query\.boom(?:\r?\n|$)/);
+  });
+
+  it("never builds the flattened fork context for a request that forks no Effect", async () => {
+    const tracer = recordingTracer();
+    const services = new Map<string, unknown>(tracer.context.mapUnsafe);
+    for (let index = 0; index < 128; index += 1) {
+      services.set(`ProbeService${String(index)}`, index);
+    }
+    const base = Context.makeUnsafe(services);
+    let mapReads = 0;
+    Object.defineProperty(base, "mapUnsafe", {
+      get: () => {
+        mapReads += 1;
+        return services;
+      },
+      configurable: true,
+    });
+    const schema = effectSchema(
+      makeSchema("type Query { plain: String, fast: String }", {
+        Query: {
+          plain: () => "ok",
+          fast: () => Effect.succeed("exit"),
+        },
+      }),
+      { failure, isFailure: isAppError },
+    );
+    const server = createServer({
+      schema,
+      plugins: [effect({ context: base })],
+    });
+    const request = post({ query: "{ plain fast }" });
+    const sent = await send(server, request);
+    expect(sent.body).toEqual({ data: { plain: "ok", fast: "exit" } });
+    expect(mapReads).toBe(0);
+    expect(scopeOfRequest(request)?.context).toBeUndefined();
+  });
+
+  it("builds the flattened fork context once for multiple Effect resolvers in the same request and preserves overlaid services", async () => {
+    const ServiceA = Context.Service<string>("ServiceA");
+    const ServiceB = Context.Service<string>("ServiceB");
+    const tracer = recordingTracer();
+    // Build an overlaid Context (Context.add chain) to verify flattening preserves every service.
+    const overlaid = Context.add(Context.add(tracer.context, ServiceA, "alpha"), ServiceB, "beta");
+    const realMap = overlaid.mapUnsafe;
+    let mapReads = 0;
+    Object.defineProperty(overlaid, "mapUnsafe", {
+      get: () => {
+        mapReads += 1;
+        return realMap;
+      },
+      configurable: true,
+    });
+    const schema = effectSchema(
+      makeSchema("type Query { first: String, second: String, third: String }", {
+        Query: {
+          first: () => Effect.map(Effect.service(ServiceA), (a) => `1:${a}`),
+          second: () => Effect.map(Effect.service(ServiceB), (b) => `2:${b}`),
+          third: () => Effect.map(Effect.service(OperationType), (op) => `3:${op}`),
+        },
+      }),
+      { failure, isFailure: isAppError },
+    );
+    const server = createServer({
+      schema,
+      plugins: [effect({ context: overlaid })],
+    });
+    const request = post({ query: "query Three { first second third }" });
+    const sent = await send(server, request);
+    expect(sent.body).toEqual({
+      data: { first: "1:alpha", second: "2:beta", third: "3:query" },
+    });
+    expect(mapReads).toBe(1);
+    expect(scopeOfRequest(request)?.context).toBeDefined();
+    const [operation] = tracer.named("graphql Three");
+    for (const name of ["resolve Query.first", "resolve Query.second", "resolve Query.third"]) {
+      const [span] = tracer.named(name);
+      expectChildOf(span, operation);
+    }
   });
 });
 

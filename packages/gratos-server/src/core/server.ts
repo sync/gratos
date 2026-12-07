@@ -23,7 +23,7 @@ import type {
   ValidationRule,
 } from "graphql";
 
-import { abortAs, forwardAbort } from "./abortReason.ts";
+import { abortAs, forwardAbort, isLinked, onCoreAbort } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
@@ -312,6 +312,14 @@ const noop = (_status: number): void => {};
 
 const settled = (): void => {};
 
+const directEnter: Enter = (run) => run();
+
+const DEFAULT_ACCEPTED: Accepted = {
+  json: GRAPHQL_RESPONSE_JSON,
+  multipart: undefined,
+  eventStream: false,
+};
+
 /** The abandoned executions of a request that dispatched nothing. */
 const noneAbandoned: ReadonlySet<Promise<void>> = new Set();
 
@@ -335,26 +343,30 @@ const linkedController = (
   };
   if (incoming.aborted) {
     abort();
-  } else {
-    incoming.addEventListener(
-      "abort",
-      () => {
-        if (enter === undefined || logger === undefined) {
-          abort();
-          return;
-        }
-        // Inside an EventTarget listener a throwing wrapper would be an uncaught exception and
-        // leave the core signal unaborted (sources never told to stop): log it and abort anyway.
-        enterOrRun(
-          enter,
-          logger,
-          "gratos-server: a wrapExecution wrapper failed on a client abort.",
-          abort,
-        );
-      },
-      { once: true, signal: controller.signal },
-    );
+    return controller;
   }
+  const onAbort = (): void => {
+    if (!isLinked(controller)) {
+      return;
+    }
+    if (enter === undefined || logger === undefined) {
+      abort();
+      return;
+    }
+    // Inside an EventTarget listener a throwing wrapper would be an uncaught exception and
+    // leave the core signal unaborted (sources never told to stop): log it and abort anyway.
+    enterOrRun(
+      enter,
+      logger,
+      "gratos-server: a wrapExecution wrapper failed on a client abort.",
+      abort,
+    );
+  };
+  // Linked before the listener is added, so an abort that fires while it is being added is followed.
+  onCoreAbort(controller, () => {
+    incoming.removeEventListener("abort", onAbort);
+  });
+  incoming.addEventListener("abort", onAbort, { once: true });
   return controller;
 };
 
@@ -453,8 +465,10 @@ const serve = <Ctx>(
   const onResponse = hooksOf(plugins, "onResponse");
   // The first wrapper is the outermost.
   const wrapExecution = hooksOf(plugins, "wrapExecution").toReversed();
+  const singleWrapper = wrapExecution.length === 1 ? wrapExecution[0] : undefined;
+  const noWrappers = wrapExecution.length === 0;
 
-  /** Runs `run` inside every plugin's execution wrapper (directly when there is none). */
+  /** Composes 2+ plugin execution wrappers around `run` (the server's `entryOf` below handles 0 and 1 directly). */
   const enterExecution = <T>(request: Request, run: () => T): T => {
     let wrapped = run;
     for (const hook of wrapExecution) {
@@ -471,10 +485,12 @@ const serve = <Ctx>(
    * context it was created in, another request's, say), so only the wrappers know whether they
    * are in effect. A wrapper entered again with its own state in effect can run `run` directly.
    */
-  const entryOf =
-    (request: Request): Enter =>
-    (run) =>
-      enterExecution(request, run);
+  const entryOf = (request: Request): Enter =>
+    noWrappers
+      ? directEnter
+      : singleWrapper !== undefined
+        ? (run) => singleWrapper(request, run)
+        : (run) => enterExecution(request, run);
 
   const tracked = new Set<TrackedMutation>();
   let draining = false;
@@ -1073,6 +1089,9 @@ const serve = <Ctx>(
 
   /** The result hooks (onResult), in list order, on one payload (see keepingPending). */
   const processPayload = (run: Run, ctx: Ctx, payload: ExecutionResult): ExecutionResult => {
+    if (onResult.length === 0) {
+      return payload;
+    }
     let processed = payload;
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
@@ -1447,7 +1466,7 @@ const serve = <Ctx>(
       schema,
       generation,
       mediaType: GRAPHQL_RESPONSE_JSON,
-      accepted: { json: GRAPHQL_RESPONSE_JSON, multipart: undefined, eventStream: false },
+      accepted: DEFAULT_ACCEPTED,
       errorsAsEvents: false,
       ctx: undefined,
       mutation: undefined,

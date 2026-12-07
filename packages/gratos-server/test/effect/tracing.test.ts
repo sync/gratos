@@ -4,7 +4,7 @@
 // client, the jit phase, and plugin order with serverTiming.
 import { Clock, Context, Duration, Effect, Logger, Stream, Tracer } from "effect";
 import type { ExecutionResult, GraphQLFieldResolver, GraphQLSchema } from "graphql";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createServer, gqlError, serverTiming } from "../../src/index.ts";
 import type { Plugin, Server } from "../../src/index.ts";
@@ -970,6 +970,56 @@ describe("effect() tracing with a Clock that is not performance.now()", () => {
       const [resolver] = tracer.named("resolve Query.value");
       expect(resolver?.endTime).toBe(20_000_000_000n);
       expect((resolver?.endTime ?? 0n) <= (operation?.endTime ?? -1n)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["an async", (value: Effect.Effect<string>) => value.pipe(Effect.delay("2 millis"))],
+    ["a synchronous", (value: Effect.Effect<string>) => value],
+  ])(
+    "ends the operation span after %s resolver span on the default Clock when Date.now() steps forward then back by >1s",
+    async (_name, timing) => {
+      // Effect 4.2's default Clock re-anchors to Date.now() when wall-clock skew exceeds 1 s:
+      // without reporting child end times on the default Clock too, the operation span would end
+      // before its child after the wall clock steps back.
+      const realNow = Date.now;
+      let skewMs = 0;
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skewMs);
+      try {
+        const tracer = recordingTracer();
+        const server = createServer({
+          schema: effectSchema(
+            makeSchema("type Query { value: String }", {
+              Query: {
+                value: () =>
+                  timing(Effect.sync(() => "v")).pipe(
+                    Effect.map((value) => {
+                      skewMs = 5000;
+                      return value;
+                    }),
+                  ),
+              },
+            }),
+            { failure, isFailure },
+          ),
+          plugins: [
+            effect({ context: tracer.context }),
+            {
+              onResult: () => {
+                skewMs = -5000;
+                return undefined;
+              },
+            },
+          ],
+        });
+        expect((await gql(server, "{ value }")).body).toEqual({ data: { value: "v" } });
+        const [operation] = operations(tracer);
+        const [resolver] = tracer.named("resolve Query.value");
+        expectChildOf(resolver, operation);
+        expect((resolver?.endTime ?? 0n) <= (operation?.endTime ?? -1n)).toBe(true);
+      } finally {
+        spy.mockRestore();
+      }
     },
   );
 });

@@ -38,12 +38,61 @@ export const abortKindOf = (reason: unknown): AbortKind | undefined =>
  */
 const origins = new WeakMap<AbortSignal, AbortKind>();
 
+/**
+ * Listener-detachment callbacks for linked AbortControllers. They run at the same points as
+ * `{ once, signal }` and before any of the controller's own abort listeners, but just before its
+ * signal flips to aborted rather than just after. The listener counts on the incoming signal (the
+ * Request's) match; the controller's signal has no hidden removal listener.
+ */
+const onAborts = new WeakMap<AbortController, () => void>();
+
+/** Registers `detach` to run when `controller` aborts through `abortAs` or `forwardAbort`. */
+export const onCoreAbort = (controller: AbortController, detach: () => void): void => {
+  onAborts.set(controller, detach);
+};
+
+/**
+ * Whether `controller` still follows its incoming signal (only for a controller that `onCoreAbort`
+ * registered): true until `abortAs` or `forwardAbort` starts aborting it. An incoming abort that arrives after that (re-entrantly, from the detach or
+ * from a listener on the controller's signal) is ignored, as `{ once, signal }` ignored it.
+ */
+export const isLinked = (controller: AbortController): boolean => onAborts.has(controller);
+
+/**
+ * Whether `controller` is aborted, or is being aborted: its origin is recorded before the detach
+ * runs, so an abort that re-enters from the detach (or from any listener it triggers) changes
+ * nothing, as it changed nothing once the signal was aborted.
+ */
+const abortStarted = (controller: AbortController): boolean =>
+  controller.signal.aborted || origins.has(controller.signal);
+
+/**
+ * Detaches `controller` from its incoming signal before it aborts, with its origin already
+ * recorded, as `{ once, signal }` did from the first abort listener. A throwing removal never stops
+ * the abort; it is reported asynchronously, as EventTarget reports a throwing listener.
+ */
+const unlink = (controller: AbortController): void => {
+  const detach = onAborts.get(controller);
+  if (detach === undefined) {
+    return;
+  }
+  onAborts.delete(controller);
+  try {
+    detach();
+  } catch (error) {
+    queueMicrotask(() => {
+      throw error;
+    });
+  }
+};
+
 /** Aborts `controller` with a new reason of `kind`, recording `kind` as its signal's origin. */
 export const abortAs = (controller: AbortController, kind: AbortKind): void => {
-  if (controller.signal.aborted) {
+  if (abortStarted(controller)) {
     return;
   }
   origins.set(controller.signal, kind);
+  unlink(controller);
   controller.abort(abortReason(kind));
 };
 
@@ -53,10 +102,11 @@ export const abortAs = (controller: AbortController, kind: AbortKind): void => {
  * `client`: the Request's signal, which the client aborted, with whatever reason it chose.
  */
 export const forwardAbort = (controller: AbortController, incoming: AbortSignal): void => {
-  if (controller.signal.aborted) {
+  if (abortStarted(controller)) {
     return;
   }
   origins.set(controller.signal, origins.get(incoming) ?? "client");
+  unlink(controller);
   controller.abort(incoming.reason);
 };
 

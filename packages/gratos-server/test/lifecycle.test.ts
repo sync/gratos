@@ -1,6 +1,8 @@
 // Signals, mutations and the drain (docs/plan.html M4a, and the appendix's M4a notes): the core's
 // per-request AbortController, signalOf/startOf/mutationOf, the one synchronous gate step before
 // the executor, control.drain({ warnAfterMs }), 503 SERVER_DRAINING, and aborts.
+import { getEventListeners } from "node:events";
+
 import { execute } from "graphql";
 import type {
   ExecutionResult,
@@ -9,10 +11,12 @@ import type {
 } from "graphql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { abortKindOfSignal } from "../src/core/abortReason.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   gqlError,
   createServer,
+  incremental,
   mutationOf,
   readOnly,
   reportErrors,
@@ -1615,5 +1619,441 @@ describe("control.drain", () => {
       expect(events).toEqual(["first committed", "second committed", "services released"]);
       expect((await pending).status).toBe(200);
     });
+  });
+});
+
+/** How many times a counting execution wrapper runs while a response body is cancelled. */
+const wrapperCallsOnCancel = async (abortClientFromCore: boolean): Promise<number> => {
+  const client = new AbortController();
+  let calls = 0;
+  const server = createServer({
+    schema: basicSchema(),
+    logger: silent,
+    plugins: [
+      {
+        wrapExecution: (_request, run) => {
+          calls += 1;
+          return run();
+        },
+      },
+    ],
+  });
+  const request = post({ query: "{ count }" }, { signal: client.signal });
+  const response = await server.handle(request);
+  if (abortClientFromCore) {
+    signalOf(request)?.addEventListener("abort", () => {
+      client.abort(new Error("client follows the core"));
+    });
+  }
+  const before = calls;
+  await response.body?.cancel();
+  await flush();
+  return calls - before;
+};
+
+describe("abort-link lifetimes", () => {
+  it("signalOf(req) still aborts when the client aborts after the JSON response body is read", async () => {
+    const client = new AbortController();
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const response = await server.handle(request);
+    expect(await response.json()).toEqual({ data: { count: 1 } });
+    expect(signalOf(request)?.aborted).toBe(false);
+    client.abort(new Error("late client abort"));
+    expect(signalOf(request)?.aborted).toBe(true);
+  });
+
+  it("detaches the request.signal listener when the core aborts via body cancel", async () => {
+    const client = new AbortController();
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const response = await server.handle(request);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(1);
+    await response.body?.cancel();
+    expect(signalOf(request)?.aborted).toBe(true);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+  });
+
+  it("does not enter the execution wrappers again when a core abort listener aborts the client", async () => {
+    expect(await wrapperCallsOnCancel(true)).toBe(await wrapperCallsOnCancel(false));
+  });
+
+  it("follows a client abort that fires while the core adds its listener", async () => {
+    const client = new AbortController();
+    const reason = new Error("client gone while linking");
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const add = request.signal.addEventListener.bind(request.signal);
+    let aborted = false;
+    request.signal.addEventListener = (...args: Parameters<AbortSignal["addEventListener"]>) => {
+      add(...args);
+      if (!aborted) {
+        aborted = true;
+        client.abort(reason);
+      }
+    };
+    const response = await server.handle(request);
+    expect(response.status).toBe(499);
+    expect(signalOf(request)?.aborted).toBe(true);
+    expect(signalOf(request)?.reason).toBe(reason);
+  });
+
+  it("keeps shutdown reason and origin when removeEventListener triggers a client abort during closeStreams()", async () => {
+    const client = new AbortController();
+    const clientReason = new Error("client disconnect");
+    const schema = basicSchema({}, "type Subscription { tick: Int }");
+    const tick = schema.getSubscriptionType()?.getFields()["tick"];
+    if (tick === undefined) {
+      throw new Error("no tick");
+    }
+    tick.subscribe = () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => new Promise(() => {}),
+          return: () => Promise.resolve({ done: true, value: undefined }),
+        };
+      },
+    });
+    const server = createServer({ schema });
+    const request = post(
+      { query: "subscription { tick }" },
+      { accept: "text/event-stream", signal: client.signal },
+    );
+    const origRemove = request.signal.removeEventListener.bind(request.signal);
+    let removeCalls = 0;
+    request.signal.removeEventListener = (
+      ...args: Parameters<AbortSignal["removeEventListener"]>
+    ) => {
+      removeCalls += 1;
+      client.abort(clientReason);
+      origRemove(...args);
+    };
+    const response = await server.handle(request);
+    server.control.closeStreams();
+    await response.body?.cancel();
+    const core = signalOf(request);
+    expect(removeCalls).toBeGreaterThanOrEqual(1);
+    expect(core?.aborted).toBe(true);
+    expect(core !== undefined ? abortKindOfSignal(core) : undefined).toBe("shutdown");
+    expect(core?.reason).not.toBe(clientReason);
+    expect(core?.reason).toMatchObject({ name: "AbortError" });
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+  });
+
+  it("still aborts the core signal and resolves body cancel when removeEventListener throws", async () => {
+    const boom = new Error("removeEventListener boom");
+    const reported: Array<unknown> = [];
+    const onUncaught = (error: unknown): void => {
+      if (error !== boom) {
+        throw error;
+      }
+      reported.push(error);
+    };
+    process.on("uncaughtException", onUncaught);
+    try {
+      const client = new AbortController();
+      const server = createServer({ schema: basicSchema() });
+      const request = post({ query: "{ count }" }, { signal: client.signal });
+      let removeCalls = 0;
+      request.signal.removeEventListener = () => {
+        removeCalls += 1;
+        throw boom;
+      };
+      const response = await server.handle(request);
+      await expect(response.body?.cancel()).resolves.toBeUndefined();
+      // Let any EventTarget async rethrow (on main) settle while the scoped listener is active.
+      await flush();
+      const core = signalOf(request);
+      expect(removeCalls).toBe(1);
+      expect(core?.aborted).toBe(true);
+      expect(core !== undefined ? abortKindOfSignal(core) : undefined).toBe("client");
+      // Reported asynchronously, as EventTarget reports a throwing listener.
+      expect(reported).toEqual([boom]);
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+  });
+
+  it("detaches the request.signal listener on client abort and still forwards client reason when removeEventListener throws", async () => {
+    const client = new AbortController();
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const response = await server.handle(request);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(1);
+    const reason = new Error("client gone");
+    client.abort(reason);
+    expect(signalOf(request)?.aborted).toBe(true);
+    expect(signalOf(request)?.reason).toBe(reason);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+    await response.text();
+
+    const boom = new Error("removeEventListener boom on forwardAbort");
+    const reported: Array<unknown> = [];
+    const onUncaught = (error: unknown): void => {
+      if (error !== boom) {
+        throw error;
+      }
+      reported.push(error);
+    };
+    process.on("uncaughtException", onUncaught);
+    try {
+      const client2 = new AbortController();
+      const request2 = post({ query: "{ count }" }, { signal: client2.signal });
+      request2.signal.removeEventListener = () => {
+        throw boom;
+      };
+      const response2 = await server.handle(request2);
+      const reason2 = new Error("client gone 2");
+      client2.abort(reason2);
+      await flush();
+      expect(signalOf(request2)?.aborted).toBe(true);
+      expect(signalOf(request2)?.reason).toBe(reason2);
+      expect(getEventListeners(request2.signal, "abort")).toHaveLength(0);
+      expect(reported).toEqual([boom]);
+      await response2.text();
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+  });
+
+  it("a delegated claim's linked signal still follows client abort while @defer is streaming", async () => {
+    const client = new AbortController();
+    const deferred = gate();
+    let delegatedSignal: AbortSignal | undefined;
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: () => deferred.promise.then(() => "late"),
+        },
+      }),
+      plugins: [
+        {
+          onExecute: () => (next) => next(),
+        },
+        {
+          onExecute: () => (next, signal) => {
+            delegatedSignal = signal;
+            return next();
+          },
+        },
+        incremental(),
+      ],
+    });
+    const request = post(
+      { query: "{ count ... @defer { hello } }" },
+      { accept: "multipart/mixed", signal: client.signal },
+    );
+    const response = await server.handle(request);
+    const reader = response.body?.getReader();
+    const first = await reader?.read();
+    expect(first?.done).toBe(false);
+    expect(delegatedSignal).toBeDefined();
+    expect(delegatedSignal?.aborted).toBe(false);
+    client.abort();
+    expect(delegatedSignal?.aborted).toBe(true);
+    deferred.resolve();
+    await reader?.cancel();
+  });
+
+  it("a stream's return() waiting on signalOf(req) still sees client abort", async () => {
+    const client = new AbortController();
+    const closing = gate();
+    let returnSawAbort = false;
+    const request = post(
+      { query: "{ count }" },
+      { accept: "multipart/mixed", signal: client.signal },
+    );
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onExecute: () => (): LegacyExperimentalIncrementalExecutionResults => ({
+            initialResult: { data: { count: 1 }, hasNext: true },
+            subsequentResults: {
+              next: () => Promise.resolve({ done: false, value: { hasNext: false } }),
+              return: () =>
+                new Promise((resolve) => {
+                  closing.resolve();
+                  const requestSignal = signalOf(request);
+                  if (requestSignal?.aborted === true) {
+                    returnSawAbort = true;
+                    resolve({ done: true, value: undefined });
+                    return;
+                  }
+                  requestSignal?.addEventListener(
+                    "abort",
+                    () => {
+                      returnSawAbort = true;
+                      resolve({ done: true, value: undefined });
+                    },
+                    { once: true },
+                  );
+                }),
+              throw: (error: unknown) => Promise.reject(error),
+              [Symbol.asyncIterator]() {
+                return this;
+              },
+              [Symbol.asyncDispose]: () => Promise.resolve(),
+            },
+          }),
+        },
+      ],
+    });
+    const response = await server.handle(request);
+    const requestSignal = signalOf(request);
+    const reading = response.text();
+    await closing.promise;
+    expect(requestSignal?.aborted).toBe(false);
+    client.abort();
+    expect(requestSignal?.aborted).toBe(true);
+    await waitFor(() => returnSawAbort, "return() seeing client abort");
+    await reading;
+  });
+
+  it.each([
+    ["body: null (204)", () => new Response(null, { status: 204 })],
+    ["body: text (200)", () => new Response("early", { status: 200 })],
+  ])(
+    "onRequest early Response (%s) still forwards client abort to signalOf(req)",
+    async (_name, make) => {
+      const client = new AbortController();
+      const server = createServer({
+        schema: basicSchema(),
+        plugins: [{ onRequest: () => make() }],
+      });
+      const request = post({ query: "{ count }" }, { signal: client.signal });
+      const response = await server.handle(request);
+      await response.text();
+      expect(signalOf(request)?.aborted).toBe(false);
+      client.abort();
+      expect(signalOf(request)?.aborted).toBe(true);
+    },
+  );
+});
+
+describe("eager abandoned set for awaited next() calls", () => {
+  it("waits for a held mutation started by an awaited next() whose wrapper throws before resolving drain() and mutationOf(req).settled", async () => {
+    const events: Array<string> = [];
+    const started = gate();
+    const hold = gate();
+    const answered = gate();
+    let entries = 0;
+    const server = createServer({
+      schema: basicSchema({
+        Mutation: {
+          bump: async () => {
+            started.resolve();
+            await hold.promise;
+            events.push("committed");
+            return 1;
+          },
+        },
+      }),
+      logger: silent,
+      plugins: [
+        {
+          // Awaits before calling next(): startExecution has already returned before next() runs
+          // and its wrapper throws after starting the mutation.
+          onExecute: () => async (next) => {
+            await Promise.resolve();
+            try {
+              return await next();
+            } catch {
+              answered.resolve();
+              return { data: { bump: 0 } };
+            }
+          },
+        },
+        {
+          wrapExecution: (_request, run) => {
+            entries += 1;
+            const entry = entries;
+            const result = run();
+            if (entry === 2) {
+              throw new Error("wrapper failed after starting mutation");
+            }
+            return result;
+          },
+        },
+      ],
+    });
+    const request = post({ query: "mutation { bump }" });
+    const pending = send(server, request);
+    await answered.promise;
+    await started.promise;
+    let settled = false;
+    void mutationOf(request)?.settled.then(() => {
+      settled = true;
+      events.push("settled");
+    });
+    const drained = server.control.drain().then(() => {
+      events.push("drained");
+    });
+    await flush();
+    expect(settled).toBe(false);
+    expect(events).toEqual([]);
+    hold.resolve();
+    await drained;
+    const sent = await pending;
+    expect(sent.status).toBe(200);
+    expect(sent.body).toEqual({ data: { bump: 0 } });
+    expect(settled).toBe(true);
+    expect(events).toEqual(["committed", "settled", "drained"]);
+  });
+
+  it("stops a held query started by an awaited next() whose wrapper throws", async () => {
+    const started = gate();
+    let aborted = false;
+    let entries = 0;
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
+            new Promise<string>((resolve) => {
+              started.resolve();
+              info.getAbortSignal()?.addEventListener(
+                "abort",
+                () => {
+                  aborted = true;
+                  resolve("stopped");
+                },
+                { once: true },
+              );
+            }),
+        },
+      }),
+      logger: silent,
+      plugins: [
+        {
+          // Awaits before calling next(): startExecution has already returned before next() runs.
+          onExecute: () => async (next) => {
+            await Promise.resolve();
+            try {
+              return await next();
+            } catch {
+              return { data: { hello: "fallback" } };
+            }
+          },
+        },
+        {
+          wrapExecution: (_request, run) => {
+            entries += 1;
+            const entry = entries;
+            const result = run();
+            if (entry === 2) {
+              throw new Error("wrapper failed after starting query");
+            }
+            return result;
+          },
+        },
+      ],
+    });
+    const request = post({ query: "{ hello }" });
+    const sent = await send(server, request);
+    await started.promise;
+    expect(sent.status).toBe(200);
+    expect(sent.body).toEqual({ data: { hello: "fallback" } });
+    expect(aborted).toBe(true);
+    expect(signalOf(request)?.aborted).toBe(false);
   });
 });
