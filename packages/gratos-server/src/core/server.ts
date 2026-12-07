@@ -312,6 +312,14 @@ const noop = (_status: number): void => {};
 
 const settled = (): void => {};
 
+const directEnter: Enter = (run) => run();
+
+const DEFAULT_ACCEPTED: Accepted = {
+  json: GRAPHQL_RESPONSE_JSON,
+  multipart: undefined,
+  eventStream: false,
+};
+
 /** The abandoned executions of a request that dispatched nothing. */
 const noneAbandoned: ReadonlySet<Promise<void>> = new Set();
 
@@ -453,9 +461,17 @@ const serve = <Ctx>(
   const onResponse = hooksOf(plugins, "onResponse");
   // The first wrapper is the outermost.
   const wrapExecution = hooksOf(plugins, "wrapExecution").toReversed();
+  const singleWrapper = wrapExecution.length === 1 ? wrapExecution[0] : undefined;
+  const noWrappers = wrapExecution.length === 0;
 
   /** Runs `run` inside every plugin's execution wrapper (directly when there is none). */
   const enterExecution = <T>(request: Request, run: () => T): T => {
+    if (noWrappers) {
+      return run();
+    }
+    if (singleWrapper !== undefined) {
+      return singleWrapper(request, run);
+    }
     let wrapped = run;
     for (const hook of wrapExecution) {
       const inner = wrapped;
@@ -471,10 +487,12 @@ const serve = <Ctx>(
    * context it was created in, another request's, say), so only the wrappers know whether they
    * are in effect. A wrapper entered again with its own state in effect can run `run` directly.
    */
-  const entryOf =
-    (request: Request): Enter =>
-    (run) =>
-      enterExecution(request, run);
+  const entryOf = (request: Request): Enter =>
+    noWrappers
+      ? directEnter
+      : singleWrapper !== undefined
+        ? (run) => singleWrapper(request, run)
+        : (run) => enterExecution(request, run);
 
   const tracked = new Set<TrackedMutation>();
   let draining = false;
@@ -1073,6 +1091,9 @@ const serve = <Ctx>(
 
   /** The result hooks (onResult), in list order, on one payload (see keepingPending). */
   const processPayload = (run: Run, ctx: Ctx, payload: ExecutionResult): ExecutionResult => {
+    if (onResult.length === 0) {
+      return payload;
+    }
     let processed = payload;
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
@@ -1447,7 +1468,7 @@ const serve = <Ctx>(
       schema,
       generation,
       mediaType: GRAPHQL_RESPONSE_JSON,
-      accepted: { json: GRAPHQL_RESPONSE_JSON, multipart: undefined, eventStream: false },
+      accepted: DEFAULT_ACCEPTED,
       errorsAsEvents: false,
       ctx: undefined,
       mutation: undefined,

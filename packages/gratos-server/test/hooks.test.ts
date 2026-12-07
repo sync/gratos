@@ -655,6 +655,32 @@ describe("wrapExecution", () => {
     expect(log).toEqual(["a enter", "b enter", "b exit", "a exit"]);
   });
 
+  it("behaves identically with 0, 1, or 2+ wrapExecution hooks", async () => {
+    for (const names of [[], ["a"], ["a", "b", "c"]]) {
+      const log: Array<string> = [];
+      const current: Current = {};
+      const seen: Array<Request | undefined> = [];
+      const server = createServer({
+        schema: basicSchema({
+          Query: {
+            count: () => {
+              seen.push(current.request);
+              return 1;
+            },
+          },
+        }),
+        plugins: names.map((name) => recording(name, log, current)),
+      });
+      const request = post({ query: "{ count }" });
+      expect((await send(server, request)).body).toEqual({ data: { count: 1 } });
+      expect(seen).toEqual([names.length === 0 ? undefined : request]);
+      expect(log).toEqual([
+        ...names.map((name) => `${name} enter`),
+        ...names.toReversed().map((name) => `${name} exit`),
+      ]);
+    }
+  });
+
   it("wraps each subscription event's execution", async () => {
     const log: Array<string> = [];
     const current: Current = {};
