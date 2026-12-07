@@ -12,6 +12,11 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # TURBO_TOKEN is a secret of the `turbo-main` environment, whose deployment branches are main
+    # only: a pull request's run (refs/pull/<n>/merge) cannot reach it, even with a modified
+    # workflow, as with RAILWAY_TOKEN_PRODUCTION in docs-production.yml. Every other run has no
+    # environment, and so no token.
+    environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'turbo-main' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -19,9 +24,10 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      # Local .turbo/cache stays beside the Vercel Remote Cache: pull requests receive no
-      # TURBO_TOKEN (so they cannot poison the remote cache), so a PR's first push restores main's
-      # local cache and later pushes restore the PR's own branch cache (~1.5 s restore).
+      # Local .turbo/cache stays beside the Vercel Remote Cache: pull requests have no TURBO_TOKEN
+      # (so they cannot write to the remote cache). A PR's first push restores main's cache, and
+      # later pushes the PR's own (GitHub scopes a PR's caches to its merge ref; main never restores
+      # them), about 1.5 s either way.
       - name: Restore turbo cache
         uses: actions/cache/restore@v6
         with:
@@ -31,10 +37,10 @@ jobs:
             turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
             turbo-v2-${{ runner.os }}-main-
       - run: pnpm install --frozen-lockfile --prefer-offline
-      # Vercel's TURBO_TOKEN cannot be scoped read-only, so only pushes to main receive it (read
-      # and write); pull request runs execute PR-controlled code and must never receive a
-      # write-capable token. PRs read main's and their own branch's results from the actions/cache
-      # restored above.
+      # Vercel's TURBO_TOKEN cannot be scoped read-only, so only pushes to main have it (read and
+      # write), through the `turbo-main` environment above; pull request runs execute PR-controlled
+      # code and never get a write-capable token. PRs read main's and their own results from the
+      # actions/cache restored above.
       - name: Run pnpm check (main, remote cache)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: pnpm check
