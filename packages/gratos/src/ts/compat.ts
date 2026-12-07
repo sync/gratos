@@ -19,6 +19,7 @@ import type {
   NodeArray,
   QuestionToken,
   SourceFile,
+  TypeChecker,
 } from "#typescript";
 
 type JSDocCommentValue = string | NodeArray<JSDocComment> | undefined;
@@ -197,6 +198,24 @@ const childrenOf = (child: Child, sourceFile: SourceFile): ReadonlyArray<Child> 
   addSyntheticNodes(children, pos, node.end, node);
   scanner.setText(undefined);
   return children;
+};
+
+interface PrefetchingChecker {
+  readonly prefetchSymbolsAtLocations?: (nodes: ReadonlyArray<Node>) => void;
+}
+
+/**
+ * Prefetch `getSymbolAtLocation` for a batch of AST nodes when the underlying checker supports
+ * batching (the TypeScript 7 facade); no-op on TypeScript 5.
+ */
+export const prefetchSymbolsAtLocations = (
+  checker: TypeChecker,
+  nodes: ReadonlyArray<Node>,
+): void => {
+  const prefetch = (checker as TypeChecker & PrefetchingChecker).prefetchSymbolsAtLocations;
+  if (typeof prefetch === "function") {
+    prefetch(nodes);
+  }
 };
 
 export { isTokenKind };

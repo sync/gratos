@@ -52,6 +52,8 @@ export interface FacadeSymbol {
 
 export interface FacadeChecker {
   getSymbolAtLocation(node: Node): FacadeSymbol | undefined;
+  /** Prefetch symbols for a batch of AST nodes in a single tsgo RPC. */
+  prefetchSymbolsAtLocations(nodes: ReadonlyArray<Node>): void;
   getAliasedSymbol(symbol: FacadeSymbol): FacadeSymbol;
   /** TypeScript 7 symbols are already merged. */
   getMergedSymbol(symbol: FacadeSymbol): FacadeSymbol;
@@ -141,6 +143,28 @@ const makeChecker = (project: Project): FacadeChecker => {
       const found = symbol === undefined ? undefined : view(symbol);
       atLocation.set(node, found ?? null);
       return found;
+    },
+    prefetchSymbolsAtLocations: (nodes) => {
+      const missing: Array<Node> = [];
+      const seen = new Set<Node>();
+      for (const node of nodes) {
+        if (!atLocation.has(node) && !seen.has(node)) {
+          seen.add(node);
+          missing.push(node);
+        }
+      }
+      if (missing.length === 0) {
+        return;
+      }
+      const symbols = checker.getSymbolAtLocation(missing);
+      for (let i = 0; i < missing.length; i++) {
+        const node = missing[i];
+        if (node === undefined) {
+          continue;
+        }
+        const symbol = symbols[i];
+        atLocation.set(node, symbol === undefined ? null : view(symbol));
+      }
     },
     getAliasedSymbol: (symbol) => {
       let target = aliased.get(symbol);

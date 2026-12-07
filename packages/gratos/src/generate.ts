@@ -19,7 +19,7 @@ import type * as Scope from "effect/Scope";
 import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";
 
-import { decodeGratsConfig } from "./effect/config.ts";
+import { decodeGratsConfigFast } from "./effect/configFast.ts";
 import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
@@ -126,7 +126,7 @@ const readConfig = Effect.fnUntraced(function* (configPath: string) {
         }),
     ),
   );
-  const decoded = decodeGratsConfig(decodeFileText(bytes));
+  const decoded = yield* decodeGratsConfigFast(decodeFileText(bytes));
   if (Result.isFailure(decoded)) {
     return yield* new ConfigError({
       path: configPath,
@@ -300,13 +300,11 @@ const destinationKeysOf = Effect.fnUntraced(function* (fs: FileSystem.FileSystem
   return keys;
 });
 
-const utf8 = new TextEncoder();
-
 /** Whether `bytes` are exactly `content` as Gratos writes it (UTF-8, no byte order mark). */
-const hasContent = (bytes: Uint8Array, content: string): boolean => {
-  const expected = utf8.encode(content);
-  return bytes.length === expected.length && bytes.every((byte, i) => byte === expected[i]);
-};
+const hasContent = (bytes: Uint8Array, content: string): boolean =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).equals(
+    Buffer.from(content, "utf8"),
+  );
 
 /** Builds every output for `tsconfig` and compares each with the file on disk. */
 const build = Effect.fnUntraced(function* (tsconfig: string, sessions: SessionSource) {

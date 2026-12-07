@@ -1,16 +1,48 @@
 import * as ts from "#typescript";
 import { type ParsedCommandLineGrats } from "../gratsConfig.ts";
-import { type ExtractionSnapshot, extract } from "../Extractor.ts";
-import { type DiagnosticsWithoutLocationResult } from "../utils/DiagnosticError.ts";
+import {
+  type ExtractionSnapshot,
+  LIBRARY_IMPORT_NAME,
+  extract,
+} from "../Extractor.ts";
+import {
+  type DiagnosticsResult,
+  type DiagnosticsWithoutLocationResult,
+} from "../utils/DiagnosticError.ts";
 import { collectResults } from "../utils/Result.ts";
 import { err } from "../utils/Result.ts";
 import { extend } from "../utils/helpers.ts";
+import { wording } from "../../effect/wording.ts";
 
 const TAG_REGEX = /@(gql)|(killsParentOnException)/i;
 
+// TypeScript 7's SourceFileCache preserves the exact SourceFile object identity across snapshots
+// when a file's contents and parse options are unchanged. Because `extract(sourceFile, config)`
+// only inspects the file's AST/text plus the three key inputs below (and downstream transforms
+// never mutate an ExtractionSnapshot), per-SourceFile extraction results can be reused across
+// warm rebuilds.
+const hasTagCache = new WeakMap<ts.SourceFile, boolean>();
+const extractionCache = new WeakMap<
+  ts.SourceFile,
+  Map<string, DiagnosticsResult<ExtractionSnapshot>>
+>();
+
+function extractionKey(config: ParsedCommandLineGrats["raw"]["grats"]): string {
+  return `${config.tsClientEnums != null ? "1" : "0"}\0${config.libraryImport ?? LIBRARY_IMPORT_NAME}\0${wording().name}`;
+}
+
+function hasGratsTag(sourceFile: ts.SourceFile): boolean {
+  const cached = hasTagCache.get(sourceFile);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const found = TAG_REGEX.test(sourceFile.text);
+  hasTagCache.set(sourceFile, found);
+  return found;
+}
+
 // Given a ts.Program, extract a set of ExtractionSnapshots from it.
-// In the future this part might be able to be incremental, were we only run extraction
-// on changed files.
+// Unchanged SourceFile instances reuse their cached extraction result.
 export function extractSnapshotsFromProgram(
   program: ts.Program,
   options: ParsedCommandLineGrats,
@@ -18,7 +50,7 @@ export function extractSnapshotsFromProgram(
   const errors: ts.DiagnosticWithLocation[] = [];
   const gratsSourceFiles = program.getSourceFiles().filter((sourceFile) => {
     // If the file doesn't contain any GraphQL definitions, skip it.
-    if (!TAG_REGEX.test(sourceFile.text)) {
+    if (!hasGratsTag(sourceFile)) {
       return false;
     }
 
@@ -47,8 +79,20 @@ export function extractSnapshotsFromProgram(
     return err(errors);
   }
 
+  const key = extractionKey(options.raw.grats);
   const extractResults = gratsSourceFiles.map((sourceFile) => {
-    return extract(sourceFile, options.raw.grats);
+    let byKey = extractionCache.get(sourceFile);
+    const cached = byKey?.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const result = extract(sourceFile, options.raw.grats);
+    if (byKey === undefined) {
+      byKey = new Map();
+      extractionCache.set(sourceFile, byKey);
+    }
+    byKey.set(key, result);
+    return result;
   });
 
   return collectResults(extractResults);

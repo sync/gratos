@@ -48,7 +48,7 @@ Each reload starts your app's layer over: open subscriptions end, and caches sta
 
 The command's own options, as `gratos` defines them (`gratos dev` takes `--tsconfig` too):
 
-```ts file=packages/gratos/src/cli.ts
+```ts file=packages/gratos/src/cliEffect.ts
 const tsconfigFlag = Flag.String("tsconfig").pipe(
   Flag.withDescription(
     "Path to tsconfig.json. Defaults to the nearest tsconfig.json from the current directory.",
@@ -57,7 +57,7 @@ const tsconfigFlag = Flag.String("tsconfig").pipe(
 );
 ```
 
-```ts file=packages/gratos/src/cli.ts
+```ts file=packages/gratos/src/cliEffect.ts
 check: Flag.Boolean("check").pipe(
   Flag.withDescription(
     "Write nothing; exit with status 1 if a generated file is missing or out of date.",

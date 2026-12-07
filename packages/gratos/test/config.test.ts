@@ -1,6 +1,6 @@
 // The Schema decoder for the `gratos` config (src/effect/config.ts): its options, defaults,
 // validation rules, JSONC handling and warnings.
-import { Result } from "effect";
+import { Effect, Result } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -10,7 +10,38 @@ import {
   GratsConfigInput,
   GratsConfigSchema,
 } from "../src/effect/config.ts";
+import { decodeGratsConfigFast, tryDecodeGratsConfigFast } from "../src/effect/configFast.ts";
 import { GratsConfigSpec } from "../src/upstream/configSpec.ts";
+
+const validForSpec = (spec: (typeof GratsConfigSpec.properties)[string]): Array<unknown> => {
+  const values: Array<unknown> = [];
+  if (spec.nullable) {
+    values.push(null);
+  }
+  if (spec.type.kind === "string") {
+    values.push("custom-value");
+  } else if (spec.type.kind === "boolean") {
+    values.push(true, false);
+  } else if (spec.type.kind === "longString") {
+    values.push("single line", ["line 1", "line 2"]);
+  }
+  return values;
+};
+
+const invalidForSpec = (spec: (typeof GratsConfigSpec.properties)[string]): Array<unknown> => {
+  const values: Array<unknown> = [];
+  if (!spec.nullable) {
+    values.push(null);
+  }
+  if (spec.type.kind === "string") {
+    values.push(123, true, ["a", "b"]);
+  } else if (spec.type.kind === "boolean") {
+    values.push("true", 1);
+  } else if (spec.type.kind === "longString") {
+    values.push(123, ["ok", 42], [false, "ok"], { a: 1 });
+  }
+  return values;
+};
 
 describe("gratos config schema", () => {
   it("matches every key of configSpecRaw.json", () => {
@@ -115,6 +146,75 @@ describe("gratos config schema", () => {
     it("reads a nested `grats` property as nothing special", () => {
       const decoded = decodeGratsConfig('{ "compilerOptions": { "grats": 1 }, "gratos": {} }');
       expect(Result.isSuccess(decoded)).toBe(true);
+    });
+  });
+
+  describe("fast config path parity with Schema decoder", () => {
+    it("matches Schema on every spec key (valid and invalid values)", async () => {
+      for (const [key, spec] of Object.entries(GratsConfigSpec.properties)) {
+        for (const value of validForSpec(spec)) {
+          const text = JSON.stringify({ gratos: { [key]: value } });
+          expect(tryDecodeGratsConfigFast(text)).toBeDefined();
+          const expected = decodeGratsConfig(text);
+          const actual = await Effect.runPromise(decodeGratsConfigFast(text));
+          expect(actual).toEqual(expected);
+        }
+        for (const value of invalidForSpec(spec)) {
+          const text = JSON.stringify({ gratos: { [key]: value } });
+          expect(tryDecodeGratsConfigFast(text)).toBeUndefined();
+          const expected = decodeGratsConfig(text);
+          const actual = await Effect.runPromise(decodeGratsConfigFast(text));
+          expect(actual).toEqual(expected);
+        }
+      }
+    });
+
+    it.each([
+      ["empty object", "{}"],
+      ["null gratos", '{ "gratos": null }'],
+      ["empty gratos", '{ "gratos": {} }'],
+      [
+        "comments and trailing commas",
+        '{\n // comment\n "gratos": { "nullableByDefault": false, "schemaHeader": ["# a", "# b"], },\n}',
+      ],
+      [
+        "multiple experimental options in reverse JSON order",
+        '{ "gratos": { "EXPERIMENTAL__emitResolverMap": true, "EXPERIMENTAL__emitMetadata": true } }',
+      ],
+      ["excess key", '{ "gratos": { "unknownKey": true } }'],
+      [
+        "several bad keys at once",
+        '{ "gratos": { "tsSchema": 123, "nullableByDefault": "no", "extra": 1 } }',
+      ],
+      ["header array with non-string at index 1", '{ "gratos": { "schemaHeader": ["ok", 1] } }'],
+      ["invalid JSONC", "{ bad json"],
+      ["non-object root (array)", "[]"],
+      ["non-object root (null)", "null"],
+      ["non-object gratos (array)", '{ "gratos": [] }'],
+      ["non-object gratos (string)", '{ "gratos": "nope" }'],
+      ["renamed grats key", '{ "grats": {} }'],
+      ["renamed grats key beside gratos", '{ "gratos": {}, "grats": null }'],
+      [
+        "__proto__ inside gratos overriding tsSchema",
+        '{"gratos":{"__proto__":{"tsSchema":"other.ts"}}}',
+      ],
+      ["__proto__ at root providing gratos", '{"__proto__":{"gratos":{"tsSchema":"other.ts"}}}'],
+      [
+        "__proto__ inside gratos with inherited experimental option",
+        '{"gratos":{"__proto__":{"EXPERIMENTAL__emitMetadata":true}}}',
+      ],
+    ])("produces byte-identical Result to Schema for %s", async (_name, text) => {
+      const expected = decodeGratsConfig(text);
+      const actual = await Effect.runPromise(decodeGratsConfigFast(text));
+      expect(actual).toEqual(expected);
+    });
+
+    it.each([
+      '{"gratos":{"__proto__":{"tsSchema":"other.ts"}}}',
+      '{"__proto__":{"gratos":{"tsSchema":"other.ts"}}}',
+      '{"gratos":{"__proto__":{"EXPERIMENTAL__emitMetadata":true}}}',
+    ])("bails out to Schema when __proto__ mutates the prototype: %s", (text) => {
+      expect(tryDecodeGratsConfigFast(text)).toBeUndefined();
     });
   });
 });
