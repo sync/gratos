@@ -39,8 +39,10 @@ export const abortKindOf = (reason: unknown): AbortKind | undefined =>
 const origins = new WeakMap<AbortSignal, AbortKind>();
 
 /**
- * Listener-detachment callbacks for linked AbortControllers, run just before the controller aborts:
- * the same detach points and order as `{ once, signal }`, with no hidden listener on its signal.
+ * Listener-detachment callbacks for linked AbortControllers. They run at the same points as
+ * `{ once, signal }` and before any of the controller's own abort listeners, but just before its
+ * signal flips to aborted rather than just after. The listener counts on the incoming signal (the
+ * Request's) match; the controller's signal has no hidden removal listener.
  */
 const onAborts = new WeakMap<AbortController, () => void>();
 
