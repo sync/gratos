@@ -45,8 +45,8 @@ import {
  * The integration fixtures build, write and run in a copy, a sibling of test/integrationFixtures
  * (gitignored), so their `../../../Types.js` still resolves: the TypeScript 7 and 5.9.2 runs, at
  * the same time, never write the same files. Each generated file must equal the committed one
- * byte for byte (GRATOS_UPDATE_FIXTURES=1 copies it back instead), so the committed files, which
- * vendor:verify and parity.test.ts check, stay what codegen writes.
+ * byte for byte (GRATOS_UPDATE_FIXTURES=1 copies it back instead), so the committed snapshots stay
+ * what codegen writes.
  */
 let integrationCopiesDir: string | undefined;
 /** The run's copy directory, made when the first integration fixture runs (not on collection). */

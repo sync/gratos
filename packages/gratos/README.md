@@ -44,6 +44,3 @@ The dev loop is `gratos dev`: it regenerates the schema on each save and reloads
 same process, served by `serveDev` from the lazy `gratos/dev` entry, and a production start never
 loads the compiler ("The dev loop" in
 [effect.md](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/effect.md)).
-
-The vendored files and how they differ from upstream are listed in `vendor-changes.json`;
-`pnpm --filter gratos vendor:verify` compares them with upstream v0.0.36.

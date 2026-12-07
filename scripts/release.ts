@@ -4,7 +4,7 @@
 //   1. the publish plan: `changeset publish-plan --output <file>`, which asks the registry which
 //      versions it lacks. When it publishes nothing, the script stops there, before the gate:
 //      every push to main with no pending changeset lands here once publishing is on;
-//   2. the gate (`release:gate`: `pnpm check` and `vendor:verify`);
+//   2. the gate (`release:gate`: `pnpm check`);
 //   3. `changeset pack --from-publish-plan <file> --out-dir .pack`: the tarballs of that same plan,
 //      with .pack/publish-plan.json naming each one and its integrity;
 //   4. the install test on .pack, for min, newest and core (`release:test`).
@@ -31,18 +31,17 @@ const log = (line: string): void => {
 };
 
 /**
- * The environment of every step but the gate: the caller's, without GITHUB_TOKEN, which only
- * the gate's `vendor:verify` uses. The pack runs each package's prepack, and the install test
- * runs freshly resolved peers, so neither gets the release job's token.
+ * The environment of every step: the caller's, without GITHUB_TOKEN, so neither prepack nor
+ * freshly resolved peers ever receive a release job's token.
  */
 const withoutToken = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => key !== "GITHUB_TOKEN"),
 );
 
 /** Runs `pnpm <args>` in the root, its output inherited, and returns its exit status. */
-const pnpm = (args: ReadonlyArray<string>, env: NodeJS.ProcessEnv = withoutToken): number => {
+const pnpm = (args: ReadonlyArray<string>): number => {
   log(`pnpm ${args.join(" ")}`);
-  const result = spawnSync("pnpm", args, { cwd: root, env, stdio: "inherit" });
+  const result = spawnSync("pnpm", args, { cwd: root, env: withoutToken, stdio: "inherit" });
   if (result.status !== 0) {
     log(`pnpm ${args.join(" ")} failed (${String(result.status ?? result.signal)})`);
   }
@@ -75,11 +74,11 @@ const release = (planFile: string): number => {
     `the publish plan publishes ${releases.map((entry) => `${entry.name}@${entry.version}`).join(", ")}`,
   );
   const pack = ["exec", "changeset", "pack", "--from-publish-plan", planFile, "--out-dir", packDir];
-  const steps: ReadonlyArray<readonly [ReadonlyArray<string>, NodeJS.ProcessEnv?]> = packOnly
-    ? [[pack]]
-    : [[["run", "release:gate"], process.env], [pack], [["run", "release:test"]]];
-  for (const [args, env] of steps) {
-    const status = pnpm(args, env);
+  const steps: ReadonlyArray<ReadonlyArray<string>> = packOnly
+    ? [pack]
+    : [["run", "release:gate"], pack, ["run", "release:test"]];
+  for (const args of steps) {
+    const status = pnpm(args);
     if (status !== 0) {
       return status;
     }
