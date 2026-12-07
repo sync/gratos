@@ -60,59 +60,20 @@ export const err = (error: Markdown | string): TransformerResult => ({ kind: "ER
 export const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** A fixture may start with `// {…}`: compiler config overrides plus an optional `tsVersion` gate. */
-const FixtureHeader = Schema.Struct({ tsVersion: Schema.optional(Schema.String) });
-const decodeFixtureHeader = Schema.decodeUnknownSync(FixtureHeader);
+/** A fixture may start with `// {…}`: compiler config overrides. */
 const headerJsonOf = (code: string): string | null => {
   const firstLine = code.split("\n")[0] ?? "";
   return firstLine.startsWith("// {") ? firstLine.slice(3) : null;
 };
-const tsVersionGateOf = (code: string): string | undefined => {
-  const json = headerJsonOf(code);
-  return json === null ? undefined : decodeFixtureHeader(JSON.parse(json)).tsVersion;
-};
 const ConfigOverrides = Schema.Record(Schema.String, Schema.Unknown);
 const decodeConfigOverrides = Schema.decodeUnknownSync(ConfigOverrides);
-/** The header's compiler config overrides, without the test-only `tsVersion` key. */
 export const configOverridesOf = (code: string) => {
   const json = headerJsonOf(code);
-  return decodeConfigOverrides(
-    json === null
-      ? {}
-      : JSON.parse(json, (key: string, value: unknown) =>
-          key === "tsVersion" ? undefined : value,
-        ),
-  );
-};
-
-const parseVersion = (version: string): Array<number> => version.split(".").map(Number);
-const compareVersions = (a: Array<number>, b: Array<number>): number => {
-  for (let i = 0; i < 3; i++) {
-    const delta = (a[i] ?? 0) - (b[i] ?? 0);
-    if (delta !== 0) {
-      return delta;
-    }
-  }
-  return 0;
-};
-/** Upstream gates a few fixtures with `semver.satisfies(ts.version, range)`; they only use `X` and `<=X`. */
-const satisfiesTsVersion = (range: string): boolean => {
-  const current = parseVersion(tsVersion);
-  return range.startsWith("<=")
-    ? compareVersions(current, parseVersion(range.slice(2))) <= 0
-    : compareVersions(current, parseVersion(range)) === 0;
-};
-
-/** Why a fixture's `tsVersion` gate excludes the current TypeScript, if it does. */
-export const tsVersionSkipReason = (code: string): string | undefined => {
-  const gate = tsVersionGateOf(code);
-  return gate === undefined || satisfiesTsVersion(gate)
-    ? undefined
-    : `gated to TypeScript ${gate}, running ${tsVersion}`;
+  return decodeConfigOverrides(json === null ? {} : JSON.parse(json));
 };
 
 /**
- * A `<name>.ts<major>.ts` fixture is a per-TypeScript-version variant of an upstream fixture: it
+ * A `<name>.ts<major>.ts` fixture is a per-TypeScript-version variant of a fixture: it
  * runs only on that TypeScript major, with that version's snapshot.
  */
 const VARIANT_PATTERN = /\.ts(\d+)\.ts$/;

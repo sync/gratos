@@ -31,7 +31,6 @@ import {
   packageDir,
   schemaFixtureTransformer,
   ts7FixturesDir,
-  tsVersionSkipReason,
   typesFile,
   UPSTREAM_LIBRARY_IMPORT,
   variantSkipReason,
@@ -85,8 +84,7 @@ defineFixtureSuite({
   fixturesDir,
   testFilePattern: /\.ts$/,
   ignoreFilePattern: null,
-  skipReason: tsVersionSkipReason,
-  // Vendored snapshots quote upstream's messages: build them with upstream's wording.
+  // Snapshots quote upstream's messages: build them with upstream's wording.
   transformer: (code, fileName) =>
     withUpstreamWording(() => schemaFixtureTransformer(fixturesDir)(code, fileName)),
 });
@@ -96,7 +94,7 @@ defineFixtureSuite({
   fixturesDir: ts7FixturesDir,
   testFilePattern: /\.ts$/,
   ignoreFilePattern: /^README\.md$/,
-  skipReason: (code, fileName) => tsVersionSkipReason(code) ?? variantSkipReason(fileName),
+  skipReason: (_code, fileName) => variantSkipReason(fileName),
   transformer: schemaFixtureTransformer(ts7FixturesDir),
 });
 

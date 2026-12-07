@@ -20,7 +20,6 @@ import {
   fixturesDir,
   messageOf,
   ts7FixturesDir,
-  tsVersionSkipReason,
   typesFile,
   variantSkipReason,
 } from "./support/schemaFixtures.ts";
@@ -94,7 +93,7 @@ describe("Gratos' wording on every fixture", () => {
       let messages = 0;
       for (const path of files) {
         const code = readFileSync(path, "utf8");
-        if (tsVersionSkipReason(code) !== undefined || variantSkipReason(path) !== undefined) {
+        if (variantSkipReason(path) !== undefined) {
           continue;
         }
         for (const message of shippedMessagesOf(path, code)) {
