@@ -23,7 +23,7 @@ import type {
   ValidationRule,
 } from "graphql";
 
-import { abortAs, forwardAbort } from "./abortReason.ts";
+import { abortAs, forwardAbort, onCoreAbort } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
@@ -335,26 +335,26 @@ const linkedController = (
   };
   if (incoming.aborted) {
     abort();
-  } else {
-    incoming.addEventListener(
-      "abort",
-      () => {
-        if (enter === undefined || logger === undefined) {
-          abort();
-          return;
-        }
-        // Inside an EventTarget listener a throwing wrapper would be an uncaught exception and
-        // leave the core signal unaborted (sources never told to stop): log it and abort anyway.
-        enterOrRun(
-          enter,
-          logger,
-          "gratos-server: a wrapExecution wrapper failed on a client abort.",
-          abort,
-        );
-      },
-      { once: true, signal: controller.signal },
-    );
+    return controller;
   }
+  const onAbort = (): void => {
+    if (enter === undefined || logger === undefined) {
+      abort();
+      return;
+    }
+    // Inside an EventTarget listener a throwing wrapper would be an uncaught exception and
+    // leave the core signal unaborted (sources never told to stop): log it and abort anyway.
+    enterOrRun(
+      enter,
+      logger,
+      "gratos-server: a wrapExecution wrapper failed on a client abort.",
+      abort,
+    );
+  };
+  incoming.addEventListener("abort", onAbort, { once: true });
+  onCoreAbort(controller, () => {
+    incoming.removeEventListener("abort", onAbort);
+  });
   return controller;
 };
 

@@ -38,10 +38,27 @@ export const abortKindOf = (reason: unknown): AbortKind | undefined =>
  */
 const origins = new WeakMap<AbortSignal, AbortKind>();
 
+/**
+ * Listener-detachment callbacks for linked AbortControllers, invoked only when the core itself
+ * aborts the controller (matching the exact lifetime of `{ once: true, signal: controller.signal }`
+ * without Node's per-listener WeakRef overhead).
+ */
+const onAborts = new WeakMap<AbortController, () => void>();
+
+/** Registers `detach` to run if the core aborts `controller` through `abortAs`. */
+export const onCoreAbort = (controller: AbortController, detach: () => void): void => {
+  onAborts.set(controller, detach);
+};
+
 /** Aborts `controller` with a new reason of `kind`, recording `kind` as its signal's origin. */
 export const abortAs = (controller: AbortController, kind: AbortKind): void => {
   if (controller.signal.aborted) {
     return;
+  }
+  const detach = onAborts.get(controller);
+  if (detach !== undefined) {
+    onAborts.delete(controller);
+    detach();
   }
   origins.set(controller.signal, kind);
   controller.abort(abortReason(kind));
@@ -56,6 +73,7 @@ export const forwardAbort = (controller: AbortController, incoming: AbortSignal)
   if (controller.signal.aborted) {
     return;
   }
+  onAborts.delete(controller);
   origins.set(controller.signal, origins.get(incoming) ?? "client");
   controller.abort(incoming.reason);
 };
