@@ -54,24 +54,32 @@ afterAll(() => {
   }
 });
 
+const COLOR_VARIABLES = new Set(["FORCE_COLOR", "NO_COLOR", "NODE_DISABLE_COLORS"]);
+
 const runCli = (
   script: string,
   args: ReadonlyArray<string>,
   options: { readonly cwd?: string; readonly env?: Readonly<Record<string, string>> } = {},
 ) => {
+  // The colour variables come only from the case, never from the shell that runs the tests.
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !COLOR_VARIABLES.has(name)),
+  );
   const result = spawnSync(process.execPath, [script, ...args], {
     cwd: options.cwd ?? packageDir,
-    env: options.env === undefined ? process.env : { ...process.env, ...options.env },
+    env: { ...env, ...options.env },
     encoding: "utf8",
   });
   return {
     status: result.status,
     stdout: result.stdout,
-    stderr: result.stderr,
+    // Node's warnings name the process id.
+    stderr: result.stderr.replaceAll(/\(node:\d+\)/g, "(node:<PID>)"),
   };
 };
 
 const COLOR_ENV = { TERM: "xterm-256color", FORCE_COLOR: "1" } as const;
+const CONFLICTING_COLOR_ENV = { FORCE_COLOR: "1", NO_COLOR: "1" } as const;
 
 const setupGenerateProject = () => {
   const dir = makeTempDir("gratos-cli-gen-");
@@ -135,6 +143,16 @@ describe("CLI fast-path parity with effect/cli", () => {
       { env: COLOR_ENV },
     ],
     ["config with experimental warning (--check)", ["--check", "--tsconfig", warnTsconfig]],
+    [
+      "valid --check with FORCE_COLOR=1 and NO_COLOR=1",
+      ["--check", "--tsconfig", smokeTsconfig],
+      { env: CONFLICTING_COLOR_ENV },
+    ],
+    [
+      "valid --check with FORCE_COLOR=1 and NODE_DISABLE_COLORS=1",
+      ["--check", "--tsconfig", smokeTsconfig],
+      { env: { FORCE_COLOR: "1", NODE_DISABLE_COLORS: "1" } },
+    ],
   ];
 
   for (const [label, args, options] of cases) {

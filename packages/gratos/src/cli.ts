@@ -11,8 +11,8 @@
 // Common single-shot invocations (`gratos`, `gratos --check`, `gratos --tsconfig <path>`) run on a
 // fast path that skips loading `effect/cli`, `effect/Schema`, and `NodeServicesLayer`, while still
 // running through `NodeRuntime.runMain` for identical signal and defect handling. Everything else
-// (`--version`, `-v`, `-V`, `dev`, `--help`, `-h`, repeated flags, unknown flags, or ambiguous
-// arguments) delegates to `src/cliEffect.ts` (`effect/cli`).
+// (`--version`, `-v`, `-V`, `dev`, `--help`, `-h`, repeated flags, unknown flags, ambiguous
+// arguments, or conflicting colour variables) delegates to `src/cliEffect.ts` (`effect/cli`).
 
 import packageJson from "../package.json" with { type: "json" };
 
@@ -69,7 +69,13 @@ const parseFastArgs = (argv: ReadonlyArray<string>): FastRun | undefined => {
   return { checkOnly, tsconfig };
 };
 
-const fast = parseFastArgs(process.argv.slice(2));
+// FORCE_COLOR beside NO_COLOR or NODE_DISABLE_COLORS makes Node warn once something asks for the
+// terminal's colours, which effect/cli does and the fast path does not: such runs take effect/cli.
+const conflictingColorEnv =
+  process.env["FORCE_COLOR"] !== undefined &&
+  (process.env["NO_COLOR"] !== undefined || process.env["NODE_DISABLE_COLORS"] !== undefined);
+
+const fast = conflictingColorEnv ? undefined : parseFastArgs(process.argv.slice(2));
 if (fast === undefined) {
   const { runEffectCli } = await import("./cliEffect.ts");
   runEffectCli(packageJson);

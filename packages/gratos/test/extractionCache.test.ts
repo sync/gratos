@@ -261,17 +261,22 @@ describe("traverseJSDocTags subtree pruning", () => {
     if (sourceFile === undefined) {
       return;
     }
-    const visitedTags: Array<string> = [];
-    traverseJSDocTags(sourceFile, (_node, tag) => {
-      visitedTags.push(tag.tagName.text);
+    // Each tag with the first line of the node it is attributed to (the Extractor dispatches on it).
+    const visitedTags: Array<readonly [string, string]> = [];
+    traverseJSDocTags(sourceFile, (node, tag) => {
+      const text = sourceFile.text
+        .slice(node.pos, node.end)
+        .replace(/^\s*\/\*\*[\s\S]*?\*\/\s*/, "");
+      const firstLine = text.split("\n")[0] ?? "";
+      visitedTags.push([tag.tagName.text, firstLine]);
     });
     expect(visitedTags).toEqual([
-      "gqlQueryField",
-      "gqlQueryField",
-      "deprecated",
-      "gqlType",
-      "gqlField",
-      "gqlQueryField",
+      ["gqlQueryField", 'export const f = (): string => "hi";'],
+      ["gqlQueryField", "export function greet("],
+      ["deprecated", "args: { name: string }"],
+      ["gqlType", "export interface Box {"],
+      ["gqlField", "value: string;"],
+      ["gqlQueryField", 'export function box(): Box { return { value: "v" }; }'],
     ]);
 
     const result = buildSchemaAndDocResult({
