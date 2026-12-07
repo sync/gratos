@@ -5002,6 +5002,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.6.1",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>The package no longer ships upstream Grats&#39; documentation pages under <code>llm-docs/</code>. gratos.dev is the Gratos reference, and the package still includes its three Gratos guides in <code>llm-docs/gratos/</code> (<code>effect.md</code>, <code>differences.md</code>, <code>server.md</code>). The compiler and the CLI are unchanged.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/84\">#84</a> · <a href=\"https://github.com/sync/gratos/commit/c11a79eb5d1d2807c9526a1b5484aa21cf373bf7\"><code>c11a79e</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.6.1",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.6.0",
       "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.0: <code>effect</code> and <code>@effect/platform-node</code> are now peers at <code>^4.2.0</code>. A Stream subscription source that the request closes while its pull is starting is interrupted and released by Effect&#39;s own iterator, as it is in 4.2.0, with no extra wait in Gratos.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/78\">#78</a> · <a href=\"https://github.com/sync/gratos/commit/9a65f1118ad5cad314fa573920f9b4d710904fc0\"><code>9a65f11</code></a></p></li>\n</ul>\n"
     },
