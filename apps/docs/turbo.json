@@ -15,6 +15,8 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/examples/orders/package.json",
+        "$TURBO_ROOT$/examples/orders/turbo.json",
+        "$TURBO_ROOT$/pnpm-workspace.yaml",
         "$TURBO_ROOT$/examples/orders/src/app.ts",
         "$TURBO_ROOT$/examples/orders/src/server.ts",
         "$TURBO_ROOT$/.oxfmtrc.json",
