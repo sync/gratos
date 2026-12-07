@@ -319,6 +319,57 @@ describe("chunks request.text() would refuse", () => {
     expect(sent.status).toBe(200);
     expect(sent.body).toEqual({ data: { count: 1 } });
   });
+
+  it("a length-tracking Uint8Array over a resizable ArrayBuffer cannot grow past maxBodyBytes before decoding", async () => {
+    const full = encoder.encode(countBodyOf(120));
+    const initial = 20;
+    const { server, seen } = counted(40);
+    const buffer = new ArrayBuffer(initial, { maxByteLength: full.byteLength });
+    // Length-tracking view (no explicit byteLength): resizes with `buffer`.
+    const view = new Uint8Array(buffer);
+    view.set(full.subarray(0, initial));
+    let pulls = 0;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          pulls += 1;
+          if (pulls === 1) {
+            controller.enqueue(view);
+            return;
+          }
+          // Grow the underlying resizable buffer past maxBodyBytes and write the full valid JSON
+          // before closing: a fixed-length view captured at receipt only decodes the first 20 bytes.
+          buffer.resize(full.byteLength);
+          new Uint8Array(buffer).set(full);
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const sent = await send(server, streamed(stream));
+    expect(sent.status).toBe(400);
+    expect(sent.body).toEqual({ errors: [{ message: "The request body is not valid JSON." }] });
+    expect(seen.resolver).toBe(0);
+  });
+
+  it("single-chunk decoding carries no state across malformed UTF-8, BOM, and subsequent requests", async () => {
+    const { server } = counted();
+    // Invalid UTF-8 lead byte (no trailing bytes)
+    const malformed = await send(server, streamed(source([new Uint8Array([0xf0, 0x9f])]).stream));
+    expect(malformed.status).toBe(400);
+    // UTF-8 BOM + valid JSON
+    const bomBytes = encoder.encode(countBodyOf(60));
+    const withBom = new Uint8Array(3 + bomBytes.byteLength);
+    withBom.set([0xef, 0xbb, 0xbf], 0);
+    withBom.set(bomBytes, 3);
+    const bom = await send(server, streamed(source([withBom]).stream));
+    expect(bom.status).toBe(200);
+    expect(bom.body).toEqual({ data: { count: 1 } });
+    // Normal follow-up request
+    const normal = await send(server, streamed(source([encoder.encode(countBodyOf(60))]).stream));
+    expect(normal.status).toBe(200);
+    expect(normal.body).toEqual({ data: { count: 1 } });
+  });
 });
 
 describe("the count is in bytes, at the limit", () => {
