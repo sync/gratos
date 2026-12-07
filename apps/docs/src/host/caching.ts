@@ -20,8 +20,9 @@
 // - A 304 (a static file's revalidation) gets its 200's header: immutable for an asset, the short
 //   cache for the favicon, and no-cache for `/docs/<slug>.md`.
 //
-// It also gives every static file's answer (any response with an ETag: only HttpStaticServer sets
-// one) a weak ETag and `Vary: Accept-Encoding` (docs/plan.html "A compile playground", P2). The
+// It also gives every response with an ETag (only HttpStaticServer sets one) a weak ETag and
+// `Vary: Accept-Encoding`; which Cache-Control a response gets is decided by its path
+// (shortCached), never by whether it has an ETag (docs/plan.html "A compile playground", P2). The
 // pages handler compresses its 200s (HttpMiddleware.compression, src/host/app.ts), which weakens a
 // compressed answer's tag and varies it on Accept-Encoding; the static handler answers a 304, a
 // 206 and a small or incompressible file before or without compression. Weak and varied

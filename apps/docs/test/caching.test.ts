@@ -156,6 +156,10 @@ describe("the host's Cache-Control headers", () => {
       status: 200,
       cacheControl: SHORT,
     });
+    expect(await cacheControl(`${path}?v=1`), `GET ${path}?v=1`).toEqual({
+      status: 200,
+      cacheControl: SHORT,
+    });
     const first = await fetch(`${served.origin}${path}`);
     await first.body?.cancel();
     const etag = first.headers.get("etag");

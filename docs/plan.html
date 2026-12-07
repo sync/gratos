@@ -1456,7 +1456,7 @@ Each starts only after the previous one is merged.</div>
     A healthcheck route serves Railway's deploy check, and <code>overlapSeconds</code> lets the new instance take traffic first.</li>
   <li><strong>Old tabs after a deploy.</strong> A page built before the deploy can send a retired <code>documentId</code>, or ask for a route chunk the new build no longer has. On <code>PERSISTED_DOCUMENT_NOT_FOUND</code>, and on a failed chunk import, the client reloads the page once.</li>
   <li><strong>Traces:</strong> OTLP (F6's tracer), sent to an endpoint you choose.</li>
-  <li><strong>Caching.</strong> Railway's edge is not a CDN. Hashed assets get immutable cache headers; pages get a short cache; <code>/graphql</code> and SSE get <code>no-store</code>. A CDN in front is your choice (see "Needs your approval"); if one is added, D0's <code>curl -N</code> check is run again through it.</li>
+  <li><strong>Caching.</strong> Railway's edge is not a CDN. Hashed assets get immutable cache headers; pages, their <code>.data</code> and the pages' Markdown are revalidated on every use (<code>no-cache</code>, see "Caching" under D8); <code>/graphql</code> and SSE get <code>no-store</code>. A CDN in front is your choice (see "Needs your approval"); if one is added, D0's <code>curl -N</code> check is run again through it.</li>
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
   <ul>
