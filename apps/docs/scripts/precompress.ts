@@ -2,10 +2,13 @@
 // quality, beside each `.js` and `.css` asset of at least MIN_BYTES (docs/plan.html "A compile
 // playground", P4, for the compiler; "Faster everywhere", S7, for the rest). The host sends it to
 // a request that takes br (src/host/precompressed.ts), where the pages handler would compress the
-// asset on the fly, at Effect's default quality, on every request. The docs `build` script runs it
-// after React Router's build:
+// asset on the fly, at Effect's default quality, on every request. The docs `build` script
+// (scripts/build.ts) calls precompressClient after React Router's build, reusing the compiler's
+// `.br` it compressed during that build when the bytes are equal; by hand:
 //
 //   node scripts/precompress.ts [build/client]
+//
+// Assets over 4 MiB (the compiler) use brotli's 8 MiB window (lgwin 23, RFC 7932), the rest 4 MiB.
 //
 // It fails unless the build has exactly one compiler asset, and unless brotli makes it smaller
 // (whatever its size); another asset that is too small, or that brotli does not make smaller, gets

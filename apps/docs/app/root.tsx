@@ -4,6 +4,9 @@
 // and links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content":
 // Credit). Below the desktop breakpoint, the header's menu button opens the navigation drawer.
 //
+// Its static imports are listed in vite.config.ts's ROOT_SHARED (the `shared` chunk): keep both
+// in step.
+//
 // The theme is applied before first paint by an inline script in <head> (app/components/theme.tsx),
 // which sets the root's data-theme: React leaves those attributes alone (suppressHydrationWarning
 // on <html>).

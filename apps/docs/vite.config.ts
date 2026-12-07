@@ -95,16 +95,19 @@ const relayPreset = defineRolldownBabelPreset({
   },
 });
 
-/** Modules statically imported by entry.client or root (never route-only modules). */
+/**
+ * Modules statically imported by entry.client or root (never route-only modules). Kept by hand:
+ * an import added to, or removed from, app/root.tsx or app/entry.client.tsx belongs here too (a
+ * module missing from the list only falls back to Rolldown's default chunking).
+ */
 const ROOT_SHARED =
   /[/\\](?:node_modules[/\\](?:react-router|cookie|set-cookie-parser|turbo-stream)[/\\]|apps[/\\]docs[/\\](?:app[/\\](?:components[/\\](?:boot\.ts|drawer\.tsx|logo\.tsx|marked\.tsx|searchPalette\.tsx|staleBuild\.tsx|theme\.tsx)|relay[/\\](?:convert\.ts|convertV02\.ts|environment\.ts|eventStream\.ts|fetchGraphQL\.ts|multipart\.ts)|search[/\\](?:recent\.ts|session\.ts)|reload\.ts|site\.ts)|src[/\\](?:services[/\\]searchQuery\.ts|generated[/\\]relay[/\\]searchPaletteSubscription\.graphql\.ts))$)/;
 
-export default defineConfig(({ command }) => ({
+export default defineConfig(() => ({
   plugins: [
     babel({
       include: /[/\\]app[/\\].+\.tsx?(?:$|\?)/,
       presets: [relayPreset],
-      sourceMap: command !== "build",
     }),
     reactRouter(),
     pageMarkdown(),
@@ -128,7 +131,7 @@ export default defineConfig(({ command }) => ({
               groups: [
                 {
                   name: "relay",
-                  test: /[/\\]node_modules[/\\](?:react-relay|relay-runtime|fbjs|invariant|@babel)/,
+                  test: /[/\\]node_modules[/\\](?:react-relay|relay-runtime|fbjs|invariant|@babel)[/\\]/,
                   priority: 20,
                 },
                 {
