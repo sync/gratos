@@ -1,5 +1,11 @@
 # gratos-server
 
+## 0.6.3
+
+### Patch Changes
+
+- [#88](https://github.com/sync/gratos/pull/88) [`7bc15b8`](https://github.com/sync/gratos/commit/7bc15b8b67c00e1a16e7f5bde89e6eb5ec8e6cee) Thanks [@sync](https://github.com/sync)! - Faster request handling and Effect resolvers: about 1.1–1.2× on large Effect queries and about 1.1–1.5× on small queries, with large plain queries and subscriptions unchanged. No behaviour change.
+
 ## 0.6.2
 
 No changes in this release.

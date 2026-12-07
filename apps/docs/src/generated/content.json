@@ -5002,6 +5002,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.6.3",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.6.3",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Faster request handling and Effect resolvers: about 1.1–1.2× on large Effect queries and about 1.1–1.5× on small queries, with large plain queries and subscriptions unchanged. No behaviour change.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/88\">#88</a> · <a href=\"https://github.com/sync/gratos/commit/7bc15b8b67c00e1a16e7f5bde89e6eb5ec8e6cee\"><code>7bc15b8</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.6.2",
       "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>The compiler is faster on a cold <code>gratos</code> run (about 1.25x) and on warm rebuilds of large schemas (about 1.4x on a 300-model project). Warm rebuilds of small projects are about the same speed. Generated files, CLI output and config errors are unchanged.</p>\n<ul>\n<li>Symbol lookups are batched into one TypeScript call.</li>\n<li>The docblock scan skips code that has no <code>/**</code>, the invalid-comment check is linear once its ranges are sorted, and each file&#39;s extraction is reused while the file is unchanged.</li>\n<li>A plain <code>gratos</code>, <code>gratos --check</code> or <code>gratos --tsconfig &lt;path&gt;</code> run skips loading the CLI framework, and a valid config skips loading the config schema. Every other command or flag goes through the CLI framework as before, and an invalid config through the config schema as before.</li>\n</ul>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/86\">#86</a> · <a href=\"https://github.com/sync/gratos/commit/8ad8398c828292eeb1e16a3d663d0997bd2e6521\"><code>8ad8398</code></a></p></li>\n</ul>\n"
     },
