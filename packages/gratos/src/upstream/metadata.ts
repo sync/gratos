@@ -21,12 +21,6 @@ export type Metadata = {
   types: Record<string, Record<string, FieldDefinition>>;
 };
 
-/** A GraphQL object type definition */
-export type ObjectTypeDefinition = {
-  kind: "object";
-  fields: Record<string, FieldDefinition>;
-};
-
 /** A GraphQL field */
 export type FieldDefinition = {
   resolver: ResolverDefinition;

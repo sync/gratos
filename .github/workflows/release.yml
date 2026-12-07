@@ -108,9 +108,8 @@ jobs:
           # `ci` check (content:check) fails. Both tasks run from source, on the install above.
           script: pnpm run release:version
       # Publishing is off unless the repo variable GRATOS_PUBLISH is "true" (AGENTS.md
-      # "Releasing"). The comparison is
-      # made in the shell, because an expression's `==`, and contains(), ignore case: there,
-      # "TRUE" would turn publishing on too.
+      # "Releasing"). The comparison is made in the shell, because an expression's `==`, and
+      # contains(), ignore case: there, "TRUE" would turn publishing on too.
       - name: Check that publishing is on
         id: publishing
         if: steps.mode.outputs.mode == 'publish'
