@@ -94,12 +94,6 @@ export const ALL_GQL_TAGS = [
 const DEPRECATED_TAG = "deprecated";
 export const ONE_OF_TAG = "oneOf";
 
-export const TAGS = [
-  ...ALL_GQL_TAGS,
-  KILLS_PARENT_ON_EXCEPTION_TAG,
-  ONE_OF_TAG,
-] as const;
-
 export const OPERATION_TYPES = new Set(["Query", "Mutation", "Subscription"]);
 
 type ArgDefaults = Map<string, ts.Expression>;

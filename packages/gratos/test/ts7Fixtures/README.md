@@ -5,10 +5,10 @@ the same transformer as `test/fixtures/`, on both TypeScripts (TypeScript 7, the
 5.9.2 in the parity run). Snapshots of fixtures that run on both must be identical.
 
 - `comments/`: regressions from the TypeScript 7 port, with TypeScript 5's output as the snapshot.
-- `<name>.ts5.ts` and `<name>.ts7.ts`: per-TypeScript variants of an upstream fixture gated with
-  `tsVersion` (docs/plan.html M2). The upstream fixture is skipped on both TypeScripts; each
-  variant drops the gate and runs only on its TypeScript major, with its own snapshot. A
-  variant that reports an error has `.invalid` in its name, even where upstream's did not.
+- `<name>.ts5.ts` and `<name>.ts7.ts`: per-TypeScript variants of an upstream fixture that was
+  gated with `tsVersion` (docs/plan.html M2) and never ran; the upstream fixture is deleted. Each
+  variant runs only on its TypeScript major, with its own snapshot. A variant that reports an
+  error has `.invalid` in its name, even where upstream's did not.
 
 Lib file paths print as `<typescript>/lib/…`, because the TypeScript 7 lib directory is a
 platform package.

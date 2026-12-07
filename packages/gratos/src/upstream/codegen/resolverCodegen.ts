@@ -9,7 +9,6 @@ import {
 import { nullThrows } from "../utils/helpers.ts";
 import { type ResolverArgument, type ResolverDefinition, type Metadata } from "../metadata.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
-import { type ExportDefinition } from "../GraphQLAstExtensions.ts";
 import {
   alwaysResolveEffect,
   optionalMethodCall,
@@ -38,7 +37,6 @@ export default class ResolverCodegen {
     fieldName: string,
     methodName: string,
     parentTypeName: string,
-    sourceExport: ExportDefinition | null,
     field?: GraphQLField<unknown, unknown>,
   ): ts.MethodDeclaration | null {
     const { resolver } = this._resolvers.types[parentTypeName][fieldName];

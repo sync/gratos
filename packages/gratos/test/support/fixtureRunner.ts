@@ -25,7 +25,7 @@ export interface FixtureSuite {
   readonly ignoreFilePattern: RegExp | null;
   readonly transformer: Transformer;
   /**
-   * Why a fixture does not run on the current TypeScript (for example a `tsVersion` gate), or
+   * Why a fixture does not run on the current TypeScript (a `.ts5`/`.ts7` variant on the other), or
    * `undefined` to run it. A skipped fixture is reported as skipped, never as a pass.
    */
   readonly skipReason?: (code: string, fileName: string) => string | undefined;

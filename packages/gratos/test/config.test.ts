@@ -61,18 +61,24 @@ describe("gratos config schema", () => {
   });
 
   it.each([
-    ["unknown option", { lol: true }],
-    ["multiple unknown options", { invalidKey: "Oops", anotherInvalidKey: "Oops" }],
-    ["array on non-header string option", { tsSchema: ["/path/", "to/", "schema.ts"] }],
-    ["non-string item in header array", { schemaHeader: ["Hello", 1] }],
+    ["unknown option", { lol: true }, "lol"],
+    ["multiple unknown options", { invalidKey: "Oops", anotherInvalidKey: "Oops" }, "invalidKey"],
+    ["array on non-header string option", { tsSchema: ["/path/", "to/", "schema.ts"] }, "tsSchema"],
+    ["non-string item in header array", { schemaHeader: ["Hello", 1] }, "schemaHeader"],
     [
       "null on non-nullable option (importModuleSpecifierEnding)",
       { importModuleSpecifierEnding: null },
+      "importModuleSpecifierEnding",
     ],
-    ["null on non-nullable option (tsSchema)", { tsSchema: null }],
-  ])("rejects %s", (_name, gratos) => {
+    ["null on non-nullable option (tsSchema)", { tsSchema: null }, "tsSchema"],
+  ])("rejects %s, naming the option in Gratos' words", (_name, gratos, option) => {
     const decoded = decodeGratsConfig(JSON.stringify({ gratos }));
     expect(Result.isFailure(decoded)).toBe(true);
+    if (Result.isFailure(decoded)) {
+      expect(decoded.failure).toMatch(/^its `gratos` config is invalid\n/);
+      expect(decoded.failure).toContain(option);
+      expect(decoded.failure).not.toMatch(/\bGrats\b|grats\.capt\.dev|captbaritone/);
+    }
   });
 
   it("reads JSON with comments and trailing commas, and only the top-level gratos key", () => {

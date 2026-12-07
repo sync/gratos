@@ -16,7 +16,7 @@ A fixture file can start with a special comment that sets Gratos config options,
 
 When the output of a fixture does not match its `.expected.md` file, the test fails, with an option to regenerate the file. So Gratos keeps behaving as expected, while a change that intentionally changes the output can still evolve the snapshots.
 
-Gratos runs Grats' own fixtures beside its own (the Effect return types, and the TypeScript 7 port). Their snapshots are Grats', with Grats' messages; they change only where Gratos generates different code, and each such change is listed with its reason. It runs every fixture twice: on TypeScript 7, then on TypeScript 5.9.2, with the same snapshots.
+Gratos runs Grats' own fixtures beside its own (the Effect return types, and the TypeScript 7 port). Their snapshots are Grats', with Grats' messages; they change only where Gratos generates different code. It runs every fixture twice: on TypeScript 7, then on TypeScript 5.9.2, with the same snapshots.
 
 ## Integration tests
 

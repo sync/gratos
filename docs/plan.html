@@ -174,8 +174,8 @@ ol.q li{margin:0 0 10px}
 │  │  ├─ src/generate.ts   # generate(tsconfig): Effect&lt;GenerateResult, GratsError, FileSystem | Scope&gt;
 │  │  ├─ src/cli.ts        # gratos · gratos --check
 │  │  ├─ src/dev.ts        # dev boot step (lazy entry: @dblechoc/gratos/dev)
-│  │  ├─ llm-docs/         # vendored upstream docs + an Effect chapter
-│  │  └─ test/             # ported TestRunner → vitest; fixtures; parity harness (devDep grats-upstream)
+│  │  ├─ llm-docs/gratos/  # Gratos' own agent docs: effect.md · differences.md · server.md
+│  │  └─ test/             # ported TestRunner → vitest; fixtures; both TypeScript parity runs
 │  └─ gratos-server/       # @dblechoc/gratos-server: core with NO effect dependency
 │     ├─ src/core/         # phases, plugin lists, encoders (JSON · SSE · multipart), document LRU
 │     ├─ src/plugins/      # apq · jit · incremental · maskErrors · reportErrors · serverTiming · maxDepth · readOnly
@@ -226,7 +226,6 @@ ol.q li{margin:0 0 10px}
 <tr><td>Tests</td><td>vitest + <code>vite</code> (a required peer) + <code>it.effect</code>. Each package declares its own test dependencies</td><td>vitest 5.1.1 · vite 8.3.8</td></tr>
 <tr><td>tsconfig reading</td><td><code>jsonc-parser</code> (for the <code>grats</code> key, which TS 7's <code>parseConfigFile</code> drops)</td><td>3.x (pinned in M2)</td></tr>
 <tr><td>GraphQL</td><td><code>graphql</code>, <code>graphql-jit</code></td><td>17.1.0 · 0.10.1</td></tr>
-<tr><td>Parity oracle (test-only)</td><td><code>"grats-upstream": "npm:grats@0.0.36"</code>, a devDependency of <code>packages/gratos</code> only. It brings its own <code>typescript@5.9.2</code> and <code>graphql@16</code>. Our CLI binary is <code>gratos</code>, so it never collides with the oracle's <code>grats</code> bin</td><td>0.0.36</td></tr>
 </table></div>
 
 <h2>Agent setup</h2>
@@ -623,7 +622,7 @@ ol.q li{margin:0 0 10px}
 
 <h2>How we prove it</h2>
 <div class="grid g2">
-  <div class="card"><div class="t">Parity bar</div><p><strong>(a) Vendored vs the oracle</strong> (<code>grats@0.0.36</code>, TS 5.9.2, graphql 16): the oracle's SDL is re-printed through graphql 17's <code>parse</code>/<code>print</code> and must match byte for byte; <code>findBreakingChanges</code> and <code>findDangerousChanges</code> must be empty; "Query Result" must be identical on all 29 integration fixtures.<br><strong>(b) TS 7 vs TS 5.9.2</strong> (same engine, both facades): zero diffs in SDL and Error Report sections. TypeScript-section diffs are allowed only for formatting, and each is listed.</p></div>
+  <div class="card"><div class="t">Parity bar</div><p><strong>(a) Vendored vs the oracle</strong> (<code>grats@0.0.36</code>, TS 5.9.2, graphql 16): the oracle's SDL is re-printed through graphql 17's <code>parse</code>/<code>print</code> and must match byte for byte; <code>findBreakingChanges</code> and <code>findDangerousChanges</code> must be empty; "Query Result" must be identical on all 29 integration fixtures. <em>(Retired 2026-12-07, at your request: Gratos no longer tracks upstream Grats. The oracle, <code>parity.test.ts</code>, <code>vendor:verify</code> and <code>vendor-changes.json</code> are gone, and the formerly vendored files are ordinary code. Mentions of them in the milestones below are history.)</em><br><strong>(b) TS 7 vs TS 5.9.2</strong> (same engine, both facades): zero diffs in SDL and Error Report sections. TypeScript-section diffs are allowed only for formatting, and each is listed.</p></div>
   <div class="card"><div class="t">Behaviour</div><p>vitest with <code>@effect/vitest</code>. Resolvers are tested as plain Effects with fake layers, the server through <code>handle(Request)</code>, and end-to-end over real HTTP with Apollo Client.</p></div>
   <div class="card"><div class="t">Tracing</div><p>An in-memory span exporter checks the span tree, the single trace id, the backdated phase timings, and that no span is left open.</p></div>
   <div class="card"><div class="t">Performance</div><p><code>bench/baseline.json</code> records the runner class. Local targets are taken from the spec; CI bounds are +20% for builds and +50% for dev restarts. <em>(Amended during F3: the CI bounds are reported by the informational <code>bench</code> job, never a gate.)</em></p></div>

@@ -1,5 +1,5 @@
-// A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the config parser, schema and
-// integration fixture suites (test/support/schemaFixtures.ts holds their shared parts). The
+// A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the schema and integration
+// fixture suites (test/support/schemaFixtures.ts holds their shared parts). The
 // transformers follow upstream closely, so the committed `.expected.md` snapshots stay the
 // source of truth. effectFixtures.test.ts and fixtureWording.test.ts hold the rest of the port.
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -108,6 +108,7 @@ defineFixtureSuite({
       nullableByDefault: true,
       importModuleSpecifierEnding: ".js",
       libraryImport: UPSTREAM_LIBRARY_IMPORT,
+      // decodeGratsConfig's default header names Gratos; the committed enums files keep upstream's.
       tsClientEnumsHeader: DEFAULT_GRATS_CONFIG.tsClientEnumsHeader,
       ...configOverridesOf(code),
     };

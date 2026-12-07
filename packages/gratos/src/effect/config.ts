@@ -92,7 +92,8 @@ const gratosHeader = (header: string | null): string | null => {
 
 /**
  * The defaults the Gratos CLI and generate() apply: upstream's, except the three headers name
- * Gratos and its `gratos` binary. DEFAULT_GRATS_CONFIG stays upstream's, for the oracle comparison.
+ * Gratos and its `gratos` binary. DEFAULT_GRATS_CONFIG keeps upstream's headers, which the vendored
+ * integration fixtures' committed files still carry.
  */
 export const GRATOS_DEFAULT_HEADERS = {
   schemaHeader: gratosHeader(DEFAULT_GRATS_CONFIG.schemaHeader),

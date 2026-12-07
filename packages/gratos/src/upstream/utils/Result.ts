@@ -30,13 +30,6 @@ export class ResultPipe<T, E> {
     }
     return new ResultPipe(this._result);
   }
-  // Transform the error if ERROR, otherwise return the value.
-  mapErr<E2>(fn: (e: E) => E2): ResultPipe<T, E2> {
-    if (this._result.kind === "ERROR") {
-      return new ResultPipe(err(fn(this._result.err)));
-    }
-    return new ResultPipe(this._result);
-  }
   // Transform the value into a new result if OK, otherwise return the error.
   // The new result may have a new value type, but must have the same error
   // type.

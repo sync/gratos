@@ -6,7 +6,6 @@ reviews:
     drafts: false
   path_filters:
     - "!**/src/generated/**"
-    - "!packages/gratos/src/upstream/**"
     - "!packages/gratos/test/fixtures/**"
     - "!packages/gratos/test/integrationFixtures/**"
     - "!packages/gratos/LICENSE"

@@ -26,7 +26,7 @@
 //   newest  both packages, and each peer at the newest version its range allows
 //   core    gratos-server and graphql only: no effect, no graphql-jit, no typescript
 //
-// It first inspects the tarballs (their manifests, their contents, the vendored llm-docs), then
+// It first inspects the tarballs (their manifests, their contents, llm-docs/gratos), then
 // runs the CLI, tsc, the server and its entries, and the dev boot step in the project, recording
 // every module each process loads. It uses only Node's built-ins, plus npm and the project's own
 // tsc. The project is deleted unless the test fails or --keep is passed.

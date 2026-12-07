@@ -107,8 +107,8 @@ jobs:
           # renders both CHANGELOG.md files: without it, the PR's content.json is stale and its
           # `ci` check (content:check) fails. Both tasks run from source, on the install above.
           script: pnpm run release:version
-      # Publishing is off until the maintainer sets the repo variable GRATOS_PUBLISH to "true",
-      # after the first release, published by hand (AGENTS.md "Releasing"). The comparison is
+      # Publishing is off unless the repo variable GRATOS_PUBLISH is "true" (AGENTS.md
+      # "Releasing"). The comparison is
       # made in the shell, because an expression's `==`, and contains(), ignore case: there,
       # "TRUE" would turn publishing on too.
       - name: Check that publishing is on
