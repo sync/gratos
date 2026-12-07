@@ -2,10 +2,8 @@
 
 Gratos is Grats (v0.0.36) taught to read `Effect.Effect` and `Stream.Stream` return types, plus
 a GraphQL server core (`gratos-server`) and an Effect layer
-(`gratos-server/effect`) that runs every resolver in the request's fiber context. The
-other files of these docs are upstream Grats' (vendored unchanged); this chapter is Gratos' own
-(`llm-docs/gratos/` is the one folder `vendor:verify` does not compare with upstream). Its
-neighbours are [differences.md](./differences.md) (what Gratos removed or renamed from Grats) and
+(`gratos-server/effect`) that runs every resolver in the request's fiber context. This chapter is
+Gratos' own; its neighbours are [differences.md](./differences.md) (what Gratos removed or renamed from Grats) and
 [server.md](./server.md) (the server core: `createServer`, its hooks, the HTTP matrix, the
 plugins).
 

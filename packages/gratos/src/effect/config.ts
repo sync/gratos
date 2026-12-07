@@ -11,7 +11,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { GratsConfigSpec } from "../upstream/configSpec.ts";
-import type { GratsConfig } from "../upstream/gratsConfig.ts";
 
 /** A string, or an array of lines (upstream's `longString`). */
 const LongString = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
@@ -49,6 +48,8 @@ export const GratsConfigSchema = Schema.Struct({
   EXPERIMENTAL__emitResolverMap: Schema.Boolean,
   libraryImport: Schema.String,
 });
+
+export type GratsConfig = typeof GratsConfigSchema.Type;
 
 /** The tsconfig as far as Gratos reads it: only the `gratos` key. */
 const Tsconfig = Schema.Struct({ gratos: Schema.optionalKey(Schema.Unknown) });
@@ -91,7 +92,8 @@ const gratosHeader = (header: string | null): string | null => {
 
 /**
  * The defaults the Gratos CLI and generate() apply: upstream's, except the three headers name
- * Gratos and its `gratos` binary. DEFAULT_GRATS_CONFIG stays upstream's, for the oracle comparison.
+ * Gratos and its `gratos` binary. DEFAULT_GRATS_CONFIG keeps upstream's headers, which the vendored
+ * integration fixtures' committed files still carry.
  */
 export const GRATOS_DEFAULT_HEADERS = {
   schemaHeader: gratosHeader(DEFAULT_GRATS_CONFIG.schemaHeader),

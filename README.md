@@ -12,9 +12,9 @@ request's fiber context. The documentation is at [gratos.dev](https://gratos.dev
   (write, generate, nothing, guard, test) and lists the rules for a new resolver.
 
 The Effect chapter of the docs is
-[`packages/gratos/llm-docs/gratos/effect.md`](packages/gratos/llm-docs/gratos/effect.md), beside
-Grats' own docs. The approved build plan is in [`docs/plan.html`](docs/plan.html). Agent and
-contributor rules are in [`AGENTS.md`](AGENTS.md).
+[`packages/gratos/llm-docs/gratos/effect.md`](packages/gratos/llm-docs/gratos/effect.md).
+The approved build plan is in [`docs/plan.html`](docs/plan.html). Agent and contributor rules
+are in [`AGENTS.md`](AGENTS.md).
 
 ```sh
 npm i -g pnpm@12.23.0   # Node 26 has no corepack

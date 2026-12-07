@@ -9,18 +9,15 @@ import {
 import { nullThrows } from "../utils/helpers.ts";
 import { type ResolverArgument, type ResolverDefinition, type Metadata } from "../metadata.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
-import { type ExportDefinition } from "../GraphQLAstExtensions.ts";
 import {
   alwaysResolveEffect,
   optionalMethodCall,
-  alwaysResolveMethods,
   isEffectSemanticNonNull,
 } from "../../effect/codegen.ts";
 
 const RESOLVER_ARGS = ["source", "args", "context", "info"] as const;
 
 const F = ts.factory;
-const TYPE_RESOLVER_ARGS = false;
 
 /**
  * Codegen specifically for generating resolver methods for a given field.
@@ -40,7 +37,6 @@ export default class ResolverCodegen {
     fieldName: string,
     methodName: string,
     parentTypeName: string,
-    sourceExport: ExportDefinition | null,
     field?: GraphQLField<unknown, unknown>,
   ): ts.MethodDeclaration | null {
     const { resolver } = this._resolvers.types[parentTypeName][fieldName];
@@ -51,24 +47,11 @@ export default class ResolverCodegen {
       return null;
     }
 
-    const getSourceTypeRef = (): ts.TypeReferenceNode | undefined => {
-      if (sourceExport == null || !TYPE_RESOLVER_ARGS) {
-        return undefined;
-      }
-      const sourceTypeName = `${parentTypeName}SourceType`;
-      this.ts.importUserConstruct(
-        sourceExport.tsModulePath,
-        sourceExport.exportName,
-        sourceTypeName,
-        true,
-      );
-      return F.createTypeReferenceNode(sourceTypeName);
-    };
     switch (resolver.kind) {
       case "property":
         return this.ts.method(
           methodName,
-          [this.ts.param("source", getSourceTypeRef())],
+          [this.ts.param("source")],
           [
             F.createReturnStatement(
               F.createPropertyAccessExpression(
@@ -84,12 +67,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args, true).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args, true).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               (optionalMethodCall(field)
@@ -130,12 +108,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               F.createCallExpression(
@@ -167,12 +140,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               F.createCallExpression(
@@ -203,24 +171,7 @@ export default class ResolverCodegen {
       case "property":
         return signature.name == null || fieldName === signature.name;
       case "method":
-        if (alwaysResolveMethods()) {
-          return false;
-        }
-        if (signature.name != null && fieldName !== signature.name) {
-          return false;
-        }
-        if (signature.arguments == null || signature.arguments.length === 0) {
-          return true;
-        }
-        return signature.arguments.every((arg, i) => {
-          switch (i) {
-            case 0:
-              return arg.kind === "argumentsObject";
-            // TODO: More?
-            default:
-              return false;
-          }
-        });
+        return false;
       case "function":
         return false;
       case "staticMethod":

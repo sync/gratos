@@ -18,7 +18,7 @@ name: release
 #                nothing runs between the pack and the upload;
 #       none     nothing to do, and nothing runs: no gate on a push with nothing to publish.
 #   test     (contents: read; only when release uploaded a pack)
-#     runs the gate (`pnpm check` and `vendor:verify`), then downloads the artifact by its id,
+#     runs the gate (`pnpm check`), then downloads the artifact by its id,
 #     checks it against the recorded plan sha256 (scripts/verify-pack.ts), and runs the install
 #     test (min, newest, core) on it. Nothing it runs can change what publish gets: an
 #     upload-artifact artifact (v4 and later) is immutable once uploaded ("Although it's not
@@ -107,10 +107,9 @@ jobs:
           # renders both CHANGELOG.md files: without it, the PR's content.json is stale and its
           # `ci` check (content:check) fails. Both tasks run from source, on the install above.
           script: pnpm run release:version
-      # Publishing is off until the maintainer sets the repo variable GRATOS_PUBLISH to "true",
-      # after the first release, published by hand (AGENTS.md "Releasing"). The comparison is
-      # made in the shell, because an expression's `==`, and contains(), ignore case: there,
-      # "TRUE" would turn publishing on too.
+      # Publishing is off unless the repo variable GRATOS_PUBLISH is "true" (AGENTS.md
+      # "Releasing"). The comparison is made in the shell, because an expression's `==`, and
+      # contains(), ignore case: there, "TRUE" would turn publishing on too.
       - name: Check that publishing is on
         id: publishing
         if: steps.mode.outputs.mode == 'publish'
@@ -171,9 +170,6 @@ jobs:
       # Before the download, so the gate (oxfmt and oxlint on `.`) never reads .pack.
       - name: Gate
         run: pnpm run release:gate
-        env:
-          # For `vendor:verify` only; no other step gets it.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # Whatever this job does to its own copy, the publish job downloads the artifact again,
       # by id: an upload-artifact artifact is immutable (see the top of this file).
       - name: Download the pack

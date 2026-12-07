@@ -1,17 +1,17 @@
-// A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the config parser, schema and
-// integration fixture suites (test/support/schemaFixtures.ts holds their shared parts). The
+// A vitest port of upstream Grats v0.0.36 src/tests/test.ts (MIT): the schema and integration
+// fixture suites (test/support/schemaFixtures.ts holds their shared parts). The
 // transformers follow upstream closely, so the committed `.expected.md` snapshots stay the
 // source of truth. effectFixtures.test.ts and fixtureWording.test.ts hold the rest of the port.
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Predicate, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import { buildASTSchema, graphql, GraphQLSchema, isSchema, printSchema } from "graphql";
 import { createCompilerHost } from "#typescript";
-import { afterAll, vi } from "vitest";
+import { afterAll } from "vitest";
 
+import { decodeGratsConfig, DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
 import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
-import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
 import type { ParsedCommandLineGrats } from "../src/upstream/gratsConfig.ts";
 import { buildSchemaAndDocResultWithHost } from "../src/upstream/lib.ts";
 import { printEnumsModule } from "../src/upstream/printSchema.ts";
@@ -23,19 +23,14 @@ import { defineFixtureSuite } from "./support/fixtureRunner.ts";
 import { Markdown } from "./support/Markdown.ts";
 import {
   cachedHost,
-  configFixturesDir,
   configOverridesOf,
-  err,
   FIXTURE_COMPILER_OPTIONS,
   fixturesDir,
-  formatDiagnosticsWithContext,
   integrationFixturesDir,
-  messageOf,
   ok,
   packageDir,
   schemaFixtureTransformer,
   ts7FixturesDir,
-  tsVersionSkipReason,
   typesFile,
   UPSTREAM_LIBRARY_IMPORT,
   variantSkipReason,
@@ -45,8 +40,8 @@ import {
  * The integration fixtures build, write and run in a copy, a sibling of test/integrationFixtures
  * (gitignored), so their `../../../Types.js` still resolves: the TypeScript 7 and 5.9.2 runs, at
  * the same time, never write the same files. Each generated file must equal the committed one
- * byte for byte (GRATOS_UPDATE_FIXTURES=1 copies it back instead), so the committed files, which
- * vendor:verify and parity.test.ts check, stay what codegen writes.
+ * byte for byte (GRATOS_UPDATE_FIXTURES=1 copies it back instead), so the committed snapshots stay
+ * what codegen writes.
  */
 let integrationCopiesDir: string | undefined;
 /** The run's copy directory, made when the first integration fixture runs (not on collection). */
@@ -85,57 +80,11 @@ type GetSchema = (config: unknown) => GraphQLSchema;
 const isGetSchema = (value: unknown): value is GetSchema => Predicate.isFunction(value);
 
 defineFixtureSuite({
-  name: "configParserFixtures",
-  fixturesDir: configFixturesDir,
-  testFilePattern: /\.json$/,
-  ignoreFilePattern: null,
-  transformer: (code) => {
-    const config: unknown = JSON.parse(code);
-    const warnings: Array<string> = [];
-    const warn = vi.spyOn(globalThis.console, "warn").mockImplementation((message: string) => {
-      warnings.push(message);
-    });
-    let parsed: ParsedCommandLineGrats;
-    try {
-      const parsedResult = validateGratsOptions({
-        options: {},
-        raw: { grats: config },
-        errors: [],
-        fileNames: [],
-      });
-      if (parsedResult.kind === "ERROR") {
-        return err(
-          formatDiagnosticsWithContext(
-            code,
-            ReportableDiagnostics.fromDiagnostics(parsedResult.err),
-          ),
-        );
-      }
-      parsed = parsedResult.value;
-    } catch (error) {
-      return err(messageOf(error));
-    } finally {
-      warn.mockRestore();
-    }
-
-    const markdown = new Markdown();
-    markdown.addHeader(3, "Parsed Config");
-    markdown.addCodeBlock(JSON.stringify(parsed.raw.grats, null, 2), "json");
-    if (warnings.length > 0) {
-      markdown.addHeader(3, "Warnings");
-      markdown.addCodeBlock(warnings.join("\n"), "text");
-    }
-    return ok(markdown);
-  },
-});
-
-defineFixtureSuite({
   name: "fixtures",
   fixturesDir,
   testFilePattern: /\.ts$/,
   ignoreFilePattern: null,
-  skipReason: tsVersionSkipReason,
-  // Vendored snapshots quote upstream's messages: build them with upstream's wording.
+  // Snapshots quote upstream's messages: build them with upstream's wording.
   transformer: (code, fileName) =>
     withUpstreamWording(() => schemaFixtureTransformer(fixturesDir)(code, fileName)),
 });
@@ -145,7 +94,7 @@ defineFixtureSuite({
   fixturesDir: ts7FixturesDir,
   testFilePattern: /\.ts$/,
   ignoreFilePattern: /^README\.md$/,
-  skipReason: (code, fileName) => tsVersionSkipReason(code) ?? variantSkipReason(fileName),
+  skipReason: (_code, fileName) => variantSkipReason(fileName),
   transformer: schemaFixtureTransformer(ts7FixturesDir),
 });
 
@@ -159,6 +108,8 @@ defineFixtureSuite({
       nullableByDefault: true,
       importModuleSpecifierEnding: ".js",
       libraryImport: UPSTREAM_LIBRARY_IMPORT,
+      // decodeGratsConfig's default header names Gratos; the committed enums files keep upstream's.
+      tsClientEnumsHeader: DEFAULT_GRATS_CONFIG.tsClientEnumsHeader,
       ...configOverridesOf(code),
     };
     const committedDir = dirname(join(integrationFixturesDir, fileName));
@@ -168,25 +119,21 @@ defineFixtureSuite({
 
     // A vendored suite: its synchronous build runs with upstream's wording (see the fixtures suite).
     const { doc } = withUpstreamWording(() => {
-      const parsedOptionsResult = validateGratsOptions({
+      const decoded = decodeGratsConfig(JSON.stringify({ gratos: config }));
+      if (Result.isFailure(decoded)) {
+        throw new Error(decoded.failure);
+      }
+      const parsedOptions: ParsedCommandLineGrats = {
         options: {
           ...FIXTURE_COMPILER_OPTIONS,
           rootDir: packageDir,
           outDir: "dist",
           configFilePath: "tsconfig.json",
         },
-        raw: { grats: config },
+        raw: { grats: decoded.success.config },
         errors: [],
         fileNames: [filePath, typesFile],
-      });
-      if (parsedOptionsResult.kind === "ERROR") {
-        throw new Error(
-          ReportableDiagnostics.fromDiagnostics(
-            parsedOptionsResult.err,
-          ).formatDiagnosticsWithContext(),
-        );
-      }
-      const parsedOptions = parsedOptionsResult.value;
+      };
       const schemaResult = buildSchemaAndDocResultWithHost(
         parsedOptions,
         cachedHost(createCompilerHost(parsedOptions.options, true)),

@@ -96,13 +96,13 @@ class Codegen {
     if (!(graphQLType instanceof GraphQLObjectType)) {
       throw new Error(`Type ${typeName} is not an object type`);
     }
+    nullThrows(graphQLType.astNode);
     const fields: ts.ObjectLiteralElementLike[] = [];
     for (const fieldName of Object.keys(fieldDefinitions)) {
       const method = this.resolvers.resolveMethod(
         fieldName,
         fieldName,
         typeName,
-        nullThrows(graphQLType.astNode).exported || null,
         graphQLType.getFields()[fieldName],
       );
       const wrapped = this.resolvers.maybeApplySemanticNullRuntimeCheck(

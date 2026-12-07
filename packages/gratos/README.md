@@ -18,13 +18,11 @@ any release, so an app on another TypeScript 7 version gets a second copy for th
 purpose. The package is ESM only and needs Node 26.13 or later.
 
 - [How Gratos differs from Grats](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/differences.md): what was removed (watch mode,
-  `--fix`, `locate`, the editor plugin), what was renamed, and which of the vendored pages it
-  affects. Read it before following one of them.
+  `--fix`, `locate`, the editor plugin) and what was renamed.
 - [Effect resolvers](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/effect.md): the return types the compiler accepts, and the
   server's Effect layer.
 - [The server core](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/server.md): `createServer`, its hooks, the HTTP matrix and
   the plugins (`gratos-server`).
-- The rest of [`llm-docs/`](https://github.com/sync/gratos/tree/main/packages/gratos/llm-docs) is upstream Grats' documentation, unchanged.
 
 Models import the schema's types from this package:
 
@@ -44,6 +42,3 @@ The dev loop is `gratos dev`: it regenerates the schema on each save and reloads
 same process, served by `serveDev` from the lazy `gratos/dev` entry, and a production start never
 loads the compiler ("The dev loop" in
 [effect.md](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/effect.md)).
-
-The vendored files and how they differ from upstream are listed in `vendor-changes.json`;
-`pnpm --filter gratos vendor:verify` compares them with upstream v0.0.36.

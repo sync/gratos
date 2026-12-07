@@ -75,7 +75,6 @@
     "test": "vitest run",
     "codegen": "node src/cli.ts --tsconfig test/smoke/tsconfig.json",
     "codegen:check": "node src/cli.ts --check --tsconfig test/smoke/tsconfig.json",
-    "vendor:verify": "node scripts/verify-vendor.ts",
     "bench": "node bench/run.ts",
     "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p tsconfig.build-dts.json"
   },
@@ -89,7 +88,6 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "graphql": "catalog:",
-    "grats-upstream": "npm:grats@0.0.36",
     "typescript-baseline": "npm:typescript@5.9.2",
     "vite": "catalog:",
     "vitest": "catalog:"

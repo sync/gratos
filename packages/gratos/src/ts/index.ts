@@ -17,7 +17,6 @@ import {
   isFunctionExpression,
   isIdentifier,
   isImportEqualsDeclaration,
-  isModuleBlock,
   isModuleDeclaration,
   isTokenKind,
   LanguageVariant,
@@ -80,7 +79,6 @@ export { createPrinter, createSourceFile } from "./printer.ts";
 export {
   createCompilerHost,
   createProgram,
-  findConfigFile,
   getParsedCommandLineOfConfigFile,
   getPreEmitDiagnostics,
   sys,
@@ -92,7 +90,6 @@ export {
   getShebang,
   getTextOfJSDocComment,
   isImportEqualsDeclaration,
-  isModuleBlock,
   isModuleDeclaration,
   isTokenKind,
   LanguageVariant,

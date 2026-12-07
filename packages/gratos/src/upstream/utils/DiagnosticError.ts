@@ -2,27 +2,19 @@ import { GraphQLError, Location, Source } from "graphql";
 import * as ts from "#typescript";
 import { type Result } from "./Result.ts";
 
-export type FixableDiagnostic = ts.Diagnostic & {
-  fix?: ts.CodeFixAction;
-};
-export type FixableDiagnosticWithLocation = ts.DiagnosticWithLocation & {
-  fix?: ts.CodeFixAction;
-};
+export type FixableDiagnosticWithLocation = ts.DiagnosticWithLocation;
 
-export type DiagnosticResult<T> = Result<T, FixableDiagnosticWithLocation>;
-export type DiagnosticsResult<T> = Result<T, FixableDiagnosticWithLocation[]>;
+export type DiagnosticResult<T> = Result<T, ts.DiagnosticWithLocation>;
+export type DiagnosticsResult<T> = Result<T, ts.DiagnosticWithLocation[]>;
 
 // GraphQL errors might not have a location, so we have to handle that case
 export type DiagnosticsWithoutLocationResult<T> = Result<T, ts.Diagnostic[]>;
 
 export class ReportableDiagnostics {
   _host: ts.FormatDiagnosticsHost;
-  _diagnostics: FixableDiagnostic[];
+  _diagnostics: ts.Diagnostic[];
 
-  constructor(
-    host: ts.FormatDiagnosticsHost,
-    diagnostics: FixableDiagnostic[],
-  ) {
+  constructor(host: ts.FormatDiagnosticsHost, diagnostics: ts.Diagnostic[]) {
     this._host = host;
     this._diagnostics = diagnostics;
   }
@@ -168,8 +160,7 @@ export function rangeErr(
   commentRange: ts.CommentRange,
   message: string,
   relatedInformation?: ts.DiagnosticRelatedInformation[],
-  fix?: ts.CodeFixAction,
-): FixableDiagnosticWithLocation {
+): ts.DiagnosticWithLocation {
   const start = commentRange.pos;
   const length = commentRange.end - commentRange.pos;
   return {
@@ -181,7 +172,6 @@ export function rangeErr(
     length,
     relatedInformation,
     source: "Grats",
-    fix,
   };
 }
 
@@ -202,8 +192,7 @@ export function tsErr(
   node: TsLocatableNode,
   message: string,
   relatedInformation?: ts.DiagnosticRelatedInformation[],
-  fix?: ts.CodeFixAction,
-): FixableDiagnosticWithLocation {
+): ts.DiagnosticWithLocation {
   const start = node.getStart();
   const length = node.getEnd() - start;
   const sourceFile = node.getSourceFile();
@@ -216,7 +205,6 @@ export function tsErr(
     length,
     relatedInformation,
     source: "Grats",
-    fix,
   };
 }
 
@@ -231,18 +219,6 @@ export function tsRelated(
     start: node.getStart(),
     length: node.getWidth(),
     messageText: message,
-  };
-}
-
-export function diagnosticsMessage(messageText: string): ts.Diagnostic {
-  return {
-    file: undefined,
-    start: undefined,
-    length: undefined,
-    messageText,
-    category: ts.DiagnosticCategory.Message,
-    source: "Grats",
-    code: FAKE_ERROR_CODE,
   };
 }
 

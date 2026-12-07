@@ -1,11 +1,9 @@
 # How Gratos differs from Grats
 
-The rest of these docs is upstream Grats' (v0.0.36), vendored byte for byte: it says `grats`
-where Gratos says `gratos`, and it documents CLI features Gratos does not have. It is not edited,
-so this page is the correction. Read it before following a vendored page. (The grats skill points
-at `node_modules/grats/llm-docs/…`; in this repo those docs are `packages/gratos/llm-docs/`.)
+This page documents what Gratos removed, renamed, or added relative to upstream Grats (v0.0.36).
+The full Gratos documentation is at [gratos.dev](https://gratos.dev/docs/getting-started).
 
-Gratos' own pages are this one, [effect.md](./effect.md) (Effect resolvers and the server's Effect
+Gratos' own bundled pages are this one, [effect.md](./effect.md) (Effect resolvers and the server's Effect
 layer) and [server.md](./server.md) (the server core: `createServer`, its hooks, the HTTP matrix
 and the shipped plugins). Code blocks tagged `file=` are compared with that file by
 `examples/orders/test/docs.test.ts`.
@@ -129,29 +127,5 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
 - **Outputs never overwrite each other.** `gratos` fails, writing nothing, when two of its outputs
   (the schema, `schema.ts`, the enums module) are one file, also through a symbolic or hard link.
 - **A server and an Effect layer**: `gratos-server` ([server.md](./server.md)) and
-  `gratos-server/effect` ([effect.md](./effect.md)). Grats leaves the server to you; the
-  vendored pages that use `graphql-yoga` still work with the generated schema, but Effect
+  `gratos-server/effect` ([effect.md](./effect.md)). Grats leaves the server to you; Effect
   resolvers need `effectSchema`.
-
-## The vendored pages this affects
-
-| Page                                                 | What to read instead                                                                        |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `getting-started/cli.md`                             | "The `gratos` CLI" above: no `--watch`, `--fix` or `locate`; the binary is `gratos`         |
-| `getting-started/quick-start.md`                     | Install `gratos`, not `grats`, and run `gratos`, not `npx grats`; the key is `"gratos"`     |
-| `getting-started/configuration.md`                   | The key is `"gratos"`; the headers name Gratos; the `libraryImport` option is missing from its list |
-| `guides/strict-semantic-nullability.md`              | The key is `"gratos"`, not `"grats"`                                                         |
-| `docblock-tags/directive-annotations.md`             | Directives are in `extensions.gratos.directives`, not `extensions.grats.directives`         |
-| `guides/permissions.md`                              | Read `field.extensions.gratos`, not `field.extensions.grats`                                 |
-| `guides/workflows.md`                                | The script runs `gratos`; there is no `--watch` to pass it (use `gratos dev`)               |
-| `guides/incremental-migration/gradual-annotation.md` | `gratos`, not `npx grats`                                                                   |
-| `guides/incremental-migration/schema-merging.md`     | The script runs `gratos`, not `grats`                                                       |
-| `guides/performance-profiling.md`                    | Profile `node_modules/gratos/dist/cli.js`                                         |
-| `resolvers.md`                                       | `GqlInfo` comes from `gratos`                                                     |
-| `docblock-tags/info.md`                              | Import `GqlInfo` from `gratos`, not `"grats"`                                     |
-| `docblock-tags/scalars.md`                           | Import `Float`, `Int` and `ID` from `gratos`, not `"grats"`                       |
-| `docblock-tags/interfaces.md`                        | Import `ID` from `gratos`, not `"grats"`                                          |
-| `docblock-tags/directive-definitions.md`             | Import `Int` from `gratos`, not `"grats"`                                         |
-| `guides/connection-spec.md`                          | Import `Int` from `gratos`, not `"grats"`                                         |
-| `guides/subscriptions.md`                            | Import `Int` from `gratos`, not `"grats"`; a source may also be a `Stream.Stream` |
-| `changelog.md`                                       | Upstream's history: its `--fix`, watch-mode and TypeScript-plugin entries do not apply      |

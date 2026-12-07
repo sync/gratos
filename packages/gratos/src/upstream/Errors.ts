@@ -134,10 +134,6 @@ export function inputTypeFieldNotProperty() {
   return `\`@${INPUT_TAG}\` types only support property signature members. e.g. \`type MyInput = { foo: string }\``;
 }
 
-export function inputInterfaceFieldNotProperty() {
-  return `\`@${INPUT_TAG}\` interfaces only support property signature members. e.g. \`interface MyInput { foo: string }\``;
-}
-
 export function inputFieldUntyped() {
   return 'Input field must have an explicit type annotation. ' + wording().name + ' uses the type annotation to determine the type of the field, so it must be explicit in order for ' + wording().name + ' to "see" the type.';
 }
@@ -256,14 +252,6 @@ export function wrapperMissingTypeArg(wrapperTypeName: string) {
   return `Expected \`${wrapperTypeName}\` type to have exactly one type argument. ${wording().name} needs to be able to see the inner type in order to generate a GraphQL schema.`;
 }
 
-export function invalidWrapperOnInputType(wrapperName: string) {
-  return `Invalid input type. \`${wrapperName}\` is not a valid type when used as a GraphQL input value.`;
-}
-
-export function cannotResolveSymbolForDescription() {
-  return "Expected TypeScript to be able to resolve this GraphQL entity to a symbol. Is it possible that this type is not defined in this file? " + wording().name + " needs to follow type references to their declaration in order to determine which GraphQL name is being referenced.";
-}
-
 export function propertyFieldMissingType() {
   return "Expected GraphQL field to have an explicitly defined type annotation. " + wording().name + " needs to be able to see the type of the field to generate a field's type in the GraphQL schema.";
 }
@@ -360,10 +348,6 @@ export function duplicateTag(tagName: string) {
   return `Unexpected duplicate \`@${tagName}\` tag. ${wording().name} does not accept multiple instances of the same tag.`;
 }
 
-export function duplicateInterfaceTag() {
-  return `Unexpected duplicate \`@${IMPLEMENTS_TAG_DEPRECATED}\` tag. To declare that a type or interface implements multiple interfaces list them as comma separated values: \`@${IMPLEMENTS_TAG_DEPRECATED} interfaceA, interfaceB\`.`;
-}
-
 // TODO: Add code action
 export function parameterWithoutModifiers() {
   return [
@@ -391,44 +375,8 @@ export function unresolvedTypeReference() {
   return "Unable to resolve type reference. In order to generate a GraphQL schema, " + wording().name + " needs to determine which GraphQL type is being referenced. This requires being able to resolve type references to their `@gql` annotated declaration. However this reference could not be resolved. Is it possible that this type is not defined in this file?";
 }
 
-export function expectedTypeAnnotationOnContext() {
-  return "Expected context parameter to have an explicit type annotation. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
-}
-
-export function expectedTypeAnnotationOfReferenceOnContext() {
-  return "Expected context parameter's type to be a type reference. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
-}
-
-export function expectedTypeAnnotationOnContextToBeResolvable() {
-  // TODO: Provide guidance?
-  // TODO: I don't think we have a test case that triggers this error.
-  return "Unable to resolve context parameter type. " + wording().name + " validates that your context parameter is type-safe by checking that all context values reference the same type declaration.";
-}
-
-export function expectedTypeAnnotationOnContextToHaveDeclaration() {
-  return "Unable to locate the declaration of the context parameter's type. " + wording().name + " validates that your context parameter is type-safe by checking all context values reference the same type declaration. Did you forget to import or define this type?";
-}
-
 export function unexpectedParamSpreadForResolverParam() {
   return "Unexpected spread argument in resolver. " + wording().name + " expects all resolver arguments to be a single, explicitly-typed argument.";
-}
-
-export function resolverParamIsUnknown() {
-  // TODO: Give guidance that this is a change?
-  return "Unexpected `unknown` type for resolver argument. If a resolver argument is not needed by the resolver, it may be omitted.";
-}
-
-export function resolverParamIsNever() {
-  // TODO: Give guidance that this is a change?
-  return "Unexpected `never` type for resolver argument. If a resolver argument is not needed by the resolver, it may be omitted.";
-}
-
-export function unexpectedResolverParamType() {
-  return "Unexpected type for resolver argument. Resolver arguments must be typed with either an object literal (`{}`) or a reference to a named type.";
-}
-
-export function multipleContextTypes() {
-  return "Context argument's type does not match. " + wording().name + " expects all resolvers that read the context argument to use the same type for that argument. Did you use the incorrect type in one of your resolvers?";
 }
 
 export function graphQLNameHasLeadingNewlines(
@@ -527,17 +475,6 @@ export function staticMethodClassWithNamedExportNotNamed(): string {
   return `Expected \`@${FIELD_TAG}\` static method's class to be named if exported without the \`default\` keyword.`;
 }
 
-export function oneOfNotSupportedGraphql(
-  requiredVersion: string,
-  foundVersion: string,
-): string {
-  return `OneOf input types are only supported in \`graphql@${requiredVersion}\` and later but ${wording().name} found \`graphql@${foundVersion}\`. Please upgrade your version of graphql-js in order to use this feature.`;
-}
-
-export function oneOfNotOnUnion(): string {
-  return "Expected the type of a @gqlInput with @oneOf to be attached to a TypeScript union.";
-}
-
 export function oneOfFieldNotTypeLiteralWithOneProperty(): string {
   return "Expected each member of a @oneOf @gqlInput to be a TypeScript object literal with exactly one property.";
 }
@@ -556,10 +493,6 @@ export function duplicateContextTag(): string {
 
 export function userDefinedInfoTag(libraryImport: string): string {
   return `Unexpected user-defined \`@${INFO_TAG}\` tag. Use the type \`GqlInfo\` exported from \`${libraryImport}\`: \`import type { GqlInfo } from "${libraryImport}";\`.`;
-}
-
-export function invalidResolverParamType(): string {
-  return "Unexpected GraphQL type used as resolver parameter. Resolver input arguments must be specified as a single `args` object literal: `args: {argName: ArgType}`.";
 }
 
 export function exportedArrowFunctionNotConst(): string {
@@ -599,10 +532,6 @@ export function noTypesDefined() {
   return `${wording().name} could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\n${wording().name} looks for docblock tags in any TypeScript file included in your TypeScript project.`;
 }
 
-export function tsConfigNotFound(cwd: string) {
-  return `${wording().name}: Could not find \`tsconfig.json\` searching in ${cwd}.\n\nSee https://www.typescriptlang.org/download/ for instructors on how to add TypeScript to your project. Then run \`npx tsc --init\` to create a \`tsconfig.json\` file.`;
-}
-
 export function cyclicDerivedContext() {
   return `Cyclic dependency detected in derived context. This derived context value depends upon itself.`;
 }
@@ -613,10 +542,6 @@ export function invalidDerivedContextArgType() {
 
 export function missingReturnTypeForDerivedResolver() {
   return 'Expected derived resolver\'s return type to be a named type alias, e.g. `: SomeType`. This is needed to allow ' + wording().name + ' to "see" which type declaration to treat as the derived context type.';
-}
-
-export function derivedResolverInvalidReturnType() {
-  return "Expected derived resolver function's return type to be a type reference. " + wording().name + " uses this type reference to determine which type to treat as a derived context type.";
 }
 
 export function directiveTagOnWrongNode() {

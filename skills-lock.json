@@ -8,13 +8,6 @@
       "skillPath": "skills/effect-ts/SKILL.md",
       "computedHash": "0e5d926566561f7fe206f5f60c1c53e21d1519fd6de8408a7e3c9934d55ad04f"
     },
-    "grats": {
-      "source": "captbaritone/grats",
-      "commit": "45b0805eec36f55803dabaa1b97d8b7774ff6336",
-      "sourceType": "github",
-      "skillPath": "skills/grats/SKILL.md",
-      "computedHash": "3532838f4dd0d60c9f794ac190213620bd30675aa5e9b727b4ee9f80691a0a9e"
-    },
     "turborepo": {
       "source": "vercel/turborepo",
       "commit": "51d6ddfcbb35d7cc264ee9b6e0ef8f4f82fc23d1",

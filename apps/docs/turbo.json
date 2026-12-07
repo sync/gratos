@@ -14,8 +14,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/examples/orders/src/server.ts",
-        "$TURBO_ROOT$/.github/workflows/docs-production.yml",
-        "$TURBO_ROOT$/packages/gratos/llm-docs/**"
+        "$TURBO_ROOT$/.github/workflows/docs-production.yml"
       ]
     },
     "codegen": {
