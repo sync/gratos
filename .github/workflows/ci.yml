@@ -19,17 +19,27 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+      # Local .turbo/cache stays beside the Vercel Remote Cache: pull requests only read the remote
+      # cache (to prevent cache poisoning), so a PR's later pushes get local hits from its own
+      # branch cache (~1.5 s restore), and forks/Dependabot without TURBO_TOKEN still get branch
+      # and main cache hits.
       - name: Restore turbo cache
         uses: actions/cache/restore@v6
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          key: turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
-            turbo-${{ runner.os }}-main-
-            turbo-${{ runner.os }}-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
+            turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
+            turbo-v2-${{ runner.os }}-main-
+      - run: pnpm install --frozen-lockfile --prefer-offline
+      # Pushes to main read and write the Vercel Remote Cache; pull requests only read it.
+      # Forks and Dependabot receive an empty TURBO_TOKEN and fall back to the local cache.
+      - name: Run pnpm check
+        run: pnpm check
+        env:
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
       - name: Prune turbo cache entries older than 7 days
         if: always()
         run: find .turbo/cache -type f -mtime +7 -delete 2>/dev/null || true
@@ -38,7 +48,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
-          key: turbo-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
+          key: turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
 
   # Informational, for good (docs/plan.html F3): the compiler's cold build and peak RSS, and the
   # dev loop's save-to-first-good-response, go in the job summary, with a warning when one is
@@ -53,7 +63,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --prefer-offline
       - name: Compiler bench on the synthetic fixture
         run: node packages/gratos/bench/run.ts --warn-only --out "$RUNNER_TEMP/bench-synthetic.json"
       - name: Compiler bench on examples/orders
@@ -101,7 +111,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --prefer-offline
       - name: Pack the packages
         run: pnpm --filter "./packages/*" pack --pack-destination "$RUNNER_TEMP/tarballs"
       - name: Install test, minimum peers
@@ -127,24 +137,55 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --prefer-offline
       - name: Pack the packages
         run: pnpm --filter "./packages/*" pack --pack-destination "$RUNNER_TEMP/tarballs"
       - name: Install test, newest peers
         run: node scripts/install-test.ts "$RUNNER_TEMP/tarballs" --peers newest
 
   # The docs site in a browser (docs/plan.html D0, "Tests and CI"): the production image, built
-  # from the root Dockerfile and started as a container, with Playwright (Chromium) run from the
-  # runner against it (apps/docs's test:e2e, then Lighthouse, test:lighthouse). `pnpm check`
-  # stays browserless. `ci` needs it, so a failed browser test, deploy test or Lighthouse score
-  # blocks a merge (docs/plan.html, "Clean-up after 0.4.0", C2).
+  # from the root Dockerfile and started as a container, with Playwright (Chromium headless shell)
+  # run from the runner against it (apps/docs's test:e2e, then Lighthouse, test:lighthouse).
+  # `pnpm check` stays browserless. `ci` needs it, so a failed browser test, deploy test or
+  # Lighthouse score blocks a merge (docs/plan.html, "Clean-up after 0.4.0", C2).
+  #
+  # Sharded into four balanced legs (parallel 1/2, parallel 2/2, serial, lighthouse) under the same
+  # `docs-e2e` job id: `needs.docs-e2e.result` is `success` only when every leg succeeds, every
+  # spec runs with the same worker/isolation rules as `pnpm test:e2e`, and only the shortest leg
+  # (`lighthouse`) exports the BuildKit layer cache to avoid parallel write races.
   docs-e2e:
+    name: docs-e2e (${{ matrix.name }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: parallel-1
+            kind: e2e
+            args: --project=parallel --workers=4 --shard=1/2
+            next-build: true
+            save-cache: false
+          - name: parallel-2
+            kind: e2e
+            args: --project=parallel --workers=4 --shard=2/2
+            next-build: true
+            save-cache: false
+          - name: serial
+            kind: e2e
+            args: --project=serial --workers=1
+            next-build: false
+            save-cache: false
+          - name: lighthouse
+            kind: lighthouse
+            args: ""
+            next-build: false
+            save-cache: true
     steps:
       - uses: actions/checkout@v7
       # The image's layers are cached between runs (GitHub Actions' cache): the install layer is
-      # reused until a manifest or the lockfile changes (Dockerfile).
+      # reused until a manifest or the lockfile changes, and the build layer until docs or its
+      # workspace runtime sources change (Dockerfile).
       - uses: docker/setup-buildx-action@v4
       - name: Build the production image
         uses: docker/build-push-action@v7
@@ -153,8 +194,8 @@ jobs:
           tags: gratos-docs:ci
           load: true
           cache-from: type=gha
-          # A cache that cannot be saved (the service is down, or full) never fails the job.
-          cache-to: type=gha,mode=max,ignore-error=true
+          # Only one leg writes the layer cache; a failed export never fails the job.
+          cache-to: ${{ matrix.save-cache && 'type=gha,mode=max,ignore-error=true' || '' }}
       - name: Start the container
         run: >-
           docker run --detach --name docs --publish 3000:3000
@@ -164,7 +205,7 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter "docs..."
+      - run: pnpm install --frozen-lockfile --prefer-offline --filter "docs..."
       # Chromium's system libraries come from Ubuntu's mirror: usually 10 to 60 s, but a slow mirror
       # has taken 11 to 22 minutes (26.8 kB/s), and the job has 30. So their packages are downloaded
       # first, in apt's download-only mode, where no package is installed and dpkg never runs: an
@@ -206,8 +247,10 @@ jobs:
             fi
           done
           exit 1
-      # Chromium is cached by Playwright's version. The install always runs: it downloads only what
-      # the cache lacks (a browser it finds whole is kept), and installs the system libraries.
+      # Headless Playwright and Lighthouse both launch chromium-headless-shell, never full
+      # Chrome for Testing (`--only-shell` keeps the cache ~160 MB smaller). The install always
+      # runs: it downloads only what the cache lacks (a browser it finds whole is kept), and
+      # installs the system libraries.
       - name: Playwright's version
         id: playwright
         run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
@@ -215,9 +258,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+          key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
-        run: pnpm --filter docs exec playwright install --with-deps chromium
+        run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
       - name: Wait for the container
         run: |
           for attempt in $(seq 1 60); do
@@ -228,10 +271,12 @@ jobs:
           # No deploy wrote apps/docs/deploy.json: the image copies nothing, and /healthz says so
           # (the deploy workflows wait for their own commit and deploy id there).
           curl -fsS http://127.0.0.1:3000/healthz | jq -e '. == { "commit": "unknown", "deploy": "unknown" }'
-      # The deploy test (e2e/deploy.spec.ts): the next build of the image's own build, with its
-      # route chunks renamed and every documentId changed (apps/docs/scripts/next-build.ts),
-      # served by a second container of the same image on port 3001.
+      # The deploy test (e2e/deploy.spec.ts, in the parallel project): the next build of the image's
+      # own build, with its route chunks renamed and every documentId changed
+      # (apps/docs/scripts/next-build.ts), served by a second container of the same image on port
+      # 3001.
       - name: Start a container of the next build
+        if: matrix.next-build
         run: |
           docker cp docs:/repo/apps/docs/build apps/docs/build
           node apps/docs/scripts/next-build.ts apps/docs/build \
@@ -250,13 +295,15 @@ jobs:
           docker logs docs-next
           exit 1
       - name: Browser tests
-        run: pnpm test:e2e
+        if: matrix.kind == 'e2e'
+        run: pnpm test:e2e -- ${{ matrix.args }}
         env:
           DOCS_URL: http://127.0.0.1:3000
           DOCS_URL_B: http://127.0.0.1:3001
       # Mobile, simulated throttling, the median of 3 runs: 90 or more for performance and
       # accessibility on the home page and the longest page (apps/docs/scripts/lighthouse.ts).
       - name: Lighthouse
+        if: matrix.kind == 'lighthouse'
         run: pnpm test:lighthouse
         env:
           DOCS_URL: http://127.0.0.1:3000
@@ -266,10 +313,10 @@ jobs:
           docker logs docs
           docker logs docs-next || true
       - name: Upload the Playwright report
-        if: failure()
+        if: failure() && matrix.kind == 'e2e'
         uses: actions/upload-artifact@v7
         with:
-          name: docs-e2e
+          name: docs-e2e-${{ matrix.name }}
           path: apps/docs/test-results
           retention-days: 7
 

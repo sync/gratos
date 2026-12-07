@@ -11,3 +11,6 @@
 .pack
 .agents
 .claude
+apps/docs/test
+apps/docs/e2e
+apps/docs/bench

@@ -1,12 +1,6 @@
 {
   "$schema": "https://turborepo.com/schema.json",
-  "globalDependencies": [
-    "tsconfig.base.json",
-    "vitest.shared.ts",
-    "oxlint.config.ts",
-    ".oxfmtrc.json",
-    ".node-version"
-  ],
+  "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts", ".node-version"],
   "tasks": {
     "transit": {
       "dependsOn": ["^transit"]
@@ -84,12 +78,19 @@
       "persistent": true
     },
     "//#typecheck:root": {
-      "inputs": ["$TURBO_DEFAULT$"]
+      "inputs": [
+        "*.ts",
+        "scripts/**/*.ts",
+        "bench/**/*.ts",
+        ".railway/*.ts",
+        "tsconfig.json",
+        "tsconfig.base.json"
+      ]
     },
     "test:e2e": {
       "cache": false,
       "dependsOn": ["^transit"],
-      "passThroughEnv": ["DOCS_URL", "DOCS_URL_B", "CI"]
+      "passThroughEnv": ["DOCS_URL", "DOCS_URL_B", "CI", "GITHUB_STEP_SUMMARY"]
     },
     "test:lighthouse": {
       "cache": false,

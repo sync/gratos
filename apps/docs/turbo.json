@@ -7,14 +7,21 @@
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/packages/gratos/package.json",
         "$TURBO_ROOT$/packages/gratos/LICENSE"
-      ]
+      ],
+      "outputs": ["$TURBO_EXTENDS$", "app/compile/compiler.js"]
     },
     "test": {
-      "dependsOn": ["$TURBO_EXTENDS$", "build", "gratos-server#test"],
+      "dependsOn": ["$TURBO_EXTENDS$", "build"],
       "inputs": [
         "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/examples/orders/package.json",
+        "$TURBO_ROOT$/examples/orders/src/app.ts",
         "$TURBO_ROOT$/examples/orders/src/server.ts",
-        "$TURBO_ROOT$/.github/workflows/docs-production.yml"
+        "$TURBO_ROOT$/.oxfmtrc.json",
+        "$TURBO_ROOT$/.github/workflows/*.yml",
+        "$TURBO_ROOT$/Dockerfile",
+        "$TURBO_ROOT$/.dockerignore",
+        "$TURBO_ROOT$/.gitignore"
       ]
     },
     "codegen": {
@@ -30,14 +37,22 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/packages/gratos/CHANGELOG.md",
-        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md"
+        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md",
+        "$TURBO_ROOT$/examples/orders/package.json",
+        "$TURBO_ROOT$/examples/orders/src/app.ts",
+        "$TURBO_ROOT$/examples/orders/src/server.ts",
+        "$TURBO_ROOT$/.oxfmtrc.json"
       ]
     },
     "content:check": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/packages/gratos/CHANGELOG.md",
-        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md"
+        "$TURBO_ROOT$/packages/gratos-server/CHANGELOG.md",
+        "$TURBO_ROOT$/examples/orders/package.json",
+        "$TURBO_ROOT$/examples/orders/src/app.ts",
+        "$TURBO_ROOT$/examples/orders/src/server.ts",
+        "$TURBO_ROOT$/.oxfmtrc.json"
       ]
     }
   }

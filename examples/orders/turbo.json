@@ -4,7 +4,12 @@
   "tasks": {
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "gratos#test", "gratos-server#test"],
-      "env": ["CI", "GRATOS_DEV_LATENCY_BUDGET_MS", "GRATOS_DEV_CORRECTNESS_BOUND_MS"]
+      "env": [
+        "CI",
+        "GRATOS_DEV_LATENCY_BUDGET_MS",
+        "GRATOS_DEV_RELOAD_BUDGET_MS",
+        "GRATOS_DEV_CORRECTNESS_BOUND_MS"
+      ]
     }
   }
 }
