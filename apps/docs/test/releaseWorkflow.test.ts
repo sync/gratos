@@ -13,6 +13,8 @@
 //   dependency edges skipped by `--only`.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -68,36 +70,74 @@ interface DryRunTask {
   readonly taskId: string;
   readonly command: string;
   readonly dependencies: ReadonlyArray<string>;
+  readonly cliArguments: ReadonlyArray<string>;
 }
 
 interface DryRun {
   readonly envMode: string;
   readonly executable: ReadonlyMap<string, DryRunTask>;
+  /** Tasks that run no command (such as `transit`), with their dependencies. */
+  readonly scheduling: ReadonlyMap<string, DryRunTask>;
 }
 
-/** Runs `pnpm exec turbo run <args> --dry=json` from the repo root and returns its executable tasks. */
+// Turbo's own CLI script, run with this Node (not pnpm exec, which may touch node_modules).
+const turboPackage = createRequire(import.meta.url).resolve("turbo/package.json");
+const turboBin = join(dirname(turboPackage), "bin", "turbo");
+
+/**
+ * The environment for the nested dry runs: none of the caller's TURBO_* settings (a remote-cache
+ * token in ci.yml on main, or an env-mode override, would otherwise make the graph depend on the
+ * caller, or make Turbo reach the network), and no telemetry or update check.
+ */
+const dryRunEnv = (): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.startsWith("TURBO_")) {
+      env[key] = value;
+    }
+  }
+  return {
+    ...env,
+    TURBO_TELEMETRY_DISABLED: "1",
+    TURBO_NO_UPDATE_NOTIFIER: "1",
+    DO_NOT_TRACK: "1",
+  };
+};
+
+/**
+ * Runs `turbo run --dry=json --cache=local:,remote: <args>` from the repo root (no cache read or
+ * written, offline, at most 20 s) and returns its tasks. The flags come before the leg's own
+ * arguments, which never contain `--`, so they always reach Turbo, never a task.
+ */
 const turboDryRun = (turboArgs: ReadonlyArray<string>): DryRun => {
-  const stdout = execFileSync("pnpm", ["exec", "turbo", "run", ...turboArgs, "--dry=json"], {
-    cwd: rootDir,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
+  const stdout = execFileSync(
+    process.execPath,
+    [turboBin, "run", "--dry=json", "--cache=local:,remote:", ...turboArgs],
+    {
+      cwd: rootDir,
+      encoding: "utf8",
+      env: dryRunEnv(),
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 20_000,
+    },
+  );
   const parsed = asObject(toData(JSON.parse(stdout)));
   const executable = new Map<string, DryRunTask>();
+  const scheduling = new Map<string, DryRunTask>();
   for (const rawTask of asList(parsed["tasks"])) {
     const task = asObject(rawTask);
     const command = asString(task["command"]);
-    if (command === "<NONEXISTENT>") {
-      continue;
-    }
     const taskId = asString(task["taskId"]);
-    executable.set(taskId, {
+    const entry = {
       taskId,
       command,
       dependencies: asStringList(task["dependencies"]),
-    });
+      cliArguments: asStringList(task["cliArguments"]),
+    };
+    (command === "<NONEXISTENT>" ? scheduling : executable).set(taskId, entry);
   }
-  return { envMode: asString(parsed["envMode"]), executable };
+  return { envMode: asString(parsed["envMode"]), executable, scheduling };
 };
 
 /**
@@ -257,6 +297,7 @@ describe("release.yml", () => {
       ).toBe(true);
 
       const turboArgs = command.slice("pnpm exec turbo run ".length).split(" ");
+      expect(turboArgs, `leg ${name} passes no arguments through to its tasks`).not.toContain("--");
       const legGraph = turboDryRun(turboArgs);
       expect(legGraph.envMode, `leg ${name} uses strict env mode`).toBe("strict");
 
@@ -266,6 +307,9 @@ describe("release.yml", () => {
         if (checkTask === undefined) {
           continue;
         }
+        expect(legTask.cliArguments, `leg ${name} runs ${taskId} as check does`).toEqual(
+          checkTask.cliArguments,
+        );
         const legDeps = new Set(legTask.dependencies);
         for (const dep of checkTask.dependencies) {
           if (checkGraph.executable.has(dep) && !legDeps.has(dep)) {
@@ -273,6 +317,17 @@ describe("release.yml", () => {
           }
         }
       }
+    }
+
+    // A task that runs no command only schedules (`transit`): none, other than the `check`
+    // aggregates themselves, may depend on one that runs, or a dependency through it would escape
+    // the skipped-edge check below.
+    for (const [taskId, task] of checkGraph.scheduling) {
+      if (taskId.endsWith("#check")) {
+        continue;
+      }
+      const runningDeps = task.dependencies.filter((dep) => checkGraph.executable.has(dep));
+      expect(runningDeps, `${taskId} schedules only`).toEqual([]);
     }
 
     // Union of legs matches `pnpm check` exactly, with no duplicates.

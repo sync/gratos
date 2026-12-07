@@ -130,8 +130,8 @@ jobs:
             echo "GRATOS_PUBLISH is not \"true\": the registry lacks a version, and nothing is published."
             echo "on=no" >> "$GITHUB_OUTPUT"
           fi
-      # The plan and the pack only: the gate and the install test run in the test job, on the
-      # artifact this job uploads, never before the upload.
+      # The plan and the pack only: the gate and the install test run in the test and install-test
+      # jobs, on the artifact this job uploads, never before the upload.
       - name: Plan and pack the release
         if: steps.publishing.outputs.on == 'yes'
         run: pnpm run release:pack
