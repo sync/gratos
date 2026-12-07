@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { reactRouter } from "@react-router/dev/vite";
-import babel from "@rolldown/plugin-babel";
+import babel, { defineRolldownBabelPreset } from "@rolldown/plugin-babel";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
@@ -75,19 +75,36 @@ const pageMarkdown = (): Plugin => ({
   },
 });
 
-export default defineConfig({
+const relayPreset = defineRolldownBabelPreset({
+  preset: () => ({
+    plugins: [
+      [
+        "babel-plugin-relay",
+        {
+          artifactDirectory: fileURLToPath(new URL("src/generated/relay", import.meta.url)),
+          eagerEsModules: true,
+        },
+      ],
+    ],
+  }),
+  rolldown: {
+    filter: {
+      id: /[/\\]app[/\\].+\.tsx?(?:$|\?)/,
+      code: /\bgraphql\s*`/,
+    },
+  },
+});
+
+/** Modules statically imported by entry.client or root (never route-only modules). */
+const ROOT_SHARED =
+  /[/\\](?:node_modules[/\\](?:react-router|cookie|set-cookie-parser|turbo-stream)[/\\]|apps[/\\]docs[/\\](?:app[/\\](?:components[/\\](?:boot\.ts|drawer\.tsx|logo\.tsx|marked\.tsx|searchPalette\.tsx|staleBuild\.tsx|theme\.tsx)|relay[/\\](?:convert\.ts|convertV02\.ts|environment\.ts|eventStream\.ts|fetchGraphQL\.ts|multipart\.ts)|search[/\\](?:recent\.ts|session\.ts)|reload\.ts|site\.ts)|src[/\\](?:services[/\\]searchQuery\.ts|generated[/\\]relay[/\\]searchPaletteSubscription\.graphql\.ts))$)/;
+
+export default defineConfig(({ command }) => ({
   plugins: [
     babel({
       include: /[/\\]app[/\\].+\.tsx?(?:$|\?)/,
-      plugins: [
-        [
-          "babel-plugin-relay",
-          {
-            artifactDirectory: fileURLToPath(new URL("src/generated/relay", import.meta.url)),
-            eagerEsModules: true,
-          },
-        ],
-      ],
+      presets: [relayPreset],
+      sourceMap: command !== "build",
     }),
     reactRouter(),
     pageMarkdown(),
@@ -98,9 +115,36 @@ export default defineConfig({
     // Victor Mono's <4 KiB Vietnamese woff2 files) into the render-blocking stylesheet; every
     // subset stays available on demand via unicode-range.
     assetsInlineLimit: (filePath) => (/\.woff2?(?:$|\?)/i.test(filePath) ? false : undefined),
+    reportCompressedSize: false,
+  },
+  environments: {
+    client: {
+      build: {
+        rolldownOptions: {
+          output: {
+            // Consolidate Relay and root-shared modules into two stable chunks instead of a dozen
+            // tiny shared files, keeping every route-only module and route chunk separate.
+            codeSplitting: {
+              groups: [
+                {
+                  name: "relay",
+                  test: /[/\\]node_modules[/\\](?:react-relay|relay-runtime|fbjs|invariant|@babel)/,
+                  priority: 20,
+                },
+                {
+                  name: "shared",
+                  test: ROOT_SHARED,
+                  priority: 10,
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
   },
   ssr: { external: ["gratos-server", "effect", "graphql"] },
   // Relay is CommonJS: pre-bundled up front, so the first page in dev does not wait for Vite to
   // discover it and reload.
   optimizeDeps: { include: ["react-relay", "relay-runtime"] },
-});
+}));
