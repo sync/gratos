@@ -88,7 +88,10 @@ describe("precompress", () => {
     await precompressClient(root, { source: compilerSource, brotli: sentinel });
     expect(readFileSync(join(assets, "compiler-abc123.js.br"))).toEqual(sentinel);
 
-    await precompressClient(root, { source: Buffer.from(text(8191)), brotli: sentinel });
+    // Same length, one byte different: reuse must compare the bytes, not only their length.
+    const almost = Buffer.from(compilerSource);
+    almost[0] = almost[0] === 0x61 ? 0x62 : 0x61;
+    await precompressClient(root, { source: almost, brotli: sentinel });
     const recompressed = readFileSync(join(assets, "compiler-abc123.js.br"));
     expect(recompressed).not.toEqual(sentinel);
     expect(brotliDecompressSync(recompressed)).toEqual(compilerSource);
