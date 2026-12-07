@@ -362,10 +362,11 @@ const linkedController = (
       abort,
     );
   };
-  incoming.addEventListener("abort", onAbort, { once: true });
+  // Linked before the listener is added, so an abort that fires while it is being added is followed.
   onCoreAbort(controller, () => {
     incoming.removeEventListener("abort", onAbort);
   });
+  incoming.addEventListener("abort", onAbort, { once: true });
   return controller;
 };
 

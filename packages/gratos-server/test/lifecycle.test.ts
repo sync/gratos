@@ -1678,6 +1678,26 @@ describe("abort-link lifetimes", () => {
     expect(await wrapperCallsOnCancel(true)).toBe(await wrapperCallsOnCancel(false));
   });
 
+  it("follows a client abort that fires while the core adds its listener", async () => {
+    const client = new AbortController();
+    const reason = new Error("client gone while linking");
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const add = request.signal.addEventListener.bind(request.signal);
+    let aborted = false;
+    request.signal.addEventListener = (...args: Parameters<AbortSignal["addEventListener"]>) => {
+      add(...args);
+      if (!aborted) {
+        aborted = true;
+        client.abort(reason);
+      }
+    };
+    const response = await server.handle(request);
+    expect(response.status).toBe(499);
+    expect(signalOf(request)?.aborted).toBe(true);
+    expect(signalOf(request)?.reason).toBe(reason);
+  });
+
   it("keeps shutdown reason and origin when removeEventListener triggers a client abort during closeStreams()", async () => {
     const client = new AbortController();
     const clientReason = new Error("client disconnect");
