@@ -547,26 +547,6 @@ export const sys = {
   getCurrentDirectory: (): string => process.cwd(),
 };
 
-/** TypeScript 5's findConfigFile: the nearest `configName` in `searchPath` or an ancestor. */
-export const findConfigFile = (
-  searchPath: string,
-  fileExists: (fileName: string) => boolean,
-  configName = "tsconfig.json",
-): string | undefined => {
-  let directory = resolve(searchPath);
-  while (true) {
-    const fileName = join(directory, configName);
-    if (fileExists(fileName)) {
-      return fileName;
-    }
-    const parent = dirname(directory);
-    if (parent === directory) {
-      return undefined;
-    }
-    directory = parent;
-  }
-};
-
 /**
  * The root tsconfig's JSON, read with comments and trailing commas allowed, or `undefined` when
  * it is not valid JSON with comments. Only this file is read: its top-level `gratos` key is the
@@ -581,15 +561,6 @@ const parseRawConfig = (configFile: string): { readonly raw: unknown } | undefin
 
 const unparsableConfig = (configFile: string): Error =>
   new Error(`Gratos: could not parse ${configFile} as JSON with comments`);
-
-/** The root tsconfig's JSON, as parseRawConfig reads it; throws when it is not valid. */
-export const readRawConfig = (configFile: string): unknown => {
-  const parsed = parseRawConfig(configFile);
-  if (parsed === undefined) {
-    throw unparsableConfig(configFile);
-  }
-  return parsed.raw;
-};
 
 const reportsTypeScriptErrors = (raw: unknown): boolean => {
   if (raw === null || typeof raw !== "object") {

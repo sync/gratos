@@ -100,8 +100,6 @@ export const TAGS = [
   ONE_OF_TAG,
 ] as const;
 
-export type TagName = (typeof TAGS)[number];
-
 export const OPERATION_TYPES = new Set(["Query", "Mutation", "Subscription"]);
 
 type ArgDefaults = Map<string, ts.Expression>;
@@ -621,9 +619,8 @@ class Extractor {
     node: ts.Node,
     message: string,
     relatedInformation?: ts.DiagnosticRelatedInformation[],
-    fix?: ts.CodeFixAction,
   ): null {
-    this.errors.push(tsErr(node, message, relatedInformation, fix));
+    this.errors.push(tsErr(node, message, relatedInformation));
     return null;
   }
 
@@ -2369,25 +2366,6 @@ class Extractor {
       defaultValue,
       this.collectDescription(param),
     );
-  }
-
-  modifiersAreValidForField(
-    node: ts.MethodDeclaration | ts.MethodSignature | ts.GetAccessorDeclaration,
-  ): boolean {
-    if (node.modifiers == null) return true;
-
-    for (const modifier of node.modifiers) {
-      switch (modifier.kind) {
-        case ts.SyntaxKind.PrivateKeyword:
-        case ts.SyntaxKind.ProtectedKeyword:
-          this.report(modifier, E.invalidFieldNonPublicAccessModifier());
-          return false;
-        case ts.SyntaxKind.StaticKeyword:
-          this.report(modifier, E.invalidStaticModifier());
-          return false;
-      }
-    }
-    return true;
   }
 
   collectDescription(node: ts.Node): StringValueNode | null {

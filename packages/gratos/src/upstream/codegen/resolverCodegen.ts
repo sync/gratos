@@ -19,7 +19,6 @@ import {
 const RESOLVER_ARGS = ["source", "args", "context", "info"] as const;
 
 const F = ts.factory;
-const TYPE_RESOLVER_ARGS = false;
 
 /**
  * Codegen specifically for generating resolver methods for a given field.
@@ -50,24 +49,11 @@ export default class ResolverCodegen {
       return null;
     }
 
-    const getSourceTypeRef = (): ts.TypeReferenceNode | undefined => {
-      if (sourceExport == null || !TYPE_RESOLVER_ARGS) {
-        return undefined;
-      }
-      const sourceTypeName = `${parentTypeName}SourceType`;
-      this.ts.importUserConstruct(
-        sourceExport.tsModulePath,
-        sourceExport.exportName,
-        sourceTypeName,
-        true,
-      );
-      return F.createTypeReferenceNode(sourceTypeName);
-    };
     switch (resolver.kind) {
       case "property":
         return this.ts.method(
           methodName,
-          [this.ts.param("source", getSourceTypeRef())],
+          [this.ts.param("source")],
           [
             F.createReturnStatement(
               F.createPropertyAccessExpression(
@@ -83,12 +69,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args, true).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args, true).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               (optionalMethodCall(field)
@@ -129,12 +110,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               F.createCallExpression(
@@ -166,12 +142,7 @@ export default class ResolverCodegen {
         const isAsync = args.some(usesAsyncDerivedContext);
         return this.ts.method(
           methodName,
-          extractUsedParams(args).map((name) => {
-            if (name === "source") {
-              return this.ts.param("source", getSourceTypeRef());
-            }
-            return this.ts.param(name);
-          }),
+          extractUsedParams(args).map((name) => this.ts.param(name)),
           [
             F.createReturnStatement(
               F.createCallExpression(
