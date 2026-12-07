@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `gratos` CLI (docs/plan.html M3), on effect/cli.
+// The `gratos` CLI (docs/plan.html M3).
 //
 //   gratos [--tsconfig <path>]          writes the schema files that are out of date
 //   gratos --check [--tsconfig <path>]  writes nothing; exits 1 if a file is out of date
@@ -8,112 +8,95 @@
 //                                       runs the app, regenerating and reloading it on each save
 //                                       (src/devSupervisor.ts, loaded only for this command)
 //
-// Without --tsconfig it uses the nearest tsconfig.json from the current directory. Node runs
-// this file from source (type stripping); it loads the TypeScript 7 facade only, never the
-// TypeScript 5.9.2 baseline.
-import { runMain } from "@effect/platform-node/NodeRuntime";
-import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
-import * as Console from "effect/Console";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Schema from "effect/Schema";
-import { Argument, CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
+// Common single-shot invocations (`gratos`, `gratos --check`, `gratos --tsconfig <path>`) run on a
+// fast path that skips loading `effect/cli`, `effect/Schema`, and `NodeServicesLayer`, while still
+// running through `NodeRuntime.runMain` for identical signal and defect handling. Everything else
+// (`--version`, `-v`, `-V`, `dev`, `--help`, `-h`, repeated flags, unknown flags, or ambiguous
+// arguments) delegates to `src/cliEffect.ts` (`effect/cli`).
 
 import packageJson from "../package.json" with { type: "json" };
 
-import { check, errorText, findTsconfig, generate, resultLines } from "./generate.ts";
-import type { GenerateResult, GratsError } from "./generate.ts";
+interface FastRun {
+  readonly checkOnly: boolean;
+  readonly tsconfig: string | undefined;
+}
 
-const PackageJson = Schema.Struct({ version: Schema.String });
-const { version } = Schema.decodeUnknownSync(PackageJson)(packageJson);
+const parseFastArgs = (argv: ReadonlyArray<string>): FastRun | undefined => {
+  let checkOnly = false;
+  let seenCheck = false;
+  let tsconfig: string | undefined;
+  let seenTsconfig = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === undefined) {
+      return undefined;
+    }
+    if (arg === "--check") {
+      if (seenCheck) {
+        return undefined;
+      }
+      seenCheck = true;
+      checkOnly = true;
+      continue;
+    }
+    if (arg === "--tsconfig") {
+      if (seenTsconfig) {
+        return undefined;
+      }
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("-")) {
+        return undefined;
+      }
+      seenTsconfig = true;
+      tsconfig = value;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith("--tsconfig=")) {
+      if (seenTsconfig) {
+        return undefined;
+      }
+      const value = arg.slice("--tsconfig=".length);
+      if (value.length === 0 || value.startsWith("-")) {
+        return undefined;
+      }
+      seenTsconfig = true;
+      tsconfig = value;
+      continue;
+    }
+    return undefined;
+  }
+  return { checkOnly, tsconfig };
+};
 
-/**
- * effect/cli's built-in `--version` (alias `-v`), also accepting `-V`: upstream Grats' CLI
- * (commander) documents `-V, --version`. Every other built-in is kept as it is.
- */
-const versionFlag = {
-  ...GlobalFlag.Version,
-  flag: GlobalFlag.Version.flag.pipe(Flag.withAlias("V")),
-} satisfies GlobalFlag.Action<boolean>;
-const cliConfig = CliConfig.layer({
-  builtIns: GlobalFlag.BuiltIns.map((flag) => (flag === GlobalFlag.Version ? versionFlag : flag)),
-});
-
-const reportFiles = (result: GenerateResult, checked: boolean) =>
-  Effect.forEach(resultLines(result, checked), (line) => Console.error(line), { discard: true });
-
-const reportError = (error: GratsError) => Console.error(errorText(error));
-
-const tsconfigFlag = Flag.String("tsconfig").pipe(
-  Flag.withDescription(
-    "Path to tsconfig.json. Defaults to the nearest tsconfig.json from the current directory.",
-  ),
-  Flag.optional,
-);
-
-const dev = Command.make(
-  "dev",
-  {
-    tsconfig: tsconfigFlag,
-    restart: Flag.Boolean("restart").pipe(
-      Flag.withDescription(
-        "Restart the app on every save instead of reloading it in the same process.",
-      ),
-      Flag.withDefault(false),
-    ),
-    entry: Argument.withDescription(
-      Argument.String("entry"),
-      "The app's entry, run with node (for example src/server.ts).",
-    ),
-  },
-  Effect.fnUntraced(function* ({ tsconfig, restart, entry }) {
-    const configPath = Option.isSome(tsconfig)
-      ? tsconfig.value
-      : yield* findTsconfig(process.cwd());
-    const supervisor = yield* Effect.promise(() => import("./devSupervisor.ts"));
-    // Runs until the CLI is interrupted (SIGINT, SIGTERM), which stops the app first, also
-    // during the boot: only creating it (watching) is uninterruptible.
-    yield* Effect.acquireUseRelease(
-      Effect.sync(() => supervisor.createDev({ tsconfig: configPath, entry, restart })),
-      (dev) => Effect.promise(() => dev.boot()).pipe(Effect.andThen(Effect.never)),
-      (dev) => Effect.promise(() => dev.stop()),
+const fast = parseFastArgs(process.argv.slice(2));
+if (fast === undefined) {
+  const { runEffectCli } = await import("./cliEffect.ts");
+  runEffectCli(packageJson);
+} else {
+  const [NodeFileSystem, NodeRuntime, Console, Effect, generateMod] = await Promise.all([
+    import("@effect/platform-node/NodeFileSystem"),
+    import("@effect/platform-node/NodeRuntime"),
+    import("effect/Console"),
+    import("effect/Effect"),
+    import("./generate.ts"),
+  ]);
+  const program = Effect.gen(function* () {
+    const configPath =
+      fast.tsconfig !== undefined ? fast.tsconfig : yield* generateMod.findTsconfig(process.cwd());
+    const result = yield* fast.checkOnly
+      ? generateMod.check(configPath)
+      : generateMod.generate(configPath);
+    yield* Effect.forEach(
+      generateMod.resultLines(result, fast.checkOnly),
+      (line) => Console.error(line),
+      { discard: true },
     );
-  }, Effect.tapError(reportError)),
-).pipe(
-  Command.withDescription(
-    "Run the app, regenerating the schema and reloading the app in the same process on each save.",
-  ),
-);
-
-const gratos = Command.make(
-  "gratos",
-  {
-    tsconfig: tsconfigFlag,
-    check: Flag.Boolean("check").pipe(
-      Flag.withDescription(
-        "Write nothing; exit with status 1 if a generated file is missing or out of date.",
-      ),
-      Flag.withDefault(false),
-    ),
-  },
-  Effect.fnUntraced(
-    function* ({ tsconfig, check: checkOnly }) {
-      const configPath = Option.isSome(tsconfig)
-        ? tsconfig.value
-        : yield* findTsconfig(process.cwd());
-      const result = yield* checkOnly ? check(configPath) : generate(configPath);
-      yield* reportFiles(result, checkOnly);
-    },
+  }).pipe(
     Effect.scoped,
-    Effect.tapError(reportError),
-  ),
-).pipe(
-  Command.withDescription("Generate a GraphQL schema from your TypeScript project."),
-  Command.withSubcommands([dev]),
-);
-
-Command.run(gratos, { version }).pipe(
-  Effect.tapDefect((defect) => Console.error("Gratos: unexpected error", defect)),
-  Effect.provide([NodeServicesLayer, cliConfig]),
-  runMain({ disableErrorReporting: true }),
-);
+    Effect.tapError((error) => Console.error(generateMod.errorText(error))),
+    Effect.tapDefect((defect) => Console.error("Gratos: unexpected error", defect)),
+    Effect.provide(NodeFileSystem.layer),
+  );
+  NodeRuntime.runMain(program, { disableErrorReporting: true });
+}

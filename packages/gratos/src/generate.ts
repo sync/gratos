@@ -19,7 +19,7 @@ import type * as Scope from "effect/Scope";
 import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";
 
-import { decodeGratsConfig } from "./effect/config.ts";
+import { decodeGratsConfigFast } from "./effect/configFast.ts";
 import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
@@ -126,7 +126,7 @@ const readConfig = Effect.fnUntraced(function* (configPath: string) {
         }),
     ),
   );
-  const decoded = decodeGratsConfig(decodeFileText(bytes));
+  const decoded = yield* decodeGratsConfigFast(decodeFileText(bytes));
   if (Result.isFailure(decoded)) {
     return yield* new ConfigError({
       path: configPath,
