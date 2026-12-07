@@ -39,13 +39,12 @@ export const abortKindOf = (reason: unknown): AbortKind | undefined =>
 const origins = new WeakMap<AbortSignal, AbortKind>();
 
 /**
- * Listener-detachment callbacks for linked AbortControllers, invoked only when the core itself
- * aborts the controller (matching the exact lifetime of `{ once: true, signal: controller.signal }`
- * without Node's per-listener WeakRef overhead).
+ * Listener-detachment callbacks for linked AbortControllers, invoked when the controller aborts:
+ * same detach points as `{ once, signal }`; one fewer hidden listener on the controller's signal.
  */
 const onAborts = new WeakMap<AbortController, () => void>();
 
-/** Registers `detach` to run if the core aborts `controller` through `abortAs`. */
+/** Registers `detach` to run after `controller` aborts through `abortAs` or `forwardAbort`. */
 export const onCoreAbort = (controller: AbortController, detach: () => void): void => {
   onAborts.set(controller, detach);
 };
@@ -58,10 +57,19 @@ export const abortAs = (controller: AbortController, kind: AbortKind): void => {
   const detach = onAborts.get(controller);
   if (detach !== undefined) {
     onAborts.delete(controller);
-    detach();
   }
   origins.set(controller.signal, kind);
-  controller.abort(abortReason(kind));
+  try {
+    controller.abort(abortReason(kind));
+  } finally {
+    if (detach !== undefined) {
+      try {
+        detach();
+      } catch {
+        // Match EventTarget: a failing removeEventListener never prevents or rejects the abort.
+      }
+    }
+  }
 };
 
 /**
@@ -73,9 +81,22 @@ export const forwardAbort = (controller: AbortController, incoming: AbortSignal)
   if (controller.signal.aborted) {
     return;
   }
-  onAborts.delete(controller);
+  const detach = onAborts.get(controller);
+  if (detach !== undefined) {
+    onAborts.delete(controller);
+  }
   origins.set(controller.signal, origins.get(incoming) ?? "client");
-  controller.abort(incoming.reason);
+  try {
+    controller.abort(incoming.reason);
+  } finally {
+    if (detach !== undefined) {
+      try {
+        detach();
+      } catch {
+        // Match EventTarget: a failing removeEventListener never prevents or rejects the abort.
+      }
+    }
+  }
 };
 
 /**

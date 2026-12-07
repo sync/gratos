@@ -11,6 +11,7 @@ import type {
 } from "graphql";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { abortKindOfSignal } from "../src/core/abortReason.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   gqlError,
@@ -1642,6 +1643,117 @@ describe("abort-link lifetimes", () => {
     await response.body?.cancel();
     expect(signalOf(request)?.aborted).toBe(true);
     expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+  });
+
+  it("keeps shutdown reason and origin when removeEventListener triggers a client abort during closeStreams()", async () => {
+    const client = new AbortController();
+    const clientReason = new Error("client disconnect");
+    const schema = basicSchema({}, "type Subscription { tick: Int }");
+    const tick = schema.getSubscriptionType()?.getFields()["tick"];
+    if (tick === undefined) {
+      throw new Error("no tick");
+    }
+    tick.subscribe = () => ({
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => new Promise(() => {}),
+          return: () => Promise.resolve({ done: true, value: undefined }),
+        };
+      },
+    });
+    const server = createServer({ schema });
+    const request = post(
+      { query: "subscription { tick }" },
+      { accept: "text/event-stream", signal: client.signal },
+    );
+    const origRemove = request.signal.removeEventListener.bind(request.signal);
+    let removeCalls = 0;
+    request.signal.removeEventListener = (
+      ...args: Parameters<AbortSignal["removeEventListener"]>
+    ) => {
+      removeCalls += 1;
+      client.abort(clientReason);
+      origRemove(...args);
+    };
+    const response = await server.handle(request);
+    server.control.closeStreams();
+    await response.body?.cancel();
+    const core = signalOf(request);
+    expect(removeCalls).toBeGreaterThanOrEqual(1);
+    expect(core?.aborted).toBe(true);
+    expect(core !== undefined ? abortKindOfSignal(core) : undefined).toBe("shutdown");
+    expect(core?.reason).not.toBe(clientReason);
+    expect(core?.reason).toMatchObject({ name: "AbortError" });
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+  });
+
+  it("still aborts the core signal and resolves body cancel when removeEventListener throws", async () => {
+    const boom = new Error("removeEventListener boom");
+    const onUncaught = (error: unknown): void => {
+      if (error !== boom) {
+        throw error;
+      }
+    };
+    process.on("uncaughtException", onUncaught);
+    try {
+      const client = new AbortController();
+      const server = createServer({ schema: basicSchema() });
+      const request = post({ query: "{ count }" }, { signal: client.signal });
+      let removeCalls = 0;
+      request.signal.removeEventListener = () => {
+        removeCalls += 1;
+        throw boom;
+      };
+      const response = await server.handle(request);
+      await expect(response.body?.cancel()).resolves.toBeUndefined();
+      // Let any EventTarget async rethrow (on main) settle while the scoped listener is active.
+      await flush();
+      const core = signalOf(request);
+      expect(removeCalls).toBe(1);
+      expect(core?.aborted).toBe(true);
+      expect(core !== undefined ? abortKindOfSignal(core) : undefined).toBe("client");
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
+  });
+
+  it("detaches the request.signal listener on client abort and still forwards client reason when removeEventListener throws", async () => {
+    const client = new AbortController();
+    const server = createServer({ schema: basicSchema() });
+    const request = post({ query: "{ count }" }, { signal: client.signal });
+    const response = await server.handle(request);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(1);
+    const reason = new Error("client gone");
+    client.abort(reason);
+    expect(signalOf(request)?.aborted).toBe(true);
+    expect(signalOf(request)?.reason).toBe(reason);
+    expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+    await response.text();
+
+    const boom = new Error("removeEventListener boom on forwardAbort");
+    const onUncaught = (error: unknown): void => {
+      if (error !== boom) {
+        throw error;
+      }
+    };
+    process.on("uncaughtException", onUncaught);
+    try {
+      const client2 = new AbortController();
+      const request2 = post({ query: "{ count }" }, { signal: client2.signal });
+      request2.signal.removeEventListener = () => {
+        throw boom;
+      };
+      const response2 = await server.handle(request2);
+      const reason2 = new Error("client gone 2");
+      client2.abort(reason2);
+      await flush();
+      expect(signalOf(request2)?.aborted).toBe(true);
+      expect(signalOf(request2)?.reason).toBe(reason2);
+      expect(getEventListeners(request2.signal, "abort")).toHaveLength(0);
+      await response2.text();
+    } finally {
+      process.off("uncaughtException", onUncaught);
+    }
   });
 
   it("a delegated claim's linked signal still follows client abort while @defer is streaming", async () => {
