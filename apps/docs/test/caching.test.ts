@@ -1,8 +1,9 @@
 // The site's Cache-Control headers (docs/plan.html D8, "Caching"; src/host/caching.ts), on the
-// host's routes over the production build: hashed assets a year and immutable, pages and other
-// static files a short public cache, and /graphql, /graphql/playground, their SSE streams and the
-// healthcheck never cached; a missing asset, an error page and a response that varies by user
-// never cached either.
+// host's routes over the production build: hashed assets a year and immutable, other static files
+// a short public cache (60 s), HTML pages and React Router `.data` responses `no-cache`
+// (revalidated on every use so a page never outlives a deploy), and /graphql, /graphql/playground,
+// their SSE streams and the healthcheck never cached; a missing asset, an error page and a
+// response that varies by user never cached either.
 import { readdirSync } from "node:fs";
 
 import { Effect, Layer } from "effect";
@@ -14,6 +15,7 @@ import {
   cacheControlFor,
   cachingMiddleware,
   IMMUTABLE,
+  NO_CACHE,
   NO_STORE,
   SHORT,
 } from "../src/host/caching.ts";
@@ -57,14 +59,27 @@ const asset = (pattern: RegExp): string => {
 };
 
 describe("the host's Cache-Control headers", () => {
-  it("caches hashed assets for a year, immutable", async () => {
+  it("caches hashed assets for a year, immutable (GET, HEAD and 304)", async () => {
     for (const path of [
       asset(/^entry\.client-.*\.js$/),
       asset(/^site-.*\.css$/),
       asset(/\.woff2$/),
     ]) {
       expect(await cacheControl(path)).toEqual({ status: 200, cacheControl: IMMUTABLE });
+      expect(await cacheControl(path, { method: "HEAD" })).toEqual({
+        status: 200,
+        cacheControl: IMMUTABLE,
+      });
     }
+    const entry = asset(/^entry\.client-.*\.js$/);
+    const first = await fetch(`${served.origin}${entry}`);
+    await first.body?.cancel();
+    const etag = first.headers.get("etag");
+    expect(etag).toMatch(/^W\/"/);
+    expect(await cacheControl(entry, { headers: { "if-none-match": etag ?? "" } })).toEqual({
+      status: 304,
+      cacheControl: IMMUTABLE,
+    });
   });
 
   it("never caches a missing asset (an old tab's renamed chunk)", async () => {
@@ -74,9 +89,61 @@ describe("the host's Cache-Control headers", () => {
     });
   });
 
-  it("gives pages and other static files a short public cache", async () => {
-    for (const path of ["/", "/docs/relay", "/changelog", "/search?q=relay", "/favicon.svg"]) {
-      expect(await cacheControl(path)).toEqual({ status: 200, cacheControl: SHORT });
+  it("revalidates HTML pages on every use (GET and HEAD)", async () => {
+    for (const path of [
+      "/",
+      "/docs/relay",
+      "/changelog",
+      "/license",
+      "/search?q=relay",
+      "/playground",
+      "/compile",
+    ]) {
+      expect(await cacheControl(path), `GET ${path}`).toEqual({
+        status: 200,
+        cacheControl: NO_CACHE,
+      });
+      expect(await cacheControl(path, { method: "HEAD" }), `HEAD ${path}`).toEqual({
+        status: 200,
+        cacheControl: NO_CACHE,
+      });
+    }
+  });
+
+  it("revalidates React Router .data responses on every use (GET and HEAD)", async () => {
+    for (const path of ["/docs/relay.data", "/changelog.data", "/search.data?q=relay"]) {
+      expect(await cacheControl(path), `GET ${path}`).toEqual({
+        status: 200,
+        cacheControl: NO_CACHE,
+      });
+      expect(await cacheControl(path, { method: "HEAD" }), `HEAD ${path}`).toEqual({
+        status: 200,
+        cacheControl: NO_CACHE,
+      });
+    }
+  });
+
+  it("keeps other static files on a 60 s public cache (GET, HEAD and 304)", async () => {
+    for (const path of ["/favicon.svg", "/docs/relay.md"]) {
+      expect(await cacheControl(path), `GET ${path}`).toEqual({
+        status: 200,
+        cacheControl: SHORT,
+      });
+      expect(await cacheControl(path, { method: "HEAD" }), `HEAD ${path}`).toEqual({
+        status: 200,
+        cacheControl: SHORT,
+      });
+      const first = await fetch(`${served.origin}${path}`);
+      await first.body?.cancel();
+      const etag = first.headers.get("etag");
+      expect(etag, path).toMatch(/^W\/"/);
+      expect(
+        await cacheControl(path, { headers: { "if-none-match": etag ?? "" } }),
+        `304 ${path}`,
+      ).toEqual({
+        status: 304,
+        cacheControl: SHORT,
+      });
     }
   });
 
@@ -134,13 +201,19 @@ describe("cacheControlFor", () => {
     expect(cacheControlFor("GET", "/docs/relay", 200, { "set-cookie": "a=b" })).toBe(NO_STORE);
     expect(cacheControlFor("GET", "/docs/relay", 200, { vary: "Accept, Cookie" })).toBe(NO_STORE);
     expect(cacheControlFor("POST", "/docs/relay", 200, {})).toBe(NO_STORE);
-    expect(cacheControlFor("HEAD", "/docs/relay", 200, {})).toBe(SHORT);
+    expect(cacheControlFor("GET", "/docs/relay", 200, {})).toBe(NO_CACHE);
+    expect(cacheControlFor("HEAD", "/docs/relay", 200, {})).toBe(NO_CACHE);
+    expect(cacheControlFor("GET", "/docs/relay.data", 200, {})).toBe(NO_CACHE);
+    expect(cacheControlFor("HEAD", "/docs/relay.data", 200, {})).toBe(NO_CACHE);
+    expect(cacheControlFor("GET", "/favicon.svg", 200, { etag: 'W/"1"' })).toBe(SHORT);
+    expect(cacheControlFor("HEAD", "/docs/relay.md", 200, { etag: 'W/"1"' })).toBe(SHORT);
     expect(cacheControlFor("HEAD", "/assets/x-1.js", 200, {})).toBe(IMMUTABLE);
   });
 
   it("gives a 304 its 200's header, and a 206 or an error none", () => {
     expect(cacheControlFor("GET", "/assets/x-1.js", 304, {})).toBe(IMMUTABLE);
-    expect(cacheControlFor("GET", "/favicon.svg", 304, {})).toBe(SHORT);
+    expect(cacheControlFor("GET", "/favicon.svg", 304, { etag: 'W/"1"' })).toBe(SHORT);
+    expect(cacheControlFor("GET", "/docs/relay", 304, {})).toBe(NO_CACHE);
     expect(cacheControlFor("GET", "/assets/x-1.js", 206, {})).toBe(NO_STORE);
     expect(cacheControlFor("GET", "/assets/x-1.js", 404, {})).toBe(NO_STORE);
   });

@@ -25,11 +25,12 @@ test.skip(nextBuild === undefined, "DOCS_URL_B (a server of the next build) is n
 /**
  * A proxy on 127.0.0.1 that forwards each request to `before` until `deploy()`, then to `after`,
  * as is (method, headers, body, and the answer's status, headers and body, streamed). From the
- * deploy on, it records each document the browser requests (its path: a page the browser takes
- * from its cache never reaches it), and what build B refused the page: a missing asset, a retired
- * documentId. It records every request for React Router's route manifest (`/__manifest`, lazy
- * route discovery) too; with `discoveryAfterDeploy`, those go to `after` from the start, as when
- * a deploy comes between a page's load and its discovery of the routes it links to.
+ * deploy on, it records each document and `.data` request the browser sends (its path: a response
+ * the browser takes from its cache never reaches it), any request carrying `_reload`, and what
+ * build B refused the page: a missing asset, a retired documentId. It records every request for
+ * React Router's route manifest (`/__manifest`, lazy route discovery) too; with
+ * `discoveryAfterDeploy`, those go to `after` from the start, as when a deploy comes between a
+ * page's load and its discovery of the routes it links to.
  */
 const switchingProxy = async (
   before: string,
@@ -38,18 +39,27 @@ const switchingProxy = async (
 ) => {
   let deployed = false;
   const documents: Array<string> = [];
+  const dataRequests: Array<string> = [];
+  const reloadRequests: Array<string> = [];
   const failures: Array<string> = [];
   const manifests: Array<string> = [];
   const server = createServer((incoming, outgoing) => {
     const path = incoming.url ?? "/";
-    const manifest = new URL(path, before).pathname === "/__manifest";
+    const parsed = new URL(path, before);
+    const manifest = parsed.pathname === "/__manifest";
     if (manifest) {
       manifests.push(path);
     }
     const upstream = new URL(deployed || (manifest && discoveryAfterDeploy) ? after : before);
     const recording = deployed;
     if (recording && incoming.headers["sec-fetch-dest"] === "document") {
-      documents.push(new URL(path, upstream).pathname);
+      documents.push(parsed.pathname);
+    }
+    if (recording && parsed.pathname.endsWith(".data")) {
+      dataRequests.push(parsed.pathname);
+    }
+    if (recording && parsed.searchParams.has(RELOAD_PARAM)) {
+      reloadRequests.push(path);
     }
     const forwarded = httpRequest(
       new URL(path, upstream),
@@ -94,6 +104,8 @@ const switchingProxy = async (
   return {
     origin: `http://127.0.0.1:${address.port}`,
     documents,
+    dataRequests,
+    reloadRequests,
     failures,
     manifests,
     deploy: () => {
@@ -182,7 +194,7 @@ test("a retired documentId loads the target once, from the next build", async ({
 
 test("a reload never takes the old build's page from the HTTP cache", async ({ page, baseURL }) => {
   const { origin, documents, failures, deploy } = await site(baseURL);
-  // Build A's page for /docs/configuration is now in the browser's cache (60 s, public).
+  // Build A's page for /docs/configuration is stored in the browser's HTTP cache (`no-cache`).
   await page.goto(`${origin}/docs/configuration`);
   await hydrated(page);
   // Another document of build A, whose Relay store does not hold the configuration page.
@@ -352,7 +364,7 @@ test("a route the page has not visited loads once, fresh, from the next build", 
   const { origin, documents, failures, manifests, deploy } = await site(baseURL, {
     discoveryAfterDeploy: true,
   });
-  // Build A's page for /changelog is now in the browser's HTTP cache (60 s, public).
+  // Build A's page for /changelog is stored in the browser's HTTP cache (`no-cache`).
   await page.goto(`${origin}/changelog`);
   await hydrated(page);
   // Another document of build A, which has not visited /changelog.
@@ -412,4 +424,64 @@ test("a route the page has not visited, when the guard may not reload, shows the
   await expect(page).toHaveURL(/\/docs\/relay$/);
   expect(await versionOf(page)).toBe(before);
   expect(manifests).toEqual([]);
+});
+
+test("an ordinary navigation, reload and client navigation get the next build within 60 s, with no _reload", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, documents, dataRequests, reloadRequests, failures, deploy } = await site(baseURL);
+  // Load two pages and a `.data` response on build A, putting all three in Chromium's HTTP cache.
+  await page.goto(`${origin}/docs/getting-started`);
+  await hydrated(page);
+  await page.goto(`${origin}/docs/configuration`);
+  await hydrated(page);
+  const dataBefore = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.data");
+    return response.status;
+  });
+  expect(dataBefore).toBe(200);
+  const before = await versionOf(page);
+
+  deploy();
+
+  // Ordinary document navigation back to a page visited seconds ago (no `_reload`, no hard reload):
+  // must revalidate and load build B, never reuse build A from the HTTP cache.
+  await page.goto(`${origin}/docs/getting-started`);
+  await hydrated(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting started");
+  expect(await versionOf(page)).not.toBe(before);
+  expect(documents).toEqual(["/docs/getting-started"]);
+  expect(reloadRequests).toEqual([]);
+  expect(failures).toEqual([]);
+  await expectClean(page);
+
+  // An ordinary browser reload also serves build B, with no `_reload`.
+  await page.reload();
+  await hydrated(page);
+  expect(await versionOf(page)).not.toBe(before);
+  expect(documents).toEqual(["/docs/getting-started", "/docs/getting-started"]);
+  expect(reloadRequests).toEqual([]);
+  expect(failures).toEqual([]);
+  await expectClean(page);
+
+  // An ordinary client navigation to a page visited on build A succeeds on build B, with no extra
+  // document load, no `_reload` and no stale-build failure.
+  await sidebarLink(page, "configuration").click();
+  await expect(page).toHaveURL(/\/docs\/configuration$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Configuration");
+  expect(await versionOf(page)).not.toBe(before);
+  expect(documents).toEqual(["/docs/getting-started", "/docs/getting-started"]);
+  expect(reloadRequests).toEqual([]);
+  expect(failures).toEqual([]);
+  await expectClean(page);
+
+  // A `.data` request for a route fetched seconds ago on build A also revalidates against build B
+  // instead of answering from the HTTP cache.
+  const dataAfter = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.data");
+    return response.status;
+  });
+  expect(dataAfter).toBe(200);
+  expect(dataRequests).toEqual(["/docs/configuration.data"]);
 });

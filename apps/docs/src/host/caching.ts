@@ -7,11 +7,14 @@
 //   no-store, before any other rule (an asset's, or a header the route set). An Effect response
 //   keeps its cookies apart from its headers (HttpServerResponse.fromWeb moves a Web Response's
 //   Set-Cookie into `cookies`), so both are checked.
-// - Hashed build assets (/assets/*, answered 200): a year, immutable. A missing one (an old tab
-//   asking for a chunk a deploy removed) is never cached.
+// - Hashed build assets (/assets/*, answered 200 or 304 to GET/HEAD): a year, immutable. A missing
+//   one (an old tab asking for a chunk a deploy removed) is never cached.
 // - Anything else that set its own header keeps it.
-// - A page or other static file answered 200 to a GET or HEAD: a short public cache; any other
-//   status or method gets none.
+// - Other static files (answered 200 or 304 to GET/HEAD, identified by the ETag HttpStaticServer
+//   sets — /favicon.svg, /docs/<slug>.md): a short public cache (60 s).
+// - Pages (HTML documents) and React Router's `.data` responses (answered 200 to GET/HEAD, no
+//   ETag): `no-cache`, so a browser may store them but must revalidate before reuse and never
+//   keeps a page from the previous build after a deploy. Any other status or method gets no-store.
 // - A 304 (the static files' revalidation) gets its 200's header: immutable for an asset, the
 //   short cache for another static file.
 //
@@ -28,6 +31,7 @@ import { Effect } from "effect";
 
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 export const SHORT = "public, max-age=60";
+export const NO_CACHE = "no-cache";
 export const NO_STORE = "no-store";
 
 /** Whether a path is one of the GraphQL routes, or a route that must never be cached. */
@@ -72,7 +76,12 @@ export const cacheControlFor = (
   if (own !== undefined) {
     return own;
   }
-  return cached ? SHORT : NO_STORE;
+  if (!cached) {
+    return NO_STORE;
+  }
+  // Only HttpStaticServer sets an ETag: other static files keep the 60 s public cache, while SSR
+  // pages and React Router's `.data` responses revalidate on every use.
+  return headers["etag"] !== undefined ? SHORT : NO_CACHE;
 };
 
 /** The path of a request URL (no query string). */
