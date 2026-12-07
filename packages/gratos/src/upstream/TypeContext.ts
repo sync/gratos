@@ -19,6 +19,7 @@ import * as E from "./Errors.ts";
 import { type ExtractionSnapshot } from "./Extractor.ts";
 import { type ResolverArgument } from "./resolverSignature.ts";
 import { bareEffectHint } from "../effect/bareEffect.ts";
+import { prefetchSymbolsAtLocations } from "../ts/compat.ts";
 
 export const UNRESOLVED_REFERENCE_NAME = `__UNRESOLVED_REFERENCE__`;
 
@@ -126,6 +127,19 @@ export class TypeContext implements ITypeContext, ITypeContextForResolveTypes {
     self._unresolvedNodes = snapshot.unresolvedNames;
     for (const [node, definition] of snapshot.nameDefinitions) {
       self._recordDeclaration(node, definition);
+    }
+    const prefetchNodes: ts.Node[] = [];
+    for (const entity of snapshot.unresolvedNames.values()) {
+      prefetchNodes.push(entity);
+    }
+    for (const reference of snapshot.implicitNameDefinitions.values()) {
+      prefetchNodes.push(reference.typeName);
+    }
+    for (const iface of snapshot.interfaceDeclarations) {
+      prefetchNodes.push(iface.name);
+    }
+    if (prefetchNodes.length > 0) {
+      prefetchSymbolsAtLocations(checker, prefetchNodes);
     }
     for (const [definition, reference] of snapshot.implicitNameDefinitions) {
       const declaration = self.maybeTsDeclarationForTsName(reference.typeName);

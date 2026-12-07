@@ -6,12 +6,19 @@ import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { printSchema } from "graphql";
+import type { Node } from "typescript/unstable/ast";
+import { isIdentifier, isNumericLiteral } from "typescript/unstable/ast";
 
+import { getParsedCommandLineOfConfigFile as parseConfigFile, sys } from "#typescript";
+
+import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
 import { formatDiagnosticsWithColorAndContext } from "../src/ts/diagnostics.ts";
 import type { Diagnostic } from "../src/ts/diagnostics.ts";
 import { createProgram, getParsedCommandLineOfConfigFile } from "../src/ts/program.ts";
 import type { FacadeProgram } from "../src/ts/program.ts";
 import { closeDefaultSessions, withUnchangedFiles } from "../src/ts/session.ts";
+import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
 
 const directories: Array<string> = [];
 
@@ -489,5 +496,216 @@ describe("getParsedCommandLineOfConfigFile", () => {
     const { errors } = getParsedCommandLineOfConfigFile(join(directory, "tsconfig.json"));
     expect(errors[0]?.start).toBe(text.indexOf('"es1"'));
     expect(format(errors, directory)).toContain("tsconfig.json:4:15 - error TS6046");
+  });
+
+  it("keeps an explicit bundled lib file in getSourceFiles() when noLib is true", () => {
+    const probeDir = project({ "tsconfig.json": tsconfig(), "a.ts": "export const a = 1;\n" });
+    const probe = getParsedCommandLineOfConfigFile(join(probeDir, "tsconfig.json")).program;
+    const bundledLib = probe.project.program
+      .getSourceFileNames()
+      .find(
+        (fileName) =>
+          fileName.endsWith("lib.es5.d.ts") &&
+          probe.project.program.getSourceFileMetadata(fileName)?.isDefaultLibrary === true,
+      );
+    expect(bundledLib).toBeDefined();
+    if (bundledLib === undefined) {
+      return;
+    }
+    // Under default libs, the bundled lib is omitted from getSourceFiles().
+    expect(sourceFileNames(probe)).not.toContain(bundledLib);
+
+    // Under noLib: true with the same bundled lib listed explicitly in files, tsgo marks
+    // isDefaultLibrary: false, so getSourceFiles() must still return it.
+    const noLibDir = project({
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { strict: true, noLib: true },
+        files: ["./a.ts", bundledLib],
+      }),
+      "a.ts": "export const a = 1;\n",
+    });
+    const noLibProgram = getParsedCommandLineOfConfigFile(join(noLibDir, "tsconfig.json")).program;
+    expect(noLibProgram.project.program.getSourceFileMetadata(bundledLib)?.isDefaultLibrary).toBe(
+      false,
+    );
+    expect(sourceFileNames(noLibProgram)).toContain(bundledLib);
+  });
+
+  it("resolves batched symbol lookups across re-exports, renamed re-exports, and export *", () => {
+    const directory = project({
+      "tsconfig.json": tsconfig(),
+      "models.ts": [
+        "/** @gqlType */",
+        "export interface Alpha {",
+        "  /** @gqlField */",
+        "  a: string;",
+        "}",
+        "/** @gqlType */",
+        "export interface Beta {",
+        "  /** @gqlField */",
+        "  b: string;",
+        "}",
+        "/** @gqlType */",
+        "export interface Gamma {",
+        "  /** @gqlField */",
+        "  g: string;",
+        "}",
+      ].join("\n"),
+      "barrel.ts": [
+        'export { Alpha } from "./models.ts";',
+        'export { Beta as RenamedBeta } from "./models.ts";',
+      ].join("\n"),
+      "star.ts": 'export * from "./models.ts";\n',
+      "query.ts": [
+        'import type { Alpha, RenamedBeta } from "./barrel.ts";',
+        'import type { Gamma } from "./star.ts";',
+        "/** @gqlQueryField */",
+        "export function alpha(): Alpha { return { a: 'x' }; }",
+        "/** @gqlQueryField */",
+        "export function beta(): RenamedBeta { return { b: 'y' }; }",
+        "/** @gqlQueryField */",
+        "export function gamma(): Gamma { return { g: 'z' }; }",
+      ].join("\n"),
+    });
+    const parsed = parseConfigFile(join(directory, "tsconfig.json"), undefined, {
+      ...sys,
+      onUnRecoverableConfigFileDiagnostic: () => {},
+    });
+    expect(parsed).toBeDefined();
+    if (parsed === undefined) {
+      return;
+    }
+    const result = buildSchemaAndDocResult({
+      ...parsed,
+      raw: { grats: DEFAULT_GRATS_CONFIG },
+    });
+    expect(result.kind).toBe("OK");
+    if (result.kind !== "OK") {
+      return;
+    }
+    const sdl = printSchema(result.value.schema);
+    expect(sdl).toContain("alpha: Alpha");
+    expect(sdl).toContain("beta: Beta");
+    expect(sdl).toContain("gamma: Gamma");
+  });
+
+  it("filters out a non-declaration replacement lib marked isDefaultLibrary by tsgo", () => {
+    const directory = project({
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: { strict: true, lib: ["es2022", "dom"], libReplacement: true },
+        gratos: { reportTypeScriptTypeErrors: true },
+      }),
+      "node_modules/@typescript/lib-dom/package.json": JSON.stringify({
+        name: "@typescript/lib-dom",
+        version: "1.0.0",
+        main: "index.ts",
+      }),
+      "node_modules/@typescript/lib-dom/index.ts": [
+        "/** @gqlQueryField */",
+        'export function fromReplacement(): string { return "nope"; }',
+      ].join("\n"),
+      "a.ts": ["/** @gqlQueryField */", 'export function ok(): string { return "ok"; }'].join("\n"),
+    });
+    const configPath = join(directory, "tsconfig.json");
+    const facadeParsed = getParsedCommandLineOfConfigFile(configPath);
+    const replacementFile = facadeParsed.program.project.program
+      .getSourceFileNames()
+      .find((fileName) => fileName.endsWith("@typescript/lib-dom/index.ts"));
+    expect(replacementFile).toBeDefined();
+    if (replacementFile === undefined) {
+      return;
+    }
+    expect(
+      facadeParsed.program.project.program.getSourceFileMetadata(replacementFile)?.isDefaultLibrary,
+    ).toBe(true);
+    expect(sourceFileNames(facadeParsed.program)).not.toContain(replacementFile);
+
+    const parsed = parseConfigFile(configPath, undefined, {
+      ...sys,
+      onUnRecoverableConfigFileDiagnostic: () => {},
+    });
+    expect(parsed).toBeDefined();
+    if (parsed === undefined) {
+      return;
+    }
+    const result = buildSchemaAndDocResult({
+      ...parsed,
+      raw: { grats: { ...DEFAULT_GRATS_CONFIG, reportTypeScriptTypeErrors: true } },
+    });
+    expect(result.kind).toBe("OK");
+    if (result.kind !== "OK") {
+      return;
+    }
+    const sdl = printSchema(result.value.schema);
+    expect(sdl).toContain("ok: String");
+    expect(sdl).not.toContain("fromReplacement");
+  });
+
+  it("matches single getSymbolAtLocation calls across two files with a missing symbol in the middle", () => {
+    const directory = project({
+      "tsconfig.json": tsconfig(),
+      "a.ts": "export const alpha = 1;\n",
+      "b.ts": 'import { alpha } from "./a.ts";\nexport const beta = alpha + 2;\n',
+    });
+    const configPath = join(directory, "tsconfig.json");
+
+    const collectNodes = (program: FacadeProgram): Array<Node> => {
+      const fileA = program.getSourceFile(join(directory, "a.ts"));
+      const fileB = program.getSourceFile(join(directory, "b.ts"));
+      if (fileA === undefined || fileB === undefined) {
+        throw new Error("Expected a.ts and b.ts in program");
+      }
+      let identA: Node | undefined;
+      let missingNode: Node | undefined;
+      let identB: Node | undefined;
+      const walkA = (node: Node): void => {
+        if (isIdentifier(node) && node.text === "alpha" && identA === undefined) {
+          identA = node;
+        }
+        if (isNumericLiteral(node) && missingNode === undefined) {
+          missingNode = node;
+        }
+        node.forEachChild(walkA);
+      };
+      const walkB = (node: Node): void => {
+        if (isIdentifier(node) && node.text === "beta" && identB === undefined) {
+          identB = node;
+        }
+        node.forEachChild(walkB);
+      };
+      walkA(fileA);
+      walkB(fileB);
+      if (identA === undefined || missingNode === undefined || identB === undefined) {
+        throw new Error("Expected alpha, numeric literal, and beta nodes");
+      }
+      return [identA, missingNode, identB];
+    };
+
+    const batchedProgram = getParsedCommandLineOfConfigFile(configPath).program;
+    const batchedNodes = collectNodes(batchedProgram);
+    const batchedChecker = batchedProgram.getTypeChecker();
+    batchedChecker.prefetchSymbolsAtLocations(batchedNodes);
+    const batchedResults = batchedNodes.map((node) => {
+      const symbol = batchedChecker.getSymbolAtLocation(node);
+      return symbol === undefined
+        ? undefined
+        : { name: symbol.name, escapedName: symbol.escapedName, flags: symbol.flags };
+    });
+
+    // Fresh program with a separate un-prefetched checker using single getSymbolAtLocation calls.
+    const singleProgram = getParsedCommandLineOfConfigFile(configPath).program;
+    const singleNodes = collectNodes(singleProgram);
+    const singleChecker = singleProgram.getTypeChecker();
+    const singleResults = singleNodes.map((node) => {
+      const symbol = singleChecker.getSymbolAtLocation(node);
+      return symbol === undefined
+        ? undefined
+        : { name: symbol.name, escapedName: symbol.escapedName, flags: symbol.flags };
+    });
+
+    expect(batchedResults[0]?.name).toBe("alpha");
+    expect(batchedResults[1]).toBeUndefined();
+    expect(batchedResults[2]?.name).toBe("beta");
+    expect(batchedResults).toEqual(singleResults);
   });
 });
