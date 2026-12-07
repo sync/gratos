@@ -135,7 +135,7 @@ const jsDocNodesOf = (node: Node): ReadonlyArray<JSDoc> => {
     }
   }
   if (allJsDoc) {
-    return raw as ReadonlyArray<JSDoc>;
+    return raw;
   }
   return raw.filter(isJSDoc);
 };
