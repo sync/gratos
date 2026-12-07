@@ -21,6 +21,7 @@
         "$TURBO_ROOT$/.github/workflows/*.yml",
         "$TURBO_ROOT$/Dockerfile",
         "$TURBO_ROOT$/.dockerignore",
+        "$TURBO_ROOT$/.railwayignore",
         "$TURBO_ROOT$/.gitignore"
       ]
     },

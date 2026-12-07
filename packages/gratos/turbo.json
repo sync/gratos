@@ -9,8 +9,7 @@
       "outputs": ["test/smoke/schema.ts", "test/smoke/schema.graphql"]
     },
     "test": {
-      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/bench/baseline.json"],
-      "env": ["GRATOS_UPDATE_FIXTURES"]
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/bench/baseline.json"]
     }
   }
 }

@@ -19,10 +19,9 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      # Local .turbo/cache stays beside the Vercel Remote Cache: pull requests only read the remote
-      # cache (to prevent cache poisoning), so a PR's later pushes get local hits from its own
-      # branch cache (~1.5 s restore), and forks/Dependabot without TURBO_TOKEN still get branch
-      # and main cache hits.
+      # Local .turbo/cache stays beside the Vercel Remote Cache: pull requests receive no
+      # TURBO_TOKEN (so they cannot poison the remote cache), so a PR's first push restores main's
+      # local cache and later pushes restore the PR's own branch cache (~1.5 s restore).
       - name: Restore turbo cache
         uses: actions/cache/restore@v6
         with:
@@ -32,14 +31,19 @@ jobs:
             turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-
             turbo-v2-${{ runner.os }}-main-
       - run: pnpm install --frozen-lockfile --prefer-offline
-      # Pushes to main read and write the Vercel Remote Cache; pull requests only read it.
-      # Forks and Dependabot receive an empty TURBO_TOKEN and fall back to the local cache.
-      - name: Run pnpm check
+      # Vercel's TURBO_TOKEN cannot be scoped read-only, so only pushes to main receive it (read
+      # and write); pull request runs execute PR-controlled code and must never receive a
+      # write-capable token. PRs read main's and their own branch's results from the actions/cache
+      # restored above.
+      - name: Run pnpm check (main, remote cache)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: pnpm check
         env:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
           TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-          TURBO_CACHE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'local:rw,remote:rw' || 'local:rw,remote:r' }}
+      - name: Run pnpm check (pull request, local cache only)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        run: pnpm check
       - name: Prune turbo cache entries older than 7 days
         if: always()
         run: find .turbo/cache -type f -mtime +7 -delete 2>/dev/null || true
@@ -248,19 +252,27 @@ jobs:
           done
           exit 1
       # Headless Playwright and Lighthouse both launch chromium-headless-shell, never full
-      # Chrome for Testing (`--only-shell` keeps the cache ~160 MB smaller). The install always
-      # runs: it downloads only what the cache lacks (a browser it finds whole is kept), and
-      # installs the system libraries.
+      # Chrome for Testing (`--only-shell` keeps the cache ~160 MB smaller). Every leg restores
+      # from cache; only the cache-saving leg (`lighthouse`) writes on a miss so parallel legs
+      # never race. The install always runs: it downloads only what the cache lacks (a browser it
+      # finds whole is kept), and installs the system libraries.
       - name: Playwright's version
         id: playwright
         run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium
-        uses: actions/cache@v6
+        id: chromium-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/ms-playwright
           key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium
         run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
+      - name: Save Chromium
+        if: matrix.save-cache && steps.chromium-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Wait for the container
         run: |
           for attempt in $(seq 1 60); do

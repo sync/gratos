@@ -44,11 +44,13 @@ COPY packages/gratos-server/package.json packages/gratos-server/
 COPY examples/orders/package.json examples/orders/
 COPY apps/docs/package.json apps/docs/
 RUN pnpm install --frozen-lockfile --filter "docs..."
-# Only the files the docs build and runtime read: edits to other packages, tests, or workflows
-# leave these layers cached.
-COPY tsconfig.base.json ./
-COPY packages/gratos/LICENSE packages/gratos/
+# Only the files the docs build and runtime read (including the tsconfigs Vite/rolldown resolve
+# when transforming workspace sources): edits to other packages, tests, or workflows leave these
+# layers cached.
+COPY tsconfig.base.json tsconfig.json ./
+COPY packages/gratos/LICENSE packages/gratos/tsconfig.json packages/gratos/
 COPY packages/gratos/src packages/gratos/src
+COPY packages/gratos-server/tsconfig.json packages/gratos-server/
 COPY packages/gratos-server/src packages/gratos-server/src
 COPY apps/docs apps/docs
 RUN pnpm install --frozen-lockfile --offline --filter "docs..."
