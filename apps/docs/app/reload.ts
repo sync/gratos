@@ -11,9 +11,10 @@
 // blocked nothing reloads at all, so it can never loop.
 //
 // The load asks for a fresh document: the address carries `_reload=<token>`, which the server
-// ignores and the client removes before it hydrates (withoutReloadParam). Without it, the browser
-// may answer with the old build's page from its HTTP cache (pages are cached for 60 s), and the
-// one reload the guard allows would be spent on the old build.
+// ignores and the client removes before it hydrates (withoutReloadParam). Pages already send
+// `Cache-Control: no-cache`, and the token remains defense-in-depth, against any intermediary cache
+// and against pages a browser stored under the earlier 60 s rule, so the one reload the guard
+// allows is never spent on the old build.
 //
 // When the guard refuses a navigation whose route chunks are gone, the navigation never starts
 // (React Router would import the chunk and reload the page it leaves, unguarded): the page shows

@@ -7,16 +7,22 @@
 //   no-store, before any other rule (an asset's, or a header the route set). An Effect response
 //   keeps its cookies apart from its headers (HttpServerResponse.fromWeb moves a Web Response's
 //   Set-Cookie into `cookies`), so both are checked.
-// - Hashed build assets (/assets/*, answered 200): a year, immutable. A missing one (an old tab
-//   asking for a chunk a deploy removed) is never cached.
+// - Hashed build assets (/assets/*, answered 200 or 304 to GET/HEAD): a year, immutable. A missing
+//   one (an old tab asking for a chunk a deploy removed) is never cached.
 // - Anything else that set its own header keeps it.
-// - A page or other static file answered 200 to a GET or HEAD: a short public cache; any other
-//   status or method gets none.
-// - A 304 (the static files' revalidation) gets its 200's header: immutable for an asset, the
-//   short cache for another static file.
+// - The favicon (/favicon.svg, answered 200 or 304 to GET/HEAD): a short public cache (60 s).
+// - Every other successful GET/HEAD (200 or 304) — HTML pages, React Router's `.data` responses,
+//   and each page's `/docs/<slug>.md` — gets `no-cache`, so a browser may store it but must
+//   revalidate before reuse and never serves a page, loader payload or Markdown copy from the
+//   previous build after a deploy. `/docs/<slug>.md` keeps HttpStaticServer's ETag (weakened by
+//   withWeakEtag), so an unchanged file answers a cheap 304. Any other status or method gets
+//   no-store.
+// - A 304 (a static file's revalidation) gets its 200's header: immutable for an asset, the short
+//   cache for the favicon, and no-cache for `/docs/<slug>.md`.
 //
-// It also gives every static file's answer (any response with an ETag: only HttpStaticServer sets
-// one) a weak ETag and `Vary: Accept-Encoding` (docs/plan.html "A compile playground", P2). The
+// It also gives every response with an ETag (only HttpStaticServer sets one) a weak ETag and
+// `Vary: Accept-Encoding`; which Cache-Control a response gets is decided by its path
+// (shortCached), never by whether it has an ETag (docs/plan.html "A compile playground", P2). The
 // pages handler compresses its 200s (HttpMiddleware.compression, src/host/app.ts), which weakens a
 // compressed answer's tag and varies it on Accept-Encoding; the static handler answers a 304, a
 // 206 and a small or incompressible file before or without compression. Weak and varied
@@ -28,6 +34,7 @@ import { Effect } from "effect";
 
 export const IMMUTABLE = "public, max-age=31536000, immutable";
 export const SHORT = "public, max-age=60";
+export const NO_CACHE = "no-cache";
 export const NO_STORE = "no-store";
 
 /** Whether a path is one of the GraphQL routes, or a route that must never be cached. */
@@ -37,6 +44,9 @@ const neverCached = (path: string): boolean =>
   path === "/healthz" ||
   path === "/__probe" ||
   path.startsWith("/__search-gate");
+
+/** Static files outside `/assets/` that stay on the 60 s public cache. */
+const shortCached = (path: string): boolean => path === "/favicon.svg";
 
 /** Whether a response depends on who asks: it sets a cookie, or varies on one. */
 const personal = (headers: Readonly<Record<string, string | undefined>>): boolean => {
@@ -72,7 +82,10 @@ export const cacheControlFor = (
   if (own !== undefined) {
     return own;
   }
-  return cached ? SHORT : NO_STORE;
+  if (!cached) {
+    return NO_STORE;
+  }
+  return shortCached(path) ? SHORT : NO_CACHE;
 };
 
 /** The path of a request URL (no query string). */
