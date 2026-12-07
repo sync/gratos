@@ -5,13 +5,13 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { Predicate, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 import { buildASTSchema, graphql, GraphQLSchema, isSchema, printSchema } from "graphql";
 import { createCompilerHost } from "#typescript";
-import { afterAll, vi } from "vitest";
+import { afterAll } from "vitest";
 
+import { decodeGratsConfig, DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
 import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
-import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
 import type { ParsedCommandLineGrats } from "../src/upstream/gratsConfig.ts";
 import { buildSchemaAndDocResultWithHost } from "../src/upstream/lib.ts";
 import { printEnumsModule } from "../src/upstream/printSchema.ts";
@@ -23,14 +23,10 @@ import { defineFixtureSuite } from "./support/fixtureRunner.ts";
 import { Markdown } from "./support/Markdown.ts";
 import {
   cachedHost,
-  configFixturesDir,
   configOverridesOf,
-  err,
   FIXTURE_COMPILER_OPTIONS,
   fixturesDir,
-  formatDiagnosticsWithContext,
   integrationFixturesDir,
-  messageOf,
   ok,
   packageDir,
   schemaFixtureTransformer,
@@ -85,51 +81,6 @@ type GetSchema = (config: unknown) => GraphQLSchema;
 const isGetSchema = (value: unknown): value is GetSchema => Predicate.isFunction(value);
 
 defineFixtureSuite({
-  name: "configParserFixtures",
-  fixturesDir: configFixturesDir,
-  testFilePattern: /\.json$/,
-  ignoreFilePattern: null,
-  transformer: (code) => {
-    const config: unknown = JSON.parse(code);
-    const warnings: Array<string> = [];
-    const warn = vi.spyOn(globalThis.console, "warn").mockImplementation((message: string) => {
-      warnings.push(message);
-    });
-    let parsed: ParsedCommandLineGrats;
-    try {
-      const parsedResult = validateGratsOptions({
-        options: {},
-        raw: { grats: config },
-        errors: [],
-        fileNames: [],
-      });
-      if (parsedResult.kind === "ERROR") {
-        return err(
-          formatDiagnosticsWithContext(
-            code,
-            ReportableDiagnostics.fromDiagnostics(parsedResult.err),
-          ),
-        );
-      }
-      parsed = parsedResult.value;
-    } catch (error) {
-      return err(messageOf(error));
-    } finally {
-      warn.mockRestore();
-    }
-
-    const markdown = new Markdown();
-    markdown.addHeader(3, "Parsed Config");
-    markdown.addCodeBlock(JSON.stringify(parsed.raw.grats, null, 2), "json");
-    if (warnings.length > 0) {
-      markdown.addHeader(3, "Warnings");
-      markdown.addCodeBlock(warnings.join("\n"), "text");
-    }
-    return ok(markdown);
-  },
-});
-
-defineFixtureSuite({
   name: "fixtures",
   fixturesDir,
   testFilePattern: /\.ts$/,
@@ -159,6 +110,7 @@ defineFixtureSuite({
       nullableByDefault: true,
       importModuleSpecifierEnding: ".js",
       libraryImport: UPSTREAM_LIBRARY_IMPORT,
+      tsClientEnumsHeader: DEFAULT_GRATS_CONFIG.tsClientEnumsHeader,
       ...configOverridesOf(code),
     };
     const committedDir = dirname(join(integrationFixturesDir, fileName));
@@ -168,25 +120,21 @@ defineFixtureSuite({
 
     // A vendored suite: its synchronous build runs with upstream's wording (see the fixtures suite).
     const { doc } = withUpstreamWording(() => {
-      const parsedOptionsResult = validateGratsOptions({
+      const decoded = decodeGratsConfig(JSON.stringify({ gratos: config }));
+      if (Result.isFailure(decoded)) {
+        throw new Error(decoded.failure);
+      }
+      const parsedOptions: ParsedCommandLineGrats = {
         options: {
           ...FIXTURE_COMPILER_OPTIONS,
           rootDir: packageDir,
           outDir: "dist",
           configFilePath: "tsconfig.json",
         },
-        raw: { grats: config },
+        raw: { grats: decoded.success.config },
         errors: [],
         fileNames: [filePath, typesFile],
-      });
-      if (parsedOptionsResult.kind === "ERROR") {
-        throw new Error(
-          ReportableDiagnostics.fromDiagnostics(
-            parsedOptionsResult.err,
-          ).formatDiagnosticsWithContext(),
-        );
-      }
-      const parsedOptions = parsedOptionsResult.value;
+      };
       const schemaResult = buildSchemaAndDocResultWithHost(
         parsedOptions,
         cachedHost(createCompilerHost(parsedOptions.options, true)),

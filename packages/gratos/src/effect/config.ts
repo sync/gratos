@@ -11,7 +11,6 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
 import { GratsConfigSpec } from "../upstream/configSpec.ts";
-import type { GratsConfig } from "../upstream/gratsConfig.ts";
 
 /** A string, or an array of lines (upstream's `longString`). */
 const LongString = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
@@ -49,6 +48,8 @@ export const GratsConfigSchema = Schema.Struct({
   EXPERIMENTAL__emitResolverMap: Schema.Boolean,
   libraryImport: Schema.String,
 });
+
+export type GratsConfig = typeof GratsConfigSchema.Type;
 
 /** The tsconfig as far as Gratos reads it: only the `gratos` key. */
 const Tsconfig = Schema.Struct({ gratos: Schema.optionalKey(Schema.Unknown) });

@@ -5,5 +5,4 @@ Vendored from tag v0.0.36, commit 5ab66166446b4f80263cda1a13de7d3a69a1c2f8:
   upstream src/ (without src/tests/)      -> src/upstream/
   upstream src/tests/fixtures/            -> test/fixtures/
   upstream src/tests/integrationFixtures/ -> test/integrationFixtures/
-  upstream src/tests/configParserFixtures/-> test/configParserFixtures/
   upstream LICENSE                        -> LICENSE

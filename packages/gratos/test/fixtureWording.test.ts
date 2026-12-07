@@ -7,7 +7,6 @@ import { Result } from "effect";
 import { createCompilerHost, version as tsVersion } from "#typescript";
 import { describe, expect, it } from "vitest";
 
-import { validateGratsOptions } from "../src/upstream/gratsConfig.ts";
 import { buildSchemaAndDocResultWithHost } from "../src/upstream/lib.ts";
 import { decodeGratsConfig } from "../src/effect/config.ts";
 import { GRATOS_WORDING, UPSTREAM_WORDING, withUpstreamWording } from "../src/effect/wording.ts";
@@ -55,24 +54,19 @@ const UPSTREAM_WORDS = /\bGrats\b|grats\.capt\.dev|captbaritone/;
  */
 const shippedMessagesOf = (path: string, code: string): Array<string> => {
   const overrides = { nullableByDefault: true, ...configOverridesOf(code) };
-  const parsed = validateGratsOptions({
+  const decoded = decodeGratsConfig(JSON.stringify({ gratos: overrides }));
+  if (Result.isFailure(decoded)) {
+    return [decoded.failure];
+  }
+  const parsed = {
     options: { ...FIXTURE_COMPILER_OPTIONS },
-    raw: { grats: overrides },
+    raw: { grats: decoded.success.config },
     errors: [],
     fileNames: [path, typesFile],
-  });
-  if (parsed.kind === "ERROR") {
-    // The vendored validator's messages ("Unknown Grats config option") are not shipped: users'
-    // configs go through decodeGratsConfig, whose rejection is the message they see.
-    const decoded = decodeGratsConfig(JSON.stringify({ gratos: overrides }));
-    return Result.isFailure(decoded) ? [decoded.failure] : ["decodeGratsConfig accepted it"];
-  }
+  };
   try {
     const result = withUnchangedFiles(() =>
-      buildSchemaAndDocResultWithHost(
-        parsed.value,
-        cachedHost(createCompilerHost(parsed.value.options, true)),
-      ),
+      buildSchemaAndDocResultWithHost(parsed, cachedHost(createCompilerHost(parsed.options, true))),
     );
     return result.kind === "ERROR" ? result.err.flatMap(messagesOf) : [];
   } catch (error) {

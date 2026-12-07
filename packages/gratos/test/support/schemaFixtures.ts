@@ -4,7 +4,7 @@
 // of truth. The suites are in several files so that vitest runs them on several workers.
 import { join } from "node:path";
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { print, specifiedScalarTypes } from "graphql";
 import {
   createCompilerHost,
@@ -14,8 +14,8 @@ import {
   version as tsVersion,
 } from "#typescript";
 
+import { decodeGratsConfig } from "../../src/effect/config.ts";
 import { codegen } from "../../src/upstream/codegen/schemaCodegen.ts";
-import { validateGratsOptions } from "../../src/upstream/gratsConfig.ts";
 import type { ParsedCommandLineGrats } from "../../src/upstream/gratsConfig.ts";
 import { buildSchemaAndDocResultWithHost } from "../../src/upstream/lib.ts";
 import { applySDLHeader, applyTypeScriptHeader } from "../../src/upstream/printSchema.ts";
@@ -30,7 +30,6 @@ const testDir = join(import.meta.dirname, "..");
 export const packageDir = join(testDir, "..");
 export const typesFile = join(packageDir, "src", "upstream", "Types.ts");
 export const fixturesDir = join(testDir, "fixtures");
-export const configFixturesDir = join(testDir, "configParserFixtures");
 export const integrationFixturesDir = join(testDir, "integrationFixtures");
 /** Gratos's own schema fixtures (not vendored): TypeScript 7 port regressions and per-version variants. */
 export const ts7FixturesDir = join(testDir, "ts7Fixtures");
@@ -129,10 +128,7 @@ export const variantSkipReason = (fileName: string): string | undefined => {
  * fixtures in src/tests/; here they live in test/, so map the prefix back to keep the snapshots.
  */
 const toUpstreamPaths = (text: string): string =>
-  text.replaceAll(
-    /(^|\s)test\/(fixtures|integrationFixtures|configParserFixtures)\//g,
-    "$1src/tests/$2/",
-  );
+  text.replaceAll(/(^|\s)test\/(fixtures|integrationFixtures)\//g, "$1src/tests/$2/");
 
 /** Upstream's schema fixture transformer: SDL and generated TypeScript, or the error report. */
 export const schemaFixtureTransformer =
@@ -148,21 +144,16 @@ export const schemaFixtureTransformer =
 
     let parsedOptions: ParsedCommandLineGrats;
     try {
-      const parsedOptionsResult = validateGratsOptions({
+      const decoded = decodeGratsConfig(JSON.stringify({ gratos: config }));
+      if (Result.isFailure(decoded)) {
+        return err(decoded.failure);
+      }
+      parsedOptions = {
         options: { ...FIXTURE_COMPILER_OPTIONS },
-        raw: { grats: config },
+        raw: { grats: decoded.success.config },
         errors: [],
         fileNames: [join(dir, fileName), typesFile],
-      });
-      if (parsedOptionsResult.kind === "ERROR") {
-        return err(
-          formatDiagnosticsWithContext(
-            code,
-            ReportableDiagnostics.fromDiagnostics(parsedOptionsResult.err),
-          ),
-        );
-      }
-      parsedOptions = parsedOptionsResult.value;
+      };
     } catch (error) {
       return err(messageOf(error));
     }

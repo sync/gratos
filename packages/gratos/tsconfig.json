@@ -22,7 +22,6 @@
     "llm-docs/**",
     "test/fixtures/**",
     "test/integrationFixtures/**",
-    "test/configParserFixtures/**",
     "test/ts7Fixtures/**",
     "test/effectFixtures/**",
     // CLI input with its own tsconfig; `pnpm codegen` generates its committed schema.ts, and
