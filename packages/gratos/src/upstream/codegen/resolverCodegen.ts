@@ -13,7 +13,6 @@ import { type ExportDefinition } from "../GraphQLAstExtensions.ts";
 import {
   alwaysResolveEffect,
   optionalMethodCall,
-  alwaysResolveMethods,
   isEffectSemanticNonNull,
 } from "../../effect/codegen.ts";
 
@@ -203,24 +202,7 @@ export default class ResolverCodegen {
       case "property":
         return signature.name == null || fieldName === signature.name;
       case "method":
-        if (alwaysResolveMethods()) {
-          return false;
-        }
-        if (signature.name != null && fieldName !== signature.name) {
-          return false;
-        }
-        if (signature.arguments == null || signature.arguments.length === 0) {
-          return true;
-        }
-        return signature.arguments.every((arg, i) => {
-          switch (i) {
-            case 0:
-              return arg.kind === "argumentsObject";
-            // TODO: More?
-            default:
-              return false;
-          }
-        });
+        return false;
       case "function":
         return false;
       case "staticMethod":

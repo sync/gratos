@@ -36,11 +36,7 @@ import ResolverCodegen from "./resolverCodegen.ts";
 import { type Metadata } from "../metadata.ts";
 import { type ConstDirectiveNode } from "graphql/language/index.js";
 import { type ExportDefinition } from "../GraphQLAstExtensions.ts";
-import {
-  directivesNamespace,
-  gratosFieldMarkers,
-  type GratosMarkers,
-} from "../../effect/codegen.ts";
+import { gratosFieldMarkers, type GratosMarkers } from "../../effect/codegen.ts";
 
 // These directives will be added to the schema by default, so we don't need to
 // include them in the generated schema.
@@ -581,10 +577,8 @@ class Codegen {
     ]);
   }
 
-  // Creates an `extensions` property containing a `gratos` namespace (Gratos: upstream's `grats`
-  // under withUpstreamCodegen) containing information about directives for a given construct. This is needed because
-  // `GraphQLSchema` doesn't have a first-party way to represent directives
-  // attached to schema constructs.
+  // Creates an `extensions` property containing a `gratos` namespace containing
+  // directive metadata and Gratos markers for a given construct.
   extensions(
     directiveNodes: readonly ConstDirectiveNode[] | undefined,
     gratos: GratosMarkers | null = null,
@@ -617,17 +611,13 @@ class Codegen {
       });
     }
 
-    // Gratos: the directives go beside Gratos' markers, in the one `gratos` object, unless the
-    // directivesNamespace delta is off (src/effect/codegen.ts).
-    const namespace = directivesNamespace();
-    const inGratos = namespace === "gratos" && directives.length > 0;
     return F.createPropertyAssignment(
       "extensions",
       this.ts.json({
-        ...(directives.length > 0 && !inGratos ? { grats: { directives } } : {}),
-        ...(gratos == null && !inGratos
-          ? {}
-          : { gratos: { ...(inGratos ? { directives } : {}), ...(gratos ?? {}) } }),
+        gratos: {
+          ...(directives.length > 0 ? { directives } : {}),
+          ...(gratos ?? {}),
+        },
       }),
     );
   }

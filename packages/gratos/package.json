@@ -89,7 +89,6 @@
     "@types/node": "catalog:",
     "effect": "catalog:",
     "graphql": "catalog:",
-    "grats-upstream": "npm:grats@0.0.36",
     "typescript-baseline": "npm:typescript@5.9.2",
     "vite": "catalog:",
     "vitest": "catalog:"

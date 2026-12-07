@@ -8,7 +8,6 @@ import type { DocumentNode } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import "../src/effect/astExtensions.ts";
-import { withUpstreamCodegen } from "../src/effect/codegen.ts";
 import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
 import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
 import type { Metadata } from "../src/upstream/metadata.ts";
@@ -63,9 +62,8 @@ const tagsIn = (ts: string, namespace: string): Array<string> =>
   ].map((match) => match[1] ?? "");
 
 describe("directive annotations in extensions", () => {
-  // A directive on a type, a field, an argument and an enum value (docs/plan.html, "Gratos
-  // names", N2): each element's `extensions` holds them under `gratos`, upstream's `grats` only
-  // with the directivesNamespace delta off.
+  // A directive on a type, a field, an argument and an enum value: each element's `extensions`
+  // holds them under `gratos`.
   const sdl = `
     directive @tag(name: String) on OBJECT | FIELD_DEFINITION | ARGUMENT_DEFINITION | ENUM_VALUE
     type Query @tag(name: "type") {
@@ -92,11 +90,5 @@ describe("directive annotations in extensions", () => {
     const ts = tsOf();
     expect(tagsIn(ts, "gratos").toSorted()).toEqual(["argument", "field", "type", "value"]);
     expect(ts).not.toMatch(/\bgrats: \{/);
-  });
-
-  it("are under upstream's `grats` key with the delta off", () => {
-    const ts = withUpstreamCodegen(tsOf);
-    expect(tagsIn(ts, "grats").toSorted()).toEqual(["argument", "field", "type", "value"]);
-    expect(ts).not.toMatch(/\bgratos: \{/);
   });
 });
