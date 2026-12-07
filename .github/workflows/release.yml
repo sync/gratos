@@ -103,9 +103,10 @@ jobs:
           # history.
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
-          # `changeset version`, then the docs content (docs#codegen, then docs#content), which
-          # renders both CHANGELOG.md files: without it, the PR's content.json is stale and its
-          # `ci` check (content:check) fails. Both tasks run from source, on the install above.
+          # `changeset version`, then `docs`'s `content` script directly (skipping `docs#codegen`,
+          # whose outputs are already committed and checked on main — `changeset version` edits
+          # only package manifests, CHANGELOG.md files and changesets). Without it, the PR's
+          # content.json is stale and its `ci` check (content:check) fails.
           script: pnpm run release:version
       # Publishing is off unless the repo variable GRATOS_PUBLISH is "true" (AGENTS.md
       # "Releasing"). The comparison is made in the shell, because an expression's `==`, and
