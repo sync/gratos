@@ -93,6 +93,12 @@ export default defineConfig({
     pageMarkdown(),
   ],
   define: { "import.meta.env.GRATOS_VERSION": JSON.stringify(gratosVersion()) },
+  build: {
+    // Keep font files external so Vite never base64-inlines small unicode-range subsets (such as
+    // Victor Mono's <4 KiB Vietnamese woff2 files) into the render-blocking stylesheet; every
+    // subset stays available on demand via unicode-range.
+    assetsInlineLimit: (filePath) => (/\.woff2?(?:$|\?)/i.test(filePath) ? false : undefined),
+  },
   ssr: { external: ["gratos-server", "effect", "graphql"] },
   // Relay is CommonJS: pre-bundled up front, so the first page in dev does not wait for Vite to
   // discover it and reload.
