@@ -39,37 +39,59 @@ export const abortKindOf = (reason: unknown): AbortKind | undefined =>
 const origins = new WeakMap<AbortSignal, AbortKind>();
 
 /**
- * Listener-detachment callbacks for linked AbortControllers, invoked when the controller aborts:
- * same detach points as `{ once, signal }`; one fewer hidden listener on the controller's signal.
+ * Listener-detachment callbacks for linked AbortControllers, run just before the controller aborts:
+ * the same detach points and order as `{ once, signal }`, with no hidden listener on its signal.
  */
 const onAborts = new WeakMap<AbortController, () => void>();
 
-/** Registers `detach` to run after `controller` aborts through `abortAs` or `forwardAbort`. */
+/** Registers `detach` to run when `controller` aborts through `abortAs` or `forwardAbort`. */
 export const onCoreAbort = (controller: AbortController, detach: () => void): void => {
   onAborts.set(controller, detach);
 };
 
-/** Aborts `controller` with a new reason of `kind`, recording `kind` as its signal's origin. */
-export const abortAs = (controller: AbortController, kind: AbortKind): void => {
-  if (controller.signal.aborted) {
+/**
+ * Whether `controller` still follows its incoming signal: true until `abortAs` or `forwardAbort`
+ * starts aborting it. An incoming abort that arrives after that (re-entrantly, from the detach or
+ * from a listener on the controller's signal) is ignored, as `{ once, signal }` ignored it.
+ */
+export const isLinked = (controller: AbortController): boolean => onAborts.has(controller);
+
+/**
+ * Whether `controller` is aborted, or is being aborted: its origin is recorded before the detach
+ * runs, so an abort that re-enters from the detach (or from any listener it triggers) changes
+ * nothing, as it changed nothing once the signal was aborted.
+ */
+const abortStarted = (controller: AbortController): boolean =>
+  controller.signal.aborted || origins.has(controller.signal);
+
+/**
+ * Detaches `controller` from its incoming signal before it aborts, with its origin already
+ * recorded, as `{ once, signal }` did from the first abort listener. A throwing removal never stops
+ * the abort; it is reported asynchronously, as EventTarget reports a throwing listener.
+ */
+const unlink = (controller: AbortController): void => {
+  const detach = onAborts.get(controller);
+  if (detach === undefined) {
     return;
   }
-  const detach = onAborts.get(controller);
-  if (detach !== undefined) {
-    onAborts.delete(controller);
+  onAborts.delete(controller);
+  try {
+    detach();
+  } catch (error) {
+    queueMicrotask(() => {
+      throw error;
+    });
+  }
+};
+
+/** Aborts `controller` with a new reason of `kind`, recording `kind` as its signal's origin. */
+export const abortAs = (controller: AbortController, kind: AbortKind): void => {
+  if (abortStarted(controller)) {
+    return;
   }
   origins.set(controller.signal, kind);
-  try {
-    controller.abort(abortReason(kind));
-  } finally {
-    if (detach !== undefined) {
-      try {
-        detach();
-      } catch {
-        // Match EventTarget: a failing removeEventListener never prevents or rejects the abort.
-      }
-    }
-  }
+  unlink(controller);
+  controller.abort(abortReason(kind));
 };
 
 /**
@@ -78,25 +100,12 @@ export const abortAs = (controller: AbortController, kind: AbortKind): void => {
  * `client`: the Request's signal, which the client aborted, with whatever reason it chose.
  */
 export const forwardAbort = (controller: AbortController, incoming: AbortSignal): void => {
-  if (controller.signal.aborted) {
+  if (abortStarted(controller)) {
     return;
   }
-  const detach = onAborts.get(controller);
-  if (detach !== undefined) {
-    onAborts.delete(controller);
-  }
   origins.set(controller.signal, origins.get(incoming) ?? "client");
-  try {
-    controller.abort(incoming.reason);
-  } finally {
-    if (detach !== undefined) {
-      try {
-        detach();
-      } catch {
-        // Match EventTarget: a failing removeEventListener never prevents or rejects the abort.
-      }
-    }
-  }
+  unlink(controller);
+  controller.abort(incoming.reason);
 };
 
 /**

@@ -23,7 +23,7 @@ import type {
   ValidationRule,
 } from "graphql";
 
-import { abortAs, forwardAbort, onCoreAbort } from "./abortReason.ts";
+import { abortAs, forwardAbort, isLinked, onCoreAbort } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
@@ -346,6 +346,9 @@ const linkedController = (
     return controller;
   }
   const onAbort = (): void => {
+    if (!isLinked(controller)) {
+      return;
+    }
     if (enter === undefined || logger === undefined) {
       abort();
       return;
@@ -464,7 +467,7 @@ const serve = <Ctx>(
   const singleWrapper = wrapExecution.length === 1 ? wrapExecution[0] : undefined;
   const noWrappers = wrapExecution.length === 0;
 
-  /** Composes 2+ plugin execution wrappers around `run` (entryOf handles 0 and 1 directly). */
+  /** Composes 2+ plugin execution wrappers around `run` (the server's `entryOf` below handles 0 and 1 directly). */
   const enterExecution = <T>(request: Request, run: () => T): T => {
     let wrapped = run;
     for (const hook of wrapExecution) {

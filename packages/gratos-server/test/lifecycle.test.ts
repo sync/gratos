@@ -1622,6 +1622,35 @@ describe("control.drain", () => {
   });
 });
 
+/** How many times a counting execution wrapper runs while a response body is cancelled. */
+const wrapperCallsOnCancel = async (abortClientFromCore: boolean): Promise<number> => {
+  const client = new AbortController();
+  let calls = 0;
+  const server = createServer({
+    schema: basicSchema(),
+    logger: silent,
+    plugins: [
+      {
+        wrapExecution: (_request, run) => {
+          calls += 1;
+          return run();
+        },
+      },
+    ],
+  });
+  const request = post({ query: "{ count }" }, { signal: client.signal });
+  const response = await server.handle(request);
+  if (abortClientFromCore) {
+    signalOf(request)?.addEventListener("abort", () => {
+      client.abort(new Error("client follows the core"));
+    });
+  }
+  const before = calls;
+  await response.body?.cancel();
+  await flush();
+  return calls - before;
+};
+
 describe("abort-link lifetimes", () => {
   it("signalOf(req) still aborts when the client aborts after the JSON response body is read", async () => {
     const client = new AbortController();
@@ -1643,6 +1672,10 @@ describe("abort-link lifetimes", () => {
     await response.body?.cancel();
     expect(signalOf(request)?.aborted).toBe(true);
     expect(getEventListeners(request.signal, "abort")).toHaveLength(0);
+  });
+
+  it("does not enter the execution wrappers again when a core abort listener aborts the client", async () => {
+    expect(await wrapperCallsOnCancel(true)).toBe(await wrapperCallsOnCancel(false));
   });
 
   it("keeps shutdown reason and origin when removeEventListener triggers a client abort during closeStreams()", async () => {
@@ -1689,10 +1722,12 @@ describe("abort-link lifetimes", () => {
 
   it("still aborts the core signal and resolves body cancel when removeEventListener throws", async () => {
     const boom = new Error("removeEventListener boom");
+    const reported: Array<unknown> = [];
     const onUncaught = (error: unknown): void => {
       if (error !== boom) {
         throw error;
       }
+      reported.push(error);
     };
     process.on("uncaughtException", onUncaught);
     try {
@@ -1712,6 +1747,8 @@ describe("abort-link lifetimes", () => {
       expect(removeCalls).toBe(1);
       expect(core?.aborted).toBe(true);
       expect(core !== undefined ? abortKindOfSignal(core) : undefined).toBe("client");
+      // Reported asynchronously, as EventTarget reports a throwing listener.
+      expect(reported).toEqual([boom]);
     } finally {
       process.off("uncaughtException", onUncaught);
     }
@@ -1731,10 +1768,12 @@ describe("abort-link lifetimes", () => {
     await response.text();
 
     const boom = new Error("removeEventListener boom on forwardAbort");
+    const reported: Array<unknown> = [];
     const onUncaught = (error: unknown): void => {
       if (error !== boom) {
         throw error;
       }
+      reported.push(error);
     };
     process.on("uncaughtException", onUncaught);
     try {
@@ -1750,6 +1789,7 @@ describe("abort-link lifetimes", () => {
       expect(signalOf(request2)?.aborted).toBe(true);
       expect(signalOf(request2)?.reason).toBe(reason2);
       expect(getEventListeners(request2.signal, "abort")).toHaveLength(0);
+      expect(reported).toEqual([boom]);
       await response2.text();
     } finally {
       process.off("uncaughtException", onUncaught);
