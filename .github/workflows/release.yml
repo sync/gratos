@@ -1,7 +1,7 @@
 name: release
 
-# The Changesets flow (docs/plan.html F7, AGENTS.md "Releasing"), in three jobs, so that only the
-# job that publishes can mint an npm token, and so that it publishes the immutable artifact the
+# The Changesets flow (docs/plan.html F7, AGENTS.md "Releasing"), in separate jobs, so that only
+# the job that publishes can mint an npm token, and so that it publishes the immutable artifact the
 # tests passed, packed before any test ran.
 #
 #   release  (contents: write, pull-requests: write; no id-token)
@@ -17,10 +17,16 @@ name: release
 #                dir as an artifact, whose id is a job output too. It runs no gate and no test:
 #                nothing runs between the pack and the upload;
 #       none     nothing to do, and nothing runs: no gate on a push with nothing to publish.
-#   test     (contents: read; only when release uploaded a pack)
-#     runs the gate (`pnpm check`), then downloads the artifact by its id,
-#     checks it against the recorded plan sha256 (scripts/verify-pack.ts), and runs the install
-#     test (min, newest, core) on it. Nothing it runs can change what publish gets: an
+#   test          (contents: read; only when release uploaded a pack)
+#     runs the full gate (`pnpm check`, from scratch with no cache) sharded across four parallel
+#     turbo legs (`checks`, `gratos`, `orders`, `docs`), so the heavy suites do not contend for
+#     4 vCPUs or wait behind each other. `apps/docs/test/releaseWorkflow.test.ts` verifies against
+#     `turbo run check --dry=json` that the union of legs matches `pnpm check` exactly.
+#   install-test  (contents: read; only when release uploaded a pack; parallel with `test`)
+#     runs the three install-test variants (min, newest, core) as a parallel matrix, with Node and
+#     npm only (no pnpm setup or workspace install). Each leg downloads the artifact by its id,
+#     checks it against the recorded plan sha256 (scripts/verify-pack.ts), and runs
+#     scripts/install-test.ts on it. Nothing it runs can change what publish gets: an
 #     upload-artifact artifact (v4 and later) is immutable once uploaded ("Although it's not
 #     possible to mutate an Artifact, can completely overwrite one. But do note that this will
 #     give the Artifact a new ID, the previous one will no longer exist", actions/upload-artifact
@@ -30,7 +36,8 @@ name: release
 #     uploads another under the same name makes publish fail, not publish something else. It
 #     also fails when the downloaded bytes do not match the digest the upload recorded
 #     (`digest-mismatch: error`, its default since v8, set by name below).
-#   publish  (id-token: write, contents: write; only when release uploaded a pack and test passed)
+#   publish       (id-token: write, contents: write; only when release uploaded a pack and both
+#                  `test` and `install-test` passed)
 #     downloads the same artifact by its id, checks it again (verify-pack: the plan's sha256 from
 #     the release job, then every tarball's integrity, package and version), and publishes exactly
 #     those tarballs with `changeset publish --from-pack-dir`, over npm trusted publishing (OIDC)
@@ -103,9 +110,10 @@ jobs:
           # history.
           commit-message: "chore(release): version packages"
           pr-title: "chore(release): version packages"
-          # `changeset version`, then the docs content (docs#codegen, then docs#content), which
-          # renders both CHANGELOG.md files: without it, the PR's content.json is stale and its
-          # `ci` check (content:check) fails. Both tasks run from source, on the install above.
+          # `changeset version`, then `docs`'s `content` script directly (skipping `docs#codegen`,
+          # whose outputs are already committed and checked on main — `changeset version` edits
+          # only package manifests, CHANGELOG.md files and changesets). Without it, the PR's
+          # content.json is stale and its `ci` check (content:check) fails.
           script: pnpm run release:version
       # Publishing is off unless the repo variable GRATOS_PUBLISH is "true" (AGENTS.md
       # "Releasing"). The comparison is made in the shell, because an expression's `==`, and
@@ -122,8 +130,8 @@ jobs:
             echo "GRATOS_PUBLISH is not \"true\": the registry lacks a version, and nothing is published."
             echo "on=no" >> "$GITHUB_OUTPUT"
           fi
-      # The plan and the pack only: the gate and the install test run in the test job, on the
-      # artifact this job uploads, never before the upload.
+      # The plan and the pack only: the gate and the install test run in the test and install-test
+      # jobs, on the artifact this job uploads, never before the upload.
       - name: Plan and pack the release
         if: steps.publishing.outputs.on == 'yes'
         run: pnpm run release:pack
@@ -152,11 +160,31 @@ jobs:
           retention-days: 7
 
   test:
+    name: test (${{ matrix.name }})
     needs: release
     if: needs.release.outputs.pack-artifact-id != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: checks
+            command: >-
+              pnpm exec turbo run
+              //#fmt:check //#lint //#typecheck:root
+              typecheck codegen:check relay:check content:check
+              gratos-server#test
+          - name: gratos
+            command: pnpm exec turbo run test --filter=gratos
+          # `orders-example#test` depends on `gratos#test` and `gratos-server#test` only to keep
+          # its timing test off the CPU while those run on one machine (docs/plan.html S1); its
+          # own runner already meets that intent, so `--only` skips those order-only edges.
+          - name: orders
+            command: pnpm exec turbo run test --filter=orders-example --only
+          - name: docs
+            command: pnpm exec turbo run test --filter=docs
     steps:
       - uses: actions/checkout@v7
         with:
@@ -167,9 +195,30 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      # Before the download, so the gate (oxfmt and oxlint on `.`) never reads .pack.
-      - name: Gate
-        run: pnpm run release:gate
+      - name: Gate (${{ matrix.name }})
+        run: ${{ matrix.command }}
+
+  install-test:
+    name: install-test (${{ matrix.peers }})
+    needs: release
+    if: needs.release.outputs.pack-artifact-id != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        peers: [min, newest, core]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # verify-pack.ts, publish-plan.ts and install-test.ts use Node's built-ins and npm only:
+      # no pnpm setup or workspace install is needed.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       # Whatever this job does to its own copy, the publish job downloads the artifact again,
       # by id: an upload-artifact artifact is immutable (see the top of this file).
       - name: Download the pack
@@ -186,11 +235,11 @@ jobs:
         run: node scripts/verify-pack.ts .pack --plan-sha256 "$PLAN_SHA256"
         env:
           PLAN_SHA256: ${{ needs.release.outputs.plan-sha256 }}
-      - name: Install test (min, newest, core)
-        run: pnpm run release:test
+      - name: Install test (${{ matrix.peers }})
+        run: node scripts/install-test.ts .pack --peers "${{ matrix.peers }}"
 
   publish:
-    needs: [release, test]
+    needs: [release, test, install-test]
     if: needs.release.outputs.pack-artifact-id != ''
     runs-on: ubuntu-latest
     permissions:
@@ -205,8 +254,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      # The Changesets CLI that publishes, and nothing else runs: no lifecycle script.
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Only root devDependencies (which include @changesets/cli) are needed to publish the
+      # already-packed tarballs: no workspace package deps, and no lifecycle script runs.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter .
       - name: Download the tested pack
         uses: actions/download-artifact@v8
         with:

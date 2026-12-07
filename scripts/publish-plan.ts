@@ -5,8 +5,8 @@
 //                           early when it publishes nothing;
 //   scripts/install-test.ts reads the plan `changeset pack --out-dir <dir>` writes beside the
 //                           tarballs, and tests the tarballs it names;
-//   scripts/verify-pack.ts  checks that same pack output in the release workflow's test and
-//                           publish jobs, before the install test tests it, and before
+//   scripts/verify-pack.ts  checks that same pack output in the release workflow's install-test
+//                           and publish jobs, before the install test tests it, and before
 //                           `changeset publish --from-pack-dir <dir>` publishes it.
 //
 // A plan is `{ version: 1, plan: [[release, …], …] }`. Changesets publishes every release whose
