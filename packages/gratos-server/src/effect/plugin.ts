@@ -413,14 +413,18 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     if (type === "mutation") {
       span.attribute("graphql.mutation", true);
     }
-    // Build a flat context (no overlay chain) once per request so every resolver fiber's
-    // `getRef` lookups hit Map.get directly instead of walking overlays.
-    const scopeServices = new Map<string, unknown>(state.context.mapUnsafe);
-    scopeServices.set(Tracer.ParentSpan.key, span);
-    scopeServices.set(OperationType.key, type);
     const scope: RequestScope = {
       operations: operationsOf(request) ?? new Set([operation]),
-      context: Context.makeUnsafe(scopeServices),
+      context: undefined,
+      // Build a flat context (no overlay chain) lazily on the first Effect fork or Stream source
+      // so requests without Effect resolvers never copy the service map, while Effect resolvers
+      // hit Map.get directly instead of walking overlays.
+      buildContext: () => {
+        const scopeServices = new Map<string, unknown>(state.context.mapUnsafe);
+        scopeServices.set(Tracer.ParentSpan.key, span);
+        scopeServices.set(OperationType.key, type);
+        return Context.makeUnsafe(scopeServices);
+      },
       fibers: new Set(),
       starts: new Starts(),
       streams: new Set(),
@@ -430,7 +434,6 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       spanEnded: (endTime) => {
         childEnded(state, endTime);
       },
-      runFork: undefined,
     };
     bindScope(request, scope);
     /** The first stop wins: its annotation is the one later starts get. */

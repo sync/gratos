@@ -3,7 +3,7 @@
 // the execution scope a resolver call finds its request scope in (an AsyncLocalStorage).
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { Context, Effect, Fiber } from "effect";
+import type { Context, Fiber } from "effect";
 import { HttpServerError } from "effect/http";
 import type { GraphQLResolveInfo, OperationDefinitionNode } from "graphql";
 
@@ -61,7 +61,13 @@ export interface RequestScope {
    * the request's resolver set) does not belong to this scope.
    */
   readonly operations: ReadonlySet<OperationDefinitionNode>;
-  readonly context: Context.Context<never>;
+  /**
+   * The request's fork context, built lazily on the first Effect fork or Stream source in a bound
+   * scope (so requests with no Effect resolvers never copy the service map) and cached thereafter.
+   */
+  context: Context.Context<never> | undefined;
+  /** Builds and returns the flattened fork context once for a bound request scope. */
+  readonly buildContext: () => Context.Context<never>;
   readonly fibers: Set<Fiber.Fiber<unknown, unknown>>;
   /**
    * The resolver fibers being started: each is counted before runForkWith and until its fiber is
@@ -98,11 +104,6 @@ export interface RequestScope {
    * it, even when the Clock reads earlier by then (a wall clock set back).
    */
   readonly spanEnded: (endTime: bigint) => void;
-  /**
-   * Lazily cached `internals.runForkWith(servicesFor(context))` for a bound per-request scope,
-   * created on the first Effect fork of the request (never on Exit, never in onContext).
-   */
-  runFork?: ReturnType<typeof Effect.runForkWith> | undefined;
 }
 
 const requestScopes = new WeakMap<Request, RequestScope>();
@@ -159,6 +160,10 @@ export const currentScope = (info: GraphQLResolveInfo): RequestScope | undefined
   const scope = executionScope.getStore();
   return scope?.operations.has(info.operation) === true ? scope : undefined;
 };
+
+/** Returns the scope's fork context, flattening and caching it on first Effect use. */
+export const forkContextOf = (scope: RequestScope): Context.Context<never> =>
+  (scope.context ??= scope.buildContext());
 
 /**
  * The request's fork context as providing what an app's resolvers require. graphql-js hands the

@@ -34,7 +34,7 @@ import type { PromiseOrValue } from "../core/types.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
-import { currentScope, servicesFor, Starts, stopAnnotation } from "./state.ts";
+import { currentScope, forkContextOf, servicesFor, Starts, stopAnnotation } from "./state.ts";
 import type { RequestScope } from "./state.ts";
 import { toAsyncIterable } from "./streamIterable.ts";
 
@@ -51,17 +51,21 @@ export const internals = {
 type OperationKind = GraphQLResolveInfo["operation"]["operation"];
 
 /** A scope for resolvers that run with no request scope, carrying only their operation's type. */
-const unboundScopeOf = (type: OperationKind): RequestScope => ({
-  operations: new Set(),
-  context: Context.make(OperationType, type),
-  fibers: new Set(),
-  starts: new Starts(),
-  streams: new Set(),
-  interruptOnAbort: false,
-  signal: undefined,
-  stopped: undefined,
-  spanEnded: () => {},
-});
+const unboundScopeOf = (type: OperationKind): RequestScope => {
+  const context = Context.make(OperationType, type);
+  return {
+    operations: new Set(),
+    context,
+    buildContext: () => context,
+    fibers: new Set(),
+    starts: new Starts(),
+    streams: new Set(),
+    interruptOnAbort: false,
+    signal: undefined,
+    stopped: undefined,
+    spanEnded: () => {},
+  };
+};
 
 const unboundScopes: Readonly<Record<OperationKind, RequestScope>> = {
   query: unboundScopeOf("query"),
@@ -172,9 +176,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
       throw cancelled();
     }
     const bound = !isUnbound(scope);
-    const runFork = bound
-      ? (scope.runFork ??= internals.runForkWith(servicesFor<unknown>(scope.context)))
-      : internals.runForkWith(servicesFor<unknown>(scope.context));
+    const runFork = internals.runForkWith(servicesFor<unknown>(forkContextOf(scope)));
     // As Effect.withSpan, keeping the span to report its end time to the request scope.
     let span: Tracer.Span | undefined;
     // Registered before the fiber starts: a stop during its synchronous start waits for it.
@@ -279,7 +281,7 @@ const streamSource = <A, E, R, F>(
 ): AsyncIterable<A> => {
   const iterable = toAsyncIterable(
     stream.pipe(Stream.catchCause((cause) => Stream.die(fromCause(cause, options)))),
-    servicesFor<R>(scope.context),
+    servicesFor<R>(forkContextOf(scope)),
     // An unbound scope has no signal and never stops: its close is upstream's, unannotated.
     () => stopAnnotation(scope, undefined),
   );
