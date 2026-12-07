@@ -253,8 +253,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      # The Changesets CLI that publishes, and nothing else runs: no lifecycle script.
-      - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Only root devDependencies (which include @changesets/cli) are needed to publish the
+      # already-packed tarballs: no workspace package deps, and no lifecycle script runs.
+      - run: pnpm install --frozen-lockfile --ignore-scripts --filter .
       - name: Download the tested pack
         uses: actions/download-artifact@v8
         with:

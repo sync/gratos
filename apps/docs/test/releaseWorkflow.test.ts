@@ -310,8 +310,9 @@ describe("release.yml", () => {
     const publishInstall = publishSteps.find((step) =>
       asString(step["run"]).startsWith("pnpm install "),
     );
-    expect(asString(publishInstall?.["run"])).toContain("--frozen-lockfile");
-    expect(asString(publishInstall?.["run"])).toContain("--ignore-scripts");
+    expect(asString(publishInstall?.["run"])).toBe(
+      "pnpm install --frozen-lockfile --ignore-scripts --filter .",
+    );
   });
 
   it("shards the test gate across the exact task set of `pnpm check`", () => {
