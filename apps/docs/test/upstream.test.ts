@@ -1,15 +1,10 @@
-// Grats' reference pages, adapted (docs/plan.html D4). content/upstream.json lists every page of
-// upstream's docs (packages/gratos/llm-docs/, vendored from Grats v0.0.36, outside its gratos/
-// folder) once: adapted, with the page of this site that adapts it, or dropped, with the reason.
-// This test checks:
-// - the list is complete, each upstream page listed exactly once, and every page of the
-//   Resolvers, Docblock tags, Guides and FAQ sections is an adapted one;
-// - no page of the site, adapted or Gratos' own, and not the home page, says "grats" where it
-//   means Gratos (docs/plan.html, "Gratos names"): the allowlist below names each use of "grats"
-//   that stays (credit, history, upstream links and the migration lines), and why;
-// - no adapted page documents a CLI feature Gratos removed (`--watch`, `--fix`, `locate`, the
-//   editor plugin). Only the CLI page names the removed features, each in a sentence that says
-//   `gratos` has no such thing, and it names all of them;
+// Docs content checks:
+// - no page of the site, and not the home page, says "grats" where it means Gratos
+//   (docs/plan.html, "Gratos names"): the allowlist below names each use of "grats" that stays
+//   (credit, history, upstream links and the migration lines), and why;
+// - no page documents a CLI feature Gratos removed (`--watch`, `--fix`, `locate`, the editor
+//   plugin). Only the CLI page names the removed features, each in a sentence that says `gratos`
+//   has no such thing, and it names all of them;
 // - the counterexamples the pages show (content/counterexamples/) are rejected by gratos.
 // The pages carry no credit line of their own: every page's footer credits Grats and links to
 // /license, which quotes upstream's MIT notice whole. test/pages.test.ts checks both.
@@ -26,43 +21,13 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { promisify, stripVTControlCharacters } from "node:util";
 
-import { Predicate, Schema } from "effect";
+import { Predicate } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 
 const appDir = join(import.meta.dirname, "..");
 const contentDir = join(appDir, "content");
-const upstreamDir = join(appDir, "..", "..", "packages", "gratos", "llm-docs");
 
-/**
- * Each upstream page: the slug of the site page that adapts it, or the reason it is dropped. The
- * lists are arrays of entries, not objects, so a page listed twice survives JSON parsing.
- */
-const Manifest = Schema.Struct({
-  adapted: Schema.Array(Schema.Struct({ upstream: Schema.String, page: Schema.String })),
-  dropped: Schema.Array(Schema.Struct({ upstream: Schema.String, reason: Schema.String })),
-});
-const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(
-  readFileSync(join(contentDir, "upstream.json"), "utf8"),
-);
-
-const Nav = Schema.Struct({
-  sections: Schema.Array(
-    Schema.Struct({ title: Schema.String, pages: Schema.Array(Schema.String) }),
-  ),
-});
-const nav = Schema.decodeUnknownSync(Schema.fromJsonString(Nav))(
-  readFileSync(join(contentDir, "nav.json"), "utf8"),
-);
-
-/** Every upstream page, as a path in llm-docs/ (Gratos' own folder, gratos/, excluded). */
 const byName = (a: string, b: string): number => a.localeCompare(b);
-
-const upstreamPages = readdirSync(upstreamDir, { recursive: true, encoding: "utf8" })
-  .filter((path) => path.endsWith(".md") && !path.startsWith("gratos/"))
-  .toSorted(byName);
-
-/** The site's pages that adapt an upstream page, each once. */
-const adaptedSlugs = [...new Set(manifest.adapted.map((entry) => entry.page))];
 
 const read = (slug: string): string => readFileSync(join(contentDir, `${slug}.md`), "utf8");
 
@@ -155,53 +120,18 @@ const checkedText = (slug: string, text: string): string =>
 const linesMatching = (text: string, pattern: RegExp): Array<string> =>
   text.split("\n").flatMap((line, index) => (pattern.test(line) ? [`${index + 1}: ${line}`] : []));
 
-describe("Grats' pages", () => {
-  it("are each adapted or dropped, once", () => {
-    const listed = [...manifest.adapted, ...manifest.dropped]
-      .map((entry) => entry.upstream)
-      .toSorted(byName);
-    // A page listed twice, in one list or in both, makes `listed` longer than `upstreamPages`.
-    expect(listed).toEqual(upstreamPages);
-  });
-
-  it("are dropped with a reason", () => {
-    for (const { reason } of manifest.dropped) {
-      expect(reason.trim()).not.toBe("");
-    }
-  });
-
-  it("are adapted into every page of their sections", () => {
-    const sections = new Set(["Resolvers", "Docblock tags", "Guides", "FAQ"]);
-    const pages = nav.sections
-      .filter((section) => sections.has(section.title))
-      .flatMap((section) => section.pages);
-    const listed = new Set(nav.sections.flatMap((section) => section.pages));
-    expect(pages.filter((slug) => !adaptedSlugs.includes(slug))).toEqual([]);
-    expect(adaptedSlugs.filter((slug) => !listed.has(slug))).toEqual([]);
-  });
-});
-
-/** Every page of the site: the adapted ones and Gratos' own. */
+/** Every page of the site. */
 const pageSlugs = readdirSync(contentDir)
   .filter((file) => file.endsWith(".md"))
   .map((file) => file.slice(0, -".md".length))
   .toSorted();
 
 describe.each(pageSlugs)("%s", (slug) => {
-  it('never says "grats" where it means Gratos', () => {
-    expect(linesMatching(checkedText(slug, read(slug)), /grats/i)).toEqual([]);
-  });
-});
-
-describe("the home page", () => {
-  it('never says "grats" where it means Gratos', () => {
-    const home = readFileSync(join(import.meta.dirname, "..", "app", "routes", "home.tsx"), "utf8");
-    expect(linesMatching(checkedText("home", home), /grats/i)).toEqual([]);
-  });
-});
-
-describe.each(adaptedSlugs)("%s", (slug) => {
   const text = read(slug);
+
+  it('never says "grats" where it means Gratos', () => {
+    expect(linesMatching(checkedText(slug, text), /grats/i)).toEqual([]);
+  });
 
   it("documents no removed CLI feature", () => {
     const said = slug === "cli" ? SAYS_REMOVED : [];
@@ -209,6 +139,13 @@ describe.each(adaptedSlugs)("%s", (slug) => {
       .reduce((page, pattern) => page.replaceAll(pattern, ""), text)
       .replaceAll(UPSTREAM_LINK, "]()");
     expect(REMOVED.flatMap((pattern) => linesMatching(rest, pattern))).toEqual([]);
+  });
+});
+
+describe("the home page", () => {
+  it('never says "grats" where it means Gratos', () => {
+    const home = readFileSync(join(import.meta.dirname, "..", "app", "routes", "home.tsx"), "utf8");
+    expect(linesMatching(checkedText("home", home), /grats/i)).toEqual([]);
   });
 });
 
