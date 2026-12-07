@@ -45,6 +45,7 @@ export default defineConfig({
     outDir: "app/compile",
     // The output directory holds the playground's sources too: never clear it.
     emptyOutDir: false,
+    reportCompressedSize: false,
     target: "es2022",
     lib: {
       entry: "app/compile/worker.ts",
