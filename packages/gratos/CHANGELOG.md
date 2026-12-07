@@ -1,5 +1,11 @@
 # gratos
 
+## 0.6.1
+
+### Patch Changes
+
+- [#84](https://github.com/sync/gratos/pull/84) [`c11a79e`](https://github.com/sync/gratos/commit/c11a79eb5d1d2807c9526a1b5484aa21cf373bf7) Thanks [@sync](https://github.com/sync)! - The package no longer ships upstream Grats' documentation pages under `llm-docs/`. gratos.dev is the Gratos reference, and the package still includes its three Gratos guides in `llm-docs/gratos/` (`effect.md`, `differences.md`, `server.md`). The compiler and the CLI are unchanged.
+
 ## 0.6.0
 
 ### Minor Changes
