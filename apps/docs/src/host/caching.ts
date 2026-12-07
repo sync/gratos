@@ -10,13 +10,15 @@
 // - Hashed build assets (/assets/*, answered 200 or 304 to GET/HEAD): a year, immutable. A missing
 //   one (an old tab asking for a chunk a deploy removed) is never cached.
 // - Anything else that set its own header keeps it.
-// - Other static files (answered 200 or 304 to GET/HEAD, identified by the ETag HttpStaticServer
-//   sets — /favicon.svg, /docs/<slug>.md): a short public cache (60 s).
-// - Pages (HTML documents) and React Router's `.data` responses (answered 200 to GET/HEAD, no
-//   ETag): `no-cache`, so a browser may store them but must revalidate before reuse and never
-//   keeps a page from the previous build after a deploy. Any other status or method gets no-store.
-// - A 304 (the static files' revalidation) gets its 200's header: immutable for an asset, the
-//   short cache for another static file.
+// - The favicon (/favicon.svg, answered 200 or 304 to GET/HEAD): a short public cache (60 s).
+// - Every other successful GET/HEAD (200 or 304) — HTML pages, React Router's `.data` responses,
+//   and each page's `/docs/<slug>.md` — gets `no-cache`, so a browser may store it but must
+//   revalidate before reuse and never serves a page, loader payload or Markdown copy from the
+//   previous build after a deploy. `/docs/<slug>.md` keeps HttpStaticServer's ETag (weakened by
+//   withWeakEtag), so an unchanged file answers a cheap 304. Any other status or method gets
+//   no-store.
+// - A 304 (a static file's revalidation) gets its 200's header: immutable for an asset, the short
+//   cache for the favicon, and no-cache for `/docs/<slug>.md`.
 //
 // It also gives every static file's answer (any response with an ETag: only HttpStaticServer sets
 // one) a weak ETag and `Vary: Accept-Encoding` (docs/plan.html "A compile playground", P2). The
@@ -41,6 +43,9 @@ const neverCached = (path: string): boolean =>
   path === "/healthz" ||
   path === "/__probe" ||
   path.startsWith("/__search-gate");
+
+/** Static files outside `/assets/` that stay on the 60 s public cache. */
+const shortCached = (path: string): boolean => path === "/favicon.svg";
 
 /** Whether a response depends on who asks: it sets a cookie, or varies on one. */
 const personal = (headers: Readonly<Record<string, string | undefined>>): boolean => {
@@ -79,9 +84,7 @@ export const cacheControlFor = (
   if (!cached) {
     return NO_STORE;
   }
-  // Only HttpStaticServer sets an ETag: other static files keep the 60 s public cache, while SSR
-  // pages and React Router's `.data` responses revalidate on every use.
-  return headers["etag"] !== undefined ? SHORT : NO_CACHE;
+  return shortCached(path) ? SHORT : NO_CACHE;
 };
 
 /** The path of a request URL (no query string). */

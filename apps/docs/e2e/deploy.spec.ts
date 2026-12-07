@@ -25,7 +25,7 @@ test.skip(nextBuild === undefined, "DOCS_URL_B (a server of the next build) is n
 /**
  * A proxy on 127.0.0.1 that forwards each request to `before` until `deploy()`, then to `after`,
  * as is (method, headers, body, and the answer's status, headers and body, streamed). From the
- * deploy on, it records each document and `.data` request the browser sends (its path: a response
+ * deploy on, it records each document, `.data` and `.md` request the browser sends (a response
  * the browser takes from its cache never reaches it), any request carrying `_reload`, and what
  * build B refused the page: a missing asset, a retired documentId. It records every request for
  * React Router's route manifest (`/__manifest`, lazy route discovery) too; with
@@ -40,6 +40,7 @@ const switchingProxy = async (
   let deployed = false;
   const documents: Array<string> = [];
   const dataRequests: Array<string> = [];
+  const markdownRequests: Array<{ readonly path: string; readonly conditional: boolean }> = [];
   const reloadRequests: Array<string> = [];
   const failures: Array<string> = [];
   const manifests: Array<string> = [];
@@ -57,6 +58,12 @@ const switchingProxy = async (
     }
     if (recording && parsed.pathname.endsWith(".data")) {
       dataRequests.push(parsed.pathname);
+    }
+    if (recording && parsed.pathname.endsWith(".md")) {
+      markdownRequests.push({
+        path: parsed.pathname,
+        conditional: typeof incoming.headers["if-none-match"] === "string",
+      });
     }
     if (recording && parsed.searchParams.has(RELOAD_PARAM)) {
       reloadRequests.push(path);
@@ -105,6 +112,7 @@ const switchingProxy = async (
     origin: `http://127.0.0.1:${address.port}`,
     documents,
     dataRequests,
+    markdownRequests,
     reloadRequests,
     failures,
     manifests,
@@ -192,9 +200,14 @@ test("a retired documentId loads the target once, from the next build", async ({
   expect(failures).toEqual(["retired documentId"]);
 });
 
-test("a reload never takes the old build's page from the HTTP cache", async ({ page, baseURL }) => {
+test("a guard reload loads build B even when the target was visited on build A", async ({
+  page,
+  baseURL,
+}) => {
   const { origin, documents, failures, deploy } = await site(baseURL);
-  // Build A's page for /docs/configuration is stored in the browser's HTTP cache (`no-cache`).
+  // Build A's page for /docs/configuration is stored in the browser's HTTP cache (`no-cache`):
+  // revalidation alone prevents reusing it now, and `reloadOnce`'s `_reload` token remains
+  // defense-in-depth against any intermediary cache (removed before hydration, checked below).
   await page.goto(`${origin}/docs/configuration`);
   await hydrated(page);
   // Another document of build A, whose Relay store does not hold the configuration page.
@@ -426,27 +439,45 @@ test("a route the page has not visited, when the guard may not reload, shows the
   expect(manifests).toEqual([]);
 });
 
-test("an ordinary navigation, reload and client navigation get the next build within 60 s, with no _reload", async ({
+// Smoke check: Chromium's own reload sends `Cache-Control: max-age=0`, so this passes even with
+// a 60 s page cache; kept to verify an ordinary reload straight from build A lands on build B
+// with no `_reload`.
+test("smoke: an ordinary reload directly from build A gets build B with no _reload", async ({
   page,
   baseURL,
 }) => {
-  const { origin, documents, dataRequests, reloadRequests, failures, deploy } = await site(baseURL);
-  // Load two pages and a `.data` response on build A, putting all three in Chromium's HTTP cache.
+  const { origin, documents, reloadRequests, failures, deploy } = await site(baseURL);
   await page.goto(`${origin}/docs/getting-started`);
   await hydrated(page);
-  await page.goto(`${origin}/docs/configuration`);
-  await hydrated(page);
-  const dataBefore = await page.evaluate(async () => {
-    const response = await fetch("/docs/configuration.data");
-    return response.status;
-  });
-  expect(dataBefore).toBe(200);
   const before = await versionOf(page);
 
   deploy();
 
-  // Ordinary document navigation back to a page visited seconds ago (no `_reload`, no hard reload):
-  // must revalidate and load build B, never reuse build A from the HTTP cache.
+  await page.reload();
+  await hydrated(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting started");
+  expect(await versionOf(page)).not.toBe(before);
+  expect(documents).toEqual(["/docs/getting-started"]);
+  expect(reloadRequests).toEqual([]);
+  expect(failures).toEqual([]);
+  await expectClean(page);
+});
+
+// Discriminating: fails under `public, max-age=60`, because Chromium serves the cached build A
+// document from its HTTP cache without contacting build B.
+test("an ordinary navigation to a cached page gets build B within 60 s, with no _reload", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, documents, reloadRequests, failures, deploy } = await site(baseURL);
+  await page.goto(`${origin}/docs/getting-started`);
+  await hydrated(page);
+  await page.goto(`${origin}/docs/configuration`);
+  await hydrated(page);
+  const before = await versionOf(page);
+
+  deploy();
+
   await page.goto(`${origin}/docs/getting-started`);
   await hydrated(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Getting started");
@@ -455,33 +486,84 @@ test("an ordinary navigation, reload and client navigation get the next build wi
   expect(reloadRequests).toEqual([]);
   expect(failures).toEqual([]);
   await expectClean(page);
+});
 
-  // An ordinary browser reload also serves build B, with no `_reload`.
-  await page.reload();
+// Discriminating: fails under `public, max-age=60`, because Chromium serves build A's `.data`
+// payload from its HTTP cache without contacting build B. Each build embeds its own persisted
+// `documentId` key in `preloaded.key`, so build B's payload differs from build A's.
+test("a .data fetch across a deploy gets build B's payload within 60 s", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, dataRequests, deploy } = await site(baseURL);
+  await page.goto(`${origin}/docs/configuration`);
+  await hydrated(page);
+  const before = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.data");
+    return { status: response.status, body: await response.text() };
+  });
+  expect(before.status).toBe(200);
+  expect(before.body.length).toBeGreaterThan(0);
+
+  deploy();
+
+  const after = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.data");
+    return { status: response.status, body: await response.text() };
+  });
+  expect(after.status).toBe(200);
+  expect(dataRequests).toEqual(["/docs/configuration.data"]);
+  expect(after.body).not.toBe(before.body);
+});
+
+// Discriminating: fails under `public, max-age=60`, because "Copy page as Markdown" fetches
+// `/docs/<slug>.md` and Chromium would serve build A's cached Markdown without revalidating.
+test("a Markdown copy fetch revalidates against build B within 60 s", async ({ page, baseURL }) => {
+  const { origin, markdownRequests, deploy } = await site(baseURL);
+  await page.goto(`${origin}/docs/configuration`);
+  await hydrated(page);
+  const before = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.md");
+    return { status: response.status, body: await response.text() };
+  });
+  expect(before.status).toBe(200);
+  expect(before.body).toContain("# Configuration");
+
+  deploy();
+
+  const after = await page.evaluate(async () => {
+    const response = await fetch("/docs/configuration.md");
+    return { status: response.status, body: await response.text() };
+  });
+  expect(after.status).toBe(200);
+  expect(after.body).toContain("# Configuration");
+  expect(markdownRequests).toEqual([{ path: "/docs/configuration.md", conditional: true }]);
+});
+
+// Smoke check: client navigation goes through `/graphql` (`no-store`); verifies that once a tab
+// lands on build B via an ordinary navigation, client navigation to a page visited on build A
+// needs no document load, no `_reload` and no stale-build recovery.
+test("smoke: an ordinary client navigation on build B needs no reload", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, documents, reloadRequests, failures, deploy } = await site(baseURL);
+  await page.goto(`${origin}/docs/configuration`);
+  await hydrated(page);
+  const before = await versionOf(page);
+
+  deploy();
+
+  await page.goto(`${origin}/docs/getting-started`);
   await hydrated(page);
   expect(await versionOf(page)).not.toBe(before);
-  expect(documents).toEqual(["/docs/getting-started", "/docs/getting-started"]);
-  expect(reloadRequests).toEqual([]);
-  expect(failures).toEqual([]);
-  await expectClean(page);
 
-  // An ordinary client navigation to a page visited on build A succeeds on build B, with no extra
-  // document load, no `_reload` and no stale-build failure.
   await sidebarLink(page, "configuration").click();
   await expect(page).toHaveURL(/\/docs\/configuration$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Configuration");
   expect(await versionOf(page)).not.toBe(before);
-  expect(documents).toEqual(["/docs/getting-started", "/docs/getting-started"]);
+  expect(documents).toEqual(["/docs/getting-started"]);
   expect(reloadRequests).toEqual([]);
   expect(failures).toEqual([]);
   await expectClean(page);
-
-  // A `.data` request for a route fetched seconds ago on build A also revalidates against build B
-  // instead of answering from the HTTP cache.
-  const dataAfter = await page.evaluate(async () => {
-    const response = await fetch("/docs/configuration.data");
-    return response.status;
-  });
-  expect(dataAfter).toBe(200);
-  expect(dataRequests).toEqual(["/docs/configuration.data"]);
 });
