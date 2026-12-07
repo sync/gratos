@@ -2,8 +2,7 @@
 
 The rest of these docs is upstream Grats' (v0.0.36), vendored byte for byte: it says `grats`
 where Gratos says `gratos`, and it documents CLI features Gratos does not have. It is not edited,
-so this page is the correction. Read it before following a vendored page. (The grats skill points
-at `node_modules/grats/llm-docs/…`; in this repo those docs are `packages/gratos/llm-docs/`.)
+so this page is the correction. Read it before following a vendored page.
 
 Gratos' own pages are this one, [effect.md](./effect.md) (Effect resolvers and the server's Effect
 layer) and [server.md](./server.md) (the server core: `createServer`, its hooks, the HTTP matrix

@@ -163,7 +163,7 @@ ol.q li{margin:0 0 10px}
 ├─ .coderabbit.yaml        # path filters (generated, fixtures, llm-docs, .agents, lockfile, docs/plan.html), no draft review
 ├─ AGENTS.md               # canonical agent rules
 ├─ CLAUDE.md               # a single line: @AGENTS.md
-├─ .agents/skills/         # grats · effect-ts · turborepo (skills-lock.json)
+├─ .agents/skills/         # effect-ts · turborepo (skills-lock.json)
 ├─ .claude/skills/*        # symlinks -&gt; ../../.agents/skills/*
 ├─ bench/baseline.json     # committed perf baseline + runner class
 ├─ packages/
@@ -186,7 +186,7 @@ ol.q li{margin:0 0 10px}
 │        └─ guard.ts       # makeGuard(): ctx.guard / ctx.guardStream
 └─ examples/orders/        # Order · User · Query · Mutation · Subscription; src/generated/ committed
 </code></pre>
-<p><strong>Grats docs for agents:</strong> the installed grats skill points at <code>node_modules/grats/llm-docs/…</code>. AGENTS.md maps that path to <code>packages/gratos/llm-docs/</code>. We do not add a root <code>grats</code> alias: it would put the compiler into turbo's global hash, and its <code>bin</code> would collide with the parity oracle's (<em>verified</em>).</p>
+<p><strong>Gratos docs for agents:</strong> AGENTS.md points agents at <code>packages/gratos/llm-docs/gratos/</code> (<code>effect.md</code>, <code>differences.md</code>, <code>server.md</code>). We do not add a root <code>grats</code> alias: it would put the compiler into turbo's global hash.</p>
 
 <h3>Task graph (turbo.json)</h3>
 <pre><code>{
@@ -206,7 +206,7 @@ ol.q li{margin:0 0 10px}
   }
 }</code></pre>
 <ul>
-  <li><strong>Generated files are committed</strong> (<code>src/generated/*</code>), as the grats skill and the spec ask. <code>codegen:check</code> runs <code>gratos --check</code>: it writes nothing and exits 1 if the committed files are stale. <code>check</code> never runs <code>codegen</code>, so there is no write/check race. <code>pnpm codegen</code> is a developer task.</li>
+  <li><strong>Generated files are committed</strong> (<code>src/generated/*</code>), as the spec asks. <code>codegen:check</code> runs <code>gratos --check</code>: it writes nothing and exits 1 if the committed files are stale. <code>check</code> never runs <code>codegen</code>, so there is no write/check race. <code>pnpm codegen</code> is a developer task.</li>
   <li><code>transit</code> has no script. It exists so that a change in <code>@dblechoc/gratos</code> or <code>@dblechoc/gratos-server</code> source invalidates dependents' <code>codegen:check</code>, <code>typecheck</code> and <code>test</code> hashes. <code>$TURBO_DEFAULT$</code> keeps <code>vitest.config.ts</code> and tsconfig files in the hash.</li>
   <li><strong>The root scripts never recurse.</strong> The root <code>package.json</code> scripts are <code>"lint": "oxlint ."</code>, <code>"fmt:check": "oxfmt --check ."</code>, <code>"check": "turbo run check"</code> and <code>"codegen": "turbo run codegen"</code>. The <code>//#lint</code> and <code>//#fmt:check</code> root tasks run those direct commands. A root script that called <code>turbo run lint</code> would recurse: turbo reports <code>recursive_turbo_invocations</code> (<em>verified</em>). Root files that packages consume (<code>tsconfig.base.json</code>, <code>vitest.shared.ts</code>) are listed as <code>$TURBO_ROOT$/…</code> inputs on the package tasks. A package's default inputs stop at its own folder, so without these a root edit would leave package hashes unchanged (<em>verified</em>). <code>globalDependencies</code> also covers them, as a second layer.</li>
   <li>There is no <code>build</code> task and no project references. Each package's <code>typecheck</code> is <code>tsc --noEmit</code> (TS 7), and cross-package types resolve through <code>exports</code> that point at <code>.ts</code> files (<em>verified</em>). Keys are checked against the docs bundled with turbo 2.11.13.</li>
@@ -231,12 +231,12 @@ ol.q li{margin:0 0 10px}
 
 <h2>Agent setup</h2>
 <ul>
-  <li><strong>Skills</strong> (installed and reviewed; recorded in <code>skills-lock.json</code>): <code>grats</code> (captbaritone/grats@45b0805), <code>effect-ts</code> (Effect-TS/skills@155c50c), <code>turborepo</code> (vercel/turborepo@51d6ddf). The canonical copies are in <code>.agents/skills/</code>, and <code>.claude/skills/*</code> are symlinks to them. <code>npx skills experimental_install</code> restores them.</li>
+  <li><strong>Skills</strong> (installed and reviewed; recorded in <code>skills-lock.json</code>): <code>effect-ts</code> (Effect-TS/skills@155c50c), <code>turborepo</code> (vercel/turborepo@51d6ddf). The canonical copies are in <code>.agents/skills/</code>, and <code>.claude/skills/*</code> are symlinks to them. <code>npx skills experimental_install</code> restores them.</li>
   <li><strong>AGENTS.md</strong> is the only source of agent rules. <code>CLAUDE.md</code> contains just <code>@AGENTS.md</code>. AGENTS.md contains:
     <ul>
       <li>the effect-ts block: read <code>node_modules/effect/AGENTS.md</code> first</li>
       <li>read <code>node_modules/turbo/docs</code> before changing turbo config</li>
-      <li>the grats docs path mapping</li>
+      <li>pointers to <code>packages/gratos/llm-docs/gratos/</code></li>
       <li>never edit <code>src/generated/*</code>; run <code>pnpm codegen</code> and commit</li>
       <li>all TS API access goes through <code>packages/gratos/src/ts</code></li>
       <li>never use <code>--preserve-symlinks</code>, injected dependencies or <code>pnpm deploy</code> (they break type stripping)</li>
@@ -941,7 +941,7 @@ ol.q li{margin:0 0 10px}
     </ul>
   </li>
   <li><strong>The <code>/jit</code> entry.</strong> <code>jit</code> moves to <code>@dblechoc/gratos-server/jit</code>, so the main entry no longer loads <code>graphql-jit</code>. It is a breaking import change, made before the first release, and the same PR updates <code>examples/orders/src/graphql.ts</code>, the docs and the internal tests.</li>
-  <li><strong>Package contents.</strong> A <code>files</code> list: <code>dist</code>, <code>llm-docs</code> (the grats skill reads <code>node_modules/…/llm-docs</code>), LICENSE, NOTICE and README. A LICENSE for <code>@dblechoc/gratos-server</code> and for the repo root, as decided.</li>
+  <li><strong>Package contents.</strong> A <code>files</code> list: <code>dist</code>, <code>llm-docs</code>, LICENSE, NOTICE and README. A LICENSE for <code>@dblechoc/gratos-server</code> and for the repo root, as decided.</li>
   <li><strong>One artifact.</strong> The install test and the publish step use the same pnpm-packed tarballs: the test's tarballs are the ones uploaded. A source-tree <code>npm pack --dry-run</code> does not validate the release artifact and is not used as proof.</li>
   <li><strong>Release.</strong> A manual workflow, run on demand: build, pack, run the install test on the tarballs, publish them with npm provenance. Versions are bumped by hand in a release PR. Changesets can come later if releases become frequent.</li>
 </ul>
@@ -1550,7 +1550,7 @@ Each starts only after the previous one is merged.</div>
   <li><strong>The migration lines</strong> N1 and N2 add ("Before 0.4.0, the key was <code>grats</code>…", "Before 0.4.0, directives were under <code>extensions.grats</code>…"), each allowed by the site's wording check as that exact sentence on that page.</li>
   <li><strong>Vendored files:</strong> <code>src/upstream/</code> keeps its identifiers (<code>GratsConfig</code>, <code>printGratsSDL</code>, <code>validateGratsOptions</code>, <code>DiagnosticError</code>'s <code>source: "Grats"</code>, which is never printed), <code>llm-docs/</code> outside <code>llm-docs/gratos/</code>, and the vendored fixtures except the directive snapshots N2 lists. <code>differences.md</code> stays their correction.</li>
   <li><strong>Gratos' internal identifiers</strong> that no user sees (<code>decodeGratsConfig</code>, <code>GratsError</code>, <code>DEFAULT_GRATS_CONFIG</code>): renaming them is churn with no user effect. Out of scope.</li>
-  <li><strong>Links to Grats' own examples</strong> that have no Gratos version (Schema merging, Strict semantic nullability), <code>.agents/skills/grats/</code> and its <code>skills-lock.json</code> entry (the installed upstream skill; <code>AGENTS.md</code> already points agents at <code>differences.md</code>), and the plan's history.</li>
+  <li><strong>Links to Grats' own examples</strong> that have no Gratos version (Schema merging, Strict semantic nullability), and the plan's history.</li>
 </ul>
 
 <h3>How the vendored code and tests change</h3>
