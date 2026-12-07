@@ -228,10 +228,12 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     // (which ends on a Clock read: the anchor alone can be a little behind the Clock), whose
     // recorded end also bounds it (a Clock set back after the resolver ended reads earlier).
     let end = nanosOf(state, performance.now());
-    for (const bound of [state.clock.currentTimeNanosUnsafe(), state.childEnd]) {
-      if (bound > end) {
-        end = bound;
-      }
+    const now = state.clock.currentTimeNanosUnsafe();
+    if (now > end) {
+      end = now;
+    }
+    if (state.childEnd > end) {
+      end = state.childEnd;
     }
     try {
       span.end(end, exit);
@@ -367,6 +369,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       return;
     }
     const type = operation.operation;
+    const signal = state.signal;
     const mutation = type === "mutation" ? mutationOf(request) : undefined;
     if (mutation !== undefined) {
       // Registered before the mutation can start, so the end runs before drain() resolves.
@@ -390,7 +393,6 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       // The client leaving is an end trigger too: a standalone request has no route scope, and
       // nobody may ever read or cancel its body. The end is still deferred until the mutation
       // settles (before drain() resolves), and is ok or error, never cancel.
-      const signal = signalOf(request);
       if (signal?.aborted === true) {
         requestEnd(state, "cancel");
       } else {
@@ -411,22 +413,24 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     if (type === "mutation") {
       span.attribute("graphql.mutation", true);
     }
+    // Build a flat context (no overlay chain) once per request so every resolver fiber's
+    // `getRef` lookups hit Map.get directly instead of walking overlays.
+    const scopeServices = new Map<string, unknown>(state.context.mapUnsafe);
+    scopeServices.set(Tracer.ParentSpan.key, span);
+    scopeServices.set(OperationType.key, type);
     const scope: RequestScope = {
       operations: operationsOf(request) ?? new Set([operation]),
-      context: Context.add(
-        Context.add(state.context, Tracer.ParentSpan, span),
-        OperationType,
-        type,
-      ),
+      context: Context.makeUnsafe(scopeServices),
       fibers: new Set(),
       starts: new Starts(),
       streams: new Set(),
       interruptOnAbort: type !== "mutation",
-      signal: signalOf(request),
+      signal,
       stopped: undefined,
       spanEnded: (endTime) => {
         childEnded(state, endTime);
       },
+      runFork: undefined,
     };
     bindScope(request, scope);
     /** The first stop wins: its annotation is the one later starts get. */
@@ -440,7 +444,6 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       }
     };
     state.scope = { scope, stop };
-    const signal = signalOf(request);
     // The core signal aborts: the client left (its reason, or a body cancel's), or the core
     // stopped the execution itself (a reason of its own kind). Its reason gives the annotation.
     const aborted = (): void => {

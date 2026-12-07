@@ -3,7 +3,7 @@
 // the execution scope a resolver call finds its request scope in (an AsyncLocalStorage).
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { Context, Fiber } from "effect";
+import type { Context, Effect, Fiber } from "effect";
 import { HttpServerError } from "effect/http";
 import type { GraphQLResolveInfo, OperationDefinitionNode } from "graphql";
 
@@ -98,6 +98,11 @@ export interface RequestScope {
    * it, even when the Clock reads earlier by then (a wall clock set back).
    */
   readonly spanEnded: (endTime: bigint) => void;
+  /**
+   * Lazily cached `internals.runForkWith(servicesFor(context))` for a bound per-request scope,
+   * created on the first Effect fork of the request (never on Exit, never in onContext).
+   */
+  runFork?: ReturnType<typeof Effect.runForkWith> | undefined;
 }
 
 const requestScopes = new WeakMap<Request, RequestScope>();

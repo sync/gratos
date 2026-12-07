@@ -975,7 +975,45 @@ describe("effectSchema", () => {
     const result = await graphql({ schema, source: "{ boom }" });
     const defect = result.errors?.[0]?.originalError;
     expect(defect?.name).toBe("ResolverDefect");
-    expect(defect?.stack).toContain("resolve Query.boom");
+    expect(defect?.stack).toMatch(/(?:^|\n)\s*at resolve Query\.boom(?:\r?\n|$)/);
+  });
+
+  it("caches runForkWith once per bound request and preserves overlaid services in the flattened scope context", async () => {
+    const ServiceA = Context.Service<string>("ServiceA");
+    const ServiceB = Context.Service<string>("ServiceB");
+    const tracer = recordingTracer();
+    // Build an overlaid Context (Context.add chain) to verify flattening preserves every service.
+    const context = Context.add(Context.add(tracer.context, ServiceA, "alpha"), ServiceB, "beta");
+    const schema = effectSchema(
+      makeSchema("type Query { first: String, second: String, third: String }", {
+        Query: {
+          first: () => Effect.map(Effect.service(ServiceA), (a) => `1:${a}`),
+          second: () => Effect.map(Effect.service(ServiceB), (b) => `2:${b}`),
+          third: () => Effect.map(Effect.service(OperationType), (op) => `3:${op}`),
+        },
+      }),
+      { failure, isFailure: isAppError },
+    );
+    const server = createServer({
+      schema,
+      plugins: [effect({ context })],
+    });
+    const spy = vi.spyOn(internals, "runForkWith");
+    try {
+      const sent = await gql(server, "query Three { first second third }");
+      expect(sent.body).toEqual({
+        data: { first: "1:alpha", second: "2:beta", third: "3:query" },
+      });
+      // Three Effect resolvers ran, yet runForkWith was created once for the request.
+      expect(spy).toHaveBeenCalledTimes(1);
+      const [operation] = tracer.named("graphql Three");
+      for (const name of ["resolve Query.first", "resolve Query.second", "resolve Query.third"]) {
+        const [span] = tracer.named(name);
+        expectChildOf(span, operation);
+      }
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
