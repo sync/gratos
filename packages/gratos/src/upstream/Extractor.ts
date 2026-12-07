@@ -201,9 +201,13 @@ class Extractor {
   // reporting an error if it is attached to a node where that tag is not
   // supported.
   extract(sourceFile: ts.SourceFile): DiagnosticsResult<ExtractionSnapshot> {
-    const seenCommentPositions: Set<number> = new Set();
+    const seenCommentRanges: Map<number, number> = new Map();
     traverseJSDocTags(sourceFile, (node, tag) => {
-      seenCommentPositions.add(jsDocCommentStart(tag.parent));
+      const start = jsDocCommentStart(tag.parent);
+      const existingEnd = seenCommentRanges.get(start);
+      if (existingEnd === undefined || tag.parent.end > existingEnd) {
+        seenCommentRanges.set(start, tag.parent.end);
+      }
       switch (tag.tagName.text) {
         case DIRECTIVE_TAG:
           this.extractDirective(node, tag);
@@ -327,7 +331,7 @@ class Extractor {
           break;
       }
     });
-    const errors = detectInvalidComments(sourceFile, seenCommentPositions);
+    const errors = detectInvalidComments(sourceFile, seenCommentRanges);
     extend(this.errors, errors);
 
     if (this.errors.length > 0) {

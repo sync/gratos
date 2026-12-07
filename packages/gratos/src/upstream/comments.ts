@@ -12,15 +12,67 @@ import {
 const BLOCK_COMMENT_REGEX =
   /^(\s*\**\s*)(@((gql[a-z]*)|(killsParentOnException)))/i;
 
+// Fast pre-filter for any comment that could match BLOCK_COMMENT_REGEX.
+const POTENTIAL_TAG_REGEX = /@(?:gql|killsParentOnException)/gi;
+
+function buildSortedDisjointRanges(
+  validCommentRanges: ReadonlyMap<number, number>,
+): Array<[number, number]> {
+  const sorted: Array<[number, number]> = [];
+  for (const [start, end] of validCommentRanges) {
+    sorted.push([start, end]);
+  }
+  sorted.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [start, end] of sorted) {
+    const prev = merged.at(-1);
+    if (prev !== undefined && start <= prev[1]) {
+      if (end > prev[1]) {
+        prev[1] = end;
+      }
+    } else {
+      merged.push([start, end]);
+    }
+  }
+  return merged;
+}
+
 // Report helpful errors when tags are used in invalid positions
 // such as non JSDoc block comments or line comments.
 export function detectInvalidComments(
   sourceFile: ts.SourceFile,
-  validCommentPositions: Set<number>,
+  validCommentRanges: ReadonlyMap<number, number>,
 ): ts.Diagnostic[] {
+  // Fast path: if every `@gql` / `@killsParentOnException` occurrence in the file lies within a
+  // JSDoc comment already visited on a valid node, no invalid comment can exist. Checking sorted
+  // disjoint ranges with a monotonic cursor keeps this linear in the number of matches + comments.
+  const fullText = sourceFile.text;
+  const ranges = buildSortedDisjointRanges(validCommentRanges);
+  let rangeIndex = 0;
+  let hasUncoveredTag = false;
+  POTENTIAL_TAG_REGEX.lastIndex = 0;
+  for (
+    let match = POTENTIAL_TAG_REGEX.exec(fullText);
+    match !== null;
+    match = POTENTIAL_TAG_REGEX.exec(fullText)
+  ) {
+    const index = match.index;
+    while (rangeIndex < ranges.length && ranges[rangeIndex][1] <= index) {
+      rangeIndex++;
+    }
+    const range = ranges[rangeIndex];
+    if (range === undefined || index < range[0]) {
+      hasUncoveredTag = true;
+      break;
+    }
+  }
+  if (!hasUncoveredTag) {
+    return [];
+  }
+
   const errors: ts.Diagnostic[] = [];
-  forEachComment(sourceFile, (fullText, comment) => {
-    if (validCommentPositions.has(comment.pos)) {
+  forEachComment(sourceFile, (commentText, comment) => {
+    if (validCommentRanges.has(comment.pos)) {
       return;
     }
 
@@ -29,7 +81,7 @@ export function detectInvalidComments(
     const start = comment.pos + 2; // Skip the // or /*
     const end = comment.end - (isLine ? 0 : 2); // Maybe skip the */ at the end
 
-    const textSlice = fullText.slice(start, end);
+    const textSlice = commentText.slice(start, end);
     const tags = getGratsAdjacentTags(textSlice, comment);
     if (tags.length === 0) {
       return;

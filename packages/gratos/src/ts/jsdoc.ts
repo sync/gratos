@@ -114,10 +114,31 @@ const VARIABLE_LIKE_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.VariableDeclaration,
 ]);
 
+const EMPTY_JSDOC: ReadonlyArray<JSDoc> = [];
+const EMPTY_TAGS: ReadonlyArray<JSDocTag> = [];
+
 const canHaveJSDoc = (node: Node): boolean => JSDOC_HOST_KINDS.has(node.kind);
 
-const jsDocNodesOf = (node: Node): ReadonlyArray<JSDoc> =>
-  canHaveJSDoc(node) ? (node.jsDoc ?? []).filter(isJSDoc) : [];
+const jsDocNodesOf = (node: Node): ReadonlyArray<JSDoc> => {
+  if (!canHaveJSDoc(node)) {
+    return EMPTY_JSDOC;
+  }
+  const raw = node.jsDoc;
+  if (raw === undefined || raw.length === 0) {
+    return EMPTY_JSDOC;
+  }
+  let allJsDoc = true;
+  for (const item of raw) {
+    if (!isJSDoc(item)) {
+      allJsDoc = false;
+      break;
+    }
+  }
+  if (allJsDoc) {
+    return raw as ReadonlyArray<JSDoc>;
+  }
+  return raw.filter(isJSDoc);
+};
 
 /** A child node by property name, for the handful of node shapes this port inspects. */
 const childOf = (node: Node, key: "initializer" | "body" | "name"): Node | undefined => {
@@ -138,15 +159,44 @@ const filterOwnedJSDocTags = (
   hostNode: Node,
   comments: ReadonlyArray<JSDoc>,
 ): Array<JSDoc | JSDocTag> => {
-  const lastJSDoc = comments.at(-1);
-  return comments.flatMap((jsDoc): Array<JSDoc | JSDocTag> => {
-    const tags = [...(jsDoc.tags ?? [])];
-    if (jsDoc === lastJSDoc) {
-      const owned = tags.filter((tag) => ownsJSDocTag(hostNode, tag));
-      return owned.length === tags.length ? [jsDoc] : owned;
+  const result: Array<JSDoc | JSDocTag> = [];
+  const lastIndex = comments.length - 1;
+  for (let i = 0; i <= lastIndex; i++) {
+    const jsDoc = comments[i];
+    if (jsDoc === undefined) {
+      continue;
     }
-    return tags.filter(isJSDocOverloadTag);
-  });
+    const tags = jsDoc.tags;
+    if (i === lastIndex) {
+      if (tags === undefined || tags.length === 0) {
+        result.push(jsDoc);
+      } else {
+        let allOwned = true;
+        for (const tag of tags) {
+          if (!ownsJSDocTag(hostNode, tag)) {
+            allOwned = false;
+            break;
+          }
+        }
+        if (allOwned) {
+          result.push(jsDoc);
+        } else {
+          for (const tag of tags) {
+            if (ownsJSDocTag(hostNode, tag)) {
+              result.push(tag);
+            }
+          }
+        }
+      }
+    } else if (tags !== undefined) {
+      for (const tag of tags) {
+        if (isJSDocOverloadTag(tag)) {
+          result.push(tag);
+        }
+      }
+    }
+  }
+  return result;
 };
 
 const isAssignmentExpression = (node: Node): node is BinaryExpression =>
@@ -463,15 +513,30 @@ const tagsCache = new WeakMap<Node, ReadonlyArray<JSDocTag>>();
 /** TypeScript 5's getJSDocTags, cached per node as TypeScript 5 caches it on the node. */
 export const getJSDocTags = (node: Node): ReadonlyArray<JSDocTag> => {
   if (!canHaveJSDoc(node)) {
-    return [];
+    return EMPTY_TAGS;
   }
   const cached = tagsCache.get(node);
   if (cached !== undefined) {
     return cached;
   }
-  const tags = getJSDocCommentsAndTags(node).flatMap((entry) =>
-    isJSDoc(entry) ? [...(entry.tags ?? [])] : [entry],
-  );
-  tagsCache.set(node, tags);
-  return tags;
+  const commentsAndTags = getJSDocCommentsAndTags(node);
+  if (commentsAndTags.length === 0) {
+    tagsCache.set(node, EMPTY_TAGS);
+    return EMPTY_TAGS;
+  }
+  const tags: Array<JSDocTag> = [];
+  for (const entry of commentsAndTags) {
+    if (isJSDoc(entry)) {
+      if (entry.tags !== undefined) {
+        for (const tag of entry.tags) {
+          tags.push(tag);
+        }
+      }
+    } else {
+      tags.push(entry);
+    }
+  }
+  const result = tags.length === 0 ? EMPTY_TAGS : tags;
+  tagsCache.set(node, result);
+  return result;
 };
