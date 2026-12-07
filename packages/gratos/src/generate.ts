@@ -300,13 +300,11 @@ const destinationKeysOf = Effect.fnUntraced(function* (fs: FileSystem.FileSystem
   return keys;
 });
 
-const utf8 = new TextEncoder();
-
 /** Whether `bytes` are exactly `content` as Gratos writes it (UTF-8, no byte order mark). */
-const hasContent = (bytes: Uint8Array, content: string): boolean => {
-  const expected = utf8.encode(content);
-  return bytes.length === expected.length && bytes.every((byte, i) => byte === expected[i]);
-};
+const hasContent = (bytes: Uint8Array, content: string): boolean =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).equals(
+    Buffer.from(content, "utf8"),
+  );
 
 /** Builds every output for `tsconfig` and compares each with the file on disk. */
 const build = Effect.fnUntraced(function* (tsconfig: string, sessions: SessionSource) {
