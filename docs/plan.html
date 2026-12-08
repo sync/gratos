@@ -152,7 +152,7 @@ ol.q li{margin:0 0 10px}
 
 <h2>Repository layout</h2>
 <pre><code>gratos/
-├─ package.json            # private root; engines.node &gt;=26; packageManager pnpm@12.23.0; scripts call turbo, except lint/fmt:check (direct)
+├─ package.json            # private root; engines.node &gt;=26; packageManager pnpm@12.26.0; scripts call turbo, except lint/fmt:check (direct)
 ├─ pnpm-workspace.yaml     # packages + catalog (every shared version pinned once) + build-approval decisions
 ├─ turbo.json              # task graph (below)
 ├─ .node-version           # 26.13.0
@@ -216,7 +216,7 @@ ol.q li{margin:0 0 10px}
 <div class="tw"><table>
 <tr><th>Concern</th><th>Choice</th><th>Version (verified 2026-11-24)</th></tr>
 <tr><td>Runtime</td><td>Node, with <code>.node-version</code> and <code>engines</code></td><td>26.13.0</td></tr>
-<tr><td>Package manager</td><td>pnpm workspaces + catalog. Node 26 has no corepack: locally <code>npm i -g pnpm@12.23.0</code>; in CI <code>pnpm/action-setup</code> reads <code>packageManager</code></td><td>12.23.0</td></tr>
+<tr><td>Package manager</td><td>pnpm workspaces + catalog. Node 26 has no corepack: locally <code>npm i -g pnpm@12.26.0</code>; in CI <code>pnpm/action-setup</code> reads <code>packageManager</code></td><td>12.26.0</td></tr>
 <tr><td>Monorepo tasks</td><td>Turborepo. Local cache + <code>actions/cache</code> of <code>.turbo</code> on PRs and <code>main</code> (full <code>check</code>, no <code>--affected</code>); Vercel Remote Cache on <code>main</code> pushes only: <code>TURBO_TOKEN</code> is a secret of the <code>turbo-main</code> environment, whose deployment branches are <code>main</code> only, so no pull request can reach it</td><td>2.11.13</td></tr>
 <tr><td>TypeScript</td><td><code>typescript</code>, pinned exactly (the API is under <code>unstable/</code>): <code>tsc --noEmit</code> and <code>typescript/unstable/{sync,ast}</code></td><td>7.0.2</td></tr>
 <tr><td>Format</td><td>oxfmt</td><td>0.80.0</td></tr>
@@ -293,7 +293,7 @@ ol.q li{margin:0 0 10px}
 </ul>
 <div class="done"><span class="pill ok">Done when</span>
   <ul>
-    <li>a clean clone on Node 26 passes <code>npm i -g pnpm@12.23.0 &amp;&amp; pnpm i --frozen-lockfile &amp;&amp; pnpm check</code>, locally and in CI;</li>
+    <li>a clean clone on Node 26 passes <code>npm i -g pnpm@12.26.0 &amp;&amp; pnpm i --frozen-lockfile &amp;&amp; pnpm check</code>, locally and in CI;</li>
     <li>a second <code>pnpm check</code> is fully cached (<code>FULL TURBO</code>);</li>
     <li>a change only to <code>tsconfig.base.json</code> re-runs every package's typecheck;</li>
     <li><code>main</code> protection (<code>ci</code> required, strict) is confirmed through <code>gh api …/branches/main/protection</code>, or the user declined, and either outcome is recorded in the PR;</li>
@@ -1071,7 +1071,7 @@ ol.q li{margin:0 0 10px}
 <ul>
   <li><strong><code>pnpm check</code> stays browserless.</strong> <code>apps/docs</code>'s <code>test</code> task runs the converter's unit tests, SSR render tests, schema and <code>node(id:)</code> tests, and the <code>file=</code> checks. So <code>release:gate</code>, which runs <code>pnpm check</code>, needs no browser.</li>
   <li><strong>Browser tests are a separate turbo task, <code>test:e2e</code></strong> (Playwright, Chromium). A new <code>docs-e2e</code> job in <code>ci.yml</code> builds the production Docker image, starts the container, and runs Playwright from the runner against it. Making that job a required check is your setting (see "Needs your approval"). <em>(Amended in the <a href="#cleanup">clean-up</a>, C2: <code>ci</code>, the required check, needs <code>docs-e2e</code>, so it gates every merge with no setting changed. Amended 2026-12-08, <code>perf/ci</code>: against a 10-run baseline of 539 s PR / 541 s <code>main</code> median wall time to <code>ci</code> — with <code>docs-e2e</code> on the critical path at 517 s / 507 s [image 95–97 s, browser tests 253–299 s, Lighthouse 74–77 s], <code>check</code> at 223 s / 183 s, and <code>pack-check</code> at 36–40 s — <code>docs-e2e</code> runs as a 4-leg matrix [<code>parallel-1</code>, <code>parallel-2</code>, <code>serial</code>, <code>lighthouse</code>] under the same <code>docs-e2e</code> job id, with <code>--only-shell</code> Chromium and targeted <code>Dockerfile</code> copies; <code>check</code> uses Vercel Remote Cache on <code>main</code> pushes only and branch/<code>main</code> <code>actions/cache</code> on PRs.)</em></li>
-  <li><strong>The runtime image holds no test tooling.</strong> The <code>Dockerfile</code> keeps the workspace layout, so Node type-strips the workspace packages (no <code>pnpm deploy</code>, no <code>--preserve-symlinks</code>). It reads the Node version from <code>.node-version</code> and installs pnpm 12.23.0 with <code>npm i -g</code>.</li>
+  <li><strong>The runtime image holds no test tooling.</strong> The <code>Dockerfile</code> keeps the workspace layout, so Node type-strips the workspace packages (no <code>pnpm deploy</code>, no <code>--preserve-symlinks</code>). It reads the Node version from <code>.node-version</code> and installs pnpm 12.26.0 with <code>npm i -g</code>.</li>
 </ul>
 
 <h3>Docs site milestones</h3>
