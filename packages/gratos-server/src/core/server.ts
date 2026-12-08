@@ -1443,7 +1443,7 @@ const serve = <Ctx>(
       if (overlaps) {
         try {
           logger.warn(
-            "gratos-server: a Request was passed to handle() while an earlier call on it is in flight; its per-request state is shared. Give each call its own Request (a request.clone() taken before the first call).",
+            "gratos-server: a Request was passed to handle() while an earlier call on it is in flight; its per-request state is shared. Give each call its own Request: a new one built with the client's signal, or a request.clone() taken before the first call, whose signal may stop following the original's.",
           );
         } catch {
           // A throwing logger must not fail the request, nor leave this call counted.

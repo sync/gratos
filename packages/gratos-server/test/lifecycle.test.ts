@@ -401,6 +401,42 @@ describe("aborted execution", () => {
     expect(collected, "the Request is still held after the client left").toBe(true);
   });
 
+  it("a plugin that keeps signalOf(req) after the response does not keep the Request", async () => {
+    const kept: Array<AbortSignal> = [];
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onResponse: (_response, request) => {
+            const signal = signalOf(request);
+            if (signal !== undefined) {
+              kept.push(signal);
+            }
+          },
+        },
+      ],
+    });
+    let collected = false;
+    const registry = new FinalizationRegistry(() => {
+      collected = true;
+    });
+    // Built in its own function, so this test keeps no reference to the Request.
+    const send = async (): Promise<void> => {
+      const request = post({ query: "{ count }" }, { signal: new AbortController().signal });
+      registry.register(request, undefined);
+      const response = await server.handle(request);
+      await response.text();
+    };
+    await send();
+    expect(kept).toHaveLength(1);
+    for (let attempt = 0; attempt < 20 && !collected; attempt += 1) {
+      await collectGarbage();
+      await sleep(5);
+    }
+    expect(collected, "the Request is still held through its core signal").toBe(true);
+    expect(kept[0]?.aborted).toBe(false);
+  });
+
   it("a query's single result that settles after the client left is a 499, unprocessed", async () => {
     const late = gate<ExecutionResult>();
     const executed = gate();

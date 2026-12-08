@@ -67,8 +67,9 @@ it returns, or until the core's signal (`signalOf(req)`) has aborted. A streamed
 it reachable through its body: a platform holds the body until it ends or is cancelled, as every
 common Node adapter does by sending it. A plugin that watches for a client abort after that keeps
 the Request itself, not only `signalOf(req)`. A `clone()` stops following its original's signal
-after a garbage collection, even while both are held, so a clone passed to `handle()` gets its own
-signal.
+after a garbage collection, even while both are held, and takes no signal of its own: where a call
+must see the client leave, pass `handle()` a new Request built with the client's signal instead of
+a clone.
 
 ## Hooks, in call order
 

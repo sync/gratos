@@ -236,7 +236,9 @@ report sees unmasked errors. Plugins that only observe or refuse (`effect()`, `s
   keyed by the Request object. Never pass a Request to `handle()` again (on any server) while an
   earlier call on it is still in flight: until its response body has ended, not only until
   `handle()` has returned. Parallel calls need distinct Request objects. The core reads a POST's
-  body, so replay a POST from a `request.clone()` taken before the first call. An overlap is not
+  body, so replay a POST from a `request.clone()` taken before the first call, or, where the call
+  must see the client leave, from a new Request built with the client's signal (a clone stops
+  following its original's signal after a garbage collection, see server.md). An overlap is not
   blocked, and the core's warning sees it only while the earlier `handle()` call has not returned
   yet: an overlap with a body still streaming (SSE, `@defer`, `@stream`) breaks the rule with no
   warning.

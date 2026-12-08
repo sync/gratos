@@ -432,8 +432,9 @@ export interface Server {
    * reachable. `handle()` holds it until it returns (or until `signalOf(req)` has aborted), and a
    * streamed response's body holds it while the platform sends it. After that, keep the Request
    * itself, not only `signalOf(req)`, to see a later client abort. A `clone()` does not follow its
-   * original's signal once a garbage collection has run, even while both are held: give a clone
-   * its own signal.
+   * original's signal once a garbage collection has run, even while both are held, and takes no
+   * signal of its own: where a call must see the client leave, build a new Request with the
+   * client's signal instead of cloning.
    */
   readonly handle: (request: Request) => Promise<Response>;
   readonly control: ServerControl;

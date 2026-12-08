@@ -12,6 +12,8 @@ interface RequestEntry {
   streamEnded: boolean;
   operations: Set<OperationDefinitionNode> | undefined;
   answer: number | undefined;
+  /** Detaches the core signal's listener that stops holding the Request (see `handling`). */
+  detach: (() => void) | undefined;
 }
 
 const entries = new WeakMap<Request, RequestEntry>();
@@ -39,6 +41,7 @@ const entryOf = (request: Request): RequestEntry => {
       streamEnded: false,
       operations: undefined,
       answer: undefined,
+      detach: undefined,
     };
     entries.set(request, entry);
   }
@@ -68,6 +71,12 @@ export const endHandling = (request: Request): void => {
   }
   if (entry === undefined || entry.active === 0) {
     handling.delete(request);
+    // The listener captures the Request: a plugin that keeps the core signal after the call must
+    // not keep the Request through it.
+    entry?.detach?.();
+    if (entry !== undefined) {
+      entry.detach = undefined;
+    }
   }
 };
 
@@ -149,16 +158,25 @@ export const registerRequest = (request: Request, signal: AbortSignal, start: nu
   entry.start = start;
   entry.answer = undefined;
   // The abort has nothing left to reach once the core signal aborted (see `handling`).
-  const released = (): void => {
-    if (entries.get(request)?.signal === signal) {
-      handling.delete(request);
-    }
-  };
+  entry.detach?.();
+  entry.detach = undefined;
   if (signal.aborted) {
-    released();
-  } else {
-    signal.addEventListener("abort", released, { once: true });
+    handling.delete(request);
+    return;
   }
+  const listening = new AbortController();
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (entries.get(request)?.signal === signal) {
+        handling.delete(request);
+      }
+    },
+    { once: true, signal: listening.signal },
+  );
+  entry.detach = () => {
+    listening.abort();
+  };
 };
 
 export const registerMutation = (request: Request): MutationTracker => {
