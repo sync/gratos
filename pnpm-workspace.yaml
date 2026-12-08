@@ -4,7 +4,7 @@ packages:
   - apps/*
 
 catalog:
-  "@apollo/client": 4.3.8
+  "@apollo/client": 4.3.9
   "@axe-core/playwright": 4.14.1
   "@babel/core": 7.29.16
   "@changesets/changelog-github": 1.0.1
