@@ -1,5 +1,11 @@
 # gratos
 
+## 0.7.0
+
+### Minor Changes
+
+- [#94](https://github.com/sync/gratos/pull/94) [`caf449f`](https://github.com/sync/gratos/commit/caf449f802cfacfc624247d7327a7ecc792d32d8) Thanks [@sync](https://github.com/sync)! - Effect 4.2.1: `effect` and `@effect/platform-node` are now peers at `^4.2.1`.
+
 ## 0.6.3
 
 No changes in this release.

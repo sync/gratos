@@ -1,5 +1,11 @@
 # gratos-server
 
+## 0.7.0
+
+### Minor Changes
+
+- [#96](https://github.com/sync/gratos/pull/96) [`394e984`](https://github.com/sync/gratos/commit/394e98451544b50b38a2100afb8937b11e174fa7) Thanks [@sync](https://github.com/sync)! - Effect 4.2.1: `effect` is now a peer at `^4.2.1`.
+
 ## 0.6.3
 
 ### Patch Changes
