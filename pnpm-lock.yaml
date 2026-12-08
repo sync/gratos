@@ -208,14 +208,14 @@ catalogs:
       specifier: 4.2.1
       version: 4.2.1
     '@fontsource-variable/bricolage-grotesque':
-      specifier: 5.3.0
-      version: 5.3.0
+      specifier: 5.3.1
+      version: 5.3.1
     '@fontsource-variable/instrument-sans':
-      specifier: 5.3.0
-      version: 5.3.0
+      specifier: 5.3.1
+      version: 5.3.1
     '@fontsource/victor-mono':
-      specifier: 5.3.0
-      version: 5.3.0
+      specifier: 5.3.1
+      version: 5.3.1
     '@playwright/test':
       specifier: 1.65.1
       version: 1.65.1
@@ -398,13 +398,13 @@ importers:
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1)))
       '@fontsource-variable/bricolage-grotesque':
         specifier: 'catalog:'
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource-variable/instrument-sans':
         specifier: 'catalog:'
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/victor-mono':
         specifier: 'catalog:'
-        version: 5.3.0
+        version: 5.3.1
       '@playwright/test':
         specifier: 'catalog:'
         version: 1.65.1
@@ -779,14 +779,14 @@ packages:
   '@fastify/merge-json-schemas@0.2.2':
     resolution: {integrity: sha512-d/gx9sRbUCVgGRGzma46wLcwiY8noTqO2Nmjg/vbTARxHRE5bdh5PIL8s97Lt1X7ScRWRW52eVYxwIoPwIdVUA==}
 
-  '@fontsource-variable/bricolage-grotesque@5.3.0':
-    resolution: {integrity: sha512-TLi9Q4hJjS2UvoTMRSS2nHu6c4R56lAw60NR9QYtVRCHn0XtsFpiEhNffZ8Glsoxu6wEEwLKBP8lb94J52PNBA==}
+  '@fontsource-variable/bricolage-grotesque@5.3.1':
+    resolution: {integrity: sha512-fa9c5GsthD47je1Lx62e/n5/fFnVwnpi5pzVgWGeCwhuNuJF6Bcw8Uoocj+QdJwxeER1QyiOF4rMlc4kuEGVhQ==}
 
-  '@fontsource-variable/instrument-sans@5.3.0':
-    resolution: {integrity: sha512-u4gKbDBTNFGkg997tfQn3eHOhHuquWUFTRT/rwzuKtrxX5P2ekfs2x+LgBPP4P32+cC+vUwF1Cr+IdRoPQbrGw==}
+  '@fontsource-variable/instrument-sans@5.3.1':
+    resolution: {integrity: sha512-wzGCv+XcXpLmEGHols6perKNHgP9yzf4Qvrr2Q7z10wb2SxAHmYJDsVzXSGhBrabKMalfFHBC0zOIL6MiGkK9A==}
 
-  '@fontsource/victor-mono@5.3.0':
-    resolution: {integrity: sha512-4U33jWYiEKLDHYuQGONZWJRCg9HD5XCLtPIzJfIxxstFgn9S1YYcaOoPTPc4cPMyjH5woTRFk8NMfax5AmfsMw==}
+  '@fontsource/victor-mono@5.3.1':
+    resolution: {integrity: sha512-447EQelRoj+Ll6DltAfbxKRH1wJ1oa8lKQ42foZ+/K1FRIr4r/kIKmJ8L7c8Y4DA6OWjqtNE1YJwOZmFXhTpBA==}
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -3385,11 +3385,11 @@ snapshots:
     dependencies:
       dequal: 2.0.3
 
-  '@fontsource-variable/bricolage-grotesque@5.3.0': {}
+  '@fontsource-variable/bricolage-grotesque@5.3.1': {}
 
-  '@fontsource-variable/instrument-sans@5.3.0': {}
+  '@fontsource-variable/instrument-sans@5.3.1': {}
 
-  '@fontsource/victor-mono@5.3.0': {}
+  '@fontsource/victor-mono@5.3.1': {}
 
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:
