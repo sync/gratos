@@ -1,6 +1,8 @@
 // The app entry test/devServe.test.ts serves through serveDev: a small router, labelled with its
 // generation (the `gratos-dev` query serveDev imports it at), whose service prints when it is
 // released, and which can bring its own tracer.
+import { once } from "node:events";
+
 import { Effect, Layer, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
@@ -26,12 +28,30 @@ const resource = Layer.effectDiscard(
 
 const text = (body: string) => HttpServerResponse.text(body);
 
+/** The process event /release emits and /slow waits for. */
+const RELEASE_EVENT = "devserve-test:release";
+
 const routes = Layer.mergeAll(
   HttpRouter.add("GET", "/gen", Effect.succeed(text(generation)).pipe(Effect.withSpan("op"))),
   HttpRouter.add(
     "GET",
     "/slow",
-    Effect.sleep("60 millis").pipe(Effect.andThen(Effect.succeed(text(generation)))),
+    // Prints once it is waiting, so the test switches generations only while this one serves it,
+    // and answers only when /release is called: the request is in flight during the switch.
+    Effect.suspend(() => {
+      const released = once(process, RELEASE_EVENT);
+      process.stdout.write(`slow started ${generation}\n`);
+      return Effect.promise(() => released);
+    }).pipe(Effect.andThen(Effect.succeed(text(generation)))),
+  ),
+  // Every generation runs in this one process, so a later one releases an earlier one's /slow.
+  HttpRouter.add(
+    "GET",
+    "/release",
+    Effect.sync(() => {
+      process.emit(RELEASE_EVENT);
+      return text(generation);
+    }),
   ),
   HttpRouter.add(
     "GET",

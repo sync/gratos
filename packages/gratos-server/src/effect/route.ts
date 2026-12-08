@@ -34,6 +34,13 @@ import { closeRoute, registerRoute, routeOf } from "./state.ts";
 const FORBIDDEN_METHODS: ReadonlySet<string> = new Set(["CONNECT", "TRACE", "TRACK"]);
 
 /**
+ * Each rebuilt Request's source, kept alive as long as the rebuilt one: on Node, the source's
+ * signal follows its client only while the source is reachable (undici forwards the abort through
+ * a WeakRef to the source's own controller), and the rebuilt Request holds that signal alone.
+ */
+const sources = new WeakMap<Request, Request>();
+
+/**
  * The one Request the core gets, carrying the route's signal. toWeb builds a Request with it,
  * except for a Web-backed HttpServerRequest, which it returns as it is (ignoring the signal and
  * any URL or headers a middleware set with `modify`): that one is rebuilt once, here, from the
@@ -61,7 +68,9 @@ const withRouteSignal = (
     init.body = converted.body;
     init.duplex = "half";
   }
-  return new Request(url, init);
+  const rebuilt = new Request(url, init);
+  sources.set(rebuilt, converted);
+  return rebuilt;
 };
 
 /**

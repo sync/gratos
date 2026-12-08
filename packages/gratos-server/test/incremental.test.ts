@@ -4,6 +4,7 @@
 import { AbortedGraphQLExecutionError, GraphQLError, parse } from "graphql";
 import type {
   ExecutionArgs,
+  GraphQLResolveInfo,
   LegacyExperimentalIncrementalExecutionResults,
   LegacySubsequentIncrementalExecutionResult,
 } from "graphql";
@@ -24,7 +25,8 @@ import {
 } from "../src/index.ts";
 import type { ExecuteInput, Plugin } from "../src/index.ts";
 import { jit } from "../src/jit.ts";
-import { flush, gate, gql, post, sleep } from "./support/http.ts";
+import { collectGarbage } from "./support/gc.ts";
+import { flush, gate, gql, post, sleep, waitFor } from "./support/http.ts";
 import { makeSchema } from "./support/schema.ts";
 import {
   readApolloMultipart,
@@ -704,6 +706,50 @@ describe("aborts", () => {
     await flush();
     expect(seen).toHaveLength(1);
     expect(reported).toEqual([]);
+  });
+});
+
+describe("a deferred resolver after a garbage collection", () => {
+  it("still gets the Request signal's abort, with only the body held", async () => {
+    // As a platform does: it keeps the multipart body it sends, not the Request. Nothing else
+    // tracks an incremental response, so the body's own closures must keep the Request reachable
+    // for its signal to follow the client's.
+    const cleanups: Array<string> = [];
+    const waiting = gate();
+    const schema = makeSchema("type Query { hello: String waits: String }", {
+      Query: {
+        hello: () => "world",
+        waits: (_s: unknown, _a: unknown, _c: unknown, info: GraphQLResolveInfo) =>
+          new Promise((_resolve, reject) => {
+            waiting.resolve();
+            info.getAbortSignal()?.addEventListener("abort", () => {
+              cleanups.push("waits");
+              reject(new Error("aborted"));
+            });
+          }),
+      },
+    });
+    const server = createServer({ schema, plugins: [incremental()] });
+    const client = new AbortController();
+    const response = await server.handle(
+      post(
+        { query: "{ hello ... @defer { waits } }" },
+        { accept: APOLLO_ACCEPT, signal: client.signal },
+      ),
+    );
+    const body = response.body;
+    if (body === null) {
+      throw new Error("no body");
+    }
+    const { text, reader } = await readUntil(body, (sofar) => readMultipart(sofar).length === 1);
+    expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: true }]);
+    // The deferred work runs as the body is pulled.
+    const next = reader.read();
+    await waiting.promise;
+    await collectGarbage();
+    client.abort();
+    await waitFor(() => cleanups.includes("waits"), "the deferred resolver never saw the abort");
+    expect((await next).done).toBe(true);
   });
 });
 
