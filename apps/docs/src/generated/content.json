@@ -5002,6 +5002,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.7.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.1: <code>effect</code> and <code>@effect/platform-node</code> are now peers at <code>^4.2.1</code>.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/94\">#94</a> · <a href=\"https://github.com/sync/gratos/commit/caf449f802cfacfc624247d7327a7ecc792d32d8\"><code>caf449f</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.7.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.1: <code>effect</code> is now a peer at <code>^4.2.1</code>.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/96\">#96</a> · <a href=\"https://github.com/sync/gratos/commit/394e98451544b50b38a2100afb8937b11e174fa7\"><code>394e984</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.6.3",
       "html": "<p>No changes in this release.</p>\n"
     },
