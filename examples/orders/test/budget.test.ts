@@ -3,11 +3,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  budgetMisses,
   CORRECTNESS_BOUND_MS,
   devLoopBounds,
   LATENCY_BUDGET_MS,
+  medianMs,
   RELOAD_BUDGET_MS,
 } from "./support/budget.ts";
+import type { DevLoopTiming } from "./support/budget.ts";
 
 describe("dev-loop bounds", () => {
   it("assert the 2 s restart budget, the 250 ms reload budget and the 10 s correctness bound when CI is unset", () => {
@@ -62,5 +65,38 @@ describe("dev-loop bounds", () => {
     expect(() => devLoopBounds({ GRATOS_DEV_CORRECTNESS_BOUND_MS: raw })).toThrow(
       /GRATOS_DEV_CORRECTNESS_BOUND_MS must be a positive number of milliseconds/,
     );
+  });
+});
+
+const reloads = (...ms: ReadonlyArray<number>): Array<DevLoopTiming> =>
+  ms.map((value, index) => ({ name: `reload ${String(index)}`, ms: value, kind: "reload" }));
+
+describe("dev-loop budgets", () => {
+  it("bound the median of each kind, so one delayed save does not fail the run", () => {
+    const timings = [
+      ...reloads(80, 95, 620, 90, 85, 100),
+      { name: "restart", ms: 650, kind: "restart" as const },
+    ];
+    expect(medianMs(timings, "reload")).toBe(92.5);
+    expect(medianMs(timings, "restart")).toBe(650);
+    expect(budgetMisses(timings, devLoopBounds({}))).toEqual([]);
+  });
+
+  it("fail when the median is over its budget, kind by kind", () => {
+    const timings = [
+      ...reloads(300, 280, 90),
+      { name: "restart", ms: 2500, kind: "restart" as const },
+    ];
+    expect(medianMs(reloads(300, 280, 90), "reload")).toBe(280);
+    expect(budgetMisses(timings, devLoopBounds({}))).toEqual([
+      "the median reload took 280 ms, over its 250 ms budget",
+      "the median restart took 2500 ms, over its 2000 ms budget",
+    ]);
+  });
+
+  it("assert nothing in CI, or for a kind with no timings", () => {
+    expect(budgetMisses(reloads(5000), devLoopBounds({ CI: "true" }))).toEqual([]);
+    expect(medianMs([], "restart")).toBeUndefined();
+    expect(budgetMisses(reloads(90), devLoopBounds({}))).toEqual([]);
   });
 });

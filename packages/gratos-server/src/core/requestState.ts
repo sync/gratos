@@ -16,6 +16,15 @@ interface RequestEntry {
 
 const entries = new WeakMap<Request, RequestEntry>();
 
+/**
+ * The Requests a `handle()` call is working on, held strongly until the call returns. A Request
+ * built with a caller's signal follows it only while the Request is reachable (undici forwards
+ * the abort through a WeakRef to the Request's own controller), and nothing else need hold it
+ * while execution waits: a client's abort would otherwise be lost to a garbage collection, and a
+ * resolver waiting on `info.getAbortSignal()` would wait forever.
+ */
+const handling = new Set<Request>();
+
 const entryOf = (request: Request): RequestEntry => {
   let entry = entries.get(request);
   if (entry === undefined) {
@@ -44,6 +53,7 @@ export const beginHandling = (request: Request): boolean => {
   const entry = entryOf(request);
   const first = entry.active === 0;
   entry.active += 1;
+  handling.add(request);
   return first;
 };
 
@@ -52,6 +62,9 @@ export const endHandling = (request: Request): void => {
   const entry = entries.get(request);
   if (entry !== undefined && entry.active > 0) {
     entry.active -= 1;
+  }
+  if (entry === undefined || entry.active === 0) {
+    handling.delete(request);
   }
 };
 

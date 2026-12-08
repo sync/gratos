@@ -162,9 +162,10 @@ describe("serveDev", () => {
   it("lets a request finish within the grace, and interrupts a streamed body after it", async () => {
     // A grace of 1 s, so a slow machine cannot push the 60 ms request past it.
     const app = await startApp({ GRATOS_DEV_TEST_GRACE_MS: "1000" });
-    // 60 ms on generation 1, inside the 100 ms grace: answered by generation 1.
+    // 60 ms on generation 1, inside the grace: answered by generation 1. Generation 2 is sent only
+    // once generation 1 is serving the request, however long the request takes to arrive.
     const slow = text(app.url("/slow"));
-    await sleep(10);
+    await until(() => app.output().includes("slow started 1"), "/slow never started", app);
     await app.generation(2);
     expect(await slow).toEqual({ status: 200, body: "1" });
 

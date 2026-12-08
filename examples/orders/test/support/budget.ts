@@ -8,6 +8,9 @@
 //   shared runner missed M6's budget twice in one run with no code change, so in CI the latency
 //   is measured and reported by the informational bench job instead (.github/workflows/ci.yml):
 //   dev.test.ts writes its timings to the file named by GRATOS_DEV_TIMINGS_FILE.
+// - A budget bounds the median of its kind's timings in the run, not each one: a slower dev loop
+//   moves them all, while one save that a busy machine delayed (a parallel `pnpm check`) moves
+//   one.
 //
 // Each can be overridden through the environment, which is how the split itself is checked:
 // GRATOS_DEV_LATENCY_BUDGET_MS, GRATOS_DEV_RELOAD_BUDGET_MS and GRATOS_DEV_CORRECTNESS_BOUND_MS.
@@ -68,3 +71,37 @@ export interface DevLoopTiming {
 /** The file the bench job reads (packages/gratos/bench/report.ts). */
 export const timingsReport = (timings: ReadonlyArray<DevLoopTiming>): string =>
   `${JSON.stringify({ timings }, null, 2)}\n`;
+
+/** The median of the timings of one kind (the mean of the middle two for an even count). */
+export const medianMs = (
+  timings: ReadonlyArray<DevLoopTiming>,
+  kind: DevLoopTiming["kind"],
+): number | undefined => {
+  const sorted = timings
+    .flatMap((timing) => (timing.kind === kind ? [timing.ms] : []))
+    .toSorted((a, b) => a - b);
+  if (sorted.length === 0) {
+    return undefined;
+  }
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[middle]
+    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+};
+
+/** One line per kind whose median is over its budget; empty when every median is within it. */
+export const budgetMisses = (
+  timings: ReadonlyArray<DevLoopTiming>,
+  bounds: Pick<DevLoopBounds, "reloadBudgetMs" | "latencyBudgetMs">,
+): Array<string> =>
+  (
+    [
+      ["reload", bounds.reloadBudgetMs],
+      ["restart", bounds.latencyBudgetMs],
+    ] as const
+  ).flatMap(([kind, budget]) => {
+    const median = medianMs(timings, kind);
+    return budget === undefined || median === undefined || median <= budget
+      ? []
+      : [`the median ${kind} took ${String(median)} ms, over its ${String(budget)} ms budget`];
+  });

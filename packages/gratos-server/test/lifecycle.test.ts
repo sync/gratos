@@ -24,6 +24,7 @@ import {
   startOf,
 } from "../src/index.ts";
 import type { ExecuteInput, ExecutorResult, Plugin } from "../src/index.ts";
+import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep, waitFor } from "./support/http.ts";
 import { basicSchema } from "./support/schema.ts";
 import { readMultipart } from "./support/stream.ts";
@@ -331,6 +332,36 @@ describe("aborted execution", () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(onResult).not.toHaveBeenCalled();
     expect(onResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("the client's abort still reaches a waiting resolver after a garbage collection, with only handle() holding the Request", async () => {
+    // A Request follows the signal it was built with only while it is reachable (undici forwards
+    // the abort through a WeakRef to the Request's own controller); here nothing but handle()
+    // holds it, so the core must keep it alive until the call returns.
+    const started = gate();
+    const cleanup = vi.fn();
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: (_s, _a, _c, info: GraphQLResolveInfo) =>
+            new Promise((_resolve, reject) => {
+              started.resolve();
+              info.getAbortSignal()?.addEventListener("abort", () => {
+                cleanup();
+                reject(new Error("aborted"));
+              });
+            }),
+        },
+      }),
+    });
+    const client = new AbortController();
+    const pending = server.handle(post({ query: "{ hello }" }, { signal: client.signal }));
+    await started.promise;
+    await collectGarbage();
+    client.abort();
+    const response = await Promise.race([pending, sleep(2000).then(() => undefined)]);
+    expect(response?.status, "the abort never reached the resolver").toBe(CLIENT_CLOSED_REQUEST);
+    expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
   it("a query's single result that settles after the client left is a 499, unprocessed", async () => {

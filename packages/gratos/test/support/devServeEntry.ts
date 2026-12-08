@@ -31,7 +31,11 @@ const routes = Layer.mergeAll(
   HttpRouter.add(
     "GET",
     "/slow",
-    Effect.sleep("60 millis").pipe(Effect.andThen(Effect.succeed(text(generation)))),
+    // Prints when it starts, so the test switches generations only once this one is serving it.
+    Effect.sync(() => process.stdout.write(`slow started ${generation}\n`)).pipe(
+      Effect.andThen(Effect.sleep("60 millis")),
+      Effect.andThen(Effect.succeed(text(generation))),
+    ),
   ),
   HttpRouter.add(
     "GET",
