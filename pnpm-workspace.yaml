@@ -32,7 +32,7 @@ catalog:
   oxfmt: 0.81.0
   oxlint: 1.96.0
   pathe: 2.0.3
-  railway: 3.17.0
+  railway: 3.20.3
   react: 19.3.1
   react-dom: 19.3.1
   react-relay: 21.0.1
