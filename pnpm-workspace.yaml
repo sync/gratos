@@ -29,7 +29,7 @@ catalog:
   jsonc-parser: 3.3.1
   lighthouse: 13.6.0
   marked: 18.2.0
-  oxfmt: 0.80.0
+  oxfmt: 0.81.0
   oxlint: 1.95.0
   pathe: 2.0.3
   railway: 3.17.0
@@ -50,25 +50,6 @@ catalog:
 
 minimumReleaseAgeExclude:
   - "@cloudflare/oxlint-config@0.2.0"
-  - "@oxfmt/binding-android-arm-eabi@0.80.0"
-  - "@oxfmt/binding-android-arm64@0.80.0"
-  - "@oxfmt/binding-darwin-arm64@0.80.0"
-  - "@oxfmt/binding-darwin-x64@0.80.0"
-  - "@oxfmt/binding-freebsd-x64@0.80.0"
-  - "@oxfmt/binding-linux-arm-gnueabihf@0.80.0"
-  - "@oxfmt/binding-linux-arm-musleabihf@0.80.0"
-  - "@oxfmt/binding-linux-arm64-gnu@0.80.0"
-  - "@oxfmt/binding-linux-arm64-musl@0.80.0"
-  - "@oxfmt/binding-linux-ppc64-gnu@0.80.0"
-  - "@oxfmt/binding-linux-riscv64-gnu@0.80.0"
-  - "@oxfmt/binding-linux-riscv64-musl@0.80.0"
-  - "@oxfmt/binding-linux-s390x-gnu@0.80.0"
-  - "@oxfmt/binding-linux-x64-gnu@0.80.0"
-  - "@oxfmt/binding-linux-x64-musl@0.80.0"
-  - "@oxfmt/binding-openharmony-arm64@0.80.0"
-  - "@oxfmt/binding-win32-arm64-msvc@0.80.0"
-  - "@oxfmt/binding-win32-ia32-msvc@0.80.0"
-  - "@oxfmt/binding-win32-x64-msvc@0.80.0"
   - "@oxlint/binding-android-arm-eabi@1.95.0"
   - "@oxlint/binding-android-arm64@1.95.0"
   - "@oxlint/binding-darwin-arm64@1.95.0"
@@ -96,7 +77,6 @@ minimumReleaseAgeExclude:
   - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs5"
   - "@tsrs/win32-arm64@7.1.0-beta.tsrs5"
   - "@tsrs/win32-x64@7.1.0-beta.tsrs5"
-  - oxfmt@0.80.0
   - oxlint@1.95.0
   - tsrs@7.1.0-beta.tsrs5
 
