@@ -5002,6 +5002,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.7.1",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.7.1",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>A client&#39;s abort now reaches a resolver waiting on <code>info.getAbortSignal()</code> even when nothing but <code>handle()</code> holds the <code>Request</code>. On Node (undici), a <code>Request</code> follows the signal it was built with only while the <code>Request</code> is reachable, so a garbage collection during the wait used to lose the abort, and the resolver waited forever. <code>handle()</code> now keeps the <code>Request</code> alive until it returns or the core&#39;s signal has aborted. A streamed response is kept alive by its body, which the platform holds while it sends it, and the Effect route keeps a Web-backed request it rebuilds alive with its source, so a subscription streamed through <code>effectRoute</code> also stops when the client leaves.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/108\">#108</a> · <a href=\"https://github.com/sync/gratos/commit/7cb1e4f4dbfd92082d86ed23ff07aa8507408874\"><code>7cb1e4f</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.7.0",
       "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>Effect 4.2.1: <code>effect</code> and <code>@effect/platform-node</code> are now peers at <code>^4.2.1</code>.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/94\">#94</a> · <a href=\"https://github.com/sync/gratos/commit/caf449f802cfacfc624247d7327a7ecc792d32d8\"><code>caf449f</code></a></p></li>\n</ul>\n"
     },
