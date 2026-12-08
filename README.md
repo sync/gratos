@@ -17,7 +17,7 @@ The approved build plan is in [`docs/plan.html`](docs/plan.html). Agent and cont
 are in [`AGENTS.md`](AGENTS.md).
 
 ```sh
-npm i -g pnpm@12.23.0   # Node 26 has no corepack
+npm i -g pnpm@12.26.0   # Node 26 has no corepack
 pnpm install
 pnpm check              # format, lint, typecheck, test, codegen check
 ```
