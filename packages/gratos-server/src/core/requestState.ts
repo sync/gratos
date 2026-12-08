@@ -164,20 +164,16 @@ export const registerRequest = (request: Request, signal: AbortSignal, start: nu
     handling.delete(request);
     return;
   }
-  const listening = new AbortController();
-  signal.addEventListener(
-    "abort",
-    () => {
-      // An overlapping call (warned about) may still wait on the Request's signal: keep it.
-      const current = entries.get(request);
-      if (current?.signal === signal && current.active <= 1) {
-        handling.delete(request);
-      }
-    },
-    { once: true, signal: listening.signal },
-  );
+  const released = (): void => {
+    // An overlapping call (warned about) may still wait on the Request's signal: keep it.
+    const current = entries.get(request);
+    if (current?.signal === signal && current.active <= 1) {
+      handling.delete(request);
+    }
+  };
+  signal.addEventListener("abort", released, { once: true });
   entry.detach = () => {
-    listening.abort();
+    signal.removeEventListener("abort", released);
   };
 };
 
