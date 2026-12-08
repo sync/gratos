@@ -9,6 +9,8 @@ import {
   LATENCY_BUDGET_MS,
   medianMs,
   RELOAD_BUDGET_MS,
+  SAVE_CAP_FACTOR,
+  saveCapMs,
 } from "./support/budget.ts";
 import type { DevLoopTiming } from "./support/budget.ts";
 
@@ -98,5 +100,15 @@ describe("dev-loop budgets", () => {
     expect(budgetMisses(reloads(5000), devLoopBounds({ CI: "true" }))).toEqual([]);
     expect(medianMs([], "restart")).toBeUndefined();
     expect(budgetMisses(reloads(90), devLoopBounds({}))).toEqual([]);
+  });
+});
+
+describe("each save's cap", () => {
+  it("is four times its kind's budget when CI is unset, and nothing in CI", () => {
+    expect(SAVE_CAP_FACTOR).toBe(4);
+    expect(saveCapMs(devLoopBounds({}), "reload")).toBe(1000);
+    expect(saveCapMs(devLoopBounds({}), "restart")).toBe(8000);
+    expect(saveCapMs(devLoopBounds({ CI: "true" }), "reload")).toBeUndefined();
+    expect(saveCapMs(devLoopBounds({ GRATOS_DEV_RELOAD_BUDGET_MS: "50" }), "reload")).toBe(200);
   });
 });

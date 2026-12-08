@@ -17,11 +17,14 @@ interface RequestEntry {
 const entries = new WeakMap<Request, RequestEntry>();
 
 /**
- * The Requests a `handle()` call is working on, held strongly until the call returns. A Request
- * built with a caller's signal follows it only while the Request is reachable (undici forwards
- * the abort through a WeakRef to the Request's own controller), and nothing else need hold it
- * while execution waits: a client's abort would otherwise be lost to a garbage collection, and a
- * resolver waiting on `info.getAbortSignal()` would wait forever.
+ * The Requests a `handle()` call is working on, held strongly until the call returns or the core
+ * signal aborts, whichever comes first. On Node, a Request built with a caller's signal follows it
+ * only while the Request is reachable (undici forwards the abort through a WeakRef to the
+ * Request's own controller), and nothing else need hold it while execution waits: a client's
+ * abort would otherwise be lost to a garbage collection, and a resolver waiting on
+ * `info.getAbortSignal()` would wait forever. Once the core signal has aborted there is nothing
+ * left to forward, so a call that never returns (an executor that ignores the signal) pins its
+ * Request only while its client is still there.
  */
 const handling = new Set<Request>();
 
@@ -145,6 +148,17 @@ export const registerRequest = (request: Request, signal: AbortSignal, start: nu
   entry.signal = signal;
   entry.start = start;
   entry.answer = undefined;
+  // The abort has nothing left to reach once the core signal aborted (see `handling`).
+  const released = (): void => {
+    if (entries.get(request)?.signal === signal) {
+      handling.delete(request);
+    }
+  };
+  if (signal.aborted) {
+    released();
+  } else {
+    signal.addEventListener("abort", released, { once: true });
+  }
 };
 
 export const registerMutation = (request: Request): MutationTracker => {

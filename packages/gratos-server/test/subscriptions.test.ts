@@ -929,7 +929,9 @@ describe("a standalone handle(Request): cancelling the body", () => {
   });
 
   it("the Request signal's abort still stops the source after a garbage collection, with only the body held", async () => {
-    // As a platform does: it keeps the response body it sends, not the Request.
+    // As a platform does: it keeps the response body it sends, not the Request. The server's own
+    // list of open subscriptions (for control.drain) holds it too; incremental.test.ts covers a
+    // streamed response that nothing but its body holds.
     const { schema, cleanups, idleStarted } = fixture();
     const server = createServer({ schema });
     const client = new AbortController();

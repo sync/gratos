@@ -61,6 +61,12 @@ One Request object, one `handle()` call: every per-request state is keyed by the
 never pass it again while an earlier call on it is in flight (see `Server.handle` in `types.ts`,
 and "Contracts to know" in [effect.md](./effect.md)).
 
+The client leaving reaches the core through the Request's `signal`. On Node, a Request follows the
+signal it was built with only while the Request itself is reachable, so `handle()` holds it until
+it returns, or until the core's signal (`signalOf(req)`) has aborted. A streamed response (GraphQL-over-SSE, multipart) keeps
+it reachable through its body: a platform holds the body until it ends or is cancelled, as every
+common Node adapter does by sending it.
+
 ## Hooks, in call order
 
 A plugin is an object of optional hooks. Hook lists are built once, at startup, so a hook no

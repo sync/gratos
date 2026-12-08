@@ -364,6 +364,43 @@ describe("aborted execution", () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
+  it("a handle() call that never returns stops holding its Request once the client left", async () => {
+    // The core holds the Request only to forward the client's abort: once that has arrived, an
+    // executor that ignores the signal and never settles (handle() waits for its result) does
+    // not pin the Request for good.
+    const started = gate();
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onExecute: () => () => {
+            started.resolve();
+            return new Promise<ExecutionResult>(() => {});
+          },
+        },
+      ],
+    });
+    const client = new AbortController();
+    let collected = false;
+    const registry = new FinalizationRegistry(() => {
+      collected = true;
+    });
+    // Built in its own function, so this test keeps no reference to the Request.
+    const send = (): void => {
+      const request = post({ query: "{ hello }" }, { signal: client.signal });
+      registry.register(request, undefined);
+      void server.handle(request);
+    };
+    send();
+    await started.promise;
+    client.abort();
+    for (let attempt = 0; attempt < 20 && !collected; attempt += 1) {
+      await collectGarbage();
+      await sleep(5);
+    }
+    expect(collected, "the Request is still held after the client left").toBe(true);
+  });
+
   it("a query's single result that settles after the client left is a 499, unprocessed", async () => {
     const late = gate<ExecutionResult>();
     const executed = gate();

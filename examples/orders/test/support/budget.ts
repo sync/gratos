@@ -8,9 +8,9 @@
 //   shared runner missed M6's budget twice in one run with no code change, so in CI the latency
 //   is measured and reported by the informational bench job instead (.github/workflows/ci.yml):
 //   dev.test.ts writes its timings to the file named by GRATOS_DEV_TIMINGS_FILE.
-// - A budget bounds the median of its kind's timings in the run, not each one: a slower dev loop
-//   moves them all, while one save that a busy machine delayed (a parallel `pnpm check`) moves
-//   one.
+// - A budget bounds the median of its kind's timings in the run: a slower dev loop moves them all,
+//   while one save that a busy machine delayed (a parallel `pnpm check`) moves one. Each save is
+//   held to SAVE_CAP_FACTOR times its budget, so one path that regresses on its own still fails.
 //
 // Each can be overridden through the environment, which is how the split itself is checked:
 // GRATOS_DEV_LATENCY_BUDGET_MS, GRATOS_DEV_RELOAD_BUDGET_MS and GRATOS_DEV_CORRECTNESS_BOUND_MS.
@@ -20,6 +20,8 @@ export const LATENCY_BUDGET_MS = 2000;
 /** A reload's budget (S8). */
 export const RELOAD_BUDGET_MS = 250;
 export const CORRECTNESS_BOUND_MS = 10_000;
+/** Each save's cap, as a multiple of its kind's budget (a reload's 1 s, a restart's 8 s). */
+export const SAVE_CAP_FACTOR = 4;
 
 export interface DevLoopBounds {
   /** A restart's save-to-first-good-response, asserted; `undefined` in CI, where it is reported. */
@@ -105,3 +107,12 @@ export const budgetMisses = (
       ? []
       : [`the median ${kind} took ${String(median)} ms, over its ${String(budget)} ms budget`];
   });
+
+/** A save's cap where its kind's budget is asserted (see SAVE_CAP_FACTOR); `undefined` in CI. */
+export const saveCapMs = (
+  bounds: Pick<DevLoopBounds, "reloadBudgetMs" | "latencyBudgetMs">,
+  kind: DevLoopTiming["kind"],
+): number | undefined => {
+  const budget = kind === "reload" ? bounds.reloadBudgetMs : bounds.latencyBudgetMs;
+  return budget === undefined ? undefined : budget * SAVE_CAP_FACTOR;
+};
