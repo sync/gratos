@@ -22,6 +22,7 @@ import {
 import type { JsonObject, Plugin, Server } from "../src/index.ts";
 import { jit } from "../src/jit.ts";
 import { subscribeOnce } from "../src/core/subscribe.ts";
+import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep } from "./support/http.ts";
 import { makeSchema } from "./support/schema.ts";
 import { fetchGraphQL, listen, readSse, readUntil } from "./support/stream.ts";
@@ -924,6 +925,28 @@ describe("a standalone handle(Request): cancelling the body", () => {
     client.abort();
     await eventually(() => cleanups.includes("idle"));
     // Nothing is sent after the client left: the stream just ends.
+    expect(await read).toEqual({ done: true, value: undefined });
+  });
+
+  it("the Request signal's abort still stops the source after a garbage collection, with only the body held", async () => {
+    // As a platform does: it keeps the response body it sends, not the Request. The server's own
+    // list of open subscriptions (for control.drain) holds it too; incremental.test.ts covers a
+    // streamed response that nothing but its body holds.
+    const { schema, cleanups, idleStarted } = fixture();
+    const server = createServer({ schema });
+    const client = new AbortController();
+    const response = await server.handle(
+      post(
+        { query: "subscription { idle }" },
+        { accept: "text/event-stream", signal: client.signal },
+      ),
+    );
+    const reader = response.body?.getReader();
+    const read = reader?.read();
+    await idleStarted.promise;
+    await collectGarbage();
+    client.abort();
+    await eventually(() => cleanups.includes("idle"));
     expect(await read).toEqual({ done: true, value: undefined });
   });
 });

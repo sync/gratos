@@ -427,6 +427,14 @@ export interface Server {
    * response has finished works. An overlapping call is not blocked: the core logs a warning, which
    * detects an overlap only until the earlier `handle()` call has returned (not while its body is
    * still being streamed).
+   *
+   * On Node, a Request follows the signal it was built with only while the Request itself is
+   * reachable. `handle()` holds it until it returns (or until `signalOf(req)` has aborted), and a
+   * streamed response's body holds it while the platform sends it. After that, keep the Request
+   * itself, not only `signalOf(req)`, to see a later client abort. A `clone()` does not follow its
+   * original's signal once a garbage collection has run, even while both are held, and takes no
+   * signal of its own: where a call must see the client leave, build a new Request with the
+   * client's signal instead of cloning.
    */
   readonly handle: (request: Request) => Promise<Response>;
   readonly control: ServerControl;

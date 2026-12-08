@@ -12,9 +12,23 @@ interface RequestEntry {
   streamEnded: boolean;
   operations: Set<OperationDefinitionNode> | undefined;
   answer: number | undefined;
+  /** Detaches the core signal's listener that stops holding the Request (see `handling`). */
+  detach: (() => void) | undefined;
 }
 
 const entries = new WeakMap<Request, RequestEntry>();
+
+/**
+ * The Requests a `handle()` call is working on, held strongly until the call returns or the core
+ * signal aborts, whichever comes first. On Node, a Request built with a caller's signal follows it
+ * only while the Request is reachable (undici forwards the abort through a WeakRef to the
+ * Request's own controller), and nothing else need hold it while execution waits: a client's
+ * abort would otherwise be lost to a garbage collection, and a resolver waiting on
+ * `info.getAbortSignal()` would wait forever. Once the core signal has aborted there is nothing
+ * left to forward, so a call that never returns (an executor that ignores the signal) pins its
+ * Request only while its client is still there.
+ */
+const handling = new Set<Request>();
 
 const entryOf = (request: Request): RequestEntry => {
   let entry = entries.get(request);
@@ -27,6 +41,7 @@ const entryOf = (request: Request): RequestEntry => {
       streamEnded: false,
       operations: undefined,
       answer: undefined,
+      detach: undefined,
     };
     entries.set(request, entry);
   }
@@ -44,6 +59,7 @@ export const beginHandling = (request: Request): boolean => {
   const entry = entryOf(request);
   const first = entry.active === 0;
   entry.active += 1;
+  handling.add(request);
   return first;
 };
 
@@ -52,6 +68,15 @@ export const endHandling = (request: Request): void => {
   const entry = entries.get(request);
   if (entry !== undefined && entry.active > 0) {
     entry.active -= 1;
+  }
+  if (entry === undefined || entry.active === 0) {
+    handling.delete(request);
+    // The listener captures the Request: a plugin that keeps the core signal after the call must
+    // not keep the Request through it.
+    entry?.detach?.();
+    if (entry !== undefined) {
+      entry.detach = undefined;
+    }
   }
 };
 
@@ -132,6 +157,24 @@ export const registerRequest = (request: Request, signal: AbortSignal, start: nu
   entry.signal = signal;
   entry.start = start;
   entry.answer = undefined;
+  // The abort has nothing left to reach once the core signal aborted (see `handling`).
+  entry.detach?.();
+  entry.detach = undefined;
+  if (signal.aborted) {
+    handling.delete(request);
+    return;
+  }
+  const released = (): void => {
+    // An overlapping call (warned about) may still wait on the Request's signal: keep it.
+    const current = entries.get(request);
+    if (current?.signal === signal && current.active <= 1) {
+      handling.delete(request);
+    }
+  };
+  signal.addEventListener("abort", released, { once: true });
+  entry.detach = () => {
+    signal.removeEventListener("abort", released);
+  };
 };
 
 export const registerMutation = (request: Request): MutationTracker => {

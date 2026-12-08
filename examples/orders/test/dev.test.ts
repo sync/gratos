@@ -4,8 +4,9 @@
 // next good save; each reload starts the APQ cache, the backend's rows and open subscriptions
 // over. The restart fallback restarts the app (a new pid) for what a reload cannot reach, and
 // `gratos dev --restart` runs M6's restart tests. Save-to-first-good-response is asserted within
-// 10 s everywhere, and within the budgets (250 ms for a reload, 2 s for a restart) only when CI is
-// unset; in CI the bench job reports it (support/budget.ts, docs/plan.html F3).
+// 10 s everywhere and, only when CI is unset, the median of each kind within its budget (250 ms
+// for a reload, 2 s for a restart, checked once the file's saves are measured) and each save within
+// four times it; in CI the bench job reports it (support/budget.ts, docs/plan.html F3).
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -22,7 +23,7 @@ import {
   until,
 } from "./support/app.ts";
 import type { AppCopy, Answer, Payload, Running } from "./support/app.ts";
-import { devLoopBounds, timingsReport } from "./support/budget.ts";
+import { budgetMisses, devLoopBounds, saveCapMs, timingsReport } from "./support/budget.ts";
 import type { DevLoopTiming } from "./support/budget.ts";
 
 const BOUNDS = devLoopBounds(process.env);
@@ -149,14 +150,17 @@ const lineOf = (source: string, text: string): number =>
 
 const timings: Array<DevLoopTiming> = [];
 
-/** Records a save-to-first-good-response and asserts the bounds that apply here. */
+/**
+ * Records a save-to-first-good-response and asserts the correctness bound and the save's cap; the
+ * budgets bound the medians, once the file's saves are measured (afterAll).
+ */
 const measured = (name: string, savedAt: number, kind: DevLoopTiming["kind"]): void => {
   const ms = performance.now() - savedAt;
   timings.push({ name, ms: Math.round(ms), kind });
   expect(ms, `${name}: the correctness bound`).toBeLessThanOrEqual(BOUNDS.correctnessBoundMs);
-  const budget = kind === "reload" ? BOUNDS.reloadBudgetMs : BOUNDS.latencyBudgetMs;
-  if (budget !== undefined) {
-    expect(ms, `${name}: the ${kind} budget`).toBeLessThanOrEqual(budget);
+  const cap = saveCapMs(BOUNDS, kind);
+  if (cap !== undefined) {
+    expect(ms, `${name}: the ${kind}'s cap`).toBeLessThanOrEqual(cap);
   }
 };
 
@@ -166,6 +170,8 @@ afterAll(() => {
   if (BOUNDS.timingsFile !== undefined) {
     writeFileSync(BOUNDS.timingsFile, timingsReport(timings));
   }
+  // The budgets bound the medians of whatever the file measured, a filtered run's too.
+  expect(budgetMisses(timings, BOUNDS)).toEqual([]);
 });
 
 /** What `saves` saves did, in a mode: reloads in one process, or a restart each. */

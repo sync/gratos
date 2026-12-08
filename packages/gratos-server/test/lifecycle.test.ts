@@ -24,6 +24,7 @@ import {
   startOf,
 } from "../src/index.ts";
 import type { ExecuteInput, ExecutorResult, Plugin } from "../src/index.ts";
+import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep, waitFor } from "./support/http.ts";
 import { basicSchema } from "./support/schema.ts";
 import { readMultipart } from "./support/stream.ts";
@@ -331,6 +332,109 @@ describe("aborted execution", () => {
     expect(cleanup).toHaveBeenCalledTimes(1);
     expect(onResult).not.toHaveBeenCalled();
     expect(onResponse).toHaveBeenCalledTimes(1);
+  });
+
+  it("the client's abort still reaches a waiting resolver after a garbage collection, with only handle() holding the Request", async () => {
+    // A Request follows the signal it was built with only while it is reachable (undici forwards
+    // the abort through a WeakRef to the Request's own controller); here nothing but handle()
+    // holds it, so the core must keep it alive until the call returns.
+    const started = gate();
+    const cleanup = vi.fn();
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: (_s, _a, _c, info: GraphQLResolveInfo) =>
+            new Promise((_resolve, reject) => {
+              started.resolve();
+              info.getAbortSignal()?.addEventListener("abort", () => {
+                cleanup();
+                reject(new Error("aborted"));
+              });
+            }),
+        },
+      }),
+    });
+    const client = new AbortController();
+    const pending = server.handle(post({ query: "{ hello }" }, { signal: client.signal }));
+    await started.promise;
+    await collectGarbage();
+    client.abort();
+    const response = await Promise.race([pending, sleep(2000).then(() => undefined)]);
+    expect(response?.status, "the abort never reached the resolver").toBe(CLIENT_CLOSED_REQUEST);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it("a handle() call that never returns stops holding its Request once the client left", async () => {
+    // The core holds the Request only to forward the client's abort: once that has arrived, an
+    // executor that ignores the signal and never settles (handle() waits for its result) does
+    // not pin the Request for good.
+    const started = gate();
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onExecute: () => () => {
+            started.resolve();
+            return new Promise<ExecutionResult>(() => {});
+          },
+        },
+      ],
+    });
+    const client = new AbortController();
+    let collected = false;
+    const registry = new FinalizationRegistry(() => {
+      collected = true;
+    });
+    // Built in its own function, so this test keeps no reference to the Request.
+    const send = (): void => {
+      const request = post({ query: "{ hello }" }, { signal: client.signal });
+      registry.register(request, undefined);
+      void server.handle(request);
+    };
+    send();
+    await started.promise;
+    client.abort();
+    for (let attempt = 0; attempt < 20 && !collected; attempt += 1) {
+      await collectGarbage();
+      await sleep(5);
+    }
+    expect(collected, "the Request is still held after the client left").toBe(true);
+  });
+
+  it("a plugin that keeps signalOf(req) after the response does not keep the Request", async () => {
+    const kept: Array<AbortSignal> = [];
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onResponse: (_response, request) => {
+            const signal = signalOf(request);
+            if (signal !== undefined) {
+              kept.push(signal);
+            }
+          },
+        },
+      ],
+    });
+    let collected = false;
+    const registry = new FinalizationRegistry(() => {
+      collected = true;
+    });
+    // Built in its own function, so this test keeps no reference to the Request.
+    const send = async (): Promise<void> => {
+      const request = post({ query: "{ count }" }, { signal: new AbortController().signal });
+      registry.register(request, undefined);
+      const response = await server.handle(request);
+      await response.text();
+    };
+    await send();
+    expect(kept).toHaveLength(1);
+    for (let attempt = 0; attempt < 20 && !collected; attempt += 1) {
+      await collectGarbage();
+      await sleep(5);
+    }
+    expect(collected, "the Request is still held through its core signal").toBe(true);
+    expect(kept[0]?.aborted).toBe(false);
   });
 
   it("a query's single result that settles after the client left is a 499, unprocessed", async () => {
