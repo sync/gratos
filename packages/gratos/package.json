@@ -93,8 +93,8 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@effect/platform-node": "^4.2.0",
-    "effect": "^4.2.0",
+    "@effect/platform-node": "^4.2.1",
+    "effect": "^4.2.1",
     "graphql": "^17.1.0"
   },
   "engines": {

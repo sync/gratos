@@ -12,8 +12,8 @@ The compiler's peers are the Effect and GraphQL versions it was built against:
 
 ```json file=packages/gratos/package.json
 "peerDependencies": {
-  "@effect/platform-node": "^4.2.0",
-  "effect": "^4.2.0",
+  "@effect/platform-node": "^4.2.1",
+  "effect": "^4.2.1",
   "graphql": "^17.1.0"
 },
 ```
@@ -22,7 +22,7 @@ The compiler's peers are the Effect and GraphQL versions it was built against:
 
 ```json file=packages/gratos-server/package.json
 "peerDependencies": {
-  "effect": "^4.2.0",
+  "effect": "^4.2.1",
   "graphql": "^17.1.0",
   "graphql-jit": "^0.10.1"
 },
