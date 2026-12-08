@@ -10,7 +10,8 @@
 //   dev.test.ts writes its timings to the file named by GRATOS_DEV_TIMINGS_FILE.
 // - A budget bounds the median of its kind's timings in the run: a slower dev loop moves them all,
 //   while one save that a busy machine delayed (a parallel `pnpm check`) moves one. Each save is
-//   held to SAVE_CAP_FACTOR times its budget, so one path that regresses on its own still fails.
+//   held to SAVE_CAP_FACTOR times its budget, at least SAVE_CAP_FLOOR_MS, so one path that
+//   regresses on its own still fails.
 //
 // Each can be overridden through the environment, which is how the split itself is checked:
 // GRATOS_DEV_LATENCY_BUDGET_MS, GRATOS_DEV_RELOAD_BUDGET_MS and GRATOS_DEV_CORRECTNESS_BOUND_MS.
@@ -20,8 +21,10 @@ export const LATENCY_BUDGET_MS = 2000;
 /** A reload's budget (S8). */
 export const RELOAD_BUDGET_MS = 250;
 export const CORRECTNESS_BOUND_MS = 10_000;
-/** Each save's cap, as a multiple of its kind's budget (a reload's 1 s, a restart's 8 s). */
+/** Each save's cap, as a multiple of its kind's budget (a restart's 8 s)... */
 export const SAVE_CAP_FACTOR = 4;
+/** ...and never under 1.5 s (a reload's), well above the 620 ms a parallel `pnpm check` caused. */
+export const SAVE_CAP_FLOOR_MS = 1500;
 
 export interface DevLoopBounds {
   /** A restart's save-to-first-good-response, asserted; `undefined` in CI, where it is reported. */
@@ -114,5 +117,5 @@ export const saveCapMs = (
   kind: DevLoopTiming["kind"],
 ): number | undefined => {
   const budget = kind === "reload" ? bounds.reloadBudgetMs : bounds.latencyBudgetMs;
-  return budget === undefined ? undefined : budget * SAVE_CAP_FACTOR;
+  return budget === undefined ? undefined : Math.max(budget * SAVE_CAP_FACTOR, SAVE_CAP_FLOOR_MS);
 };

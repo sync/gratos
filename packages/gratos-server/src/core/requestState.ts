@@ -168,7 +168,9 @@ export const registerRequest = (request: Request, signal: AbortSignal, start: nu
   signal.addEventListener(
     "abort",
     () => {
-      if (entries.get(request)?.signal === signal) {
+      // An overlapping call (warned about) may still wait on the Request's signal: keep it.
+      const current = entries.get(request);
+      if (current?.signal === signal && current.active <= 1) {
         handling.delete(request);
       }
     },

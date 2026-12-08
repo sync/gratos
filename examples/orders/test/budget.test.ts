@@ -10,6 +10,7 @@ import {
   medianMs,
   RELOAD_BUDGET_MS,
   SAVE_CAP_FACTOR,
+  SAVE_CAP_FLOOR_MS,
   saveCapMs,
 } from "./support/budget.ts";
 import type { DevLoopTiming } from "./support/budget.ts";
@@ -104,11 +105,12 @@ describe("dev-loop budgets", () => {
 });
 
 describe("each save's cap", () => {
-  it("is four times its kind's budget when CI is unset, and nothing in CI", () => {
+  it("is four times its kind's budget, at least 1.5 s, when CI is unset, and nothing in CI", () => {
     expect(SAVE_CAP_FACTOR).toBe(4);
-    expect(saveCapMs(devLoopBounds({}), "reload")).toBe(1000);
+    expect(SAVE_CAP_FLOOR_MS).toBe(1500);
+    expect(saveCapMs(devLoopBounds({}), "reload")).toBe(1500);
     expect(saveCapMs(devLoopBounds({}), "restart")).toBe(8000);
     expect(saveCapMs(devLoopBounds({ CI: "true" }), "reload")).toBeUndefined();
-    expect(saveCapMs(devLoopBounds({ GRATOS_DEV_RELOAD_BUDGET_MS: "50" }), "reload")).toBe(200);
+    expect(saveCapMs(devLoopBounds({ GRATOS_DEV_RELOAD_BUDGET_MS: "500" }), "reload")).toBe(2000);
   });
 });
