@@ -65,7 +65,10 @@ The client leaving reaches the core through the Request's `signal`. On Node, a R
 signal it was built with only while the Request itself is reachable, so `handle()` holds it until
 it returns, or until the core's signal (`signalOf(req)`) has aborted. A streamed response (GraphQL-over-SSE, multipart) keeps
 it reachable through its body: a platform holds the body until it ends or is cancelled, as every
-common Node adapter does by sending it.
+common Node adapter does by sending it. A plugin that watches for a client abort after that keeps
+the Request itself, not only `signalOf(req)`. A `clone()` stops following its original's signal
+after a garbage collection, even while both are held, so a clone passed to `handle()` gets its own
+signal.
 
 ## Hooks, in call order
 

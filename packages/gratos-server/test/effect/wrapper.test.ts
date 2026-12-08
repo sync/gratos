@@ -43,6 +43,7 @@ import {
 } from "../../src/effect/index.ts";
 import { internals } from "../../src/effect/schema.ts";
 import { currentScope, scopeOfRequest } from "../../src/effect/state.ts";
+import { collectGarbage } from "../support/gc.ts";
 import { flush, gate, gql, post, send, waitFor } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
 import { readSse } from "../support/stream.ts";
@@ -1222,6 +1223,54 @@ describe("effectRoute with a Web-backed request", () => {
     client.abort();
     await until(() => counts.interrupted === 1);
     fiber.interruptUnsafe();
+  });
+});
+
+describe("effectRoute with a Web-backed request, after a garbage collection", () => {
+  it("still stops a streamed subscription when the Web request's own signal aborts", async () => {
+    // The route rebuilds a Web-backed request around the source's signal; on Node the source
+    // follows its client only while it is reachable, and nothing but the rebuilt one needs it.
+    const cleanups: Array<string> = [];
+    const waiting = gate();
+    const schema = makeSchema("type Query { a: String } type Subscription { waits: Int }", {
+      Subscription: { waits: (payload: number) => payload },
+    });
+    Object.assign(schema.getSubscriptionType()?.getFields()["waits"] ?? {}, {
+      async *subscribe(_s: unknown, _a: unknown, _c: unknown, info: GraphQLResolveInfo) {
+        waiting.resolve();
+        try {
+          await new Promise<void>((resolve) => {
+            info.getAbortSignal()?.addEventListener("abort", () => {
+              resolve();
+            });
+          });
+          yield 0;
+        } finally {
+          cleanups.push("waits");
+        }
+      },
+    });
+    const client = new AbortController();
+    // Built in its own function, so the test keeps only the response body, as a platform does.
+    const open = async (): Promise<ReadableStream<Uint8Array> | null> => {
+      const server = createServer({ schema });
+      const request = HttpServerRequest.fromWeb(
+        post(
+          { query: "subscription { waits }" },
+          { accept: "text/event-stream", signal: client.signal },
+        ),
+      );
+      const response = await Effect.runPromise(Effect.scoped(effectRoute(server)(request)));
+      return HttpServerResponse.toWeb(response).body;
+    };
+    const body = await open();
+    const reader = body?.getReader();
+    const read = reader?.read();
+    await waiting.promise;
+    await collectGarbage();
+    client.abort();
+    await waitFor(() => cleanups.includes("waits"), "the subscription never saw the abort");
+    expect((await read)?.done).toBe(true);
   });
 });
 
