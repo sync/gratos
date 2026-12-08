@@ -44,8 +44,8 @@ catalog:
   tsrs: 7.1.0-beta.tsrs5
   turbo: 2.11.13
   typescript: 7.0.2
-  vite: 8.3.8
-  vitest: 5.1.1
+  vite: 8.4.1
+  vitest: 5.1.2
   yaml: 2.9.1
 
 minimumReleaseAgeExclude:
