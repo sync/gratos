@@ -25,7 +25,7 @@ devDependencies.
   installs the tarballs that `pnpm --filter "./packages/*" pack --pack-destination <dir>` writes into a project outside the
   workspace and runs them there (CI's `pack-check` jobs; not part of `pnpm check`). Given a `changeset pack` output instead,
   it tests the tarballs that output's `publish-plan.json` publishes ("Releasing" below).
-- pnpm 12 (`packageManager`). Node 26 has no corepack: install with `npm i -g pnpm@12.23.0`. In CI, `pnpm/action-setup`.
+- pnpm 12 (`packageManager`). Node 26 has no corepack: install with `npm i -g pnpm@12.26.0`. In CI, `pnpm/action-setup`.
 - Turborepo: `pnpm check` runs everything (`turbo run check`). Read `node_modules/turbo/docs` before changing `turbo.json`.
 - TypeScript 7 (`tsc --noEmit` per package). The compiler talks to TypeScript only through `packages/gratos/src/ts/`.
 - oxfmt (`pnpm fmt`) and oxlint with `@cloudflare/oxlint-config` (`pnpm lint`).

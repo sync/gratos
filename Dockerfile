@@ -5,7 +5,7 @@
 # - The workspace layout is kept: Node type-strips the workspace packages (gratos-server runs from
 #   its src/), so there is no pnpm deploy and no --preserve-symlinks.
 # - Node's version is read from .node-version (the official linux tarball, checked against its
-#   SHASUMS256.txt); pnpm 12.23.0 is installed with npm i -g, as AGENTS.md says.
+#   SHASUMS256.txt); pnpm 12.26.0 is installed with npm i -g, as AGENTS.md says.
 # - The runtime image installs the docs app's production dependencies only: no test tooling
 #   (vitest, Playwright, relay-compiler, Vite, TypeScript).
 # - The app listens on $PORT (Railway sets it; 3000 by default), on every interface.
@@ -29,7 +29,7 @@ RUN set -eux; \
   tar -xJf "${tarball}" -C /usr/local --strip-components=1 --no-same-owner; \
   rm "${tarball}" /tmp/.node-version; \
   node --version; \
-  npm i -g pnpm@12.23.0; \
+  npm i -g pnpm@12.26.0; \
   pnpm --version
 
 # The build: the docs app and the workspace packages it uses, then `react-router build`. The

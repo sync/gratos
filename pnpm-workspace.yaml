@@ -4,7 +4,7 @@ packages:
   - apps/*
 
 catalog:
-  "@apollo/client": 4.3.8
+  "@apollo/client": 4.3.9
   "@axe-core/playwright": 4.14.1
   "@babel/core": 7.29.16
   "@changesets/changelog-github": 2.0.1
@@ -32,7 +32,7 @@ catalog:
   oxfmt: 0.81.0
   oxlint: 1.96.0
   pathe: 2.0.3
-  railway: 3.17.0
+  railway: 3.20.3
   react: 19.3.1
   react-dom: 19.3.1
   react-relay: 21.0.1
