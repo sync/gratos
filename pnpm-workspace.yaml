@@ -28,7 +28,7 @@ catalog:
   happy-dom: 21.0.4
   jsonc-parser: 3.3.1
   lighthouse: 13.7.0
-  marked: 18.2.0
+  marked: 18.4.0
   oxfmt: 0.81.0
   oxlint: 1.96.0
   pathe: 2.0.3
