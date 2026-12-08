@@ -15,7 +15,7 @@ catalog:
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/instrument-sans": 5.3.1
   "@fontsource/victor-mono": 5.3.1
-  "@playwright/test": 1.65.1
+  "@playwright/test": 1.65.2
   "@react-router/dev": 8.5.3
   "@rolldown/plugin-babel": 0.3.2
   "@types/node": 26.6.11
