@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import type { JsonObject, JsonValue } from "../app/relay/convert.ts";
 import { createConverter } from "../app/relay/convertV02.ts";
-import { ACCEPT, converterFor } from "../app/relay/fetchGraphQL.ts";
+import { ACCEPT_V02, converterFor } from "../app/relay/fetchGraphQL.ts";
 import fixture_sectionDetail from "../src/generated/relay-test/fixture_sectionDetail.graphql.ts";
 import fixtureQuery from "../src/generated/relay-test/fixtureQuery.graphql.ts";
 import abstract_body from "../src/generated/relay-test/abstract_body.graphql.ts";
@@ -534,7 +534,7 @@ describe("converterFor", () => {
 
 describe("a real Relay environment, on graphql 17's format", () => {
   it("keeps the field errors of a deferred fragment and of a streamed item", async () => {
-    const source = await runPageQuery(recorders.originOf("deferredError"), ACCEPT);
+    const source = await runPageQuery(recorders.originOf("deferredError"), ACCEPT_V02);
     const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, page)).toEqual({
       readingTime: [expect.objectContaining({ message: "Unexpected error." })],
@@ -546,7 +546,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
   });
 
   it("stores no field error when nothing fails", async () => {
-    const source = await runPageQuery(recorders.originOf("deferred"), ACCEPT);
+    const source = await runPageQuery(recorders.originOf("deferred"), ACCEPT_V02);
     const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, page)).toBeUndefined();
     expect(source.get(page)?.["readingTime"]).toBe("1 min read");
@@ -700,7 +700,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
   });
 
   it("keeps running past a deferred fragment that failed, over the app's fetch function", async () => {
-    const source = await runPageQuery(recorders.originOf("failedDetail"), ACCEPT);
+    const source = await runPageQuery(recorders.originOf("failedDetail"), ACCEPT_V02);
     const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, `client:${page}:sections:0`)).toEqual({
       detail: [expect.objectContaining({ message: "Unexpected error." })],

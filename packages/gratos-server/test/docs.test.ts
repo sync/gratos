@@ -345,6 +345,21 @@ describe("server.md's HTTP claims", () => {
     expect(
       (await gql(server, deferred, { accept: "multipart/mixed;incrementalSpec=v0.3" })).status,
     ).toBe(406);
+    // Relay's payloads: named only, the 2022 format then graphql 17's win a tie, and a @defer
+    // without a label is refused before execution.
+    const relay = 'multipart/mixed; boundary="-"; incrementalSpec=relay';
+    const labelled = '{ count ... @defer(label: "later") { later } }';
+    for (const [accept, type] of [
+      ["multipart/mixed;incrementalSpec=relay", relay],
+      ["multipart/mixed;incrementalSpec=relay, multipart/mixed;incrementalSpec=v0.2;q=0.9", relay],
+      ["multipart/mixed;incrementalSpec=relay, multipart/mixed;incrementalSpec=v0.2", v02],
+      ["multipart/mixed;incrementalSpec=relay, multipart/mixed", legacy],
+    ] as const) {
+      expect((await read(server, post({ query: labelled }, { accept }))).type, accept).toBe(type);
+    }
+    expect(
+      (await gql(server, deferred, { accept: "multipart/mixed;incrementalSpec=relay" })).status,
+    ).toBe(400);
     // @defer on a mutation is a validation error, with the validation error's status.
     const deferredMutation = "mutation { ... @defer { bump } }";
     expect((await gql(server, deferredMutation)).status).toBe(400);

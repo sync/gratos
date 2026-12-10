@@ -54,32 +54,34 @@ The statuses below are what a JSON client gets. A client that accepts `text/even
 The four types are `application/graphql-response+json`, `application/json`, `multipart/mixed` and `text/event-stream`, each exported as a constant (`GRAPHQL_RESPONSE_JSON`, `APPLICATION_JSON`, `MULTIPART_MIXED`, `TEXT_EVENT_STREAM`). What a client must accept depends on the operation:
 
 - **A single result** (a query or a mutation): a JSON type. A client that accepts no JSON type gets it as one SSE event when it accepts `text/event-stream`, else as one multipart part.
-- **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, in one of the two incremental formats below, else 406. A query that defers nothing (`@defer(if: false)`) gets a single result.
+- **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, in one of the three incremental formats below, else 406. A query that defers nothing (`@defer(if: false)`) gets a single result.
 - **A subscription**: `text/event-stream`, else 406, before its source starts.
 - **No Accept header** allows every type: a single result is `application/graphql-response+json`, a subscription is SSE, and an incremental result is in the 2022 format.
 
 ## The incremental format
 
-`multipart/mixed` carries incremental results in one of two formats, and the Accept header picks one, once, in the core:
+`multipart/mixed` carries incremental results in one of three formats, and the Accept header picks one, once, in the core:
 
 | Format                                              | Accept that selects it                                                                         | Executor                           |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
 | The 2022 format (`deferSpec=20220824`), the default | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or none | `legacyExecuteIncrementally`       |
 | graphql 17's format (`incrementalSpec=v0.2`)        | `multipart/mixed; incrementalSpec=v0.2`                                                        | `experimentalExecuteIncrementally` |
+| Relay's payloads (`incrementalSpec=relay`)          | `multipart/mixed; incrementalSpec=relay`                                                       | `experimentalExecuteIncrementally` |
 
 - **The 2022 format** is the one Apollo Client reads (Apollo Client 4 with `Defer20220824Handler`): each subsequent payload has `incremental: [{ data | items, path, label }]`.
-- **graphql 17's format** announces each deferred fragment or stream in `pending: [{ id, path, label }]`, then sends `incremental: [{ id, data | items, subPath? }]` and `completed: [{ id, errors? }]`. It runs a field selected both deferred and not once, where the 2022 format runs it once per branch, and it reports a fragment or a stream that failed in `completed[].errors`. This site asks for it (see [@defer and @stream with Relay](/docs/relay-converter)).
-- **Both listed.** Quality values decide, and at equal quality the 2022 format wins. `q=0` refuses one format only. Only a range that names `incrementalSpec=v0.2` selects graphql 17's format, and only those ranges give its quality. A range with an unknown `incrementalSpec` or `deferSpec` accepts neither.
-- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824` or `multipart/mixed; boundary="-"; incrementalSpec=v0.2`. The framing is the same in both.
-- **Executors.** `ExecuteInput.incrementalFormat` is the negotiated format, or `undefined` when the client accepts no `multipart/mixed` type. An executor of your own returns its incremental results in that format: before it sends a byte, the core checks that the first payload has the negotiated shape, and answers a 500 when it does not.
-- **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a payload's own errors, each `incremental[].errors` and each `completed[].errors`, so `maskErrors()`, `reportErrors()` and the Effect layer cover both formats.
+- **graphql 17's format** announces each deferred fragment or stream in `pending: [{ id, path, label }]`, then sends `incremental: [{ id, data | items, subPath? }]` and `completed: [{ id, errors? }]`. It runs a field selected both deferred and not once, where the 2022 format runs it once per branch, and it reports a fragment or a stream that failed in `completed[].errors`.
+- **Relay's payloads** are graphql 17's format, converted once the result hooks have seen each payload into the flat payloads Relay's network layer reads, an array per part, the response's last payload marked `hasNext: false`. Every `@defer` and `@stream` of the query needs a label: a query without one gets a 400 before it runs. This site asks for them (see [@defer and @stream with Relay](/docs/relay-converter)).
+- **Several listed.** Quality values decide, and at equal quality the 2022 format wins, then graphql 17's. `q=0` refuses one format only. Only a range that names `incrementalSpec=v0.2` or `incrementalSpec=relay` selects that format, and only those ranges give its quality. A range with an unknown `incrementalSpec` or `deferSpec` accepts none.
+- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`, `…; incrementalSpec=v0.2` or `…; incrementalSpec=relay`. The framing is the same in all three.
+- **Executors.** `ExecuteInput.incrementalFormat` is the format the executor produces: the negotiated one, graphql 17's for Relay's payloads, or `undefined` when the client accepts no `multipart/mixed` type. An executor of your own returns its incremental results in that format: before it sends a byte, the core checks that the first payload has the negotiated shape, and answers a 500 when it does not.
+- **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a payload's own errors, each `incremental[].errors` and each `completed[].errors`, so `maskErrors()`, `reportErrors()` and the Effect layer cover every format.
 - **Not over SSE.** Incremental delivery is multipart only.
 
-This site's fetch function offers both formats, graphql 17's first:
+This site's fetch function offers all three, Relay's payloads first:
 
 ```ts file=apps/docs/app/relay/fetchGraphQL.ts
 export const ACCEPT =
-  "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json";
+  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8, application/graphql-response+json, application/json";
 ```
 
 ## Streams

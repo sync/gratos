@@ -13,7 +13,7 @@ import type { Ctx } from "../app/src/context.ts";
 import { appLayer } from "../app/src/server.ts";
 import { makeJournal } from "../app/src/services.ts";
 import type { Journal } from "../app/src/services.ts";
-import { readUntil } from "../support/stream.ts";
+import { readMultipartJson, readUntil } from "../support/stream.ts";
 import { buildServed, executors, expectChildOf, recordingTracer, until } from "./support.ts";
 import type { ExecutorCase, RecordingTracer, Served } from "./support.ts";
 
@@ -279,12 +279,13 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
 });
 
 /**
- * The two incremental formats the core negotiates (docs/plan.html D2), each run by its own graphql
- * 17.1 executor: the F5 abort paths hold for both.
+ * The incremental formats the core negotiates (docs/plan.html D2, R1), each run by its own graphql
+ * 17.1 executor (Relay's payloads by graphql 17's): the F5 abort paths hold for each.
  */
 const INCREMENTAL_ACCEPTS = [
   { format: "deferSpec=20220824", accept: "multipart/mixed" },
   { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+  { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
 ] as const;
 
 describe("over NodeHttpServer, incremental delivery", () => {
@@ -299,14 +300,15 @@ describe("over NodeHttpServer, incremental delivery", () => {
       const controller = new AbortController();
       const response = await graphql(
         served.url,
-        'query Deferred { order(id: "o-1") { id ... @defer { slowNote } } }',
+        'query Deferred { order(id: "o-1") { id ... @defer(label: "note") { slowNote } } }',
         { accept, signal: controller.signal },
       );
       const body = response.body;
       if (body === null) {
         throw new Error("no body");
       }
-      const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
+      // The first part, whatever the format (Relay's payloads send no hasNext: true).
+      const { text } = await readUntil(body, (read) => readMultipartJson(read).length > 0);
       expect(text).toContain('"id":"o-1"');
       await until(() => journal.entries.includes("note started o-1"));
       controller.abort();
@@ -333,14 +335,15 @@ describe("over NodeHttpServer, incremental delivery", () => {
       const controller = new AbortController();
       const response = await graphql(
         served.url,
-        'query HeldDefer { order(id: "o-1") { id ... @defer { heldNote } } }',
+        'query HeldDefer { order(id: "o-1") { id ... @defer(label: "note") { heldNote } } }',
         { accept, signal: controller.signal },
       );
       const body = response.body;
       if (body === null) {
         throw new Error("no body");
       }
-      const { text } = await readUntil(body, (read) => read.includes('"hasNext":true'));
+      // The first part, whatever the format (Relay's payloads send no hasNext: true).
+      const { text } = await readUntil(body, (read) => readMultipartJson(read).length > 0);
       expect(text).toContain('"id":"o-1"');
       await until(() => journal.entries.includes("acquired note o-1"));
       controller.abort();

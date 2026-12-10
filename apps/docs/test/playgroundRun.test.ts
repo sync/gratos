@@ -3,7 +3,7 @@
 // whether the response was complete.
 import { describe, expect, it } from "vitest";
 
-import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
+import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { PLAYGROUND_ENDPOINT, parseVariables, runQuery } from "../app/playground/run.ts";
 import type { Payload } from "../app/playground/run.ts";
 
@@ -86,7 +86,7 @@ describe("runQuery", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe(PLAYGROUND_ENDPOINT);
     expect(sent[0]?.init?.method).toBe("POST");
-    expect(new Headers(sent[0]?.init?.headers).get("accept")).toBe(ACCEPT);
+    expect(new Headers(sent[0]?.init?.headers).get("accept")).toBe(ACCEPT_V02);
     expect(JSON.parse(String(sent[0]?.init?.body))).toEqual({
       query,
       variables: { slug: "relay" },

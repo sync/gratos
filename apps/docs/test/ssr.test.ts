@@ -41,10 +41,10 @@ const sentFor = async (query: ConcreteRequest, variables: Variables) => {
     headers: { "content-type": "application/json", accept: ACCEPT },
     body: requestBody(getRequest(query).params, variables),
   });
-  // graphql 17's format (D2), which the loader's in-process query asks for too: the serialized
-  // payloads equal these only when both are converted from the same format.
+  // Relay's own payloads (R1), which the loader's in-process query asks for too: the serialized
+  // payloads equal these only when both come in the same format.
   expect(response.headers.get("content-type")).toBe(
-    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+    'multipart/mixed; boundary="-"; incrementalSpec=relay',
   );
   const payloads: Array<GraphQLSingularResponse> = [];
   await readResponse(response, (payload) => {

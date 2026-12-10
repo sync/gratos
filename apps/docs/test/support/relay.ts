@@ -28,11 +28,11 @@ import { createFetch } from "../../app/relay/fetchGraphQL.ts";
 import fixtureQuery from "../../src/generated/relay-test/fixtureQuery.graphql.ts";
 import { persisted } from "./fixtures.ts";
 
-const environmentWith = (network: INetwork): Environment => {
+const environmentWith = (network: INetwork, deferDeduplicatedFields = true): Environment => {
   const config: RelayConfig = {
     network,
     store: new Store(new RecordSource()),
-    deferDeduplicatedFields: true,
+    deferDeduplicatedFields,
   };
   return new Environment(config);
 };
@@ -87,6 +87,8 @@ export interface Fed {
 export const feedQuery = (
   query: ConcreteRequest = fixtureQuery,
   variables: Variables = { slug: "relay" },
+  /** The environment's option, as the app sets it (true) by default. */
+  deferDeduplicatedFields = true,
 ): Fed => {
   /** The network's sink, once Relay has called the network. */
   let sink:
@@ -105,6 +107,7 @@ export const feedQuery = (
         };
       }),
     ),
+    deferDeduplicatedFields,
   );
   const operation = createOperationDescriptor(getRequest(query), variables);
   const events: Array<string> = [];

@@ -1,16 +1,27 @@
 # @defer and @stream with Relay
 
-Relay compiles `@defer`, `@stream` and `@stream_connection`, but its network layer reads neither incremental format a server sends. It expects flat payloads: each deferred or streamed payload carries its own `label` and `path`, and each streamed item is a payload of its own, at `[...listPath, index]`. It ends an operation when the Observable completes, and never reads `hasNext`. So the fetch function converts: this page is that converter, as this site runs it.
+Relay compiles `@defer`, `@stream` and `@stream_connection`, but its network layer reads neither standard incremental format. It expects flat payloads: each deferred or streamed payload carries its own `label` and `path`, and each streamed item is a payload of its own, at `[...listPath, index]`. It ends an operation when the Observable completes, and never reads `hasNext`. `gratos-server` sends those payloads itself when the client asks for them, so the fetch function only reads the body and hands each part to Relay. Against another server, the fetch function converts: the second half of this page is that converter.
 
-## Asking for the format
+## Asking for Relay's payloads
 
-`gratos-server` sends two incremental formats (see [GraphQL over HTTP](/docs/server-http#the-incremental-format)). This site asks for graphql 17's, which runs a field selected both deferred and not once, where the 2022 format runs it twice. It offers the 2022 one at a lower quality, so the app still works against a server without graphql 17's format, and it picks the converter from the response's Content-Type:
+`gratos-server` sends three incremental formats (see [GraphQL over HTTP](/docs/server-http#the-incremental-format)). This site asks for Relay's own payloads first, `incrementalSpec=relay`, and offers graphql 17's format and the 2022 one at lower qualities, so the app still works against a server without Relay's payloads:
 
 ```ts file=apps/docs/app/relay/fetchGraphQL.ts
-export const converterFor = (contentType: string | null): Converter =>
-  contentType !== null && /;\s*incrementalspec="?v0\.2"?\s*(;|$)/i.test(contentType)
+export const ACCEPT =
+  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8, application/graphql-response+json, application/json";
+```
+
+At equal quality the server picks the 2022 format, then graphql 17's, so a client that wants Relay's payloads lists the others at a lower `q`. The fetch function picks how to read a response from its Content-Type: Relay's payloads pass through, and the other two formats go through their converters:
+
+```ts file=apps/docs/app/relay/fetchGraphQL.ts
+export const converterFor = (contentType: string | null): Converter => {
+  if (contentType !== null && /;\s*incrementalspec="?relay"?\s*(;|$)/i.test(contentType)) {
+    return fromRelayPayloads;
+  }
+  return contentType !== null && /;\s*incrementalspec="?v0\.2"?\s*(;|$)/i.test(contentType)
     ? createConverter()
     : toRelayPayloads;
+};
 ```
 
 The fetch function is otherwise plain: it posts the operation by its persisted id (see [Persisted queries](/docs/relay-persisted)), hands Relay each converted payload as it arrives, and aborts the request when Relay unsubscribes, which is what cancels the work on the server (the resolvers see the client leave):
@@ -38,9 +49,22 @@ export const readResponse = async (
 };
 ```
 
-## What the server sends
+## Relay's payloads
 
-The playground shows a response before any conversion: each payload as `gratos-server` sent it, in graphql 17's format, numbered, with the time it arrived. This query defers a page's related pages, with a `@defer` that has no label. Relay needs one (relay-compiler adds it), and graphql-js supplies none, so the playground reads the body itself and never runs this converter:
+Each part of the response is an array of payloads, which Relay can apply as one batch. The server converts graphql 17's format once its result hooks have seen each payload, so error masking and reporting work as for any other format:
+
+- the initial payload holds `data`, `errors` and `extensions`;
+- each streamed item is `{ data, label, path: [...listPath, index] }`;
+- a deferred fragment, once it completes, is `{ data, label, path }`, holding the data at its path so far, its whole selection, so Relay needs no `deferDeduplicatedFields`. It carries every field error under that path again, because Relay clears an error it stored when a later payload resends the field's `null` without it;
+- a fragment that fails is a payload with data, its failed field set to `null` and its error on that field, so Relay keeps going and the component reads the failure with `@catch` (see below);
+- every failure goes last in its part, in a payload Relay skips, `{ "data": null, "extensions": {}, "failures": [...] }`, for the fetch function to log;
+- the last payload of the response has `hasNext: false`, which Relay ignores: a body that ends without it was cut short, and the fetch function fails.
+
+Relay matches each payload to its `@defer` or `@stream` by its label, so in this format the server refuses (400) a query with a `@defer` or `@stream` that has none. relay-compiler writes them; a label written by hand passes the server's check but not Relay's matching, so send relay-compiler's documents.
+
+## What the server sends otherwise
+
+The playground shows a response before any conversion: each payload as `gratos-server` sent it, in graphql 17's format, numbered, with the time it arrived. This query defers a page's related pages, with a `@defer` that has no label. Relay needs one (relay-compiler adds it), and graphql-js supplies none, so the playground asks for graphql 17's format, never Relay's payloads, and reads the body itself:
 
 ```graphql file=apps/docs/content/snippets/RelatedPagesQuery.graphql
 query RelatedPages {
@@ -74,14 +98,14 @@ query Changelog {
 }
 ```
 
-## The converter
+## The converter, for another server
 
 graphql 17's format announces each deferred fragment and each stream once, in `pending: [{ id, path, label }]`, sends their data by id (`incremental: [{ id, data, subPath? }]`, or `incremental: [{ id, items }]` for a stream), and says when each one is done, in `completed: [{ id, errors? }]`. A field selected both deferred and not is sent once, where the initial payload has it.
 
 Relay wants the flat payloads instead, so the converter keeps the response's data as it grows: the initial data, each fragment's data merged at its path and `subPath`, each streamed item appended to its list. Then:
 
 - each streamed item is a payload at once, at `[...listPath, index]`;
-- a deferred fragment is one payload once it is completed (its data may arrive in several entries), holding the data at its path so far;
+- a deferred fragment is one payload once it is completed (its data may arrive in several entries), holding the data at its path so far, with every field error under that path so far;
 - a fragment that failed is a payload too, with data, so that Relay keeps going (see below);
 - `hasNext: false` is returned as `done`, and the fetch function completes the Observable.
 

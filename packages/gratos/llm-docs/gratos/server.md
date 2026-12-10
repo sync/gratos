@@ -191,14 +191,15 @@ Beyond the matrix:
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | An `onParams` hook throws                                                                                                                                            | 400, whatever status the error carries (its extensions are kept); an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                |
 | A subscription whose Accept does not allow `text/event-stream`                                                                                                       | 406, before its source starts                                                                                                                                                                                                                                                                                        |
-| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed` in either format                                    | 406                                                                                                                                                                                                                                                                                                                  |
+| A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed` in any format                                       | 406                                                                                                                                                                                                                                                                                                                  |
+| Under `incrementalSpec=relay`, a query with a `@defer` or `@stream` that has no label (none, `label: null` or `label: ""`, whatever its `if`)                         | A request error that points at each one: 400, before the context and any `onExecute` hook, JSON for a client that accepts only `multipart/mixed`                                                                                                                                                                    |
 | An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec` or `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
 | A subscription once `control.closeStreams()` has been called, or one whose source setup is still pending when it is called                                            | 503, `extensions.code: "SERVER_SHUTTING_DOWN"`, JSON for every client (an SSE-only one included, so it subscribes again); a new one's source setup never runs, and a pending setup's signal is aborted                                                                                                               |
 | The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
 | A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
-| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual                                     |
+| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) or `…; incrementalSpec=relay` (Relay's payloads) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual |
 | An executor returns incremental results in the other format than the negotiated one                                                                                  | 500, a masked "Unexpected error.", JSON for every client (an SSE-only one included); the result is closed unsent (the core signal aborts, then its `return()`), before any byte is sent                                                                                                                              |
 | `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
 | A subscription                                                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
@@ -217,7 +218,7 @@ client must accept depends on the operation:
 - **A single result** (a query or a mutation): a JSON type. A client that accepts no JSON type gets
   the result as one SSE event when it accepts `text/event-stream`, else as one multipart part.
 - **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, in one of
-  the two incremental formats below, else 406.
+  the three incremental formats below, else 406.
 - **A subscription**: `text/event-stream`, else 406.
 - **No `Accept` header** (or an empty one) allows every type: a single result uses
   `application/graphql-response+json`, a subscription gets SSE, and an incremental result the
@@ -225,13 +226,14 @@ client must accept depends on the operation:
 
 ### The incremental format
 
-`multipart/mixed` carries incremental results in one of two formats, and the Accept header picks
+`multipart/mixed` carries incremental results in one of three formats, and the Accept header picks
 one, once, in the core:
 
 | Format                                                  | Accept that selects it                                                                                      | Executor                           |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | The 2022 format (`deferSpec=20220824`), the default     | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or no Accept header  | `legacyExecuteIncrementally`       |
 | graphql 17's format (`incrementalSpec=v0.2`)            | `multipart/mixed; incrementalSpec=v0.2` (Apollo's incremental v0.2 media type, which that format follows)  | `experimentalExecuteIncrementally` |
+| Relay's payloads (`incrementalSpec=relay`)               | `multipart/mixed; incrementalSpec=relay`                                                                    | `experimentalExecuteIncrementally` |
 
 - **The 2022 format** is the one Apollo Client 3 and Apollo Client 4's `Defer20220824Handler`
   read: each subsequent payload has `incremental: [{ data | items, path, label }]`.
@@ -240,6 +242,32 @@ one, once, in the core:
   `completed: [{ id, errors? }]`. It runs a field that is selected both deferred and not once,
   where the 2022 format runs it once per branch, and it reports a deferred fragment or stream that
   failed in `completed[].errors`, possibly in a payload with no `incremental` at all.
+- **Relay's payloads** are graphql 17's format, run as above and converted once the result hooks
+  have seen each payload, into what Relay's network layer reads as it is, so a Relay fetch
+  function needs a multipart reader and no converter. Each part is a JSON array of payloads,
+  which the fetch function can hand Relay as one batch (`sink.next(part)`):
+  - the initial payload: `data`, `errors` and `extensions`, without `pending` and `hasNext`;
+  - each streamed item: `{ data, label, path: [...listPath, index] }`; a deferred fragment, once
+    it completes: `{ data, label, path }`, the data at its path so far (its whole selection, so
+    Relay needs no `deferDeduplicatedFields`), with every field error under that path rebased
+    onto it (Relay clears a stored error when a payload resends the field's null without it);
+  - a fragment that failed: a payload with data, the failed field set to null and its error on
+    it, so Relay keeps going and a component reads the failure with `@catch`;
+  - every failure (a failed fragment, a failed stream, a null streamed item), last in its part, in
+    a payload Relay skips: `{ "data": null, "extensions": {}, "failures": [{ label, path,
+    errors }] }`, with absolute paths, for the fetch function to log;
+  - the server's own last errors (a failed source, a response that ended early):
+    `{ "errors": [...] }`, which ends the operation in Relay with that message;
+  - the last payload of a response the server ended has `hasNext: false` (a skipped
+    `{ "data": null, "extensions": {}, "hasNext": false }` when the last part has nothing else):
+    a body that ends without it was cut short. Relay ignores `hasNext` and `failures`.
+
+  Relay matches each payload by its label, so under this format every `@defer` and `@stream` of
+  a query (in the operation and the fragments it reaches) needs a non-empty string `label`,
+  whatever its `if`. A query without one is refused once the operation is selected, before
+  `onContext` and any `onExecute` hook (see the HTTP matrix); subscriptions are not checked.
+  relay-compiler writes the labels Relay reads (`…$defer$…`), so send relay-compiler's
+  documents; a label of your own passes the check but not Relay.
 - **Both listed.** Quality values decide: `multipart/mixed;deferSpec=20220824;q=0.5,
   multipart/mixed;incrementalSpec=v0.2` gets graphql 17's format. At equal quality the 2022
   format wins, and `q=0` refuses one format only (`multipart/mixed;incrementalSpec=v0.2;q=0,
@@ -248,12 +276,19 @@ one, once, in the core:
   `multipart/*` or `*/*` never does, so `multipart/mixed;deferSpec=20220824;q=0, */*` negotiates
   no multipart format, and `multipart/*;incrementalSpec=v0.2;q=0.2, multipart/mixed;q=0.8` gives
   graphql 17's format 0.2, not 0.8. A range with an
-  unknown `incrementalSpec` or `deferSpec`, or with both parameters, accepts neither format.
-- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`
-  or `multipart/mixed; boundary="-"; incrementalSpec=v0.2`, also for a single result sent as one
-  part to a client that accepts no JSON type. The framing is the same in both.
-- **Executors.** `ExecuteInput.incrementalFormat` is the negotiated format (`"deferSpec=20220824"`
-  or `"incrementalSpec=v0.2"`), or `undefined` when the client accepts no `multipart/mixed` type.
+  unknown `incrementalSpec` or `deferSpec`, or with both parameters, accepts no format. Relay's
+  payloads follow the same rules: only a range that names `incrementalSpec=relay` selects them,
+  and at equal quality the 2022 format, then graphql 17's, win, so a Relay client lists the
+  others at a lower `q` (the docs site sends `multipart/mixed; incrementalSpec=relay,
+  multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8`,
+  then JSON).
+- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`,
+  `…; incrementalSpec=v0.2` or `…; incrementalSpec=relay`, also for a single result sent as one
+  part to a client that accepts no JSON type (as `[{ …result, "hasNext": false }]` for Relay's
+  payloads). The framing is the same in all three.
+- **Executors.** `ExecuteInput.incrementalFormat` is the format the executor produces: the
+  negotiated one (`"deferSpec=20220824"` or `"incrementalSpec=v0.2"`), `"incrementalSpec=v0.2"`
+  for Relay's payloads, or `undefined` when the client accepts no `multipart/mixed` type.
   The default executor and `incremental()` run the matching graphql function, and the 2022 one
   when it is `undefined`, so a query whose `@defer` does not apply still runs (one that does defer
   gets the 406). An executor of your own that returns incremental results returns them in that
@@ -262,7 +297,8 @@ one, once, in the core:
   when it does not. A result with nothing deferred is the same in both formats and is not checked.
 - **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a
   payload's own errors, each `incremental[].errors` and each `completed[].errors`, so
-  `maskErrors()`, `reportErrors()` and the Effect layer's error count cover both formats.
+  `maskErrors()`, `reportErrors()` and the Effect layer's error count cover every format: the
+  result hooks see graphql's own payloads, before Relay's are made from them.
 - **Not over SSE.** Incremental delivery is multipart only; an SSE-only client gets the 406.
 
 Streams. A GraphQL-over-SSE stream that has sent nothing for `sseHeartbeatMs` (default 30000)

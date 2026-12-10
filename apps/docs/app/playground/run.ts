@@ -2,11 +2,13 @@
 // hands over each payload as it arrives, numbered, with the time since the request was sent. It
 // reads the body with the app's multipart reader (app/relay/multipart.ts), but never converts a
 // payload for Relay: an arbitrary query may use @defer without a label, which Relay requires and
-// neither graphql-js executor supplies, and the playground shows what the server sent.
+// neither graphql-js executor supplies, and the playground shows what the server sent. So it asks
+// for graphql 17's format (ACCEPT_V02), never for Relay's own payloads, which refuse an unlabelled
+// @defer (docs/plan.html R1).
 import type { JsonObject } from "gratos-server";
 
 import { PLAYGROUND_PATH } from "../../src/playground/limits.ts";
-import { ACCEPT } from "../relay/fetchGraphQL.ts";
+import { ACCEPT_V02 } from "../relay/fetchGraphQL.ts";
 import { readParts } from "../relay/multipart.ts";
 
 /** The playground's GraphQL route. */
@@ -102,7 +104,7 @@ export const runQuery = async (options: RunOptions): Promise<Ran> => {
   const start = now();
   const response = await send(PLAYGROUND_ENDPOINT, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: ACCEPT },
+    headers: { "content-type": "application/json", accept: ACCEPT_V02 },
     body: JSON.stringify(
       options.variables === undefined
         ? { query: options.query }
