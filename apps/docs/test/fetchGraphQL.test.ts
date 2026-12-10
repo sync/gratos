@@ -1,7 +1,8 @@
-// The fetch function (app/relay/fetchGraphQL.ts) on multipart bodies: it asks for graphql 17's
-// format, then the 2022 one, reads whichever format the Content-Type names, reports a failed
-// stream, completes after the last part, and fails a response whose body ends while a part still
-// said hasNext: true (a truncated response).
+// The fetch function (app/relay/fetchGraphQL.ts) on multipart bodies: it asks for Relay's own
+// payloads, then graphql 17's format, then the 2022 one, reads whichever format the Content-Type
+// names (Relay's payloads passed through), reports a failed stream, completes after the last
+// part, and fails a response whose body ends before a part says it is the last (a truncated
+// response).
 import type { GraphQLResponse } from "relay-runtime";
 import { getRequest } from "relay-runtime";
 import { describe, expect, it } from "vitest";
@@ -58,7 +59,75 @@ const last = {
 };
 
 describe("the fetch function", () => {
-  it("asks for graphql 17's format, and reads it, reporting a failed stream", async () => {
+  it("passes Relay's own payloads through, reports their failures, and ends at hasNext: false", async () => {
+    const doFetch = multipart(
+      [
+        part([{ data: { fixturePage: { sections: [] } } }]),
+        part([{ data: { heading: "Node" }, label: "s", path: ["fixturePage", "sections", 0] }]),
+        part([
+          {
+            data: null,
+            extensions: {},
+            failures: [
+              {
+                label: "s",
+                path: ["fixturePage", "sections"],
+                errors: [{ message: "source failed", path: ["fixturePage", "sections"] }],
+              },
+            ],
+            hasNext: false,
+          },
+        ]),
+        "\r\n-----\r\n",
+      ].join(""),
+      "incrementalSpec=relay",
+    );
+    const failures: Array<Failure> = [];
+    const result = await run(doFetch, (failure) => {
+      failures.push(failure);
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.payloads).toEqual([
+      { data: { fixturePage: { sections: [] } } },
+      { data: { heading: "Node" }, label: "s", path: ["fixturePage", "sections", 0] },
+      // A payload Relay skips: data null, extensions, no errors.
+      { data: null, extensions: {} },
+    ]);
+    expect(failures).toEqual([
+      {
+        label: "s",
+        path: ["fixturePage", "sections"],
+        errors: [{ message: "source failed", path: ["fixturePage", "sections"] }],
+      },
+    ]);
+  });
+
+  it("fails a body of Relay's payloads that ends before hasNext: false", async () => {
+    const cut = await run(
+      multipart(
+        `${part([{ data: { fixturePage: { title: "Relay" } } }])}\r\n-----\r\n`,
+        "incrementalSpec=relay",
+      ),
+    );
+    expect(cut.payloads).toEqual([{ data: { fixturePage: { title: "Relay" } } }]);
+    expect(cut.error?.message).toMatch(/ended before its last part/);
+  });
+
+  it("hands Relay the server's own last errors payload, which ends the operation with its message", async () => {
+    const result = await run(
+      multipart(
+        `${part([{ data: { fixturePage: { title: "Relay" } } }])}${part([{ errors: [{ message: "the source failed" }], hasNext: false }])}\r\n-----\r\n`,
+        "incrementalSpec=relay",
+      ),
+    );
+    expect(result.payloads).toEqual([
+      { data: { fixturePage: { title: "Relay" } } },
+      { errors: [{ message: "the source failed" }] },
+    ]);
+    expect(result.error).toBeUndefined();
+  });
+
+  it("reads graphql 17's format, reporting a failed stream", async () => {
     const doFetch = multipart(
       [
         part({
@@ -81,7 +150,6 @@ describe("the fetch function", () => {
     const result = await run(doFetch, (failure) => {
       failures.push(failure);
     });
-    expect(new Headers(doFetch.requests[0]?.headers).get("accept")).toBe(ACCEPT);
     expect(result.error).toBeUndefined();
     expect(result.payloads).toEqual([
       { data: { fixturePage: { sections: [] } } },
@@ -96,14 +164,16 @@ describe("the fetch function", () => {
     ]);
   });
 
-  it("also offers the 2022 format, at a lower quality, and reads it with the 2022 converter", async () => {
+  it("also offers graphql 17's and the 2022 formats, at lower qualities, and reads the 2022 one with its converter", async () => {
     // A server that does not know graphql 17's format (an older gratos-server) picks the 2022 one.
     const doFetch = multipart(`${part(first)}${part(last)}\r\n-----\r\n`, "deferSpec=20220824");
     const result = await run(doFetch);
     const accept = new Headers(doFetch.requests[0]?.headers).get("accept") ?? "";
+    expect(accept).toBe(ACCEPT);
     expect(accept.split(/\s*,\s*/)).toEqual([
-      "multipart/mixed; incrementalSpec=v0.2",
-      "multipart/mixed; deferSpec=20220824; q=0.9",
+      "multipart/mixed; incrementalSpec=relay",
+      "multipart/mixed; incrementalSpec=v0.2; q=0.9",
+      "multipart/mixed; deferSpec=20220824; q=0.8",
       "application/graphql-response+json",
       "application/json",
     ]);

@@ -276,13 +276,14 @@ report sees unmasked errors. Plugins that only observe or refuse (`effect()`, `s
 - **No `@defer` or `@stream` on mutations**: `incremental()` rejects them as validation errors
   (for a JSON response a 400, or a 200 under `application/json`; an SSE-only client gets a
   200 SSE error event), so deferred work never outlives the shutdown drain.
-- **Incremental delivery speaks two formats**, chosen by the Accept header (`server.md`, "The
-  incremental format"): `deferSpec=20220824`, the default, and `incrementalSpec=v0.2`, graphql
-  17's own. Apollo Client (4.1 or later) reads the 2022 one with
+- **Incremental delivery speaks three formats**, chosen by the Accept header (`server.md`, "The
+  incremental format"): `deferSpec=20220824`, the default, `incrementalSpec=v0.2`, graphql 17's
+  own, and `incrementalSpec=relay`, graphql 17's converted into the payloads Relay reads.
+  Apollo Client (4.1 or later) reads the 2022 one with
   `incrementalHandler: new Defer20220824Handler()`; run `@stream` queries with
   `fetchPolicy: "no-cache"` (Apollo 4.1.0's changelog, #13078: the default merge can truncate a
   streamed list to its first chunk with that handler). The Effect layer counts the errors of
-  both, `completed[].errors` included.
+  each, `completed[].errors` included.
 
 ## Testing
 

@@ -760,6 +760,7 @@ describe("effect() tracing of incremental delivery and jit", () => {
   it.each([
     { format: "deferSpec=20220824", accept: "multipart/mixed" },
     { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+    { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
   ])(
     "counts a failed deferred fragment's error once ($format; incrementalSpec=v0.2 sends it in completed[].errors)",
     async ({ accept }) => {
@@ -767,7 +768,10 @@ describe("effect() tracing of incremental delivery and jit", () => {
         Item: { required: () => Effect.die(new Error("required failed")) },
       });
       const response = await built.server.handle(
-        post({ query: "query Failed { item { value ... @defer { required } } }" }, { accept }),
+        post(
+          { query: 'query Failed { item { value ... @defer(label: "required") { required } } }' },
+          { accept },
+        ),
       );
       const text = await response.text();
       // The failure is where its format puts it: completed[].errors, or incremental[].errors.

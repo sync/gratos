@@ -10,10 +10,19 @@ import {
   GraphQLDeferDirective,
   GraphQLError,
   GraphQLStreamDirective,
+  Kind,
   legacyExecuteIncrementally,
   visit,
 } from "graphql";
-import type { DirectiveNode, GraphQLSchema, SelectionSetNode, ValidationRule } from "graphql";
+import type {
+  DirectiveNode,
+  DocumentNode,
+  FragmentDefinitionNode,
+  GraphQLSchema,
+  OperationDefinitionNode,
+  SelectionSetNode,
+  ValidationRule,
+} from "graphql";
 
 import { INCREMENTAL_SPEC_V02 } from "./http.ts";
 import type { IncrementalFormat } from "./http.ts";
@@ -72,3 +81,47 @@ export const NoIncrementalMutationsRule: ValidationRule = (context) => ({
     return undefined;
   },
 });
+
+/** Whether a @defer or @stream has a label Relay can match: a non-empty string. */
+const hasLabel = (directive: DirectiveNode): boolean => {
+  const label = directive.arguments?.find((argument) => argument.name.value === "label");
+  return label?.value.kind === Kind.STRING && label.value.value !== "";
+};
+
+/**
+ * The @defer and @stream directives of `operation`, and of the fragments it reaches, without a
+ * label Relay can match (none, `null` or `""`), whatever their `if` (docs/plan.html R1). graphql's
+ * own DeferStreamDirectiveLabelRule makes a label static and unique, but not required.
+ */
+export const unlabelledDirectives = (
+  document: DocumentNode,
+  operation: OperationDefinitionNode,
+): ReadonlyArray<DirectiveNode> => {
+  const fragments = new Map<string, FragmentDefinitionNode>();
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+      fragments.set(definition.name.value, definition);
+    }
+  }
+  const found: Array<DirectiveNode> = [];
+  const visited = new Set<string>();
+  const walk = (selectionSet: SelectionSetNode): void => {
+    visit(selectionSet, {
+      Directive: (directive) => {
+        if (isIncrementalDirective(directive) && !hasLabel(directive)) {
+          found.push(directive);
+        }
+      },
+      FragmentSpread: (spread) => {
+        const name = spread.name.value;
+        const fragment = fragments.get(name);
+        if (!visited.has(name) && fragment !== undefined) {
+          visited.add(name);
+          walk(fragment.selectionSet);
+        }
+      },
+    });
+  };
+  walk(operation.selectionSet);
+  return found;
+};

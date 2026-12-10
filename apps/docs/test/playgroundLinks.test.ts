@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { buildSchema } from "graphql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
+import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
 import { playgroundLinkProblems, playgroundProblems } from "../src/playground/rules.ts";
@@ -143,7 +143,7 @@ describe("Open in playground", () => {
         expect(playgroundProblems(schema, query)).toEqual([]);
         const response = await fetch(`${served.origin}${PLAYGROUND_PATH}`, {
           method: "POST",
-          headers: { "content-type": "application/json", accept: ACCEPT },
+          headers: { "content-type": "application/json", accept: ACCEPT_V02 },
           body: JSON.stringify({ query }),
         });
         expect(response.status).toBe(200);

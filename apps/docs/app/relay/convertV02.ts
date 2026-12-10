@@ -16,8 +16,10 @@
 // - each streamed item is a payload at once, at [...listPath, index], except a null one, whose
 //   errors go to the caller only (see streamedItems);
 // - a deferred fragment is one payload once it is completed (its data may arrive in several
-//   entries, under its own id or a deeper one's), holding the data at its path so far, with the
-//   field errors below that path rebased onto it;
+//   entries, under its own id or a deeper one's), holding the data at its path so far, with every
+//   field error below that path so far, the initial payload's and streamed items' included,
+//   rebased onto it: Relay clears a stored error when a payload replays the field's null without
+//   it (docs/plan.html R1);
 // - a fragment that failed (`completed[].errors`, maybe in a part with no `incremental`) is a
 //   payload too, with data, so Relay keeps going (see failurePayload); it comes after every patch
 //   of the part, because Relay rejects a payload with errors and no data before it applies the
@@ -31,6 +33,7 @@ import {
   below,
   errorsOf,
   failurePayload,
+  fieldOf,
   isJsonList,
   isJsonObject,
   isPath,
@@ -56,7 +59,7 @@ const valueAt = (tree: JsonValue | undefined, path: Path): JsonValue | undefined
     if (typeof key === "number" && isJsonList(value)) {
       value = value[key];
     } else if (typeof key === "string" && isJsonObject(value)) {
-      value = value[key];
+      value = fieldOf(value, key);
     } else {
       return undefined;
     }
@@ -73,7 +76,7 @@ const merged = (target: JsonValue | undefined, source: JsonValue): JsonValue => 
     ...Object.entries(target),
     ...Object.entries(source).map(([key, value]): [string, JsonValue] => [
       key,
-      merged(target[key], value),
+      merged(fieldOf(target, key), value),
     ]),
   ]);
 };
@@ -102,7 +105,7 @@ const updatedAt = (
   }
   if (typeof key === "string" && isJsonObject(tree)) {
     // A key the data does not have yet is made (a subPath into a fragment's own data).
-    const child = tree[key];
+    const child = fieldOf(tree, key);
     const next = rest.length === 0 ? update(child) : updatedAt(child ?? {}, rest, update);
     return next === undefined ? undefined : { ...tree, [key]: next };
   }
@@ -117,7 +120,7 @@ const updatedAt = (
 export const createConverter = (): Converter => {
   const pending = new Map<string, Pending>();
   let tree: JsonValue = {};
-  /** The field errors of every deferred entry so far, with their absolute paths. */
+  /** Every field error so far (the initial payload's, each entry's), with its absolute path. */
   const fieldErrors: Array<PayloadError> = [];
 
   const pendingOf = (id: JsonValue | undefined): Pending => {
@@ -178,10 +181,12 @@ export const createConverter = (): Converter => {
       tree = data;
     }
     announce(part["pending"]);
+    const errors = errorsOf(part["errors"]);
+    for (const error of errors ?? []) {
+      fieldErrors.push(error);
+    }
     return {
-      payloads: [
-        payloadOf(data, errorsOf(part["errors"]), objectOf(part["extensions"], "extensions")),
-      ],
+      payloads: [payloadOf(data, errors, objectOf(part["extensions"], "extensions"))],
       failures: [],
       done: part["hasNext"] !== true,
     };
@@ -202,6 +207,9 @@ export const createConverter = (): Converter => {
       }
       const at = pendingOf(entry["id"]);
       const errors = errorsOf(entry["errors"]) ?? [];
+      for (const error of errors) {
+        fieldErrors.push(error);
+      }
       const items = entry["items"];
       if (isJsonList(items)) {
         const streamed = itemPayloads(
@@ -223,7 +231,6 @@ export const createConverter = (): Converter => {
           tree = next;
         }
       }
-      fieldErrors.push(...errors);
     }
     const completed = part["completed"] ?? [];
     if (!isJsonList(completed)) {

@@ -14,6 +14,7 @@ import {
   validate,
 } from "graphql";
 import type {
+  DirectiveNode,
   DocumentNode,
   ExecutionArgs,
   ExecutionResult,
@@ -32,6 +33,7 @@ import {
   APPLICATION_JSON,
   DEFER_SPEC_2022,
   errorResult,
+  executedFormat,
   GRAPHQL_RESPONSE_JSON,
   INCREMENTAL_SPEC_V02,
   isJsonContentType,
@@ -39,6 +41,7 @@ import {
   MULTIPART_MIXED,
   negotiate,
   readParams,
+  RELAY_PAYLOADS,
   statusOf,
   TEXT_EVENT_STREAM,
 } from "./http.ts";
@@ -47,6 +50,7 @@ import {
   hasIncrementalDirectives,
   incrementalExecutorOf,
   NoIncrementalMutationsRule,
+  unlabelledDirectives,
 } from "./incremental.ts";
 import {
   beginHandling,
@@ -430,6 +434,8 @@ const serve = <Ctx>(
   const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
   const cache = new DocumentCache(options.documentCacheSize ?? DEFAULT_DOCUMENT_CACHE_SIZE);
+  /** Each selected operation's @defer and @stream directives without a label (docs/plan.html R1). */
+  const unlabelledOf = new WeakMap<object, ReadonlyArray<DirectiveNode>>();
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const logger: Logger = options.logger ?? console;
   const hideSuggestions = plugins.some((plugin) => plugin.hideSuggestions === true);
@@ -1285,7 +1291,7 @@ const serve = <Ctx>(
         );
       }
       const { initialResult, subsequentResults } = result;
-      if (!hasShapeOf(initialResult, format)) {
+      if (!hasShapeOf(initialResult, executedFormat(format))) {
         // An executor written for the other format (one that runs legacyExecuteIncrementally
         // whatever was negotiated, say): nothing is sent in a format the client did not ask for.
         // The result is closed as any unsent one, and the request fails with a 500 that is JSON
@@ -1368,6 +1374,31 @@ const serve = <Ctx>(
       // 503 at once, with no context phase and no source setup.
       return shuttingDown(run);
     }
+    if (run.accepted.multipart === RELAY_PAYLOADS && operation.operation === "query") {
+      // Relay matches each deferred or streamed payload by its label (docs/plan.html R1): a
+      // directive without one is refused before the context and any onExecute hook. Which ones
+      // lack it is the selected operation's, cached; the refusal is this request's (its Accept).
+      const key = operationEntry(entry, operation);
+      let unlabelled = unlabelledOf.get(key);
+      if (unlabelled === undefined) {
+        unlabelled = unlabelledDirectives(document, operation);
+        unlabelledOf.set(key, unlabelled);
+      }
+      if (unlabelled.length > 0) {
+        return respond(
+          run,
+          errorResult(
+            unlabelled.map(
+              (directive) =>
+                new GraphQLError(
+                  `@${directive.name.value} needs a label with Accept: ${MULTIPART_MIXED}; ${RELAY_PAYLOADS}: Relay matches each deferred or streamed payload by its label.`,
+                  { nodes: [directive] },
+                ),
+            ),
+          ),
+        );
+      }
+    }
     const isMutation = operation.operation === "mutation";
     if (isMutation) {
       run.mutation = registerMutation(request);
@@ -1407,7 +1438,8 @@ const serve = <Ctx>(
       operationName: params.operationName,
       operationKey: operationEntry(entry, operation),
       request,
-      incrementalFormat: run.accepted.multipart,
+      incrementalFormat:
+        run.accepted.multipart === undefined ? undefined : executedFormat(run.accepted.multipart),
       phase: (name, start, end) => {
         reportPhase(request, name, start, end);
       },

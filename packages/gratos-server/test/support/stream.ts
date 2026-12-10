@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { buffer } from "node:stream/consumers";
 import { pipeline } from "node:stream/promises";
 
-import type { Server } from "../../src/index.ts";
+import type { JsonValue, Server } from "../../src/index.ts";
 import type { WireBody, WireError } from "./http.ts";
 
 /** One entry of a subsequent incremental payload. */
@@ -114,6 +114,44 @@ export const readApolloMultipart = (text: string): ApolloMultipart => {
 
 /** The JSON payloads Apollo Client delivers from a multipart/mixed body (boundary "-"). */
 export const readMultipart = (text: string): Array<WirePayload> => readApolloMultipart(text).parts;
+
+/**
+ * The JSON of each part a client delivers from a multipart/mixed body (boundary "-"), read as
+ * readApolloMultipart reads it, whatever it holds: an array of Relay's payloads
+ * (incrementalSpec=relay) as well as a payload.
+ */
+export const readMultipartJson = (text: string): Array<JsonValue> => {
+  const parts: Array<JsonValue> = [];
+  let buffer = text;
+  let encountered = false;
+  let index = buffer.indexOf(DELIMITER);
+  while (index > -1 && !(encountered && buffer.startsWith("--"))) {
+    encountered = true;
+    const message = buffer.slice(0, index);
+    buffer = buffer.slice(index + DELIMITER.length);
+    const body = message.slice(message.indexOf("\r\n\r\n")).trim();
+    if (body !== "") {
+      const parsed: unknown = JSON.parse(body);
+      if (!isJsonValue(parsed)) {
+        throw new Error(`Not JSON: ${body}`);
+      }
+      parts.push(parsed);
+    }
+    index = buffer.indexOf(DELIMITER);
+  }
+  return parts;
+};
+
+/** What JSON.parse returns: null, a boolean, a number, a string, a list or an object. */
+const isJsonValue = (value: unknown): value is JsonValue =>
+  value === null || ["boolean", "number", "string", "object"].includes(typeof value);
+
+/** The initial payload of a part: the part itself, or the first of Relay's payloads. */
+export const initialOf = (part: JsonValue | undefined): JsonValue | undefined =>
+  isJsonList(part) ? part[0] : part;
+
+const isJsonList = (value: JsonValue | undefined): value is ReadonlyArray<JsonValue> =>
+  Array.isArray(value);
 
 /** Every error of a payload: its own, then those of each incremental entry. */
 export const wireErrors = (payload: WirePayload): ReadonlyArray<WireError> => [

@@ -17,7 +17,7 @@ import type { ExecutionArgs, GraphQLSchema } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_QUERY, EXAMPLES } from "../app/routes/playground.tsx";
-import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
+import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { getSchema } from "../src/generated/schema.ts";
 import { operationCost } from "../src/playground/cost.ts";
@@ -217,7 +217,7 @@ describe("the playground's cost budget", () => {
     const served = await open();
     for (const query of queries) {
       expect(playgroundProblems(sdl, query), query).toEqual([]);
-      const response = await post(served, { query }, ACCEPT);
+      const response = await post(served, { query }, ACCEPT_V02);
       expect(response.status, query).toBe(200);
       // Each runs to completion: at least one payload, the last one final when it is incremental,
       // and no error at any level (the payload's, an incremental entry's, a completed entry's).
@@ -313,7 +313,7 @@ describe("the playground's response cap", () => {
     const multipart = await post(
       served,
       { query: `query Big { page(slug: "relay") { title ... @defer { description } } }` },
-      ACCEPT,
+      ACCEPT_V02,
     );
     expect(multipart.headers.get("content-type")).toMatch(/^multipart\/mixed/);
     const parts: Array<Answer> = [];
