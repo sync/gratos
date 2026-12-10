@@ -116,25 +116,24 @@ const pagePendingSeen = (page: Page) =>
   );
 
 /**
- * Counts the changelog's entries each part of changelogQuery's response, in graphql 17's format
- * (incrementalSpec=v0.2), puts on the page: the initial payload's edges, then each streamed item.
+ * Counts the changelog's entries each part of changelogQuery's response, as Relay's own payloads
+ * (incrementalSpec=relay, an array per part), puts on the page: the initial payload's edges, then
+ * each streamed item (a payload whose path ends at its index).
  */
-const countEntries = (part: JsonValue): number => {
-  if (!isJsonObject(part)) {
-    return 0;
-  }
-  const data = part["data"];
-  const changelog = isJsonObject(data) ? data["changelog"] : undefined;
-  const edges = isJsonObject(changelog) ? changelog["edges"] : undefined;
-  const incremental = part["incremental"];
-  return (
-    (isJsonList(edges) ? edges.length : 0) +
-    (isJsonList(incremental) ? incremental : []).reduce<number>((count, entry) => {
-      const items = isJsonObject(entry) ? entry["items"] : undefined;
-      return count + (isJsonList(items) ? items.length : 0);
-    }, 0)
-  );
-};
+const countEntries = (part: JsonValue): number =>
+  (isJsonList(part) ? part : []).reduce<number>((count, payload) => {
+    if (!isJsonObject(payload)) {
+      return count;
+    }
+    const path = payload["path"];
+    if (isJsonList(path)) {
+      return count + (typeof path.at(-1) === "number" ? 1 : 0);
+    }
+    const data = payload["data"];
+    const changelog = isJsonObject(data) ? data["changelog"] : undefined;
+    const edges = isJsonObject(changelog) ? changelog["edges"] : undefined;
+    return count + (isJsonList(edges) ? edges.length : 0);
+  }, 0);
 
 /** The response being forwarded: the bytes read so far, and how far they were let through. */
 interface Forwarded {
@@ -305,11 +304,11 @@ test("a client navigation makes one /graphql request, and renders its whole resp
   expect(requests).toHaveLength(1);
   expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
-  // graphql 17's format, which the app asks for (D2).
+  // Relay's own payloads, which the app asks for (R1).
   expect(response?.headers()["content-type"]).toBe(
-    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+    'multipart/mixed; boundary="-"; incrementalSpec=relay',
   );
-  expect(await requests[0]?.headerValue("accept")).toContain("incrementalSpec=v0.2");
+  expect(await requests[0]?.headerValue("accept")).toContain("incrementalSpec=relay");
 });
 
 test("a client navigation renders each streamed entry after the one before", async ({ page }) => {
@@ -401,7 +400,7 @@ test("a client navigation to a docs page renders the page first, then its deferr
   try {
     await page.getByRole("link", { name: "Get started" }).click();
     // The initial payload: the page, its headings and the sidebar; the panel still pending.
-    expect(await gate.next()).toMatchObject({ pending: [{}] });
+    expect(await gate.next()).toMatchObject([{ data: {} }]);
     await expect(page.getByTestId("title")).toHaveText("Getting started");
     await expect(page.getByRole("navigation", { name: "On this page" })).toBeVisible();
     await expect(page.getByTestId("related-pending")).toBeVisible();
@@ -438,7 +437,7 @@ test("a pending navigation keeps the current page, with a progress bar, until th
     await expect(page.getByRole("progressbar")).toBeVisible();
     await expect(page).toHaveURL(/\/docs\/getting-started$/);
     // The initial payload: the new page renders, its panel still pending, and the bar is gone.
-    expect(await gate.next()).toMatchObject({ pending: [{}] });
+    expect(await gate.next()).toMatchObject([{ data: {} }]);
     await expect(page).toHaveURL(/\/docs\/relay$/);
     await expect(page.getByTestId("title")).toHaveText("Relay");
     await expect(page.getByRole("progressbar")).toHaveCount(0);
@@ -569,7 +568,7 @@ test("the changelog streams its entries on a client navigation", async ({ page }
   expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
   expect(response?.headers()["content-type"]).toBe(
-    'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
+    'multipart/mixed; boundary="-"; incrementalSpec=relay',
   );
 });
 
