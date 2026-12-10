@@ -5029,6 +5029,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.8.0",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.8.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>A new incremental format for Relay: <code>Accept: multipart/mixed; incrementalSpec=relay</code> gets <code>@defer</code> and <code>@stream</code> results as the payloads Relay&#39;s network layer reads as they are, so a Relay fetch function needs a multipart reader and no converter. Each part is an array of payloads Relay can apply as one batch: each streamed item at <code>[...listPath, index]</code>, each deferred fragment once it completes (with its whole selection, so no <code>deferDeduplicatedFields</code>, and with its field errors), failures listed on a payload Relay skips, and <code>hasNext: false</code> on the response&#39;s last payload. The executors run graphql 17&#39;s format (<code>ExecuteInput.incrementalFormat</code> is <code>&quot;incrementalSpec=v0.2&quot;</code>), and the result hooks see its payloads before they are converted. Under this format, a query whose <code>@defer</code> or <code>@stream</code> has no label is refused before it runs, with a request error (400 under <code>application/graphql-response+json</code>). New export: <code>INCREMENTAL_SPEC_RELAY</code>.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/115\">#115</a> · <a href=\"https://github.com/sync/gratos/commit/8514b12046989f7c6971b83636fa7546ba426f71\"><code>8514b12</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.7.1",
       "html": "<p>No changes in this release.</p>\n"
     },
