@@ -74,6 +74,8 @@ interface Entry {
   count: number;
   /** A fragment's data at its path so far: what its payload replays. */
   data: JsonValue | undefined;
+  /** The extensions of the fragment's own entries, merged. */
+  extensions: JsonObject | undefined;
   /** The field errors under a fragment's path so far, by path from it (their own paths absolute). */
   readonly errors: ErrorNode;
 }
@@ -313,8 +315,13 @@ const failurePayload = (
   at: { readonly label: string; readonly path: Path },
   data: JsonValue | undefined,
   errors: ReadonlyArray<WireError>,
+  /** The field errors of earlier parts: replayed, their fields already null in `data`. */
+  earlier: ReadonlyArray<WireError>,
+  extensions: JsonValue | undefined,
 ): RelayPayload => {
   let nulled: JsonObject = isObject(data) ? data : {};
+  // Only the completion's own errors null a field: each copies the way to it, so nulling the
+  // earlier ones again (already null) would cost a copy each, the square of a long list's.
   for (const error of errors) {
     const relative = error.path === undefined ? undefined : below(error.path, at.path);
     if (typeof relative?.[0] === "string") {
@@ -324,12 +331,11 @@ const failurePayload = (
       }
     }
   }
-  return payloadOf(
-    nulled,
-    errors.map((error) => rebased(error, at.path)),
-    undefined,
-    at,
-  );
+  const replayed: Array<WireError> = [];
+  for (const error of [errors, earlier].flat()) {
+    replayed.push(rebased(error, at.path));
+  }
+  return payloadOf(nulled, replayed, extensions, at);
 };
 
 /** How many values a tree holds (the converter's tests check that what it keeps is bounded). */
@@ -588,6 +594,7 @@ export const createRelayConverter = (): RelayConverter => {
         kind: undefined,
         count: 0,
         data: undefined,
+        extensions: undefined,
         errors: errorNode(),
       };
       const holder = along(entry.path).above.findLast((above) => above.kind === "fragment");
@@ -709,6 +716,13 @@ export const createRelayConverter = (): RelayConverter => {
       }
       const subPath = memberOf(item, "subPath");
       const data = memberOf(item, "data");
+      // A deferred entry's extensions go on its fragment's payload, the later entries' keys
+      // over the earlier ones'.
+      const added = memberOf(item, "extensions");
+      if (isObject(added)) {
+        entry.extensions =
+          entry.extensions === undefined ? added : { ...entry.extensions, ...added };
+      }
       if (data !== undefined) {
         // Only a fragment's entries hold data.
         entry.kind ??= "fragment";
@@ -733,13 +747,20 @@ export const createRelayConverter = (): RelayConverter => {
         failures.push({ label: entry.label, path: entry.path, errors });
         // A stream's errors have no field to sit on; a fragment's are field errors.
         if (entry.kind !== "stream") {
-          failed.push(failurePayload(entry, entry.data, [...errors, ...replayable(entry)]));
+          failed.push(
+            failurePayload(entry, entry.data, errors, replayable(entry), entry.extensions),
+          );
         }
       } else if (entry.kind !== "stream" && isObject(entry.data)) {
         // A fragment whose parent is null has no data.
         const replayed = replayable(entry).map((error) => rebased(error, entry.path));
         patches.push(
-          payloadOf(entry.data, replayed.length === 0 ? undefined : replayed, undefined, entry),
+          payloadOf(
+            entry.data,
+            replayed.length === 0 ? undefined : replayed,
+            entry.extensions,
+            entry,
+          ),
         );
       }
     }

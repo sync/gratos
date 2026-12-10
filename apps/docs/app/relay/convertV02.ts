@@ -182,7 +182,9 @@ export const createConverter = (): Converter => {
     }
     announce(part["pending"]);
     const errors = errorsOf(part["errors"]);
-    fieldErrors.push(...(errors ?? []));
+    for (const error of errors ?? []) {
+      fieldErrors.push(error);
+    }
     return {
       payloads: [payloadOf(data, errors, objectOf(part["extensions"], "extensions"))],
       failures: [],
@@ -205,7 +207,9 @@ export const createConverter = (): Converter => {
       }
       const at = pendingOf(entry["id"]);
       const errors = errorsOf(entry["errors"]) ?? [];
-      fieldErrors.push(...errors);
+      for (const error of errors) {
+        fieldErrors.push(error);
+      }
       const items = entry["items"];
       if (isJsonList(items)) {
         const streamed = itemPayloads(

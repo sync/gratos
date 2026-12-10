@@ -267,7 +267,9 @@ one, once, in the core:
   whatever its `if`. A query without one is refused once the operation is selected, before
   `onContext` and any `onExecute` hook (see the HTTP matrix); subscriptions are not checked.
   relay-compiler writes the labels Relay reads (`…$defer$…`), so send relay-compiler's
-  documents; a label of your own passes the check but not Relay.
+  documents; a label of your own passes the check but not Relay. Relay streams lists of objects
+  only (relay-compiler refuses `@stream` on a list of scalars), and it cannot store a null
+  streamed item: one gets no payload, and its errors, if it has any, are in `failures`.
 - **Both listed.** Quality values decide: `multipart/mixed;deferSpec=20220824;q=0.5,
   multipart/mixed;incrementalSpec=v0.2` gets graphql 17's format. At equal quality the 2022
   format wins, and `q=0` refuses one format only (`multipart/mixed;incrementalSpec=v0.2;q=0,

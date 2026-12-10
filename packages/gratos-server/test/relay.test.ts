@@ -462,18 +462,29 @@ describe("the label Relay matches each payload by", () => {
     const query = "{ hello ... @defer { counted } }";
     const hash = await sha256Hex(query);
     const persisted = { persistedQuery: { version: 1, sha256Hash: hash } };
+    const refused = {
+      message:
+        "@defer needs a label with Accept: multipart/mixed; incrementalSpec=relay: Relay matches each deferred or streamed payload by its label.",
+    };
     const withApq = createServer({ schema, plugins: [apq(), incremental()] });
-    expect(
-      (await send(withApq, post({ query, extensions: persisted }, { accept: RELAY }))).status,
-    ).toBe(400);
-    expect((await send(withApq, post({ extensions: persisted }, { accept: RELAY }))).status).toBe(
-      400,
-    );
+    const sent = await send(withApq, post({ query, extensions: persisted }, { accept: RELAY }));
+    expect(sent.status).toBe(400);
+    expect(sent.error).toMatchObject(refused);
+    // Stored under graphql 17's format, then asked for by its hash alone: the cache hit is
+    // refused too.
+    const stored = await withApq.handle(post({ query, extensions: persisted }, { accept: V02 }));
+    expect(stored.status).toBe(200);
+    await stored.text();
+    const hit = await send(withApq, post({ extensions: persisted }, { accept: RELAY }));
+    expect(hit.status).toBe(400);
+    expect(hit.error).toMatchObject(refused);
     const trusted = createServer({
       schema,
       plugins: [trustedDocuments({ documents: { bare: query } }), incremental()],
     });
-    expect((await send(trusted, post({ documentId: "bare" }, { accept: RELAY }))).status).toBe(400);
+    const fromTrusted = await send(trusted, post({ documentId: "bare" }, { accept: RELAY }));
+    expect(fromTrusted.status).toBe(400);
+    expect(fromTrusted.error).toMatchObject(refused);
     const v02 = await trusted.handle(post({ documentId: "bare" }, { accept: V02 }));
     expect(v02.status).toBe(200);
     await v02.text();
@@ -880,6 +891,59 @@ describe("the converter, on objects it made", () => {
     expect(structuredClone(converter.convert(third, false))).toEqual([
       { data: { id: "b" }, label: "S", path: ["constructor", 1], hasNext: false },
     ]);
+  });
+});
+
+describe("the converter, on deferred entries", () => {
+  it("puts a deferred entry's extensions on its fragment's payload", () => {
+    const converter = createRelayConverter();
+    const initial: InitialIncrementalExecutionResult = {
+      data: {},
+      pending: [{ id: "0", path: [], label: "D" }],
+      hasNext: true,
+    };
+    converter.convert(initial, true);
+    const done: SubsequentIncrementalExecutionResult = {
+      incremental: [
+        { id: "0", data: { a: 1 }, extensions: { trace: "x", step: 1 } },
+        { id: "0", data: { b: 2 }, extensions: { step: 2 } },
+      ],
+      completed: [{ id: "0" }],
+      hasNext: false,
+    };
+    expect(structuredClone(converter.convert(done, false))).toEqual([
+      {
+        data: { a: 1, b: 2 },
+        extensions: { trace: "x", step: 2 },
+        label: "D",
+        path: [],
+        hasNext: false,
+      },
+    ]);
+  });
+
+  it("fails a fragment over many earlier field errors, replaying them all and nulling only its own", () => {
+    const converter = createRelayConverter();
+    const count = 20_000;
+    const initial: InitialIncrementalExecutionResult = {
+      data: { items: Array.from({ length: count }, () => ({ bad: null })) },
+      errors: Array.from(
+        { length: count },
+        (_, index) => new GraphQLError("bad", { path: ["items", index, "bad"] }),
+      ),
+      pending: [{ id: "0", path: [], label: "D" }],
+      hasNext: true,
+    };
+    converter.convert(initial, true);
+    const failed: SubsequentIncrementalExecutionResult = {
+      completed: [{ id: "0", errors: [new GraphQLError("failed", { path: ["failsNonNull"] })] }],
+      hasNext: false,
+    };
+    // The earlier errors' fields are null already: only the completion's own error nulls one
+    // (60,000 earlier errors took 1.4 s when each nulled its field again, 21 ms now).
+    const [payload] = converter.convert(failed, false);
+    expect(payload?.errors).toHaveLength(count + 1);
+    expect(payload?.data).toMatchObject({ failsNonNull: null });
   });
 });
 
