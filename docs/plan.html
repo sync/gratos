@@ -2990,6 +2990,76 @@ try {
 </ul>
 </section>
 
+<section id="relay-format">
+<h2>Relay's own incremental format (planned 2026-12-10)</h2>
+<p>Relay compiles <code>@defer</code> and <code>@stream</code>, but its network layer reads neither format <code>gratos-server</code> sends (<a href="#docs-site">the docs-site facts</a>, "Relay reads neither incremental format"). So every Relay app writes a converter in its fetch function: <code>apps/docs</code> has two, <code>app/relay/convert.ts</code> (362 lines, the 2022 format) and <code>app/relay/convertV02.ts</code> (285 lines, graphql 17's), and the docs teach them on <a href="https://gratos.dev/docs/relay-converter">@defer and @stream with Relay</a>. The server already chooses the format from a parameter of the Accept header (<a href="#docs-site">D2</a>). This section adds a third value, for the payloads Relay reads as they are, so a Relay client against <code>gratos-server</code> needs only a multipart reader.</p>
+
+<h3>Facts checked for this section</h3>
+<p>Checked on 2026-12-10 in <code>relay-runtime@21.0.1</code> (<code>lib/store/OperationExecutor.js</code>), <code>graphql@17.1.0</code>, and this repo at <code>7f48ef4</code>.</p>
+<div class="tw"><table>
+<tr><th>Fact</th><th>Evidence</th><th>Consequence</th></tr>
+<tr><td><strong>What Relay reads.</strong> A payload with both <code>label</code> and <code>path</code> is incremental; one with only one of them fails an invariant. A streamed item is a payload of its own at <code>[...listPath, index]</code>. An incremental payload's errors are read relative to its own <code>path</code>. <code>hasNext</code> is never read: the operation ends when the Observable completes, or on <code>extensions.is_final</code>. The fetch function's Observable may emit one payload or an array of them, which Relay applies together</td><td><code>partitionGraphQLResponses</code> (lines 1125-1149), <code>_handleNext</code> (349-360), <code>network/RelayNetworkTypes.js.flow</code>; D2's findings for the error paths</td><td>The format is these payloads. Each part of the response holds what one <code>sink.next</code> takes</td></tr>
+<tr><td><strong>A payload with no data ends the operation</strong>, with one exception: <code>data: null</code> with <code>extensions</code> and no <code>errors</code> member is skipped, without an error. A batch is checked whole before any of it is applied, so one data-less payload drops its siblings</td><td><code>_handleErrorResponse</code> (lines 275-300)</td><td>A failed fragment is sent with data (D2's <code>failurePayload</code> rule). Errors that no field can hold go in a skipped payload's <code>extensions</code>. A part's own errors (a failed source, a response that ended early) end the operation, which is what they mean</td></tr>
+<tr><td><strong>graphql 17 already checks labels</strong>: <code>DeferStreamDirectiveLabelRule</code>, in <code>specifiedRules</code>, makes a label static and unique. It does not require one, and graphql-js supplies none</td><td><code>validation/rules/DeferStreamDirectiveLabelRule.js</code>; the docs playground's unlabelled <code>@defer</code> (<code>content/relay-converter.md</code>)</td><td>Relay matches a payload to its placeholder by label, and relay-compiler always writes one. A missing label is the only case left to refuse</td></tr>
+<tr><td><strong>The converters agree on the rules.</strong> D2's findings fixed them: patches before failures in a part, a failed fragment as data with the failed field nulled, a null streamed item and a failed stream reported to the caller only, errors rebased onto each payload's path</td><td><code>apps/docs/app/relay/convert.ts</code>, <code>convertV02.ts</code>; D2 findings</td><td>The server port follows <code>convertV02.ts</code>, the one that keeps the data so far, and inherits its tests</td></tr>
+<tr><td><strong>The result hooks run on each payload before it is framed</strong> (<code>maskErrors()</code>, <code>reportErrors()</code>, the Effect layer's error count), on graphql's own shapes, through <code>payloadErrors</code> and <code>mapPayloadErrors</code></td><td><code>src/core/stream.ts</code> (<code>process</code>, then <code>framing.frame</code>); <code>src/core/payload.ts</code></td><td>The conversion goes after the hooks, in the framing, so no hook or plugin sees a new shape</td></tr>
+</table></div>
+
+<h3>R1: the format</h3>
+<details class="ms"><summary><span class="id">R1</span><span class="nm">gratos-server sends Relay's payloads when asked</span><span class="br">PR · feat/relay-incremental · size M</span></summary><div class="body">
+<p><strong>The value.</strong> <code>multipart/mixed; incrementalSpec=relay</code>. It sits beside <code>incrementalSpec=v0.2</code>, the parameter the core already reads; the response's Content-Type names it (<code>multipart/mixed; boundary="-"; incrementalSpec=relay</code>). Negotiation follows D2's rules: only a range that names <code>incrementalSpec=relay</code> selects it and gives its quality; the highest quality wins; ties go to the 2022 format, then graphql 17's, then this one; <code>q=0</code> refuses it alone; an unknown value still accepts nothing. Nothing changes for a client that does not name it.</p>
+<p><strong>Execution.</strong> The format is graphql 17's, converted on the way out. <code>ExecuteInput.incrementalFormat</code> is <code>"incrementalSpec=v0.2"</code> when this format was negotiated, so every executor, <code>incremental()</code> and third-party ones, runs as it does for graphql 17's format, and the core's first-payload shape check (<code>hasShapeOf</code>) applies unchanged. The public <code>IncrementalFormat</code> type keeps its two members; the wire format is a separate, internal type.</p>
+<p><strong>Labels.</strong> When this format is negotiated and the schema declares <code>@defer</code> or <code>@stream</code>, every <code>@defer</code> and <code>@stream</code> in the operation and the fragments it reaches must have a <code>label</code>, whatever its <code>if</code>. Otherwise the request is refused before execution: a request error, 400 under <code>application/graphql-response+json</code>, naming the directive and saying Relay matches each payload by its label. The check walks the operation once per cached document, as <code>usesIncrementalDelivery</code> does.</p>
+<p><strong>The wire.</strong> The same multipart framing. Each part holds one JSON value that Relay's <code>sink.next</code> takes:</p>
+<ul>
+  <li><strong>The initial payload:</strong> an object, <code>data</code>, <code>errors</code> and <code>extensions</code> as the hooks left them; no <code>pending</code>, no <code>hasNext</code>.</li>
+  <li><strong>Each later part:</strong> an array of the Relay payloads that graphql's part becomes, by <code>convertV02.ts</code>'s rules: each streamed item at <code>[...listPath, index]</code>; each deferred fragment once it is completed, holding the data at its path so far; a failed fragment as data with the failed field nulled; patches before failures; every error rebased onto its payload's path; the part's own <code>extensions</code> on its first payload. A part that becomes no payload (only <code>pending</code>, or only <code>hasNext: false</code>) is not sent.</li>
+  <li><strong>What no field can hold</strong>, a failed stream's errors and a null streamed item's: one more payload in that array, <code>{ "data": null, "extensions": { "failures": [{ "label", "path", "errors" }] } }</code>, which Relay skips and a fetch function can log.</li>
+  <li><strong>A part's own errors</strong> (a source that failed, a response that ended before its last payload): <code>{ "errors": [...] }</code>, which ends the operation in Relay.</li>
+  <li><strong>A single result</strong> for a client that accepts no JSON type: one part, the result object. The stream ends with the close delimiter; nothing marks the end inside a part.</li>
+</ul>
+<p>The converter is one object per response in <code>src/core/</code>, built by the multipart encoder, and keeps the data so far, the pending fragments by id and their field errors, as <code>convertV02.ts</code> does. It reads graphql's result objects, never their JSON text.</p>
+<p><strong>The app.</strong> <code>apps/docs</code> asks for this format first (<code>incrementalSpec=relay</code>, then <code>incrementalSpec=v0.2;q=0.9</code>, then <code>deferSpec=20220824;q=0.8</code>, then JSON), and its fetch function passes each part to Relay as it is, sending each <code>extensions.failures</code> entry to <code>onFailure</code>. The server loader's in-process request does the same, so SSR and hydration read the same payloads. The two converters stay, tested, as the fallback for a server that sends the other formats, and <code>deferDeduplicatedFields: true</code> stays on the environment. <a href="https://gratos.dev/docs/relay-converter">@defer and @stream with Relay</a> leads with the Accept value and the pass-through, and keeps the converter as the way to read the other two formats.</p>
+<p><strong>A changeset</strong> (<code>gratos-server</code>, minor), and the new export <code>INCREMENTAL_SPEC_RELAY</code> beside <code>INCREMENTAL_SPEC</code>.</p>
+
+<h4>The choices</h4>
+<ul>
+  <li><strong>On the server, not as a client helper.</strong> A <code>gratos-server/relay</code> client function would keep the wire standard, but every Relay app would still ship and update the converter. The server already holds the data so far, which the 2022 converter lacks.</li>
+  <li><strong>From graphql 17's format, not the 2022 one.</strong> A field selected both deferred and not runs once, and a completed fragment's payload holds everything at its path. Building on the 2022 executor would spare <code>deferDeduplicatedFields</code> but run fields twice.</li>
+  <li><strong><code>incrementalSpec=relay</code>, not a parameter of its own.</strong> The core reads one parameter per format family already, and the media-type rules (a range naming another format's value does not match) carry over. A future spec value is a version (<code>v0.3</code>), so <code>relay</code> does not collide.</li>
+  <li><strong>An array per part.</strong> Relay applies a batch together, as one store update, and a failed fragment must follow its part's patches in the same batch.</li>
+  <li><strong>No <code>is_final</code>.</strong> The Observable completes at the close delimiter, as it does today.</li>
+</ul>
+
+<div class="done"><span class="pill ok">Done when</span>
+  <ul>
+    <li><strong>Negotiation:</strong> the tests cover the value alone, beside each other format with quality values and <code>q=0</code>, the ties, <code>multipart/*</code> and <code>*/*</code> (never this format), and an unknown value (406); each response's Content-Type names its format; executors see <code>"incrementalSpec=v0.2"</code>.</li>
+    <li><strong>Labels:</strong> an unlabelled <code>@defer</code> or <code>@stream</code> (in a fragment, and with <code>if: false</code>) under this format gets the 400 before any resolver runs; the same query under the other formats runs; a query with every label runs.</li>
+    <li><strong>The wire, against the app's converter:</strong> for each case below, the server's parts flattened equal what <code>convertV02.ts</code> makes of graphql 17's parts for the same query: nested <code>@defer</code>, a fragment sent in several entries (<code>subPath</code>), <code>@stream</code> with an initial count and a deferred fragment inside an item, a null streamed item, a failed fragment beside a successful sibling in one part, a failed stream, a source that fails, a response that ends early, extensions a result hook adds.</li>
+    <li><strong>The hooks still see graphql's shapes:</strong> a failed fragment's error is masked by <code>maskErrors()</code> before conversion (the Relay payload carries the masked message), reported once by <code>reportErrors()</code>, and counted once by the Effect layer.</li>
+    <li><strong>Aborts:</strong> the F5 tests that run on both formats run on this one too, with the same abort kinds.</li>
+    <li><strong>Relay itself:</strong> a real Relay environment in <code>apps/docs</code>, fed the server's recorded parts for the docs' own queries (with D2's failing schema copies), stores what the converter path stores, keeps the operation running through a failed fragment and a skipped <code>failures</code> payload, and ends it on a part's own errors. These tests pin the Relay facts above: a Relay upgrade that changes them fails.</li>
+    <li><strong>The app:</strong> D0's SSR and browser tests pass on this format, and the fallback converters' tests pass unchanged. <code>examples/orders</code>' Apollo tests pass unchanged.</li>
+    <li><strong>Docs:</strong> <code>server.md</code> (the negotiation table and the Relay payloads), <code>content/relay-converter.md</code> and <code>server-http.md</code>, the HTTP matrix in this plan, and plan default 8.</li>
+  </ul>
+</div>
+
+<h4>Stays out</h4>
+<ul>
+  <li>Incremental delivery over SSE, and any change to the 2022 or graphql 17 formats.</li>
+  <li>Labels the server would make up: Relay's placeholders carry relay-compiler's labels, so a made-up one never matches.</li>
+  <li>Removing the app's converters: they are what a Relay app against another server needs.</li>
+</ul>
+
+<h4>Risks</h4>
+<ul>
+  <li><strong>Relay's network contract is not documented</strong> beyond "will require additional logic". The Relay tests above pin it, and <code>relay-runtime</code> is pinned exactly, so an upgrade that changes it fails CI.</li>
+  <li><strong>graphql 17's incremental executor is experimental</strong> (D2's risk). This format adds no executor of its own: if graphql's format changes, the conversion's tests fail beside D2's.</li>
+  <li><strong>Memory.</strong> The converter keeps one response's data until it ends, as the client does today; nothing outlives the response.</li>
+</ul>
+</div></details>
+</section>
+
 <h2>Risks</h2>
 <div class="tw"><table>
 <tr><th>Risk</th><th></th><th>Mitigation</th></tr>
