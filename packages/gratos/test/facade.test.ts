@@ -1,6 +1,6 @@
 // The TypeScript 7 facade (src/ts/): fast loading, the printer and config reading.
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 
 import { Result } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
@@ -15,6 +15,7 @@ import { factory, ListFormat } from "../src/ts/index.ts";
 import {
   BLANK_SOURCE,
   bundledLibDirectory,
+  bundledLibFiles,
   closeDefaultSessions,
   ownPublicDeclarations,
   readFileOverride,
@@ -58,6 +59,14 @@ describe("fast loading (readFile policy)", () => {
     expect(
       readFileOverride(policy(true), join(bundledLibDirectory, "lib.es2022.d.ts")),
     ).toBeUndefined();
+  });
+
+  it("knows the lib files by name: the regular files directly in the lib directory", () => {
+    expect(bundledLibFiles.has(join(bundledLibDirectory, "lib.es2022.d.ts"))).toBe(true);
+    for (const file of bundledLibFiles) {
+      expect(dirname(file)).toBe(bundledLibDirectory);
+      expect(lstatSync(file).isFile()).toBe(true);
+    }
   });
 
   it("serves this package's own public declarations in full, also under node_modules", () => {
@@ -114,6 +123,11 @@ describe("a program from a real tsconfig", () => {
     );
     expect(libFiles.length).toBeGreaterThan(0);
     expect(libFiles.filter((fileName) => session.blanked.has(fileName))).toEqual([]);
+    // tsgo asks for them by the names bundledLibFiles holds, so they skip the realpath (a miss
+    // would only be slower). Windows paths use another separator: not compared there.
+    if (sep === "/") {
+      expect(libFiles.filter((fileName) => !bundledLibFiles.has(fileName))).toEqual([]);
+    }
     // The lib's Promise declaration is really there: the checker resolves it.
     const orderFile = parsed.program.getSourceFile(
       join(import.meta.dirname, "smoke", "models", "Order.ts"),
