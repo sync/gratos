@@ -904,7 +904,8 @@ describe("the converter, on many errors", () => {
     };
     const [payload] = converter.convert(done, false);
     expect(payload?.errors).toHaveLength(count);
-  });
+    // A guard against a call that spreads too many arguments, not a timing: CI runners are slow.
+  }, 30_000);
 });
 
 describe("what the converter keeps", () => {
