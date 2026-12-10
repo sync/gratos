@@ -2,8 +2,9 @@
 // (incrementalSpec=relay, docs/plan.html R1), which gratos-server converts for Relay itself, and
 // hands Relay each payload as it is. From a server that sends graphql 17's incremental format or
 // the 2022 one instead (the Content-Type says which), it converts each part: by
-// app/relay/convertV02.ts or app/relay/convert.ts. The response cache answers first: in the browser it holds the payloads the server
-// loader sent for hydration (app/relay/environment.ts), so hydration fetches nothing.
+// app/relay/convertV02.ts or app/relay/convert.ts. The response cache answers first: in the
+// browser it holds the payloads the server loader sent for hydration (app/relay/environment.ts),
+// so hydration fetches nothing.
 import { Observable } from "relay-runtime";
 import type {
   CacheConfig,
@@ -169,7 +170,7 @@ export interface FetchOptions {
   readonly url: string;
   readonly cache?: QueryResponseCache | undefined;
   readonly fetch?: typeof fetch | undefined;
-  /** The Accept header. Default: ACCEPT (graphql 17's format). */
+  /** The Accept header. Default: ACCEPT (Relay's own payloads, then the other two formats). */
   readonly accept?: string | undefined;
   /**
    * Each deferred fragment or stream that failed. A failed fragment's errors are field errors in

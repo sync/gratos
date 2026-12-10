@@ -33,6 +33,7 @@ import {
   below,
   errorsOf,
   failurePayload,
+  fieldOf,
   isJsonList,
   isJsonObject,
   isPath,
@@ -58,7 +59,7 @@ const valueAt = (tree: JsonValue | undefined, path: Path): JsonValue | undefined
     if (typeof key === "number" && isJsonList(value)) {
       value = value[key];
     } else if (typeof key === "string" && isJsonObject(value)) {
-      value = value[key];
+      value = fieldOf(value, key);
     } else {
       return undefined;
     }
@@ -75,7 +76,7 @@ const merged = (target: JsonValue | undefined, source: JsonValue): JsonValue => 
     ...Object.entries(target),
     ...Object.entries(source).map(([key, value]): [string, JsonValue] => [
       key,
-      merged(target[key], value),
+      merged(fieldOf(target, key), value),
     ]),
   ]);
 };
@@ -104,7 +105,7 @@ const updatedAt = (
   }
   if (typeof key === "string" && isJsonObject(tree)) {
     // A key the data does not have yet is made (a subPath into a fragment's own data).
-    const child = tree[key];
+    const child = fieldOf(tree, key);
     const next = rest.length === 0 ? update(child) : updatedAt(child ?? {}, rest, update);
     return next === undefined ? undefined : { ...tree, [key]: next };
   }

@@ -47,6 +47,16 @@ let docs: Served;
 const OWN = {
   "test:replayed": getRequest(replayedQuery).params.text ?? "",
   "test:inParent": getRequest(inParentQuery).params.text ?? "",
+  // A @defer inside a @defer, under a field that fails at once (on the failing schema).
+  "test:nested": `query NestedDefer {
+    fixturePage(slug: "relay") {
+      readingTime
+      ... @defer(label: "outer") {
+        title
+        ... @defer(label: "inner") { readingTime body }
+      }
+    }
+  }`,
 };
 
 beforeAll(async () => {
@@ -113,21 +123,51 @@ const listedFailures = (parts: ReadonlyArray<JsonValue>): Array<Failure> =>
 /** Sorted, as timing may group a response's parts differently in two runs. */
 const sorted = (values: ReadonlyArray<unknown>) => values.map(canonical).toSorted();
 
+/** The parts of the response to `body` from `origin`, asked for with `accept`. */
+const partsFrom = async (origin: string, body: string, accept: string) => {
+  const response = await fetch(`${origin}/graphql`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept },
+    body,
+  });
+  const parts: Array<JsonValue> = [];
+  for await (const text of readParts(response)) {
+    parts.push(parseJson(text));
+  }
+  return parts;
+};
+
+/** Checks Relay's payloads against what the app's converter makes of graphql 17's parts. */
+const compare = (v02: ReadonlyArray<JsonValue>, relay: ReadonlyArray<JsonValue>) => {
+  // Every part is an array of payloads; only the last payload says the response ended.
+  expect(relay.every((part) => isJsonList(part))).toBe(true);
+  const flat = relay.flatMap((part) => (isJsonList(part) ? [...part] : []));
+  const ended = flat.map((payload) => isJsonObject(payload) && payload["hasNext"] === false);
+  expect(ended.indexOf(true)).toBe(flat.length - 1);
+  const expected = converted(v02);
+  const data = flat.flatMap((payload) => (isSkipped(payload) ? [] : [withoutMarks(payload)]));
+  expect(sorted(data)).toEqual(sorted(expected.payloads));
+  expect(sorted(listedFailures(relay))).toEqual(sorted(expected.failures));
+};
+
 describe("the server's Relay payloads, against the app's converter of graphql 17's format", () => {
   it.each(NAMES)("%s", async (name: QueryName) => {
     const origin = recorders.originOf(name);
-    const v02 = await record(origin, name, "incrementalSpec=v0.2");
-    const relay = await recordRelay(origin, name);
-    // Every part is an array of payloads; only the last payload says the response ended.
-    expect(relay.every((part) => isJsonList(part))).toBe(true);
-    const flat = relay.flatMap((part) => (isJsonList(part) ? [...part] : []));
-    const ended = flat.map((payload) => isJsonObject(payload) && payload["hasNext"] === false);
-    expect(ended.indexOf(true)).toBe(flat.length - 1);
-    const expected = converted(v02);
-    expect(sorted(flat.filter((payload) => !isSkipped(payload)).map(withoutMarks))).toEqual(
-      sorted(expected.payloads),
-    );
-    expect(sorted(listedFailures(relay))).toEqual(sorted(expected.failures));
+    compare(await record(origin, name, "incrementalSpec=v0.2"), await recordRelay(origin, name));
+  });
+
+  it("a @defer inside a @defer, under a field that fails at once", async () => {
+    const body = JSON.stringify({ documentId: "test:nested" });
+    const v02 = await partsFrom(failing.origin, body, ACCEPT_V02);
+    const relay = await partsFrom(failing.origin, body, ACCEPT);
+    compare(v02, relay);
+    // The inner fragment resends readingTime's null, with its error.
+    const inner = relay
+      .flatMap((part) => (isJsonList(part) ? [...part] : []))
+      .find((payload) => isJsonObject(payload) && payload["label"] === "inner");
+    expect(inner).toMatchObject({
+      errors: [expect.objectContaining({ path: ["readingTime"] })],
+    });
   });
 });
 
@@ -145,6 +185,11 @@ const storedByConverter = (
   return { fed, store, source: store.toJSON(), events: fed.events };
 };
 
+/** A part of Relay's payloads, as Relay's network layer takes it (one batch). */
+const isBatch = (value: unknown): value is ReadonlyArray<GraphQLSingularResponse> =>
+  Array.isArray(value) &&
+  value.every((payload: unknown) => typeof payload === "object" && payload !== null);
+
 /** What Relay stores once fed the server's parts, each as one batch. */
 const storedByRelay = (
   [query, variables]: readonly [ConcreteRequest, Variables],
@@ -153,7 +198,11 @@ const storedByRelay = (
 ) => {
   const fed = feedQuery(query, variables, deferDeduplicatedFields);
   for (const part of parts) {
-    fed.next(fromRelayPayloads(part).payloads);
+    // The part as the server sent it, `hasNext` and `failures` included: Relay ignores them.
+    if (!isBatch(part)) {
+      throw new TypeError("A part of Relay's payloads is not a list of objects.");
+    }
+    fed.next(part);
   }
   fed.complete();
   const store = fed.environment.getStore().getSource();
@@ -168,20 +217,6 @@ const OPERATIONS: ReadonlyArray<readonly [QueryName, readonly [ConcreteRequest, 
   ["failedAbstract", [abstractQuery, {}]],
   ["nullItem", [nullItemQuery, {}]],
 ];
-
-/** The parts of the response to `body` from `origin`, asked for with `accept`. */
-const partsFrom = async (origin: string, body: string, accept: string) => {
-  const response = await fetch(`${origin}/graphql`, {
-    method: "POST",
-    headers: { "content-type": "application/json", accept },
-    body,
-  });
-  const parts: Array<JsonValue> = [];
-  for await (const text of readParts(response)) {
-    parts.push(parseJson(text));
-  }
-  return parts;
-};
 
 describe("a real Relay environment, fed the server's Relay payloads", () => {
   it.each(OPERATIONS)("stores what the converter's payloads store: %s", async (name, operation) => {

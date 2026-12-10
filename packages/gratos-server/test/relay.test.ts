@@ -266,6 +266,13 @@ describe("negotiating Relay's payloads", () => {
     ],
     ["the docs app's Accept", APP_ACCEPT, "incrementalSpec=relay"],
     ["as multipart/*", "multipart/*;incrementalSpec=relay", "incrementalSpec=relay"],
+    // Only a multipart range asks for it.
+    ["as */*", "*/*;incrementalSpec=relay", undefined],
+    [
+      "as */*, beside graphql 17's",
+      "*/*;incrementalSpec=relay, " + V02 + ";q=0.5",
+      "incrementalSpec=v0.2",
+    ],
     ["beside graphql 17's, at the same quality", `${RELAY}, ${V02}`, "incrementalSpec=v0.2"],
     ["beside the 2022 one, at the same quality", `${RELAY}, ${LEGACY}`, "deferSpec=20220824"],
     ["beside a bare range, at the same quality", `${RELAY}, multipart/mixed`, "deferSpec=20220824"],
@@ -369,6 +376,12 @@ describe("the label Relay matches each payload by", () => {
     ['label: ""', '{ hello ... @defer(label: "") { counted } }', "@defer"],
     ["if: false", "{ hello ... @defer(if: false) { counted } }", "@defer"],
     ["in a fragment", "{ hello ...F } fragment F on Query { ... @defer { counted } }", "@defer"],
+    [
+      "in a fragment, if: false",
+      "{ hello ...F } fragment F on Query { ... @defer(if: false) { counted } }",
+      "@defer",
+    ],
+    ["a @stream, if: false", "{ counted streamed @stream(if: false) { id } }", "@stream"],
     ["a @stream", "{ counted streamed @stream(initialCount: 1) { id } }", "@stream"],
   ])(
     "refuses %s with a 400 before any resolver or onExecute hook, and runs it in the other formats",
@@ -583,6 +596,37 @@ describe("Relay's payloads on the wire", () => {
         { label: "S", path: ["failingStream"], errors: [{ message: "the stream failed" }] },
       ],
     });
+    // No payload for the stream itself: its errors have no field to sit on.
+    expect(
+      flat.filter(
+        (payload) =>
+          typeof payload === "object" &&
+          payload !== null &&
+          "path" in payload &&
+          "errors" in payload,
+      ),
+    ).toEqual([]);
+  });
+
+  it("keeps a stream's items at their indexes when the stream's field is aliased constructor", async () => {
+    // Announced inside a deferred fragment: its list arrives with the fragment, in an object the
+    // converter made, whose inherited `constructor` must not read as the list.
+    const { parts } = await sendRelay(
+      '{ ... @defer(label: "D") { constructor: streamed @stream(initialCount: 1, label: "S") { id } } }',
+    );
+    const flat = parts.flat();
+    expect(flat).toContainEqual(
+      expect.objectContaining({ data: { constructor: [{ id: "1" }] }, label: "D", path: [] }),
+    );
+    expect(
+      flat
+        .filter((payload) => typeof payload === "object" && payload !== null && "label" in payload)
+        .flatMap((payload) =>
+          typeof payload === "object" && payload !== null && "path" in payload
+            ? [payload.path]
+            : [],
+        ),
+    ).toEqual([[], ["constructor", 1], ["constructor", 2]]);
   });
 
   it("ends a response whose source failed on its errors payload, with hasNext: false", async () => {
@@ -628,6 +672,25 @@ describe("Relay's payloads on the wire", () => {
     }
     // The stream's completion becomes no payload: its extensions are a skipped payload's.
     expect(later.at(-1)).toEqual([{ data: null, extensions: { tag: "t" }, hasNext: false }]);
+  });
+
+  it("puts a hook's extensions on the server's own errors payload when the part has no data", async () => {
+    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
+      ending(async function* () {
+        await Promise.resolve();
+        yield* [];
+        throw new Error("the source failed");
+      }),
+      incremental(),
+      tagging({ tag: "t" }),
+    ]);
+    expect(parts.at(-1)).toEqual([
+      {
+        errors: [expect.objectContaining({ message: expect.any(String) })],
+        extensions: { tag: "t" },
+        hasNext: false,
+      },
+    ]);
   });
 
   it("never reads a hook's own extensions.failures as failures", async () => {
@@ -715,6 +778,45 @@ describe("the encoder, on parts that become no payload", () => {
   });
 });
 
+describe("the converter, on objects it made", () => {
+  it("reads own members only: a stream aliased constructor, announced once its fragment holds data", () => {
+    // The fragment's data is first merged in an object the converter makes (which inherits
+    // Object.prototype); the stream announced after it must find no list there yet, and not the
+    // inherited constructor, or its first item would be taken for index 0.
+    const converter = createRelayConverter();
+    // Copied at once: the converter may change what it gave out on a later part.
+    const convert = (part: ExecutionResult) => structuredClone(converter.convert(part, true));
+    const initial: InitialIncrementalExecutionResult = {
+      data: {},
+      pending: [{ id: "0", path: [], label: "D" }],
+      hasNext: true,
+    };
+    convert(initial);
+    const first: SubsequentIncrementalExecutionResult = {
+      incremental: [{ id: "0", data: { title: "t" } }],
+      hasNext: true,
+    };
+    expect(convert(first)).toEqual([]);
+    const second: SubsequentIncrementalExecutionResult = {
+      pending: [{ id: "1", path: ["constructor"], label: "S" }],
+      incremental: [{ id: "0", data: { constructor: [{ id: "a" }] } }],
+      completed: [{ id: "0" }],
+      hasNext: true,
+    };
+    expect(convert(second)).toEqual([
+      { data: { title: "t", constructor: [{ id: "a" }] }, label: "D", path: [] },
+    ]);
+    const third: SubsequentIncrementalExecutionResult = {
+      incremental: [{ id: "1", items: [{ id: "b" }] }],
+      completed: [{ id: "1" }],
+      hasNext: false,
+    };
+    expect(structuredClone(converter.convert(third, false))).toEqual([
+      { data: { id: "b" }, label: "S", path: ["constructor", 1], hasNext: false },
+    ]);
+  });
+});
+
 describe("what the converter keeps", () => {
   const ITEMS = 10_000;
 
@@ -767,11 +869,42 @@ describe("what the converter keeps", () => {
     expect(last).toBe(0);
   });
 
-  it("keeps each item that holds a pending @defer until it completes", async () => {
-    const { last } = await keptWhile(
+  it("keeps each item that holds a pending @defer until it completes, and no longer", async () => {
+    // Each item's deferred field resolves soon after the item: what is kept falls as they complete.
+    // A turn of the event loop per item is slow, so fewer items than the other tests.
+    const STAGGERED = 2000;
+    const schema = makeSchema(`type Item { id: ID! soon: String } type Query { items: [Item] }`, {
+      Query: {
+        async *items() {
+          for (let index = 0; index < STAGGERED; index += 1) {
+            yield { id: String(index) };
+            // A turn of the event loop per item: the deferred fields before it resolve first.
+            await flush();
+          }
+        },
+      },
+      Item: {
+        soon: async () => {
+          await Promise.resolve();
+          return "soon";
+        },
+      },
+    });
+    const { most, last, payloads } = await keptWhile(
+      schema,
+      '{ items @stream(initialCount: 0, label: "S") { id ... @defer(label: "D") { soon } } }',
+    );
+    expect(payloads).toBeGreaterThanOrEqual(2 * STAGGERED);
+    expect(most).toBeLessThan(STAGGERED / 10);
+    expect(last).toBe(0);
+  });
+
+  it("keeps each item that holds a slow @defer, and drops them all once they complete", async () => {
+    const { most, last } = await keptWhile(
       longStream(),
       '{ items @stream(initialCount: 0, label: "S") { id ... @defer(label: "D") { slow } } }',
     );
+    expect(most).toBeGreaterThan(ITEMS);
     expect(last).toBe(0);
   });
 });

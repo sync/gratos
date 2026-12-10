@@ -74,9 +74,58 @@ interface Entry {
   count: number;
   /** A fragment's data at its path so far: what its payload replays. */
   data: JsonValue | undefined;
-  /** The field errors under a fragment's path so far, with their absolute paths. */
-  readonly errors: Array<WireError>;
+  /** The field errors under a fragment's path so far, by path from it (their own paths absolute). */
+  readonly errors: ErrorNode;
 }
+
+/** A field error, numbered in the order the response gave it. */
+interface Kept {
+  readonly order: number;
+  readonly error: WireError;
+}
+
+/** Field errors by path: those at a node, and its children. */
+interface ErrorNode {
+  readonly here: Array<Kept>;
+  readonly children: Map<Key, ErrorNode>;
+}
+
+const errorNode = (): ErrorNode => ({ here: [], children: new Map() });
+
+/** Keeps `kept` at `relative`, a path from `root`. */
+const addError = (root: ErrorNode, relative: Path, kept: Kept): void => {
+  let current = root;
+  for (const key of relative) {
+    let child = current.children.get(key);
+    if (child === undefined) {
+      child = errorNode();
+      current.children.set(key, child);
+    }
+    current = child;
+  }
+  current.here.push(kept);
+};
+
+/** The errors kept at `relative` and under it, in the order the response gave them. */
+const keptUnder = (root: ErrorNode, relative: Path): Array<Kept> => {
+  let current: ErrorNode | undefined = root;
+  for (const key of relative) {
+    current = current.children.get(key);
+    if (current === undefined) {
+      return [];
+    }
+  }
+  const found: Array<Kept> = [];
+  const stack = [current];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    found.push(...next.here);
+    stack.push(...next.children.values());
+  }
+  return found.toSorted((a, b) => a.order - b.order);
+};
+
+/** How many errors a node and its children keep. */
+const countOf = (root: ErrorNode): number => keptUnder(root, []).length;
 
 /** A conversion that cannot go on (an id that was never announced, a malformed part). */
 export class RelayConversionError extends Error {
@@ -102,6 +151,13 @@ const isObject = (value: JsonValue | undefined): value is JsonObject => {
 
 const isList = (value: JsonValue | undefined): value is List => Array.isArray(value);
 
+/**
+ * The value of `object`'s own member `key`: never an inherited one (a field aliased `constructor`
+ * on an object the converter made reads its own value, or none).
+ */
+const fieldOf = (object: JsonObject, key: string): JsonValue | undefined =>
+  Object.hasOwn(object, key) ? object[key] : undefined;
+
 const isPath = (value: JsonValue | undefined): value is Path =>
   isList(value) && value.every((key) => typeof key === "string" || typeof key === "number");
 
@@ -110,7 +166,9 @@ const memberOf = (value: unknown, name: string): JsonValue | undefined => {
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
-  const member: unknown = Object.entries(value).find(([key]) => key === name)?.[1];
+  const member: unknown = Object.hasOwn(value, name)
+    ? Object.getOwnPropertyDescriptor(value, name)?.value
+    : undefined;
   return isJsonValue(member) ? member : undefined;
 };
 
@@ -164,7 +222,7 @@ const valueAt = (tree: JsonValue | undefined, path: Path): JsonValue | undefined
     if (typeof key === "number" && isList(value)) {
       value = value[key];
     } else if (typeof key === "string" && isObject(value)) {
-      value = value[key];
+      value = fieldOf(value, key);
     } else {
       return undefined;
     }
@@ -181,7 +239,7 @@ const merged = (target: JsonValue | undefined, source: JsonValue): JsonValue => 
     ...Object.entries(target),
     ...Object.entries(source).map(([key, value]): [string, JsonValue] => [
       key,
-      merged(target[key], value),
+      merged(fieldOf(target, key), value),
     ]),
   ]);
 };
@@ -204,7 +262,7 @@ const nulledAt = (tree: JsonValue, path: Path): JsonValue => {
     const item = isList(tree) ? tree[key] : undefined;
     return isList(tree) && item !== undefined ? tree.with(key, at(item)) : null;
   }
-  return isObject(tree) ? { ...tree, [key]: at(tree[key]) } : null;
+  return isObject(tree) ? { ...tree, [key]: at(fieldOf(tree, key)) } : null;
 };
 
 /** A payload: `data` (a fragment's, or one streamed item) at `label` and `path`. */
@@ -269,9 +327,16 @@ const sizeOf = (node: JsonValue | undefined): number => {
 
 /** Converts each part of one response; `hasNext` is false on its last part. */
 export interface RelayConverter {
-  /** The payloads `part` becomes: none for a part Relay needs nothing from, unless it is the last. */
+  /**
+   * The payloads `part` becomes: none for a part Relay needs nothing from, unless it is the last.
+   * They share lists the converter keeps and changes on later parts: serialize them before the
+   * next call (the multipart encoder does, at once).
+   */
   readonly convert: (part: ExecutionResult, hasNext: boolean) => Array<RelayPayload>;
-  /** How many values and errors the converter keeps. */
+  /**
+   * How many values and errors the converter keeps. A subtree two pending fragments share counts
+   * for each, so it errs high.
+   */
   readonly retained: () => number;
 }
 
@@ -340,7 +405,7 @@ export const createRelayConverter = (): RelayConverter => {
       return writable;
     }
     const object = value === undefined ? {} : isObject(value) ? value : undefined;
-    const next = object === undefined ? undefined : updatedAt(object[key], rest, change);
+    const next = object === undefined ? undefined : updatedAt(fieldOf(object, key), rest, change);
     return object === undefined || next === undefined ? undefined : { ...object, [key]: next };
   };
 
@@ -441,18 +506,28 @@ export const createRelayConverter = (): RelayConverter => {
     }
   };
 
+  /** How many field errors the response has given so far: each one's number. */
+  let given = 0;
+
   /** Keeps each field error with every pending fragment at or above its path. */
   const keepErrors = (errors: ReadonlyArray<WireError>): void => {
     for (const error of errors) {
-      if (error.path !== undefined) {
-        for (const entry of along(error.path).above) {
+      const { path } = error;
+      if (path !== undefined) {
+        const kept = { order: given, error };
+        given += 1;
+        for (const entry of along(path).above) {
           if (entry.kind !== "stream") {
-            entry.errors.push(error);
+            addError(entry.errors, path.slice(entry.path.length), kept);
           }
         }
       }
     }
   };
+
+  /** A fragment's field errors so far, in the order the response gave them. */
+  const replayable = (entry: Entry): Array<WireError> =>
+    keptUnder(entry.errors, []).map((kept) => kept.error);
 
   const entryOf = (id: JsonValue | undefined): Entry => {
     const found = typeof id === "string" ? byId.get(id) : undefined;
@@ -489,7 +564,7 @@ export const createRelayConverter = (): RelayConverter => {
         kind: undefined,
         count: 0,
         data: undefined,
-        errors: [],
+        errors: errorNode(),
       };
       const holder = along(entry.path).above.findLast((above) => above.kind === "fragment");
       if (holder !== undefined) {
@@ -498,11 +573,12 @@ export const createRelayConverter = (): RelayConverter => {
         if (entry.kind === "fragment") {
           entry.data = mine;
         }
-        entry.errors.push(
-          ...holder.errors.filter(
-            (error) => error.path !== undefined && below(error.path, entry.path) !== undefined,
-          ),
-        );
+        if (entry.kind !== "stream") {
+          const relative = entry.path.slice(holder.path.length);
+          for (const kept of keptUnder(holder.errors, relative)) {
+            addError(entry.errors, kept.error.path?.slice(entry.path.length) ?? [], kept);
+          }
+        }
       }
       byId.set(id, entry);
       add(entry);
@@ -623,11 +699,11 @@ export const createRelayConverter = (): RelayConverter => {
         failures.push({ label: entry.label, path: entry.path, errors });
         // A stream's errors have no field to sit on; a fragment's are field errors.
         if (entry.kind !== "stream") {
-          failed.push(failurePayload(entry, entry.data, [...errors, ...entry.errors]));
+          failed.push(failurePayload(entry, entry.data, [...errors, ...replayable(entry)]));
         }
       } else if (entry.kind !== "stream" && isObject(entry.data)) {
         // A fragment whose parent is null has no data.
-        const replayed = entry.errors.map((error) => rebased(error, entry.path));
+        const replayed = replayable(entry).map((error) => rebased(error, entry.path));
         patches.push(
           payloadOf(entry.data, replayed.length === 0 ? undefined : replayed, undefined, entry),
         );
@@ -635,9 +711,12 @@ export const createRelayConverter = (): RelayConverter => {
     }
     const payloads = [...patches, ...failed];
     const extensions = memberOf(part, "extensions");
-    const [first] = payloads;
+    // The part's own extensions go on its first payload that has data (a streamed item that is
+    // not an object has none: Relay streams objects).
+    const index = payloads.findIndex((payload) => isObject(payload.data));
+    const first = payloads[index];
     if (extensions !== undefined && first !== undefined) {
-      payloads[0] = {
+      payloads[index] = {
         ...first,
         extensions:
           isObject(first.extensions) && isObject(extensions)
@@ -645,8 +724,12 @@ export const createRelayConverter = (): RelayConverter => {
             : extensions,
       };
     }
+    if (failures.length > 0) {
+      payloads.push({ data: null, extensions: {}, failures });
+    }
     if (part.errors !== undefined) {
-      // The server's own last payload (a failed source, an early end): it ends the operation.
+      // The server's own last payload (a failed source, an early end): it ends the operation,
+      // so it comes last.
       const own: RelayPayload = { errors: formattedAll(part.errors) };
       if (extensions !== undefined && first === undefined) {
         own.extensions = extensions;
@@ -654,9 +737,6 @@ export const createRelayConverter = (): RelayConverter => {
       payloads.push(own);
     } else if (extensions !== undefined && first === undefined) {
       payloads.push({ data: null, extensions });
-    }
-    if (failures.length > 0) {
-      payloads.push({ data: null, extensions: {}, failures });
     }
     return payloads;
   };
@@ -683,7 +763,7 @@ export const createRelayConverter = (): RelayConverter => {
     retained: () => {
       let total = 0;
       for (const entry of byId.values()) {
-        total += sizeOf(entry.data) + entry.errors.length;
+        total += sizeOf(entry.data) + countOf(entry.errors);
       }
       return total;
     },

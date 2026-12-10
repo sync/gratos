@@ -60,7 +60,7 @@ Each part of the response is an array of payloads, which Relay can apply as one 
 - every failure goes last in its part, in a payload Relay skips, `{ "data": null, "extensions": {}, "failures": [...] }`, for the fetch function to log;
 - the last payload of the response has `hasNext: false`, which Relay ignores: a body that ends without it was cut short, and the fetch function fails.
 
-Relay matches each payload to its `@defer` or `@stream` by its label, so in this format the server refuses (400) a query with a `@defer` or `@stream` that has none. relay-compiler writes them; a label written by hand passes the server's check but not Relay's matching, so send relay-compiler's documents.
+Relay matches each payload to its `@defer` or `@stream` by its label, so in this format the server refuses a query with a `@defer` or `@stream` that has none, with a request error (400 under `application/graphql-response+json`). relay-compiler writes them; a label written by hand passes the server's check but not Relay's matching, so send relay-compiler's documents.
 
 ## What the server sends otherwise
 

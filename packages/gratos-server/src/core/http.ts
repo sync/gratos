@@ -276,11 +276,15 @@ const ACCEPT_ANY: Accepted = {
  */
 const multipartFormat = (ranges: ReadonlyArray<MediaRange>): MultipartFormat | undefined => {
   const named = ranges.filter((range) => range.incrementalSpec !== undefined);
+  // Relay's payloads are asked for by a multipart range only (docs/plan.html R1).
+  const relay = named.filter(
+    (range) => range.range === MULTIPART_MIXED || range.range === "multipart/*",
+  );
   // In the order ties are broken in.
   const candidates: ReadonlyArray<readonly [MultipartFormat, number]> = [
     [DEFER_SPEC_2022, qualityOf(ranges, { multipart: DEFER_SPEC_2022 })],
     [INCREMENTAL_SPEC_V02, qualityOf(named, { multipart: INCREMENTAL_SPEC_V02 })],
-    [RELAY_PAYLOADS, qualityOf(named, { multipart: RELAY_PAYLOADS })],
+    [RELAY_PAYLOADS, qualityOf(relay, { multipart: RELAY_PAYLOADS })],
   ];
   let best: readonly [MultipartFormat, number] | undefined;
   for (const candidate of candidates) {
@@ -295,7 +299,7 @@ const multipartFormat = (ranges: ReadonlyArray<MediaRange>): MultipartFormat | u
  * Reads an Accept header. The JSON type is the supported one with the highest quality (taken from
  * its most specific matching range), preferring application/graphql-response+json on ties; the
  * incremental format is chosen the same way, preferring deferSpec=20220824 on ties, and
- * incrementalSpec=v0.2 or incrementalSpec=relay only when a range names it (see multipartFormat). A range asking for a
+ * incrementalSpec=v0.2 or incrementalSpec=relay only when a range names it (multipartFormat). A range asking for a
  * charset other than utf-8 does not match, nor does one asking for an unknown deferSpec or
  * incrementalSpec. No Accept header accepts everything (the JSON default for single results, the
  * 2022 format for incremental ones). `undefined` means nothing acceptable (406).
