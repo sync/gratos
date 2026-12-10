@@ -41,13 +41,15 @@ export interface Params {
 }
 
 /**
- * The incremental (`@defer`/`@stream`) results an executor can return, in the format the client
- * negotiated (`ExecuteInput.incrementalFormat`): graphql 17's legacy one
+ * The incremental (`@defer`/`@stream`) results an executor can return, in the format it is asked
+ * to produce (`ExecuteInput.incrementalFormat`): graphql 17's legacy one
  * (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824, or its own
  * (`experimentalExecuteIncrementally`: `pending`, `incremental` with `id`, `completed`), sent as
- * multipart/mixed; incrementalSpec=v0.2. The core checks the first payload's shape against the
- * negotiated format before it sends anything (graphql 17's initial payload always has `pending`,
- * the 2022 one never does), and answers a 500, the result closed unsent, when they differ.
+ * multipart/mixed; incrementalSpec=v0.2, or converted into Relay's own payloads for a client that
+ * negotiated multipart/mixed; incrementalSpec=relay. The core checks the first payload's shape
+ * against that format before it sends anything (graphql 17's initial payload always has
+ * `pending`, the 2022 one never does), and answers a 500, the result closed unsent, when they
+ * differ.
  */
 export type IncrementalResults =
   | LegacyExperimentalIncrementalExecutionResults
@@ -112,14 +114,15 @@ export interface ExecuteInput {
   /** The incoming Request (the same object every hook sees; the core never clones it). */
   readonly request: Request;
   /**
-   * The incremental format the client negotiated (its Accept header): `"deferSpec=20220824"`
-   * (graphql 17's `legacyExecuteIncrementally`, the default) or `"incrementalSpec=v0.2"`
-   * (`experimentalExecuteIncrementally`). `undefined` when the client accepts no multipart/mixed
-   * type (JSON or SSE only): the operation then cannot be sent incrementally, and a result that
-   * defers anything gets a 406. An executor that returns incremental results returns them in this
-   * format (the built-in ones run the matching graphql function, and the 2022 one when it is
-   * `undefined`, so an operation whose @defer does not apply still runs); one in the other format
-   * is a 500.
+   * The incremental format the executor produces, from the one the client negotiated (its Accept
+   * header): `"deferSpec=20220824"` (graphql 17's `legacyExecuteIncrementally`, the default), or
+   * `"incrementalSpec=v0.2"` (`experimentalExecuteIncrementally`), also for a client that
+   * negotiated Relay's own payloads (`incrementalSpec=relay`), which the core converts from it.
+   * `undefined` when the client accepts no multipart/mixed type (JSON or SSE only): the operation
+   * then cannot be sent incrementally, and a result that defers anything gets a 406. An executor
+   * that returns incremental results returns them in this format (the built-in ones run the
+   * matching graphql function, and the 2022 one when it is `undefined`, so an operation whose
+   * @defer does not apply still runs); one in the other format is a 500.
    */
   readonly incrementalFormat: IncrementalFormat | undefined;
   /** Reports a phase to every `onPhase` hook (jit uses it when it compiles). */

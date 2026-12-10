@@ -20,7 +20,7 @@ import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
 import { flush, gate, gql, post, send } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
-import { readApolloMultipart, readSse, readUntil } from "../support/stream.ts";
+import { initialOf, readMultipartJson, readSse, readUntil } from "../support/stream.ts";
 import { RecordedSpan } from "./support.ts";
 
 type Resolver = GraphQLFieldResolver<never, unknown>;
@@ -256,12 +256,13 @@ interface Client {
 const incrementalPlugins = (): ReadonlyArray<Plugin> => [incremental()];
 
 /**
- * The two incremental formats the core negotiates (docs/plan.html D2), each run by its own graphql
- * 17.1 executor: the F5 abort paths hold for both.
+ * The incremental formats the core negotiates (docs/plan.html D2, R1), each run by its own graphql
+ * 17.1 executor (Relay's payloads by graphql 17's): the F5 abort paths hold for each.
  */
 const INCREMENTAL_ACCEPTS = [
   { format: "deferSpec=20220824", accept: "multipart/mixed" },
   { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
+  { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
 ] as const;
 
 /**
@@ -302,7 +303,10 @@ describe("F5: deferred startup (incremental executor)", () => {
         },
       });
       const response = await built.server.handle(
-        post({ query: "query Deferred { item { value ... @defer { later } } }" }, { accept }),
+        post(
+          { query: 'query Deferred { item { value ... @defer(label: "later") { later } } }' },
+          { accept },
+        ),
       );
       const reader = response.body?.getReader();
       client.reader = reader;
@@ -737,7 +741,10 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
       );
       const response = await built.server.handle(
         post(
-          { query: "query Failing { item { ... @defer { value } ... @defer { later } } }" },
+          {
+            query:
+              'query Failing { item { ... @defer(label: "value") { value } ... @defer(label: "later") { later } } }',
+          },
           { accept },
         ),
       );
@@ -953,7 +960,7 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
       const controller = new AbortController();
       const response = await built.server.handle(
         post(
-          { query: "query Left { item { value ... @defer { later } } }" },
+          { query: 'query Left { item { value ... @defer(label: "later") { later } } }' },
           { accept, signal: controller.signal },
         ),
       );
@@ -965,11 +972,15 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
       }
       const { text, reader } = await readUntil(
         response.body,
-        (read) => readApolloMultipart(read).parts.length > 0,
+        (read) => readMultipartJson(read).length > 0,
       );
-      expect(readApolloMultipart(text).parts).toMatchObject([
-        { data: { item: { value: "i" } }, hasNext: true },
-      ]);
+      const parts = readMultipartJson(text);
+      expect(parts).toHaveLength(1);
+      // Relay's payloads (an array per part) send no hasNext: true.
+      expect(initialOf(parts[0])).toMatchObject({ data: { item: { value: "i" } } });
+      if (!Array.isArray(parts[0])) {
+        expect(parts[0]).toMatchObject({ hasNext: true });
+      }
       // The deferred work runs on the next pull; the client leaves once its resolver has started.
       const rest = reader.read();
       await sibling.started.promise;

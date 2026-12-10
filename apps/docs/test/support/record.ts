@@ -23,7 +23,7 @@ import { getRequest } from "relay-runtime";
 
 import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
 import type { JsonValue } from "../../app/relay/convert.ts";
-import { ACCEPT, ACCEPT_2022, requestBody } from "../../app/relay/fetchGraphQL.ts";
+import { ACCEPT, ACCEPT_2022, ACCEPT_V02, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
 import fixtureQuery from "../../src/generated/relay-test/fixtureQuery.graphql.ts";
 import abstractQuery from "../../src/generated/relay-test/abstractQuery.graphql.ts";
@@ -124,7 +124,7 @@ const bodyOf = (name: QueryName): string => {
 /** The two incremental formats, each with the Accept that asks for it and its fixtures file. */
 export const FORMATS = {
   "incrementalSpec=v0.2": {
-    accept: ACCEPT,
+    accept: ACCEPT_V02,
     file: new URL("../fixtures/payloads-v0.2.json", import.meta.url),
   },
   "deferSpec=20220824": {
@@ -179,6 +179,28 @@ export const record = async (
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes(format)) {
     throw new Error(`${name} came as ${contentType}, not ${format}`);
+  }
+  const parts: Array<JsonValue> = [];
+  for await (const text of readParts(response)) {
+    parts.push(parseJson(text));
+  }
+  return parts;
+};
+
+/**
+ * The parts of the response to `name` as Relay's own payloads (incrementalSpec=relay, the app's
+ * Accept), each an array of payloads: never recorded to a file, since the tests compare them with
+ * what the converter makes of graphql 17's parts.
+ */
+export const recordRelay = async (origin: string, name: QueryName): Promise<Array<JsonValue>> => {
+  const response = await fetch(`${origin}/graphql`, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: ACCEPT },
+    body: bodyOf(name),
+  });
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("incrementalSpec=relay")) {
+    throw new Error(`${name} came as ${contentType}, not incrementalSpec=relay`);
   }
   const parts: Array<JsonValue> = [];
   for await (const text of readParts(response)) {

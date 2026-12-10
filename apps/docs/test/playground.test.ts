@@ -28,7 +28,7 @@ import { buildSchema, defaultFieldResolver, GraphQLError, isObjectType, parse } 
 import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ACCEPT } from "../app/relay/fetchGraphQL.ts";
+import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { DEPTH_MARGIN, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
 import { playgroundProblems } from "../src/playground/rules.ts";
@@ -514,13 +514,13 @@ describe("the playground's concurrency limit", () => {
     // Three JSON clients, three multipart ones (their deferred part held), two SSE-only ones.
     const transports = [
       ...Array.from({ length: 3 }, () => ({})),
-      ...Array.from({ length: 3 }, () => ({ query: HELD_DEFERRED, accept: ACCEPT })),
+      ...Array.from({ length: 3 }, () => ({ query: HELD_DEFERRED, accept: ACCEPT_V02 })),
       ...Array.from({ length: 2 }, () => ({ accept: "text/event-stream" })),
     ];
     for (const options of transports) {
       expect((await startHeld(served, started, options)).outcome).toBe("held");
     }
-    for (const options of [{}, { accept: ACCEPT }, { accept: "text/event-stream" }]) {
+    for (const options of [{}, { accept: ACCEPT_V02 }, { accept: "text/event-stream" }]) {
       const ninth = await post(served, { query: `{ __typename }` }, options);
       expect(ninth.status).toBe(429);
       expect(ninth.headers.get("retry-after")).toBe(String(PLAYGROUND_LIMITS.retryAfterSeconds));
@@ -543,7 +543,7 @@ describe("the playground's concurrency limit", () => {
       const multipart = await post(
         served,
         { query: `{ page(slug: "relay") { title ... @defer { html } } }` },
-        { accept: ACCEPT },
+        { accept: ACCEPT_V02 },
       );
       expect(multipart.headers.get("content-type")).toMatch(/^multipart\/mixed/);
       await multipart.text();
@@ -568,7 +568,10 @@ describe("the playground's concurrency limit", () => {
       await endsReach(served, before + 1);
       await freeReach(served, started, 1);
       // A multipart client has its initial payload when its deferred resolver holds.
-      const streaming = await startHeld(served, started, { query: HELD_DEFERRED, accept: ACCEPT });
+      const streaming = await startHeld(served, started, {
+        query: HELD_DEFERRED,
+        accept: ACCEPT_V02,
+      });
       expect(streaming.outcome).toBe("held");
       streaming.client.abort();
       await endsReach(served, before + 2);
@@ -594,7 +597,7 @@ describe("the playground's deadline", () => {
     const t0 = performance.now();
     // A JSON client and a multipart one, at once.
     const json = post(served, { query: HELD });
-    const multipart = await post(served, { query: HELD_DEFERRED }, { accept: ACCEPT });
+    const multipart = await post(served, { query: HELD_DEFERRED }, { accept: ACCEPT_V02 });
     expect(multipart.status).toBe(200);
     const parts: Array<{ readonly at: number; readonly text: string }> = [];
     const read = (async () => {

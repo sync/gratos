@@ -4,10 +4,12 @@
 // answers from the cache first. On the server nothing else is fetched (a query the loader did
 // not preload is an error); in the browser a miss goes to /graphql.
 //
-// Both set `deferDeduplicatedFields: true`: in graphql 17's incremental format, a field selected
-// both deferred and not is sent once, in the initial payload, so a deferred payload lacks it, and
-// Relay reads such a payload without a missing-field warning only with this option (relay#5083).
-// Relay's TypeScript declarations do not have it yet, hence RelayConfig.
+// Both set `deferDeduplicatedFields: true` for the fallback converter of graphql 17's
+// incremental format: there a field selected both deferred and not is sent once, in the initial
+// payload, so a deferred payload lacks it, and Relay reads such a payload without a missing-field
+// warning only with this option (relay#5083). Relay's own payloads, which gratos-server sends the
+// app (docs/plan.html R1), hold each fragment's whole selection and need it not. Relay's
+// TypeScript declarations do not have it yet, hence RelayConfig.
 import {
   Environment,
   Network,

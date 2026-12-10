@@ -59,6 +59,13 @@ export const isJsonList = (value: JsonValue | undefined): value is ReadonlyArray
 export const isJsonObject = (value: JsonValue | undefined): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/**
+ * The value of `object`'s own member `key`: never an inherited one (JSON.parse's objects inherit
+ * Object.prototype, so a field aliased `constructor` would read its function).
+ */
+export const fieldOf = (object: JsonObject, key: string): JsonValue | undefined =>
+  Object.hasOwn(object, key) ? object[key] : undefined;
+
 export const isPath = (value: JsonValue | undefined): value is ReadonlyArray<string | number> =>
   Array.isArray(value) &&
   value.every((key: JsonValue) => typeof key === "string" || typeof key === "number");
@@ -154,7 +161,7 @@ const nulledAt = (tree: JsonValue, path: ReadonlyArray<string | number>): JsonVa
     const item = isJsonList(tree) ? tree[key] : undefined;
     return isJsonList(tree) && item !== undefined ? tree.with(key, at(item)) : null;
   }
-  return isJsonObject(tree) ? { ...tree, [key]: at(tree[key]) } : null;
+  return isJsonObject(tree) ? { ...tree, [key]: at(fieldOf(tree, key)) } : null;
 };
 
 /**
