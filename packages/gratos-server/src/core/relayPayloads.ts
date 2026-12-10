@@ -118,14 +118,28 @@ const keptUnder = (root: ErrorNode, relative: Path): Array<Kept> => {
   const found: Array<Kept> = [];
   const stack = [current];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-    found.push(...next.here);
-    stack.push(...next.children.values());
+    for (const kept of next.here) {
+      found.push(kept);
+    }
+    for (const child of next.children.values()) {
+      stack.push(child);
+    }
   }
   return found.toSorted((a, b) => a.order - b.order);
 };
 
 /** How many errors a node and its children keep. */
-const countOf = (root: ErrorNode): number => keptUnder(root, []).length;
+const countOf = (root: ErrorNode): number => {
+  let total = 0;
+  const stack = [root];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    total += next.here.length;
+    for (const child of next.children.values()) {
+      stack.push(child);
+    }
+  }
+  return total;
+};
 
 /** A conversion that cannot go on (an id that was never announced, a malformed part). */
 export class RelayConversionError extends Error {
@@ -166,9 +180,13 @@ const memberOf = (value: unknown, name: string): JsonValue | undefined => {
   if (typeof value !== "object" || value === null) {
     return undefined;
   }
-  const member: unknown = Object.hasOwn(value, name)
-    ? Object.getOwnPropertyDescriptor(value, name)?.value
-    : undefined;
+  // An own, enumerable member, as JSON.stringify reads it: a getter (a result hook's) included.
+  const descriptor = Object.getOwnPropertyDescriptor(value, name);
+  if (descriptor?.enumerable !== true) {
+    return undefined;
+  }
+  const member: unknown =
+    descriptor.get === undefined ? descriptor.value : descriptor.get.call(value);
   return isJsonValue(member) ? member : undefined;
 };
 
@@ -418,7 +436,9 @@ export const createRelayConverter = (): RelayConverter => {
       if (current === undefined) {
         break;
       }
-      above.push(...current.entries);
+      for (const entry of current.entries) {
+        above.push(entry);
+      }
     }
     return { above, at: current };
   };
@@ -428,8 +448,12 @@ export const createRelayConverter = (): RelayConverter => {
     const found: Array<Entry> = [];
     const stack = [...at.children.values()];
     for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
-      found.push(...next.entries);
-      stack.push(...next.children.values());
+      for (const entry of next.entries) {
+        found.push(entry);
+      }
+      for (const child of next.children.values()) {
+        stack.push(child);
+      }
     }
     return found;
   };
@@ -669,7 +693,15 @@ export const createRelayConverter = (): RelayConverter => {
       const errors = formattedAll(memberOf(item, "errors"));
       const items = memberOf(item, "items");
       if (isList(items)) {
-        patches.push(...itemPayloads(entry, items, errors, memberOf(item, "extensions"), failures));
+        for (const payload of itemPayloads(
+          entry,
+          items,
+          errors,
+          memberOf(item, "extensions"),
+          failures,
+        )) {
+          patches.push(payload);
+        }
         keepErrors(errors);
         continue;
       }
@@ -724,6 +756,10 @@ export const createRelayConverter = (): RelayConverter => {
             : extensions,
       };
     }
+    if (extensions !== undefined && first === undefined && part.errors === undefined) {
+      payloads.push({ data: null, extensions });
+    }
+    // Every failure, last in the part, unless the server's own errors end it.
     if (failures.length > 0) {
       payloads.push({ data: null, extensions: {}, failures });
     }
@@ -735,8 +771,6 @@ export const createRelayConverter = (): RelayConverter => {
         own.extensions = extensions;
       }
       payloads.push(own);
-    } else if (extensions !== undefined && first === undefined) {
-      payloads.push({ data: null, extensions });
     }
     return payloads;
   };

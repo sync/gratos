@@ -693,6 +693,35 @@ describe("Relay's payloads on the wire", () => {
     ]);
   });
 
+  it("reads a result hook's payload as JSON does: a getter's value included", async () => {
+    const getters: Plugin = {
+      onResult: (payload) => {
+        const { data } = payload;
+        return data === undefined
+          ? undefined
+          : {
+              get data() {
+                return data;
+              },
+            };
+      },
+    };
+    const { parts } = await sendRelay("{ hello }", [incremental(), getters]);
+    expect(parts).toEqual([[{ data: { hello: "world" }, hasNext: false }]]);
+  });
+
+  it("puts a part's extensions-only payload before its failures", async () => {
+    const { parts } = await sendRelay(
+      '{ failingStream @stream(initialCount: 0, label: "S") { id } }',
+      [incremental(), tagging({ tag: "t" })],
+    );
+    const last = parts.at(-1);
+    expect(last).toMatchObject([
+      { data: null, extensions: { tag: "t" } },
+      { data: null, extensions: {}, failures: [{ label: "S" }], hasNext: false },
+    ]);
+  });
+
   it("never reads a hook's own extensions.failures as failures", async () => {
     const { parts } = await sendRelay('{ trailing @stream(initialCount: 0, label: "S") { id } }', [
       incremental(),
@@ -814,6 +843,30 @@ describe("the converter, on objects it made", () => {
     expect(structuredClone(converter.convert(third, false))).toEqual([
       { data: { id: "b" }, label: "S", path: ["constructor", 1], hasNext: false },
     ]);
+  });
+});
+
+describe("the converter, on many errors", () => {
+  it("replays 150,000 field errors under one fragment", () => {
+    const converter = createRelayConverter();
+    const count = 150_000;
+    const initial: InitialIncrementalExecutionResult = {
+      data: { list: Array.from({ length: count }, () => null) },
+      errors: Array.from(
+        { length: count },
+        (_, index) => new GraphQLError("failed", { path: ["list", index] }),
+      ),
+      pending: [{ id: "0", path: [], label: "D" }],
+      hasNext: true,
+    };
+    converter.convert(initial, true);
+    const done: SubsequentIncrementalExecutionResult = {
+      incremental: [{ id: "0", data: { title: "t" } }],
+      completed: [{ id: "0" }],
+      hasNext: false,
+    };
+    const [payload] = converter.convert(done, false);
+    expect(payload?.errors).toHaveLength(count);
   });
 });
 
