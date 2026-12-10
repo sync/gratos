@@ -175,7 +175,7 @@ const fieldOf = (object: JsonObject, key: string): JsonValue | undefined =>
 const isPath = (value: JsonValue | undefined): value is Path =>
   isList(value) && value.every((key) => typeof key === "string" || typeof key === "number");
 
-/** The member `name` of `value`, when `value` is an object that has it as its own. */
+/** The member `name` of `value`, as JSON.stringify reads it: own and enumerable, a getter's value included. */
 const memberOf = (value: unknown, name: string): JsonValue | undefined => {
   if (typeof value !== "object" || value === null) {
     return undefined;
@@ -659,7 +659,9 @@ export const createRelayConverter = (): RelayConverter => {
     // The data, errors and extensions as the hooks left them; Relay reads neither `pending` nor
     // `hasNext` (the end is marked on the response's last payload).
     const data = memberOf(part, "data");
-    const errors = part.errors === undefined ? undefined : formattedAll(part.errors);
+    // Each member is read once (a hook's getter may answer only once), as JSON.stringify would.
+    const listed = memberOf(part, "errors");
+    const errors = listed === undefined ? undefined : formattedAll(listed);
     const extensions = memberOf(part, "extensions");
     announce(memberOf(part, "pending"));
     if (data !== undefined && data !== null) {
@@ -743,6 +745,7 @@ export const createRelayConverter = (): RelayConverter => {
     }
     const payloads = [...patches, ...failed];
     const extensions = memberOf(part, "extensions");
+    const ownErrors = memberOf(part, "errors");
     // The part's own extensions go on its first payload that has data (a streamed item that is
     // not an object has none: Relay streams objects).
     const index = payloads.findIndex((payload) => isObject(payload.data));
@@ -756,17 +759,17 @@ export const createRelayConverter = (): RelayConverter => {
             : extensions,
       };
     }
-    if (extensions !== undefined && first === undefined && part.errors === undefined) {
+    if (extensions !== undefined && first === undefined && ownErrors === undefined) {
       payloads.push({ data: null, extensions });
     }
     // Every failure, last in the part, unless the server's own errors end it.
     if (failures.length > 0) {
       payloads.push({ data: null, extensions: {}, failures });
     }
-    if (part.errors !== undefined) {
+    if (ownErrors !== undefined) {
       // The server's own last payload (a failed source, an early end): it ends the operation,
       // so it comes last.
-      const own: RelayPayload = { errors: formattedAll(part.errors) };
+      const own: RelayPayload = { errors: formattedAll(ownErrors) };
       if (extensions !== undefined && first === undefined) {
         own.extensions = extensions;
       }

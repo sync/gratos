@@ -710,6 +710,43 @@ describe("Relay's payloads on the wire", () => {
     expect(parts).toEqual([[{ data: { hello: "world" }, hasNext: false }]]);
   });
 
+  it("reads a hook's errors getter once, on the server's own last payload", async () => {
+    // A getter that answers once: the payload must be built from that one read.
+    const once: Plugin = {
+      onResult: (payload) => {
+        const { errors } = payload;
+        if (errors === undefined) {
+          return undefined;
+        }
+        let read = false;
+        return {
+          extensions: { tag: "t" },
+          get errors() {
+            const first = !read;
+            read = true;
+            return first ? errors : [];
+          },
+        };
+      },
+    };
+    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
+      ending(async function* () {
+        await Promise.resolve();
+        yield* [];
+        throw new Error("the source failed");
+      }),
+      incremental(),
+      once,
+    ]);
+    expect(parts.at(-1)).toEqual([
+      {
+        errors: [expect.objectContaining({ message: expect.any(String) })],
+        extensions: { tag: "t" },
+        hasNext: false,
+      },
+    ]);
+  });
+
   it("puts a part's extensions-only payload before its failures", async () => {
     const { parts } = await sendRelay(
       '{ failingStream @stream(initialCount: 0, label: "S") { id } }',
