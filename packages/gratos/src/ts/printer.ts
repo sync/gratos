@@ -10,7 +10,8 @@ import {
   ScriptKind,
   SyntaxKind,
 } from "typescript/unstable/ast";
-import type { Node } from "typescript/unstable/ast";
+import { createSourceFile as sourceFile, createToken } from "typescript/unstable/ast/factory";
+import type { Node, Path, Statement } from "typescript/unstable/ast";
 import type { Project } from "typescript/unstable/sync";
 
 import { anyOpenProject } from "./program.ts";
@@ -46,7 +47,7 @@ const printNode = (node: Node): string => {
 };
 
 export interface Printer {
-  printList(format: number, list: ReadonlyArray<Node>, sourceFile: unknown): string;
+  printList(format: number, list: ReadonlyArray<Statement>, sourceFile: unknown): string;
   printNode(hint: number, node: Node, sourceFile: unknown): string;
 }
 
@@ -55,8 +56,22 @@ export interface Printer {
  * its own line, with a final newline. Output uses "\n" line endings, as the engine asks for.
  */
 export const createPrinter = (_options?: unknown): Printer => ({
-  printList: (_format, list) =>
-    list.length === 0 ? "" : `${list.map((node) => printNode(node)).join("\n")}\n`,
+  printList: (_format, list) => {
+    if (list.length === 0) {
+      return "";
+    }
+    if (list.length > 1) {
+      // The emitter prints a synthetic source file with the same separators as MultiLine.
+      // A normalized absolute path is required even though the file never touches disk.
+      const path = "/schema.ts" as Path;
+      try {
+        return printNode(sourceFile(list, createToken(SyntaxKind.EndOfFile), "", path, path));
+      } catch {
+        // Retry separately so PrintNodeDefect identifies the failing statement.
+      }
+    }
+    return `${list.map((node) => printNode(node)).join("\n")}\n`;
+  },
   printNode: (_hint, node) => printNode(node),
 });
 

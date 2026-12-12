@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { Result } from "effect";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { getParsedCommandLineOfConfigFile as parseConfigFile, sys } from "#typescript";
 
@@ -163,6 +163,29 @@ describe("the engine on a real tsconfig", () => {
 });
 
 describe("the printer", () => {
+  it("prints all statements in one call and falls back to individual statements on failure", () => {
+    const { project } = getParsedCommandLineOfConfigFile(smokeConfig).program;
+    const emit = vi.spyOn(project.emitter, "printNode");
+    try {
+      const printer = createPrinter();
+      const statements = [
+        factory.createReturnStatement(factory.createTrue()),
+        factory.createReturnStatement(factory.createNull()),
+      ];
+      const print = () => printer.printList(ListFormat.MultiLine, statements, undefined);
+      expect(printer.printList(ListFormat.MultiLine, [], undefined)).toBe("");
+      expect(print()).toBe("return true;\nreturn null;\n");
+      expect(emit).toHaveBeenCalledTimes(1);
+      emit.mockImplementationOnce(() => {
+        throw new Error("batch failed");
+      });
+      expect(print()).toBe("return true;\nreturn null;\n");
+      expect(emit).toHaveBeenCalledTimes(4);
+    } finally {
+      emit.mockRestore();
+    }
+  });
+
   it("prints a synthetic node with no program open", () => {
     closeDefaultSessions();
     const printer = createPrinter();
