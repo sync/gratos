@@ -1,4 +1,4 @@
-// Effect-aware extraction (spec §4), called from two hook points in the vendored Extractor:
+// Effect-aware extraction (spec §4), called from two hook points in Extractor:
 // `typeReference` (before upstream's expectNameIdentifier, which rejects every qualified name)
 // and `recordDerivedContext`.
 import {
@@ -139,7 +139,7 @@ export const rejectEffectDerivedContext = (
 
 /**
  * Whether a field is backed by an optional method (`name?(): T`), which a valid source may omit.
- * The vendored GraphQLConstructor records it on the field as `optionalMethod`.
+ * GraphQLConstructor records it on the field as `optionalMethod`.
  */
 export const isOptionalMethod = (node: Node, resolver: ResolverSignature): boolean =>
   resolver.kind === "method" &&

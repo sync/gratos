@@ -70,16 +70,6 @@ export function buildSchemaAndDocResultWithHost(
   return extractSchemaAndDoc(options, program);
 }
 
-/**
- * The core transformation pipeline of Grats.
- *
- * To keep the Grats codebase clean and maintainable, we've broken the
- * implementation into a series of transformations that each perform a small,
- * well-defined task.
- *
- * This function orchestrates the transformations and, as such, gives a good
- * high-level overview of how Grats works.
- */
 function extractSchemaAndDoc(
   options: ParsedCommandLineGrats,
   program: ts.Program,
@@ -153,7 +143,7 @@ function extractSchemaAndDoc(
           // Ensure that any custom validations that are not part of the spec
           // are also applied.
           // The above spec validation fails to catch type errors in directive
-          // arguments, so Grats checks these manually.
+          // arguments, so Gratos checks these manually.
           .andThen((schema) => validateDirectiveArguments(schema, doc))
           // Ensure that every type which implements an interface or is a member of a
           // union has a __typename field.

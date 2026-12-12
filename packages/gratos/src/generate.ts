@@ -1,4 +1,4 @@
-// The Effect shell around the vendored engine (docs/plan.html M3): config, file IO, the
+// The Effect shell around the compiler engine (docs/plan.html M3): config, file IO, the
 // compiler-process lifecycle and errors are Effect; extraction and codegen stay upstream's.
 //
 // generate(tsconfig) reads the tsconfig through FileSystem, decodes its `gratos` key with Schema,

@@ -1,10 +1,10 @@
 // The product's name and links in the compiler's messages (docs/plan.html, "Gratos names"). The
-// vendored messages (src/compiler/Errors.ts, Extractor.ts, utils/helpers.ts,
+// diagnostics (src/compiler/Errors.ts, Extractor.ts, utils/helpers.ts,
 // validations/validateSemanticNullability.ts) read wording() when they build a message, never at
 // module load, so withUpstreamWording can give them upstream's words.
 //
 // withUpstreamWording is an internal switch, not a config option, as libraryImport: "grats" is in
-// the vendored fixture suites: it keeps the vendored snapshots, which quote upstream's messages,
+// the original fixture suites: it keeps the original snapshots, which quote upstream's messages,
 // byte for byte. Gratos' own fixtures and every shipped path use Gratos' wording.
 
 /** What a message names: the compiler, where to report a bug, and the pages it links to. */
@@ -46,7 +46,7 @@ let current: Wording = GRATOS_WORDING;
 export const wording = (): Wording => current;
 
 /**
- * Internal, for the vendored fixture suites: runs `f` (synchronous) with upstream's wording, and
+ * Internal, for the original fixture suites: runs `f` (synchronous) with upstream's wording, and
  * restores the previous wording afterwards, even when `f` throws.
  *
  * @internal

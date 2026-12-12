@@ -1,10 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    // This package compiles the vendored Grats engine (src/compiler), which upstream wrote
-    // for strictNullChecks + strictPropertyInitialization only. Making it pass the repo's
-    // extra flags would need real edits to vendored code, so this package keeps upstream's
-    // strictness. The other packages stay fully strict.
+    // The compiler currently supports strict null and property initialization checks.
+    // Other workspace packages use the full strict configuration.
     "strict": false,
     "strictNullChecks": true,
     "strictPropertyInitialization": true,

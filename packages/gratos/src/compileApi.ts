@@ -4,7 +4,7 @@
 // which runs it in a browser. It is a workspace-only entry: package.json's `exports` has it and
 // `publishConfig.exports` does not, and tsconfig.build.json leaves src/compile*.ts out of dist/,
 // so the npm package never ships it. Its `types` condition points here, so the site's typecheck
-// never reaches the vendored engine (as gratos/dev does with src/devApi.ts); src/compileSource.ts
+// never reaches the compiler engine (as gratos/dev does with src/devApi.ts); src/compileSource.ts
 // implements the function declared below.
 //
 // It runs only on the `#typescript` facade's TypeScript 5.9.2 pass-through (src/ts/ts5.js), the
