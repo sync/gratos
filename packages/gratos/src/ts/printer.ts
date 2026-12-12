@@ -17,7 +17,7 @@ import { anyOpenProject } from "./program.ts";
 import { defaultSession, openProject, openSessionList } from "./session.ts";
 
 /** TypeScript 7's printer failed on a node the codegen built: a bug, not a user error. */
-export class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
+class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
   readonly kind: string;
   readonly cause: unknown;
 }> {}
@@ -37,7 +37,7 @@ const printingProject = (): Project => {
   return openProject(session, configPath);
 };
 
-export const printNode = (node: Node): string => {
+const printNode = (node: Node): string => {
   try {
     return printingProject().emitter.printNode(node);
   } catch (error) {
@@ -60,7 +60,7 @@ export const createPrinter = (_options?: unknown): Printer => ({
   printNode: (_hint, node) => printNode(node),
 });
 
-export interface LineMapSourceFile {
+interface LineMapSourceFile {
   readonly kind: SyntaxKind.SourceFile;
   readonly fileName: string;
   readonly text: string;

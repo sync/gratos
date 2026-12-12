@@ -48,7 +48,7 @@ export class ReportableDiagnostics {
 
 // A made-up error code that we use to fake a TypeScript error code.
 // We pick a very random number to avoid collisions with real error messages.
-export const FAKE_ERROR_CODE = 1038;
+const FAKE_ERROR_CODE = 1038;
 
 function stripColor(str: string): string {
   // eslint-disable-next-line no-control-regex
@@ -222,6 +222,6 @@ export function tsRelated(
   };
 }
 
-export function graphqlSourceToSourceFile(source: Source): ts.SourceFile {
+function graphqlSourceToSourceFile(source: Source): ts.SourceFile {
   return ts.createSourceFile(source.name, source.body, ts.ScriptTarget.Latest);
 }

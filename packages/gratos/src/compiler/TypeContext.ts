@@ -74,7 +74,7 @@ export interface ITypeContext {
 /**
  * Additional methods implemented by TypeContext for use during type resolution.
  */
-export interface ITypeContextForResolveTypes extends ITypeContext {
+interface ITypeContextForResolveTypes extends ITypeContext {
   /**
    * Gets the TypeScript declaration for a TypeScript entity name.
    */

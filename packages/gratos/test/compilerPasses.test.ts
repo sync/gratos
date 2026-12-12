@@ -12,7 +12,8 @@ import {
   streamOutsideSubscription,
   streamWithResolverMap,
 } from "../src/compiler/fieldErrors.ts";
-import { printSDLWithoutMetadata } from "../src/compiler/printSchema.ts";
+import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
+import { printGratsSDL } from "../src/compiler/printSchema.ts";
 import { mergeDefinitions } from "../src/compiler/transforms/mergeDefinitions.ts";
 import { validateFields } from "../src/compiler/validations/validateFields.ts";
 
@@ -158,5 +159,7 @@ describe("validateFields", () => {
 it("omits built-in scalar definitions while preserving custom scalars and references", () => {
   const custom = "scalar Time\ntype Query { now: Time id: ID }";
   const doc = parse("scalar ID scalar Float scalar Int scalar Boolean scalar String " + custom);
-  expect(printSDLWithoutMetadata(doc)).toBe(print(parse(custom)));
+  expect(printGratsSDL(doc, { ...DEFAULT_GRATS_CONFIG, schemaHeader: null })).toBe(
+    print(parse(custom)) + "\n",
+  );
 });

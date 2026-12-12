@@ -62,7 +62,7 @@ export class OutputError extends Data.TaggedError("OutputError")<{
 
 export type GratsError = ConfigError | DiagnosticsError | StaleFilesError | OutputError;
 
-export interface GeneratedFile {
+interface GeneratedFile {
   /** Absolute path. */
   readonly path: string;
   /** Path relative to the tsconfig's directory, as messages print it. */

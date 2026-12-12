@@ -152,7 +152,7 @@ function isGratsDocblockTag(tag: string) {
  * TypeScript does not provide a way to iterate over comments, so this function
  * provides a way to iterate over all comments in a source file.
  */
-export function forEachComment(
+function forEachComment(
   sourceFile: ts.SourceFile,
   callback: (fullText: string, comment: ts.CommentRange) => void,
 ): void {

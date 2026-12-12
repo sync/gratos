@@ -64,11 +64,11 @@ export const ENUM_TAG = "gqlEnum";
 export const UNION_TAG = "gqlUnion";
 export const INPUT_TAG = "gqlInput";
 export const DIRECTIVE_TAG = "gqlDirective";
-export const ANNOTATE_TAG = "gqlAnnotate";
+const ANNOTATE_TAG = "gqlAnnotate";
 
-export const QUERY_FIELD_TAG = "gqlQueryField";
-export const MUTATION_FIELD_TAG = "gqlMutationField";
-export const SUBSCRIPTION_FIELD_TAG = "gqlSubscriptionField";
+const QUERY_FIELD_TAG = "gqlQueryField";
+const MUTATION_FIELD_TAG = "gqlMutationField";
+const SUBSCRIPTION_FIELD_TAG = "gqlSubscriptionField";
 
 export const CONTEXT_TAG = "gqlContext";
 export const INFO_TAG = "gqlInfo";

@@ -37,11 +37,6 @@ import { validateDirectiveArguments } from "./validations/validateDirectiveArgum
 import { coerceDefaultEnumValues } from "./transforms/coerceDefaultEnumValues.ts";
 import { validateSomeTypesAreDefined } from "./validations/validateSomeTypesAreDefined.ts";
 
-// Export the TypeScript plugin implementation used by
-// grats-ts-plugin
-
-export type { GratsConfig } from "./config/config.ts";
-
 export type SchemaAndDoc = {
   schema: GraphQLSchema;
   doc: DocumentNode;
@@ -85,7 +80,7 @@ export function buildSchemaAndDocResultWithHost(
  * This function orchestrates the transformations and, as such, gives a good
  * high-level overview of how Grats works.
  */
-export function extractSchemaAndDoc(
+function extractSchemaAndDoc(
   options: ParsedCommandLineGrats,
   program: ts.Program,
 ): DiagnosticsWithoutLocationResult<SchemaAndDoc> {
