@@ -1,6 +1,6 @@
 import type { DocumentNode, GraphQLSchema } from "graphql";
 import { Kind, print, specifiedScalarTypes } from "graphql";
-import type { GratsConfig } from "./gratsConfig.ts";
+import type { GratsConfig } from "./config/config.ts";
 import { codegen } from "./codegen/schemaCodegen.ts";
 import type { Metadata } from "./metadata.ts";
 import { resolverMapCodegen } from "./codegen/resolverMapCodegen.ts";

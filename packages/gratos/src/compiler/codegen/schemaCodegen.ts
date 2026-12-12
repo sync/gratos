@@ -29,7 +29,7 @@ import {
 } from "graphql";
 import * as ts from "#typescript";
 import { extend, nullThrows } from "../utils/helpers.ts";
-import { type GratsConfig } from "../gratsConfig.ts";
+import type { GratsConfig } from "../config/config.ts";
 import { naturalCompare } from "../utils/naturalCompare.ts";
 import TSAstBuilder, { type JsonValue } from "./TSAstBuilder.ts";
 import ResolverCodegen from "./resolverCodegen.ts";

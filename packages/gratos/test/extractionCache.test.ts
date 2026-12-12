@@ -14,6 +14,7 @@ import { withUpstreamWording } from "../src/compiler/wording.ts";
 import { withParseSession } from "../src/ts/program.ts";
 import { closeDefaultSessions, defaultSession } from "../src/ts/session.ts";
 import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
+import { extractSnapshotsFromProgram } from "../src/compiler/transforms/snapshotsFromProgram.ts";
 import { traverseJSDocTags } from "../src/compiler/utils/JSDoc.ts";
 
 const directories: Array<string> = [];
@@ -115,6 +116,46 @@ describe("per-SourceFile extraction cache", () => {
     expect(second.kind).toBe("OK");
     if (second.kind === "OK") {
       expect(printSchema(second.value.schema)).toContain("email: String");
+    }
+  });
+
+  it.each([
+    ["valid field", "/** @gqlQueryField */\nexport function ok(): string { return 'ok'; }", "OK"],
+    [
+      "invalid input",
+      "/** @gqlInput @oneOf */\nexport type Filter = { a: string } | { b: string };",
+      "ERROR",
+    ],
+  ])("reuses extraction across header changes for a %s", (_name, code, kind) => {
+    const directory = project({
+      "tsconfig.json": JSON.stringify({ compilerOptions: { strict: true } }),
+      "model.ts": code,
+    });
+    const parsed = parse(join(directory, "tsconfig.json"));
+    const program = createProgram(parsed.fileNames, parsed.options);
+    const extract = (grats: typeof DEFAULT_GRATS_CONFIG) =>
+      extractSnapshotsFromProgram(program, { ...parsed, raw: { grats } });
+    const headers = {
+      ...DEFAULT_GRATS_CONFIG,
+      schemaHeader: "# Custom",
+      tsSchemaHeader: null,
+      tsClientEnumsHeader: "// Custom",
+    };
+    const first = extract(DEFAULT_GRATS_CONFIG);
+    const second = extract(headers);
+    expect(first.kind).toBe(kind);
+    expect(second).toEqual(first);
+    if (first.kind === "OK" && second.kind === "OK") {
+      expect(second.value[0]).toBe(first.value[0]);
+    }
+    if (first.kind === "ERROR" && second.kind === "ERROR") {
+      expect(second.err[0]).toBe(first.err[0]);
+      const upstream = withUpstreamWording(() => extract(headers));
+      expect(upstream.kind).toBe("ERROR");
+      if (upstream.kind === "ERROR") {
+        expect(upstream.err[0].messageText).toContain("Grats");
+        expect(second.err[0].messageText).toContain("Gratos");
+      }
     }
   });
 

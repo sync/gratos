@@ -16,7 +16,7 @@ import {
 
 import { decodeGratsConfig } from "../../src/compiler/config/config.ts";
 import { codegen } from "../../src/compiler/codegen/schemaCodegen.ts";
-import type { ParsedCommandLineGrats } from "../../src/compiler/gratsConfig.ts";
+import type { ParsedCommandLineGrats } from "../../src/compiler/config/config.ts";
 import { buildSchemaAndDocResultWithHost } from "../../src/compiler/lib.ts";
 import { applySDLHeader, applyTypeScriptHeader } from "../../src/compiler/printSchema.ts";
 import { ReportableDiagnostics } from "../../src/compiler/utils/DiagnosticError.ts";

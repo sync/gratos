@@ -24,8 +24,6 @@ export default defineConfig({
     "packages/gratos/src/compiler/codegen/schemaCodegen.ts",
     "packages/gratos/src/compiler/codegenHelpers.ts",
     "packages/gratos/src/compiler/comments.ts",
-    "packages/gratos/src/compiler/config/configSpec.ts",
-    "packages/gratos/src/compiler/gratsConfig.ts",
     "packages/gratos/src/compiler/gratsRoot.ts",
     "packages/gratos/src/compiler/lib.ts",
     "packages/gratos/src/compiler/metadata.ts",

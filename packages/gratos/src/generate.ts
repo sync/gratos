@@ -24,7 +24,7 @@ import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
 import type { Session, SessionOptions } from "./ts/session.ts";
-import type { GratsConfig, ParsedCommandLineGrats } from "./compiler/gratsConfig.ts";
+import type { GratsConfig, ParsedCommandLineGrats } from "./compiler/config/config.ts";
 import { buildSchemaAndDocResult } from "./compiler/lib.ts";
 import { ReportableDiagnostics } from "./compiler/utils/DiagnosticError.ts";
 

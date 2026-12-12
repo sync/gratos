@@ -1,5 +1,5 @@
 import * as ts from "#typescript";
-import { type ParsedCommandLineGrats } from "../gratsConfig.ts";
+import type { ParsedCommandLineGrats } from "../config/config.ts";
 import {
   type ExtractionSnapshot,
   LIBRARY_IMPORT_NAME,

@@ -1,5 +1,5 @@
 import * as ts from "#typescript";
-import { type GratsConfig } from "../gratsConfig.ts";
+import type { GratsConfig } from "../config/config.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
 import ResolverCodegen from "./resolverCodegen.ts";
 import { type Metadata, type FieldDefinition } from "../metadata.ts";

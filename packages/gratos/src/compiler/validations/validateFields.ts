@@ -11,7 +11,7 @@ import {
   streamOutsideSubscription,
   streamWithResolverMap,
 } from "../fieldErrors.ts";
-import type { GratsConfig } from "../gratsConfig.ts";
+import type { GratsConfig } from "../config/config.ts";
 import { gqlErr, tsErr } from "../utils/DiagnosticError.ts";
 import type { DiagnosticsResult } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";

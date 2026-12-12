@@ -3,7 +3,7 @@
 // function, so the playground shows what the CLI writes.
 import { dirname, resolve } from "node:path";
 
-import type { GratsConfig } from "./compiler/gratsConfig.ts";
+import type { GratsConfig } from "./compiler/config/config.ts";
 import type { SchemaAndDoc } from "./compiler/lib.ts";
 import { printEnumsModule, printExecutableSchema, printGratsSDL } from "./compiler/printSchema.ts";
 

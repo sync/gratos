@@ -1,6 +1,6 @@
 import { GraphQLEnumType, GraphQLSchema, isEnumType } from "graphql";
 import * as ts from "#typescript";
-import { type GratsConfig } from "../gratsConfig.ts";
+import type { GratsConfig } from "../config/config.ts";
 import { nullThrows } from "../utils/helpers.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
 

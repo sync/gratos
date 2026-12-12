@@ -108,12 +108,15 @@ describe("gratos CLI", () => {
     }
   });
 
-  it("never loads the TypeScript 5.9.2 baseline", () => {
+  it("keeps the fallback config decoder and TypeScript 5.9.2 out of valid CLI runs", () => {
     const urls = decodeUrls(JSON.parse(readFileSync(modulesFile, "utf8")));
     expect(
       urls.some((url) => url.includes("/typescript@7.0.2/") && url.includes("/api/sync/")),
     ).toBe(true);
     expect(urls.some((url) => url.endsWith("/src/cli.ts"))).toBe(true);
+    expect(urls.some((url) => url.endsWith("/compiler/config/configFast.ts"))).toBe(true);
+    expect(urls.some((url) => url.endsWith("/compiler/config/config.ts"))).toBe(false);
+    expect(urls.some((url) => url.endsWith("/effect/dist/Schema.js"))).toBe(false);
     expect(
       urls.filter((url) => url.includes("typescript@5.9.2") || url.includes("typescript-baseline")),
     ).toEqual([]);

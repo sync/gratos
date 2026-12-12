@@ -16,7 +16,7 @@ import * as ts from "#typescript";
 import { type ExtractionSnapshot } from "./Extractor.ts";
 import { TypeContext } from "./TypeContext.ts";
 import { validateSDL } from "graphql/validation/validate.js";
-import { type ParsedCommandLineGrats } from "./gratsConfig.ts";
+import type { ParsedCommandLineGrats } from "./config/config.ts";
 import { validateTypenames } from "./validations/validateTypenames.ts";
 import { extractSnapshotsFromProgram } from "./transforms/snapshotsFromProgram.ts";
 import { validateMergedInterfaces } from "./validations/validateMergedInterfaces.ts";
@@ -40,7 +40,7 @@ import { validateSomeTypesAreDefined } from "./validations/validateSomeTypesAreD
 // Export the TypeScript plugin implementation used by
 // grats-ts-plugin
 
-export type { GratsConfig } from "./gratsConfig.ts";
+export type { GratsConfig } from "./config/config.ts";
 
 export type SchemaAndDoc = {
   schema: GraphQLSchema;
