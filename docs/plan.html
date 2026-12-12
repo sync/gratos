@@ -69,21 +69,26 @@ to find. Deleting all 44,762 test lines would still miss by 1,649 and destroy th
 Withdraw that forecast. The original three proposed ranges covered 1,200 lines, too few to save 3,500.
 Score the first PR on its measured pilot and preservation evidence. Keep 50% as the hard completion criterion for the program.</p>
 <p><strong>Pilot result.</strong> In packages/gratos-server/test, sharing mutation and query gates and the
-post-execution failure probe cut lifecycle.test.ts from 2,163 to 1,882. Sharing idle iterators and wrapper scenarios
-cut hooks.test.ts from 1,665 to 1,589. Together 3,828 → 3,471 (−357, 9.3%). Including unchanged subscriptions.test.ts,
-5,563 → 5,206. Server tests now total 18,434 and the repo 92,464. The remaining gap is <strong>46,054</strong>.
-Even applying that pair's rate to all tests would yield only about 4,175 lines. No such extrapolation counts as proof.</p>
+post-execution failure probe cut lifecycle.test.ts from 2,163 to 1,889. Sharing idle iterators and wrapper scenarios
+cut hooks.test.ts from 1,665 to 1,592. Together 3,828 → 3,481 (−347, 9.1%). Including unchanged subscriptions.test.ts,
+5,563 → 5,216. Server tests now total 18,444 and the repo 92,474. The remaining gap is <strong>46,064</strong>.
+The diff removes 329 code lines and 24 comment lines net (3 hooks, 21 lifecycle), adds six blank lines
+and saves zero through formatting. Both originals already passed oxfmt.
+Even applying that pair's rate to all tests would yield only about 4,058 lines. No such extrapolation counts as proof.</p>
 <p>Run <code>pnpm --filter gratos-server exec vitest run test/lifecycle.test.ts test/hooks.test.ts test/subscriptions.test.ts --reporter=json --outputFile=/tmp/gratos-pilot.json</code>.
 All 216 names and outcomes matched. Measure from JSON startTime to the last suite endTime.
 Separate batches showed enough noise to warrant a paired check. Alternate baseline then candidate five times in
 fresh processes with fsModuleCache disabled, substituting the two original files from git show in a pre-transform
-for baseline only. Baseline 688, 707, 789, 822, 735 ms (median 735), candidate 716, 788, 953, 724, 687 ms (724).
-A second batch measured 782 → 798 ms (747–808 and 734–935).
-The first unpaired batches had measured 478 → 582 ms, including host contention on the unchanged control.
-No demonstrated speedup. Bypassing settleAbandoned and changing wrapper abort and close log messages in a temporary
-test transform turned two drain and four hook cases red. A separate transform suppressed the held query abort flag, recorded the wrong iterator return context and
-removed the rejection observers at core/server.ts:270 and core/subscribe.ts:155. Three query cases, eight stream
-cleanup cases and both rejected pulls failed. The normal implementation passed all 216.</p>
+for baseline only. Baseline 756, 655, 669, 717, 750 ms (median 717), candidate 720, 696, 685, 679, 665 ms (685).
+A second batch measured 714 → 686 ms. No demonstrated speedup.
+An extra wrapper around the default mutation at index 1 must turn the delegated case red (200 instead of 500).
+Both revisions catch it by testing the live entry count after run(). In separate filtered runs on both revisions, temporary production
+transforms caused the same failures. Skipping settleAbandoned at core/server.ts:1225 failed five mutation cases.
+Removing abandoned aborts (:984 and :1163) failed three query cases. Bypassing enterOrRun's wrapper in server.ts
+and stream.ts failed four stream context cases. Removing the rejection observers at core/server.ts:270 and
+core/subscribe.ts:155 failed both pull cases. On the candidate, changing abort and close log messages alongside
+the skipped wait failed four hook cases and two selected drain cases. The PR includes the transforms and filters.
+The normal implementation passed all 216.</p>
 <p><strong>Stop before scaling.</strong> For each remaining area first prototype the named change on a representative file.
 Record baseline range, proposed replacement, formatted net lines including helpers, case count and failed counterexamples.
 Estimate only matching cases by multiplying the lowest observed net saving per case by the remaining verified case count,
@@ -114,7 +119,7 @@ Keep independent expected values outside the implementation under test. Split PR
 The counts below are masked candidates in individual files, with no assumed saving until a prototype passes.</p>
 <ol>
 <li><strong>Server test pilot.</strong> Compare hooks (308 matches) and lifecycle (794).
-Keep the held promises, logger and cleanup probes local to each case. Preserve exact event order, status, signal,
+Use shared factories to create fresh held promises, loggers and cleanup probes per case. Preserve exact event order, status, signal,
 return count and drain state. Leave GC (lifecycle:337) and real HTTP (subscriptions:954) separate.
 Use subscriptions (480 matches) as the unchanged control. Its late-source setup and active-stream cancellation
 observe different ownership of return(), so a shared teardown would hide regressions.</li>

@@ -886,7 +886,10 @@ const idleItems = (onReturn: () => string) => {
 const streamRequest = (accept: string) =>
   post({ query: "{ items @stream(initialCount: 1) }" }, { accept });
 
-/** Check which request's wrapper store is in effect when the source closes. */
+/**
+ * Check which request's wrapper store is in effect when the source closes.
+ * The default executor keeps the core's abort signal.
+ */
 const streamServer = (
   request: Request,
   mode: "default" | "outside store" | "without signal" = "default",

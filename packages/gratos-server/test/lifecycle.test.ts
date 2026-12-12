@@ -812,14 +812,17 @@ const twoFieldServer = (
 const firstNext = (entry: number) => entry === 2;
 
 /** Count before run() because a claim may enter the wrapper again before it returns. */
-const failAfterRun = (matches: (entry: number) => boolean, message = "wrapper failed"): Plugin => {
+const failAfterRun = (
+  matches: (entry: number, totalAfterRun: number) => boolean,
+  message = "wrapper failed",
+): Plugin => {
   let entries = 0;
   return {
     wrapExecution: (_request, run) => {
       entries += 1;
       const entry = entries;
       const result = run();
-      if (matches(entry)) {
+      if (matches(entry, entries)) {
         throw new Error(message);
       }
       return result;
@@ -963,7 +966,11 @@ describe("control.drain", () => {
         schema,
         logger: delegate ? silent : { warn: () => {}, error: vi.fn() },
         plugins: delegate
-          ? [{ onExecute: () => (next) => next() }, failAfterRun(firstNext)]
+          ? [
+              // next() re-enters the wrapper inside run(). A third entry must prevent this failure.
+              { onExecute: () => (next) => next() },
+              failAfterRun((_entry, totalAfterRun) => totalAfterRun === 2),
+            ]
           : [failAfterRun(() => true)],
       });
       const pending = gql(server, "mutation { bump }");
