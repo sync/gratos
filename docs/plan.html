@@ -3156,6 +3156,201 @@ try {
   <li><strong>Prose:</strong> the "9 of 500 trials" figure in the Clock note came from separate reads. A re-run gives 0 of 500 on the default hrtime Clock and 495 of 500 on an ms-quantized Clock without the anchor, and 0 of 500 with the anchor in both cases.</li>
 </ol>
 
+<section id="slim">
+<h2>Halve handwritten source and tests</h2>
+<p>Baseline 3c7f8e3, after #118 and #117. The <a href="#greenfield">earlier audit</a> counted only two package source trees.
+It missed 44,762 test lines, the consumers, build tools and the cost of repeating setup and expectations across layers.
+The constraint is <strong>at most 46,410 of 92,821 lines</strong> with the same behavior. Changes to this plan earn zero credit. Count new helpers, test data and replacement languages too. No reformatting for density, comment stripping,
+moving logic into fixtures, new generated copies, dependency swaps to hide code or weakened checks.
+Consolidate duplicate explanations alongside their code and preserve unique rationale. Record any formatter-only
+delta by formatting the original separately. Subtract formatter savings from credited cuts and require the raw ceiling too.</p>
+<pre>git ls-tree -r --name-only 3c7f8e3 | grep -E '(^Dockerfile$|\.(tsx?|css|m?js|sh|yml|cjs|graphql)$)' |
+  grep -Ev '/(generated|[^/]*[Ff]ixtures|__snapshots__|smoke)/|apps/docs/content/compile-examples/[^/]+/schema\.' |
+  while read -r file; do git show "3c7f8e3:$file" | wc -l; done | awk '{n+=$1} END {print NR,n}'</pre>
+<p>Group by workspace including configs and benchmarks. Split test/ and e2e/ out. Count the docs' sample inputs.
+Exclude declarative metadata, lockfiles, assets, generated outputs, fixtures and snapshots. The root includes Dockerfile,
+.railway/railway.ts, oxlint.config.ts and vitest.shared.ts. Freeze the baseline inclusion list. For each candidate commit sum wc -l for surviving paths,
+then add every new path from <code>git diff --no-renames --diff-filter=A --name-only 3c7f8e3 HEAD</code>
+regardless of extension or directory. Review <code>git diff --no-renames --numstat 3c7f8e3 HEAD</code> outside both sets.
+Charge all added implementation and test data in existing excluded files, including JSON and Markdown.
+Reject disguised code moves, newly excluded directories and opaque replacements. List each exemption with evidence
+(e.g. generated output reproduced by codegen). Count renames once. Keep the 1,774 lines of docs content inputs frozen.</p>
+<div class="tw"><table>
+<tr><th>Area</th><th>Files</th><th>Lines</th><th>Repeated</th><th>Masked repeats</th></tr>
+<tr><td>gratos</td><td>88</td><td>17,801</td><td>465</td><td>2,951</td></tr>
+<tr><td>Compiler tests</td><td>37</td><td>6,299</td><td>107</td><td>454</td></tr>
+<tr><td>gratos-server</td><td>35</td><td>8,083</td><td>85</td><td>471</td></tr>
+<tr><td>Server tests</td><td>43</td><td>18,791</td><td>1,985</td><td>3,216</td></tr>
+<tr><td>Docs app and samples</td><td>192</td><td>18,068</td><td>548</td><td>2,101</td></tr>
+<tr><td>Docs tests</td><td>75</td><td>16,277</td><td>765</td><td>1,513</td></tr>
+<tr><td>Orders</td><td>14</td><td>1,052</td><td>8</td><td>58</td></tr>
+<tr><td>Orders tests</td><td>15</td><td>3,395</td><td>171</td><td>311</td></tr>
+<tr><td>Scripts</td><td>5</td><td>1,722</td><td>0</td><td>53</td></tr>
+<tr><td>Workflows</td><td>5</td><td>1,068</td><td>122</td><td>147</td></tr>
+<tr><td>Root</td><td>4</td><td>265</td><td>0</td><td>28</td></tr>
+<tr><th>Total</th><th>513</th><th>92,821</th><th>4,256</th><th>11,303</th></tr>
+</table></div>
+<p>Repeated counts later occurrences of five consecutive identical trimmed lines within each row, in sorted path order.
+Skip blanks and lines starting with //, *, /* or # followed by a space (the space applies only to #).
+Mark the union of matching line positions in the later file, including repeats within it.
+Only 4,256 of 74,684 remaining lines match, including punctuation. This is a search aid, not a deletion estimate.
+The last column repeats the scan after replacing each <code>[a-zA-Z0-9_]+</code> run with @.
+It exposes similar structure at the cost of false positives. Even deleting all 11,303 matches would leave 35,108 lines
+to find. Deleting all 44,762 test lines would still miss by 1,649 and destroy the proof.</p>
+<h3>Feasibility checkpoint</h3>
+<p>The former allocation assumed 30,200 test lines could go and left only 289 lines of margin.
+Withdraw that forecast. The original three proposed ranges covered 1,200 lines, too few to save 3,500.
+Score the first PR on its measured pilot and preservation evidence. Keep 50% as the hard completion criterion for the program.</p>
+<p><strong>Pilot result.</strong> In packages/gratos-server/test, sharing mutation and query gates and the
+post-execution failure probe cut lifecycle.test.ts from 2,163 to 1,889. Sharing idle iterators and wrapper scenarios
+cut hooks.test.ts from 1,665 to 1,592. Together 3,828 → 3,481 (−347, 9.1%). Including unchanged subscriptions.test.ts,
+5,563 → 5,216. Server tests now total 18,444 and the repo 92,474. The remaining gap is <strong>46,064</strong>.
+The diff removes 329 code lines and 24 comment lines net (3 hooks, 21 lifecycle), adds six blank lines
+and saves zero through formatting. Both originals already passed oxfmt.
+Even applying that pair's rate to all tests would yield only about 4,058 lines. No such extrapolation counts as proof.</p>
+<p>Run <code>pnpm --filter gratos-server exec vitest run test/lifecycle.test.ts test/hooks.test.ts test/subscriptions.test.ts --reporter=json --outputFile=/tmp/gratos-pilot.json</code>.
+All 216 names and outcomes matched. Measure from JSON startTime to the last suite endTime.
+Separate batches showed enough noise to warrant a paired check. Alternate baseline then candidate five times in
+fresh processes with fsModuleCache disabled, substituting the two original files from git show in a pre-transform
+for baseline only. Baseline 756, 655, 669, 717, 750 ms (median 717), candidate 720, 696, 685, 679, 665 ms (685).
+A second batch measured 714 → 686 ms. No demonstrated speedup.
+An extra wrapper around the default mutation at index 1 must turn the delegated case red (200 instead of 500).
+Both revisions catch it by testing the live entry count after run(). In separate filtered runs on both revisions, temporary production
+transforms caused the same failures. Skipping settleAbandoned at core/server.ts:1225 failed five mutation cases.
+Removing abandoned aborts (:984 and :1163) failed three query cases. Bypassing enterOrRun's wrapper in server.ts
+and stream.ts failed four stream context cases. Removing the rejection observers at core/server.ts:270 and
+core/subscribe.ts:155 failed both pull cases. On the candidate, changing abort and close log messages alongside
+the skipped wait failed four hook cases and two selected drain cases. The PR includes the transforms and filters.
+The normal implementation passed all 216.</p>
+<p><strong>Stop before scaling.</strong> For each remaining area first prototype the named change on a representative file.
+Record baseline range, proposed replacement, formatted net lines including helpers, case count and failed counterexamples.
+Estimate only matching cases by multiplying the lowest observed net saving per case by the remaining verified case count,
+subtracting shared costs once and assigning each line to one slice. Credit zero to untouched hypotheses.
+Require measured net savings plus supported estimates of at least 46,411 before authorizing bulk rewrites.
+Limit the next feasibility round to ten prototypes, one per area except Root. Use the server test slot for slice 2.
+The two architecture experiments below fill the gratos and gratos-server slots. Recheck the forecast after each slice.
+Run each locally on a scratch branch from the same post-pilot main. Keep each diff and measurement separate and unmerged.
+Report the ledger at one checkpoint before filing any more PRs. Slices 2–9 below are conditional on passing this gate.
+Start with an architecture experiment in the compiler. Have one typed field record carry source location, arguments,
+resolver metadata and nullability from extraction through validation into emission. Prototype an ordinary object field
+and a derived-context field end to end. Count eliminated translations in Extractor, GraphQLConstructor and schemaCodegen
+net of the record, adapters, diagnostics and tests. Reject any snapshot or error-order drift.
+In the server, test whether one per-request execution record can replace repeated threading of hook and ownership state,
+while keeping the separate terminal transitions below. Neither experiment earns credit from masked matches alone.
+Verify each counted case in review against the same setup, observable assertions and replacement cost as the prototype.
+Subtract all prototype and helper costs exactly once and reconcile against current main including unrelated growth.
+The forecast must also leave at most 46,410 lines. If either threshold fails after those ten probes, stop and
+present the measured deficit and counterexamples to the user for a decision on scope or ending the effort.
+Both constraints stay in force unless the user changes them. No rolling deficits into untested areas, relaxing contracts or declaring success below target.</p>
+
+<h3>Delivery order and design</h3>
+<p>Each slice starts from green main after the previous merge. Separate plan and pilot commits in the first PR.
+Split subsequent work by the boundaries below, aiming for 25 files with a hard limit of 100 per PR,
+including deletes and generated files. Each PR must leave the workspace usable on its own. All paths and line numbers below
+refer to the baseline, relative to the named workspace. Use ordinary typed helpers and explicit case tables.
+Keep independent expected values outside the implementation under test. Split PRs share one cumulative ledger.
+The counts below are masked candidates in individual files, with no assumed saving until a prototype passes.</p>
+<ol>
+<li><strong>Server test pilot.</strong> Compare hooks (308 matches) and lifecycle (794).
+Use shared factories to create fresh held promises, loggers and cleanup probes per case. Preserve exact event order, status, signal,
+return count and drain state. Leave GC (lifecycle:337) and real HTTP (subscriptions:954) separate.
+Use subscriptions (480 matches) as the unchanged control. Its late-source setup and active-stream cancellation
+observe different ownership of return(), so a shared teardown would hide regressions.</li>
+<li><strong>Remaining server tests.</strong> Probe incremental, V2 and Relay (123, 129 and 146) separately from Effect wrapper, tracing and span order (268, 314 and 149). Reuse the request and multipart readers across
+incremental.test.ts:69, incrementalV2.test.ts:58 and relay.test.ts. Keep independent wire expectations for all three formats.
+Build one Effect test service with observable fibers and spans for effect/wrapper.test.ts:107, tracing.test.ts and
+spanOrder.test.ts:430,464. Parameterize sync, promise, typed failure, defect, interruption and JIT. The warmed JIT sibling
+finishes while the default executor interrupts it. Preserve both assertions. Keep upstream facts and late-source cleanup.</li>
+<li><strong>Server implementation.</strong> In src/core/server.ts:421 separate a compiled list of hooks from one per-request
+execution record. Probe shared encoding only (119 matches across the file). Keep early responses, body cleanup and mutation settlement distinct.
+At :1097–1134 retain both paths for initial pending IDs and executor-owned flags. Exercise both with a transforming plugin. Share the negotiation table in core/http.ts:201 and framing in core/stream.ts:191.
+Keep bounded body reading (http.ts:431), status rules (:563), schema replacement, plugin order, all refusals before execution,
+wrapper nesting, cache invalidation, APQ, trusted documents, JIT and incremental selection. Preserve SSE heartbeat, cancellation,
+backpressure, multipart errors and Relay replay. In effect/plugin.ts:139 attach finalization to the existing lifetime signals.
+Prove request scope, guard mapping and timeouts, batching, trace parentage and exactly-once span closure before drain.
+Keep the core free of Effect and optional JIT imports.</li>
+<li><strong>Docs tests.</strong> Separate Relay unit tests (136 and 216 matches respectively) from browser specs. Share a controlled fetch and Relay store observer across test/loadInitial.test.ts:65–222
+and convertV02.test.ts:105–151. Run recorded parts, regrouped parts and live responses through the same store assertions.
+Keep malformed input, path rebasing and sibling failures (:361–455). In e2e/compile.spec.ts:67–196 and search.spec.ts
+share browser actions. Test parsing permutations browserlessly and retain real worker, focus, keyboard, offline, SSR,
+hydration, deployment and retry paths in Playwright. Remove a duplicate only when both exercise the same boundary.</li>
+<li><strong>Docs runtime.</strong> Split client and styles from host and scripts. Share request cancellation and stale-result
+handling between app/components/searchPalette.tsx:80 and app/routes/compile.tsx:50 where lifetimes match.
+Probe site.css (743 matches) separately. Compare Playwright screenshots before and after on home, docs,
+search and compile at 390 and 1440 px in light and dark modes. Reject unexplained layout changes. Keep browser fallback conversion
+(app/relay/fetchGraphQL.ts:41,115) for older deployments. Compare convertV02.ts:120 with the server's error index
+(packages/gratos-server/src/core/relayPayloads.ts:95) before sharing pure path operations. Never pull server code into the client.
+Keep search ranking, trusted SSR documents, playground limits, CLI-equivalent browser output and sample file checks.</li>
+<li><strong>Compiler tests.</strong> Share virtual project setup for test/facadeProgram.test.ts:85–222 and
+generation error cases (test/generate.test.ts:56,630). Preserve the two TS projects, real disk errors and subprocess CLI.
+</li>
+<li><strong>Orders.</strong> Drive test/dev.test.ts:196,213,282,551,596 from save and recovery cases. Keep service release after mutation
+(:510), cache reset (:388), PID, latency and restart checks. Share schema setup through src/graphql.ts:59,99 while retaining
+the lazy boot at src/app.ts:10 and independent HTTP and subscription examples.</li>
+<li><strong>Compiler.</strong> Split extraction and emission from CLI, facade and dev. Replace repeated declaration dispatch
+(src/compiler/Extractor.ts:214–254,351) with typed handlers producing one field description consumed by validation,
+metadata and codegen/schemaCodegen.ts:57. Keep diagnostic priority, locations, wording, nullability, extensions and resolver
+signatures. Compare byte-for-byte schema, SDL, enums and resolver maps on both facades and production headers.
+Probe Extractor (586), GraphQLConstructor (219), schemaCodegen (337) and ts/factory (198) independently.
+Keep flag parsing (src/cli.ts:24), watch classification and extends resolution (src/devSupervisor.ts:164,243,335)
+separate from virtual config serialization (src/ts/program.ts:436,489).
+Keep all TypeScript calls in src/ts/, the fast path lazy, alias resolution, virtual roots, invalidation and output collision
+checks. Verify help, stderr, exit codes and no writes on failure. Audit reachability including dynamic imports, packed
+declarations, browser aliases and public exports before deleting a symbol. Preserve NOTICE.</li>
+<li><strong>Release and CI.</strong> Turn repeated package and peer checks (scripts/install-test.ts:152,227,442–490)
+into a table of explicit consumer probes. Only 53 masked matches across all five scripts warrant investigation.
+Keep install-test.ts (1,105 lines) consumer programs independent of workspace imports. In a separate CI PR, measure
+net savings after the shared action and cache inputs. Three deploy and release workflows occupy 653 lines. Consolidate repeated read-only setup (.github/workflows/ci.yml:22,71,119,145,213)
+without sharing privileged jobs. Keep clean external installs, release artifact identity and integrity, permissions,
+provenance, cache isolation and required check names. Run releaseWorkflow.test.ts, action validation and all three pack
+modes. Root has zero repeated blocks. Keep the independent container, deployment, lint and runner config unless a replacement
+passes the same production build and tests.</li>
+</ol>
+
+<h3>Evidence required on every slice</h3>
+<ul>
+<li>Break out comment and formatter deltas. Record net wc by area against the baseline and preceding main. For each merged or removed test, map the old named case
+to the surviving assertion and input. Compare sorted full test names with multiplicity from Vitest JSON on both sides.
+Report unchanged counts and list each exception in a PR table with old name, new row, assertion and input.
+A family is one observable invariant (e.g. drain waits for a mutation). Demonstrate a red test for each changed family
+by temporarily perturbing the behavior it guards, then restore and rerun. For subsequent slices perturb production code directly. Keep races explicit with deterministic barriers.
+Reject abstractions that duplicate production logic or make a failure impossible to localize.</li>
+<li>Run <code>pnpm codegen</code>, both compiler parity projects with identical snapshots and
+<code>npx turbo run check --force --concurrency=2</code>. Require zero generated or snapshot drift. For packaging or runtime
+changes test fresh tarballs with min, newest and core peers. Run production Playwright for docs changes and the relevant
+Orders live reload, server and subscription benchmarks for affected paths. Compare public declarations and package exports.
+Revert a failed slice independently. Add changesets for user-visible improvements.</li>
+<li>M1 Max, Node 26.13.0, TS 7.0.2. Five-run medians from <code>pnpm --filter gratos bench</code> and
+<code>pnpm --filter orders-example bench:compiler</code> were 574 ms / 274 MB / 363 files and 298 ms / 183 MB / 143 files.
+These are fresh counts, distinct from the older Orders record (141) and beta study (142 before upgrade).
+Five fresh Node processes per group timed Promise.all of dynamic imports using performance.now() in packages/gratos.
+The four platform imports in cli.ts took 57.1 ms median, ./src/generate.ts alone 180.9 ms and all five 202.8 ms.
+Profile that entry before deferring work and include first use in the timing. Aim below 180.9 ms without shifting cost to execution.
+Treat wins as report-only. For each affected suite time its unchanged command before editing. Alternate five baseline and candidate batches on the same idle host, report medians
+and ranges, investigate time or memory regressions above 5% and block a regression above 5% only if confirmed by a second independent alternating batch on the same affected path. CI benchmark reports remain informational. Preserve existing bounds
+including 250 ms median reload and 2 s restart locally. Report misses explicitly.</li>
+</ul>
+<h3>Constraints for the slim-down</h3>
+<ul>
+<li>Preserve all existing milestone acceptance criteria and the merge gate. Schedule the
+<a href="#ts71">T1 compiler upgrade</a> between slices, separate from facade and extractor rewrites.
+Keep <a href="#compile-follow-ups">T2</a> separate too. Remeasure on updated main and account for unrelated
+changes separately while retaining the 46,410 ceiling.</li>
+<li>Parity bar (b) requires identical SDL and Error Reports on both facades. List any formatting-only TypeScript
+differences. This refactor requires identical snapshots. Retain naturalCompare (GraphQL's version is internal),
+AST printing for escaping and precedence, the CLI fallback and dev process restart. Remove deleted or rewritten compiler
+files from both oxlint and oxfmt exclusions. All new algorithms pass both tools.</li>
+<li>Keep HttpRouter.add("*", …), per-field spans, Relay SSR and Brotli 11. Check unstable Effect adapters
+(HttpServerRequest.toWeb and NodeHttpServer) end to end on upgrades. Preserve the documented graphql-js #5042
+and nested execute limitations and their regression tests. For quoted files update every matching file= block together
+with its source and run examples/orders/test/docs.test.ts. Include a changeset for published user-visible changes.</li>
+<li>Use effect/* subpaths in compiler code and retain the effect barrel in src/devApi.ts.
+When tsrs and tsc disagree, tsc decides.</li>
+<li>Keep check read-only via codegen:check. Root lint and fmt:check invoke tools directly to avoid recursion.
+Keep transit for dependency invalidation and $TURBO_ROOT$ inputs for shared configs outside each package.</li>
+</ul>
+</section>
+
 </main>
 </body>
 </html>
