@@ -28,14 +28,9 @@ import {
   sha256Hex,
   trustedDocuments,
 } from "../src/index.ts";
-import type {
-  ExecutorResult,
-  IncrementalFormat,
-  JsonObject,
-  Logger,
-  Plugin,
-} from "../src/index.ts";
+import type { ExecutorResult, IncrementalFormat, JsonObject, Plugin } from "../src/index.ts";
 import { flush, gate, gql, post, send } from "./support/http.ts";
+import { incrementalRequest, recordingLogger } from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
 import { readMultipartJson, readSse, readUntil } from "./support/stream.ts";
 
@@ -118,32 +113,10 @@ const fixture = () => {
   return { schema, calls };
 };
 
-/** Every part of a multipart body, as JSON. */
-const partsOf = async (response: Response): Promise<Array<unknown>> =>
-  readMultipartJson(await response.text());
-
-/** Sends `query` with `accept` and reads every part. */
-const sendRelay = async (
-  query: string,
-  plugins: ReadonlyArray<Plugin> = [incremental()],
-  accept: string = RELAY,
-) => {
-  const { schema, calls } = fixture();
-  const server = createServer({ schema, plugins });
-  const response = await server.handle(post({ query }, { accept }));
-  return { response, calls, parts: await partsOf(response) };
-};
-
-/** A logger that keeps what it is given. */
-const recordingLogger = (): Logger & { readonly errors: Array<string> } => {
-  const errors: Array<string> = [];
-  return {
-    errors,
-    warn: () => undefined,
-    error: (message) => {
-      errors.push(message);
-    },
-  };
+const sendDeferred = incrementalRequest(fixture);
+const sendRelay = async (query: string, plugins?: ReadonlyArray<Plugin>, accept = RELAY) => {
+  const { response, calls, text } = await sendDeferred(query, accept, plugins);
+  return { response, calls, parts: readMultipartJson(text) };
 };
 
 /** An executor that sends graphql 17's initial payload, then ends as `rest` does. */
@@ -823,7 +796,7 @@ describe("the encoder, on parts that become no payload", () => {
         later({ completed: [{ id: "0" }] }, false),
       ]),
     );
-    expect(await partsOf(response)).toEqual([
+    expect(readMultipartJson(await response.text())).toEqual([
       [{ data: { list: [] } }],
       [{ data: { id: "a" }, label: "S", path: ["list", 0] }],
       [{ data: null, extensions: {}, hasNext: false }],
