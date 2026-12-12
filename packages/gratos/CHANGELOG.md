@@ -1,5 +1,11 @@
 # gratos
 
+## 0.8.1
+
+### Patch Changes
+
+- [#117](https://github.com/sync/gratos/pull/117) [`8def359`](https://github.com/sync/gratos/commit/8def3592ed5015a7c5b72081edae269edbfa60a2) Thanks [@sync](https://github.com/sync)! - Generate TypeScript schemas faster by printing all statements in one compiler call.
+
 ## 0.8.0
 
 No changes in this release.

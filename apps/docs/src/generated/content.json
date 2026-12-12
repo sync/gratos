@@ -5029,6 +5029,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.8.1",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Generate TypeScript schemas faster by printing all statements in one compiler call.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/117\">#117</a> · <a href=\"https://github.com/sync/gratos/commit/8def3592ed5015a7c5b72081edae269edbfa60a2\"><code>8def359</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.8.1",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.8.0",
       "html": "<p>No changes in this release.</p>\n"
     },
