@@ -14,12 +14,12 @@ import {
   version as tsVersion,
 } from "#typescript";
 
-import { decodeGratsConfig } from "../../src/effect/config.ts";
-import { codegen } from "../../src/upstream/codegen/schemaCodegen.ts";
-import type { ParsedCommandLineGrats } from "../../src/upstream/gratsConfig.ts";
-import { buildSchemaAndDocResultWithHost } from "../../src/upstream/lib.ts";
-import { applySDLHeader, applyTypeScriptHeader } from "../../src/upstream/printSchema.ts";
-import { ReportableDiagnostics } from "../../src/upstream/utils/DiagnosticError.ts";
+import { decodeGratsConfig } from "../../src/compiler/config/config.ts";
+import { codegen } from "../../src/compiler/codegen/schemaCodegen.ts";
+import type { ParsedCommandLineGrats } from "../../src/compiler/gratsConfig.ts";
+import { buildSchemaAndDocResultWithHost } from "../../src/compiler/lib.ts";
+import { applySDLHeader, applyTypeScriptHeader } from "../../src/compiler/printSchema.ts";
+import { ReportableDiagnostics } from "../../src/compiler/utils/DiagnosticError.ts";
 import { withUnchangedFiles } from "../../src/ts/session.ts";
 
 import { sourceFileCache } from "./cachedHost.ts";
@@ -28,7 +28,7 @@ import { Markdown } from "./Markdown.ts";
 
 const testDir = join(import.meta.dirname, "..");
 export const packageDir = join(testDir, "..");
-export const typesFile = join(packageDir, "src", "upstream", "Types.ts");
+export const typesFile = join(packageDir, "src", "compiler", "Types.ts");
 export const fixturesDir = join(testDir, "fixtures");
 export const integrationFixturesDir = join(testDir, "integrationFixtures");
 /** Gratos's own schema fixtures (not vendored): TypeScript 7 port regressions and per-version variants. */

@@ -15,7 +15,7 @@ import {
 } from "#typescript";
 import type { EntityName, Node, Symbol as TsSymbol, TypeChecker } from "#typescript";
 
-import { bareEffectType } from "./errors.ts";
+import { bareEffectType } from "../fieldErrors.ts";
 
 /** `effect` itself or one of its subpath modules, such as `effect/Effect`. */
 const isEffectModule = (specifier: string): boolean =>

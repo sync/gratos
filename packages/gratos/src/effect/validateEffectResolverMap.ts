@@ -18,12 +18,16 @@ import type { DocumentNode, FieldDefinitionNode, TypeNode } from "graphql";
 
 import type { DiagnosticWithLocation } from "#typescript";
 
-import type { GratsConfig } from "../upstream/gratsConfig.ts";
-import { gqlErr, tsErr } from "../upstream/utils/DiagnosticError.ts";
-import type { DiagnosticsResult } from "../upstream/utils/DiagnosticError.ts";
-import { err, ok } from "../upstream/utils/Result.ts";
-import "./astExtensions.ts";
-import { effectWithResolverMap, infoWithResolverMap, streamWithResolverMap } from "./errors.ts";
+import type { GratsConfig } from "../compiler/gratsConfig.ts";
+import { gqlErr, tsErr } from "../compiler/utils/DiagnosticError.ts";
+import type { DiagnosticsResult } from "../compiler/utils/DiagnosticError.ts";
+import { err, ok } from "../compiler/utils/Result.ts";
+import "../compiler/fieldExtensions.ts";
+import {
+  effectWithResolverMap,
+  infoWithResolverMap,
+  streamWithResolverMap,
+} from "../compiler/fieldErrors.ts";
 import { effectStreamIn } from "./validateEffectStreams.ts";
 
 export const validateEffectResolverMap = (

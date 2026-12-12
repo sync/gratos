@@ -230,7 +230,7 @@ const inspectCompiler = (packed: Packed): void => {
     stringAt(recordAt(manifest, "imports"), "#typescript") === "./dist/ts/index.js",
     `${name}: imports["#typescript"] is ./dist/ts/index.js`,
   );
-  for (const declaration of ["dist/index.d.ts", "dist/devApi.d.ts", "dist/upstream/Types.d.ts"]) {
+  for (const declaration of ["dist/index.d.ts", "dist/devApi.d.ts", "dist/compiler/Types.d.ts"]) {
     expect(files.has(declaration), `${name}: ${declaration} is packed`);
   }
   const declarations = [...files.keys()].filter((path) => path.endsWith(".d.ts"));
@@ -260,7 +260,10 @@ const inspectCompiler = (packed: Packed): void => {
   );
   expect(!files.has("dist/ts/ts5.js"), `${name}: the TypeScript 5.9.2 facade is not packed`);
   // gratos/compile is workspace-only (src/compileApi.ts): the docs site bundles it from source.
-  const compileFiles = [...files.keys()].filter((path) => path.startsWith("dist/compile"));
+  // Match the workspace entry modules without mistaking dist/compiler/ for an entry.
+  const compileFiles = [...files.keys()].filter(
+    (path) => path.startsWith("dist/compile") && !path.startsWith("dist/compiler/"),
+  );
   expect(
     compileFiles.length === 0,
     `${name}: gratos/compile is not packed`,

@@ -1,5 +1,5 @@
 import type * as ts from "#typescript";
-import type { GratsConfig } from "../effect/config.ts";
+import type { GratsConfig } from "./config/config.ts";
 
 export type { GratsConfig };
 

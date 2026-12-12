@@ -18,7 +18,7 @@ import { err, ok } from "./utils/Result.ts";
 import * as E from "./Errors.ts";
 import { type ExtractionSnapshot } from "./Extractor.ts";
 import { type ResolverArgument } from "./resolverSignature.ts";
-import { bareEffectHint } from "../effect/bareEffect.ts";
+import { bareEffectHint } from "./extraction/bareEffect.ts";
 import { prefetchSymbolsAtLocations } from "../ts/compat.ts";
 
 export const UNRESOLVED_REFERENCE_NAME = `__UNRESOLVED_REFERENCE__`;

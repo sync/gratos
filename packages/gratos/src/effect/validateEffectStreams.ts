@@ -13,7 +13,7 @@
 // An Effect on a subscription field is rejected too: the subscription source must be a
 // `Stream.Stream` (or an AsyncIterable). `Effect.Effect<AsyncIterable<A>>` would otherwise compile
 // as a subscription whose source is never run, and whose per-event resolve would lose its
-// `assertNonNull` to the Effect-backed field rule (src/effect/codegen.ts).
+// `assertNonNull` to the Effect-backed field rule (src/compiler/codegen/fieldMarkers.ts).
 //
 // Runs in the engine's pipeline just before validateAsyncIterable.
 import { Kind } from "graphql";
@@ -21,15 +21,15 @@ import type { DocumentNode, FieldDefinitionNode, TypeNode } from "graphql";
 
 import type { DiagnosticWithLocation } from "#typescript";
 
-import { gqlErr } from "../upstream/utils/DiagnosticError.ts";
-import type { DiagnosticsResult } from "../upstream/utils/DiagnosticError.ts";
-import { err, ok } from "../upstream/utils/Result.ts";
-import "./astExtensions.ts";
+import { gqlErr } from "../compiler/utils/DiagnosticError.ts";
+import type { DiagnosticsResult } from "../compiler/utils/DiagnosticError.ts";
+import { err, ok } from "../compiler/utils/Result.ts";
+import "../compiler/fieldExtensions.ts";
 import {
   effectOnSubscription,
   streamInSubscriptionEvent,
   streamOutsideSubscription,
-} from "./errors.ts";
+} from "../compiler/fieldErrors.ts";
 
 /** The first list in a type marked as a `Stream.Stream`, outermost first. */
 export const effectStreamIn = (type: TypeNode): TypeNode | null => {

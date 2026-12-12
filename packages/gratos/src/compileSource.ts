@@ -24,10 +24,10 @@ import type {
   CompileResult,
   compileSource as declaredCompileSource,
 } from "./compileApi.ts";
-import { decodeGratsConfig } from "./effect/config.ts";
+import { decodeGratsConfig } from "./compiler/config/config.ts";
 import { outputs } from "./outputs.ts";
-import { buildSchemaAndDocResultWithHost } from "./upstream/lib.ts";
-import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
+import { buildSchemaAndDocResultWithHost } from "./compiler/lib.ts";
+import { ReportableDiagnostics } from "./compiler/utils/DiagnosticError.ts";
 
 /** Where the sources live in the in-memory file system. */
 const ROOT = "/playground";

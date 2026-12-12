@@ -7,9 +7,9 @@ import { Result } from "effect";
 import { createCompilerHost, version as tsVersion } from "#typescript";
 import { describe, expect, it } from "vitest";
 
-import { buildSchemaAndDocResultWithHost } from "../src/upstream/lib.ts";
-import { decodeGratsConfig } from "../src/effect/config.ts";
-import { GRATOS_WORDING, UPSTREAM_WORDING, withUpstreamWording } from "../src/effect/wording.ts";
+import { buildSchemaAndDocResultWithHost } from "../src/compiler/lib.ts";
+import { decodeGratsConfig } from "../src/compiler/config/config.ts";
+import { GRATOS_WORDING, UPSTREAM_WORDING, withUpstreamWording } from "../src/compiler/wording.ts";
 import { withUnchangedFiles } from "../src/ts/session.ts";
 
 import {

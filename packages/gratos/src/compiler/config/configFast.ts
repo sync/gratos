@@ -8,10 +8,10 @@ import type { ParseError } from "jsonc-parser";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
-import { GratsConfigSpec } from "../upstream/configSpec.ts";
-import type { GratsConfig } from "../upstream/gratsConfig.ts";
+import { GratsConfigSpec } from "./configSpec.ts";
+import type { GratsConfig } from "../gratsConfig.ts";
 import type { ConfigProblem, DecodedConfig } from "./config.ts";
-import { gratosHeader } from "./configHeader.ts";
+import { gratosHeader } from "../../effect/configHeader.ts";
 
 type ConfigFieldValue = string | boolean | null;
 

@@ -1,4 +1,4 @@
-import { wording } from "../../effect/wording.ts";
+import { wording } from "../wording.ts";
 
 export class DefaultMap<K, V> {
   _map: Map<K, V> = new Map();

@@ -38,7 +38,7 @@ import { traverseJSDocTags } from "./utils/JSDoc.ts";
 import { GraphQLConstructor, loc } from "./GraphQLConstructor.ts";
 import { relativePath } from "./gratsRoot.ts";
 import { issueUrl } from "./Errors.ts";
-import { wording } from "../effect/wording.ts";
+import { wording } from "./wording.ts";
 import { detectInvalidComments } from "./comments.ts";
 import { extend, invariant, type TsIdentifier } from "./utils/helpers.ts";
 import {
@@ -47,7 +47,7 @@ import {
 } from "./resolverSignature.ts";
 import { Parser } from "graphql/language/parser.js";
 import { type ExportDefinition } from "./GraphQLAstExtensions.ts";
-import { effectTypeReference, rejectEffectDerivedContext } from "../effect/extract.ts";
+import { effectTypeReference, rejectEffectDerivedContext } from "./extraction/extract.ts";
 
 export const LIBRARY_IMPORT_NAME = "gratos";
 // Gratos: the name is read from wording() when a message is built.

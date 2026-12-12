@@ -13,7 +13,7 @@ import {
   INFO_TAG,
   DIRECTIVE_TAG,
 } from "./Extractor.ts";
-import { wording } from "../effect/wording.ts";
+import { wording } from "./wording.ts";
 
 // Gratos: the issue link and the doc links are read from wording() when a message is built.
 export function issueUrl(): string {

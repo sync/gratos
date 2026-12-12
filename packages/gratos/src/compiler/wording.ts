@@ -1,5 +1,5 @@
 // The product's name and links in the compiler's messages (docs/plan.html, "Gratos names"). The
-// vendored messages (src/upstream/Errors.ts, Extractor.ts, utils/helpers.ts,
+// vendored messages (src/compiler/Errors.ts, Extractor.ts, utils/helpers.ts,
 // validations/validateSemanticNullability.ts) read wording() when they build a message, never at
 // module load, so withUpstreamWording can give them upstream's words.
 //

@@ -16,7 +16,7 @@ import type { ScratchProject } from "./support/scratch.ts";
 
 const packageDir = join(import.meta.dirname, "..");
 const cli = join(packageDir, "src", "cli.ts");
-const types = readFileSync(join(packageDir, "src", "upstream", "Types.ts"), "utf8");
+const types = readFileSync(join(packageDir, "src", "compiler", "Types.ts"), "utf8");
 const parity = process.env["GRATOS_FACADE"] === "ts5";
 
 const MODELS = `import { Effect, Stream } from "effect";

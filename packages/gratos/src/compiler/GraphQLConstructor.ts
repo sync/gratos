@@ -42,8 +42,8 @@ import {
   type ResolverSignature,
 } from "./resolverSignature.ts";
 import { type ExportDefinition } from "./GraphQLAstExtensions.ts";
-import { returnsEffect } from "../effect/wrappers.ts";
-import { isOptionalMethod } from "../effect/extract.ts";
+import { returnsEffect } from "./extraction/wrappers.ts";
+import { isOptionalMethod } from "./extraction/extract.ts";
 
 export class GraphQLConstructor {
   /* Top Level Types */
