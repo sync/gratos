@@ -558,10 +558,10 @@ const answer = async (): Promise<string | undefined> => {
     return undefined;
   }
 };
-const until = async (expected: string, timeoutMs: number): Promise<boolean> => {
+const until = async (expected: string, timeoutMs: number, log = ""): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if ((await answer()) === expected) return true;
+    if ((await answer()) === expected && output.includes(log)) return true;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return false;
@@ -574,9 +574,9 @@ try {
     "src/models.ts",
     readFileSync("src/models.ts", "utf8").replace('Effect.succeed("hello")', 'Effect.succeed("reloaded")'),
   );
-  result.reloaded = await until(JSON.stringify({ data: { greeting: "reloaded" } }), 15_000);
-  result.oneProcess =
-    output.split("Gratos: app started (pid").length - 1 === 1 && output.includes("Gratos: reloaded (");
+  // The new app may answer before the supervisor receives and logs its acknowledgement.
+  result.reloaded = await until(JSON.stringify({ data: { greeting: "reloaded" } }), 15_000, "Gratos: reloaded (");
+  result.oneProcess = output.split("Gratos: app started (pid").length - 1 === 1;
 } finally {
   if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
   const timer = setTimeout(() => child.pid !== undefined && process.kill(-child.pid, "SIGKILL"), 5000);

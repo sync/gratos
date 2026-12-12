@@ -17,7 +17,7 @@ import { uniqueId } from "./utils/helpers.ts";
 export const SEMANTIC_NON_NULL_DIRECTIVE = "semanticNonNull";
 
 // Copied from https://github.com/apollographql/specs/blob/2a22ccf054994392a1b14d8810787cb27baee040/nullability/v0.2/nullability-v0.2.graphql#L1C1-L33C68
-export const DIRECTIVES_AST: DocumentNode = parse(`
+const DIRECTIVES_AST: DocumentNode = parse(`
 """
 Indicates that a position is semantically non null: it is only null if there is a matching error in the \`errors\` array.
 In all other cases, the position is non-null.

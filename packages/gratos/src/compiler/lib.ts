@@ -16,17 +16,15 @@ import * as ts from "#typescript";
 import { type ExtractionSnapshot } from "./Extractor.ts";
 import { TypeContext } from "./TypeContext.ts";
 import { validateSDL } from "graphql/validation/validate.js";
-import { type ParsedCommandLineGrats } from "./gratsConfig.ts";
+import type { ParsedCommandLineGrats } from "./config/config.ts";
 import { validateTypenames } from "./validations/validateTypenames.ts";
 import { extractSnapshotsFromProgram } from "./transforms/snapshotsFromProgram.ts";
 import { validateMergedInterfaces } from "./validations/validateMergedInterfaces.ts";
 import { addInterfaceFields } from "./transforms/addInterfaceFields.ts";
 import { filterNonGqlInterfaces } from "./transforms/filterNonGqlInterfaces.ts";
-import { validateAsyncIterable } from "./validations/validateAsyncIterable.ts";
-import { validateEffectStreams } from "../effect/validateEffectStreams.ts";
-import { validateEffectResolverMap } from "../effect/validateEffectResolverMap.ts";
+import { validateFields } from "./validations/validateFields.ts";
 import { applyDefaultNullability } from "./transforms/applyDefaultNullability.ts";
-import { mergeExtensions } from "./transforms/mergeExtensions.ts";
+import { mergeDefinitions } from "./transforms/mergeDefinitions.ts";
 import { sortSchemaAst } from "./transforms/sortSchemaAst.ts";
 import { validateDuplicateContextOrInfo } from "./validations/validateDuplicateContextOrInfo.ts";
 import { validateSemanticNullability } from "./validations/validateSemanticNullability.ts";
@@ -34,16 +32,10 @@ import { resolveTypes } from "./transforms/resolveTypes.ts";
 import { resolveResolverParams } from "./transforms/resolveResolverParams.ts";
 import { customSpecValidations } from "./validations/customSpecValidations.ts";
 import { makeResolverSignature } from "./transforms/makeResolverSignature.ts";
-import { addImplicitRootTypes } from "./transforms/addImplicitRootTypes.ts";
 import { type Metadata } from "./metadata.ts";
 import { validateDirectiveArguments } from "./validations/validateDirectiveArguments.ts";
 import { coerceDefaultEnumValues } from "./transforms/coerceDefaultEnumValues.ts";
 import { validateSomeTypesAreDefined } from "./validations/validateSomeTypesAreDefined.ts";
-
-// Export the TypeScript plugin implementation used by
-// grats-ts-plugin
-
-export type { GratsConfig } from "./gratsConfig.ts";
 
 export type SchemaAndDoc = {
   schema: GraphQLSchema;
@@ -78,17 +70,7 @@ export function buildSchemaAndDocResultWithHost(
   return extractSchemaAndDoc(options, program);
 }
 
-/**
- * The core transformation pipeline of Grats.
- *
- * To keep the Grats codebase clean and maintainable, we've broken the
- * implementation into a series of transformations that each perform a small,
- * well-defined task.
- *
- * This function orchestrates the transformations and, as such, gives a good
- * high-level overview of how Grats works.
- */
-export function extractSchemaAndDoc(
+function extractSchemaAndDoc(
   options: ParsedCommandLineGrats,
   program: ts.Program,
 ): DiagnosticsWithoutLocationResult<SchemaAndDoc> {
@@ -131,20 +113,11 @@ export function extractSchemaAndDoc(
         .andThen((definitions) => addInterfaceFields(ctx, definitions))
         // Convert the definitions into a DocumentNode
         .map((definitions) => ({ kind: Kind.DOCUMENT, definitions }) as const)
-        // Ensure Effect `Stream.Stream` is only returned by subscription fields.
-        .andThen((doc) => validateEffectStreams(doc))
-        // Ensure no Effect or Stream field is emitted in a resolver map.
-        .andThen((doc) => validateEffectResolverMap(doc, config))
-        // Ensure all subscription fields return an AsyncIterable.
-        .andThen((doc) => validateAsyncIterable(doc))
+        .andThen((doc) => validateFields(doc, config))
         // Apply default nullability to fields and arguments, and detect any misuse of
         // `@killsParentOnException`.
         .andThen((doc) => applyDefaultNullability(doc, config))
-        // Ensure we have Query/Mutation/Subscription types if they've been extended with
-        // `@gqlQueryField` and friends.
-        .map((doc) => addImplicitRootTypes(doc))
-        // Merge any `extend` definitions into their base definitions.
-        .map((doc) => mergeExtensions(doc))
+        .map(mergeDefinitions)
         // Perform custom validations that reimplement spec validation rules
         // with more tailored error messages.
         .andThen((doc) => customSpecValidations(doc))
@@ -170,7 +143,7 @@ export function extractSchemaAndDoc(
           // Ensure that any custom validations that are not part of the spec
           // are also applied.
           // The above spec validation fails to catch type errors in directive
-          // arguments, so Grats checks these manually.
+          // arguments, so Gratos checks these manually.
           .andThen((schema) => validateDirectiveArguments(schema, doc))
           // Ensure that every type which implements an interface or is a member of a
           // union has a __typename field.

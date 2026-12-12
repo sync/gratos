@@ -52,7 +52,7 @@ interface Failure {
 }
 
 /** One of the payloads a part becomes (a GraphQLSingularResponse, as Relay types it). */
-export interface RelayPayload {
+interface RelayPayload {
   data?: JsonValue;
   errors?: ReadonlyArray<WireError>;
   extensions?: JsonValue;
@@ -144,7 +144,7 @@ const countOf = (root: ErrorNode): number => {
 };
 
 /** A conversion that cannot go on (an id that was never announced, a malformed part). */
-export class RelayConversionError extends Error {
+class RelayConversionError extends Error {
   override readonly name = "RelayConversionError";
 }
 

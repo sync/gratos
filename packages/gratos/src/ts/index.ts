@@ -1,6 +1,6 @@
 // The TypeScript 7 implementation of the `#typescript` facade.
 //
-// The vendored engine imports `* as ts from "#typescript"` and is typechecked against TypeScript
+// The compiler engine imports `* as ts from "#typescript"` and is typechecked against TypeScript
 // 5.9.2's declarations (see tsconfig.json `paths`). At runtime `#typescript` resolves here
 // (package.json `imports`), so every value the engine reads from `ts` is exported below under its
 // TypeScript 5 name, implemented on `typescript/unstable/*`. This folder is the only importer of

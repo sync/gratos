@@ -40,7 +40,7 @@ export type ResolverDefinition =
 /**
  * A field which is simply backed by a property (or getter) on the source object
  */
-export type PropertyResolver = {
+type PropertyResolver = {
   kind: "property";
   name: string | null; // If omitted the field name is the same as the property name
 };
@@ -49,7 +49,7 @@ export type PropertyResolver = {
  * A field which is backed by a function exported from a module. This is the
  * most flexible kind of resolver.
  */
-export type FunctionResolver = {
+type FunctionResolver = {
   kind: "function";
   path: string; // Path to the module
   exportName: string | null; // Name of the export. If omitted the function is the default export.
@@ -59,7 +59,7 @@ export type FunctionResolver = {
 /**
  * A field which is backed by a method on the source object
  */
-export type MethodResolver = {
+type MethodResolver = {
   kind: "method";
   name: string | null; // Method name. If omitted, the method name is the same as the field name
   arguments: ResolverArgument[] | null;
@@ -68,7 +68,7 @@ export type MethodResolver = {
 /**
  * A field which is backed by a static method on a class exported from a module
  */
-export type StaticMethodResolver = {
+type StaticMethodResolver = {
   kind: "staticMethod";
   path: string; // Path to the module
   exportName: string | null; // Export name. If omitted, the class is the default export
@@ -88,22 +88,22 @@ export type ResolverArgument =
   | NamedArgument;
 
 /** The source or parent object */
-export type SourceArgument = {
+type SourceArgument = {
   kind: "source";
 };
 
 /** An arguments object containing all the field arguments */
-export type ArgumentsObjectArgument = {
+type ArgumentsObjectArgument = {
   kind: "argumentsObject";
 };
 
 /** The GraphQL context */
-export type ContextArgument = {
+type ContextArgument = {
   kind: "context";
 };
 
 /** A context value which is expressed as a function of the global context */
-export type DerivedContextArgument = {
+type DerivedContextArgument = {
   kind: "derivedContext";
   path: string; // Path to the module
   exportName: string | null; // Export name. If omitted, the class is the default export
@@ -112,12 +112,12 @@ export type DerivedContextArgument = {
 };
 
 /** The GraphQL info object */
-export type InformationArgument = {
+type InformationArgument = {
   kind: "information";
 };
 
 /** A single named GraphQL argument */
-export type NamedArgument = {
+type NamedArgument = {
   kind: "named";
   name: string; // Name of the GraphQL field argument
 };

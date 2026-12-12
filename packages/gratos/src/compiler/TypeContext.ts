@@ -47,7 +47,7 @@ export type NameDefinition = {
 
 export type DeclarationDefinition = NameDefinition | DerivedResolverDefinition;
 
-import type { TsIdentifier } from "./utils/helpers.ts";
+import type { TsIdentifier } from "./fieldExtensions.ts";
 
 /**
  * Public interface for TypeContext.
@@ -74,7 +74,7 @@ export interface ITypeContext {
 /**
  * Additional methods implemented by TypeContext for use during type resolution.
  */
-export interface ITypeContextForResolveTypes extends ITypeContext {
+interface ITypeContextForResolveTypes extends ITypeContext {
   /**
    * Gets the TypeScript declaration for a TypeScript entity name.
    */

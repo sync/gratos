@@ -11,7 +11,7 @@ import {
   gqlRelated,
 } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";
-import { type GratsConfig } from "../gratsConfig.ts";
+import type { GratsConfig } from "../config/config.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
 import { astNode } from "../utils/helpers.ts";
 import { wording } from "../wording.ts";

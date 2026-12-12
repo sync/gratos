@@ -20,7 +20,7 @@ import { API } from "typescript/unstable/sync";
 import type { Project, Snapshot } from "typescript/unstable/sync";
 
 /** The code files that fast loading may blank; `.json` and everything else is never blanked. */
-export const BLANKABLE_FILE = /\.(d\.)?[cm]?[tj]sx?$/;
+const BLANKABLE_FILE = /\.(d\.)?[cm]?[tj]sx?$/;
 export const BLANK_SOURCE = "export {};";
 
 const realpathOrSelf = (path: string): string => {

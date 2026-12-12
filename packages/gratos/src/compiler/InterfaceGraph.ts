@@ -2,7 +2,7 @@ import { TypeContext } from "./TypeContext.ts";
 import { DefaultMap } from "./utils/helpers.ts";
 import { type DefinitionNode, Kind } from "graphql";
 
-export type InterfaceImplementor = { kind: "TYPE" | "INTERFACE"; name: string };
+type InterfaceImplementor = { kind: "TYPE" | "INTERFACE"; name: string };
 export type InterfaceMap = DefaultMap<string, Set<InterfaceImplementor>>;
 
 /**

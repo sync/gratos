@@ -22,24 +22,13 @@ import "../fieldExtensions.ts";
 export const optionalMethodCall = (field: GraphQLField<unknown, unknown> | undefined): boolean =>
   field?.astNode?.optionalMethod === true;
 
-/**
- * Whether codegen must give a field an explicit resolve although its resolver signature is
- * graphql-js' default (a same-name property or getter): it returns `Effect.Effect`.
+/** Effect fields need an explicit resolve and delegate semantic non-null checks to the
+ * Effect layer. A subscription's per-event resolve receives the payload directly.
  */
-export const alwaysResolveEffect = (field: GraphQLField<unknown, unknown> | undefined): boolean =>
-  field?.astNode?.returnsEffect === true;
-
-/**
- * Whether the field's semantic non-null check belongs to the Effect layer rather than to a
- * generated `assertNonNull` (its resolver returns `Effect.Effect`).
- *
- * Never for a subscription's per-event `resolve(payload)`: it receives each event, not the value
- * of an Effect, so it keeps `assertNonNull` whatever the source is annotated with.
- */
-export const isEffectSemanticNonNull = (
-  field: GraphQLField<unknown, unknown>,
+export const isEffectField = (
+  field: GraphQLField<unknown, unknown> | undefined,
   subscriptionEvent = false,
-): boolean => !subscriptionEvent && field.astNode?.returnsEffect === true;
+): boolean => !subscriptionEvent && field?.astNode?.returnsEffect === true;
 
 export interface GratosMarkers {
   readonly jit?: false;
@@ -63,7 +52,7 @@ export const gratosFieldMarkers = (
     resolver !== undefined &&
     resolver.kind !== "property" &&
     (resolver.arguments ?? []).some((argument) => argument.kind === "information");
-  const semanticNonNull = hasSemanticNonNull && isEffectSemanticNonNull(field, isSubscription);
+  const semanticNonNull = hasSemanticNonNull && isEffectField(field, isSubscription);
   if (!usesInfo && !semanticNonNull) {
     return null;
   }

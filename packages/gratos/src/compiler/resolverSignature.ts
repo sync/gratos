@@ -45,12 +45,12 @@ export type ResolverSignature =
       node: ts.Node;
     };
 
-export type SourceResolverArgument = {
+type SourceResolverArgument = {
   kind: "source";
   node: ts.Node;
 };
 
-export type ArgumentsObjectResolverArgument = {
+type ArgumentsObjectResolverArgument = {
   kind: "argumentsObject";
   node: ts.Node;
 };
@@ -69,7 +69,7 @@ export type DerivedContextResolverArgument = {
   async: boolean;
 };
 
-export type InformationResolverArgument = {
+type InformationResolverArgument = {
   kind: "information";
   node: ts.Node;
 };
