@@ -808,6 +808,130 @@ const twoFieldServer = (
   return { server, events, first, second, firstStarted, executor };
 };
 
+/** Entry one is the original execution, entry two is the first call to next(). */
+const firstNext = (entry: number) => entry === 2;
+
+/** Count before run() because a claim may enter the wrapper again before it returns. */
+const failAfterRun = (matches: (entry: number) => boolean, message = "wrapper failed"): Plugin => {
+  let entries = 0;
+  return {
+    wrapExecution: (_request, run) => {
+      entries += 1;
+      const entry = entries;
+      const result = run();
+      if (matches(entry)) {
+        throw new Error(message);
+      }
+      return result;
+    },
+  };
+};
+
+const heldMutation = () => {
+  const started = gate();
+  const hold = gate();
+  const events: Array<string> = [];
+  const schema = basicSchema({
+    Mutation: {
+      bump: async () => {
+        started.resolve();
+        await hold.promise;
+        events.push("committed");
+        return 1;
+      },
+    },
+  });
+  return { schema, started, hold, events };
+};
+
+/** The client stays connected. Only aborting the resolver's own signal releases it. */
+const heldQuery = (answer = "late") => {
+  const started = gate();
+  const probe = { aborted: false };
+  const schema = basicSchema({
+    Query: {
+      hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
+        new Promise<string>((resolve) => {
+          started.resolve();
+          info.getAbortSignal()?.addEventListener(
+            "abort",
+            () => {
+              probe.aborted = true;
+              resolve(answer);
+            },
+            { once: true },
+          );
+        }),
+    },
+  });
+  return { schema, started, probe };
+};
+
+const queryFallback = (): Plugin => ({
+  onExecute: () => async (next) => {
+    try {
+      return await next();
+    } catch {
+      return { data: { hello: "fallback" } };
+    }
+  },
+});
+
+const checkAbandonedMutation = async (childWrapper: "throws" | "succeeds") => {
+  const { schema, events, started, hold } = heldMutation();
+  const answered = gate();
+  const delayed = gate();
+  const server = createServer({
+    schema,
+    logger: silent,
+    plugins: [
+      {
+        // The first claim answers at once, leaving the second claim running.
+        onExecute: () => async (next) => {
+          try {
+            return await next();
+          } catch {
+            answered.resolve();
+            return { data: { bump: 0 } };
+          }
+        },
+      },
+      {
+        onExecute: () => async (next) => {
+          await delayed.promise;
+          if (childWrapper === "succeeds") {
+            // The claim loses a race against a timeout before its child settles.
+            const child = Promise.resolve(next());
+            return Promise.race([child, Promise.resolve({ data: { bump: -1 } })]);
+          }
+          try {
+            return await next();
+          } catch {
+            return { data: { bump: -1 } };
+          }
+        },
+      },
+      failAfterRun(childWrapper === "throws" ? (entry) => entry > 1 : firstNext),
+    ],
+  });
+  const pending = gql(server, "mutation { bump }");
+  await answered.promise;
+  await flush();
+  const drained = server.control.drain().then(() => events.push("drained"));
+  // The request is already waiting for the abandoned claim when it starts the mutation.
+  delayed.resolve();
+  await started.promise;
+  await flush();
+  // The claim has answered, but its mutation is still held.
+  expect(events).toEqual([]);
+  hold.resolve();
+  await drained;
+  expect(events).toEqual(["committed", "drained"]);
+  const sent = await pending;
+  expect(sent.status).toBe(200);
+  expect(sent.body).toEqual({ data: { bump: 0 } });
+};
+
 describe("control.drain", () => {
   it("waits for every tracked mutation, including the gap between serial fields", async () => {
     const { server, events, first, second, firstStarted } = twoFieldServer();
@@ -823,202 +947,50 @@ describe("control.drain", () => {
     expect((await pending).body).toEqual({ data: { bump: 1, bump2: 2 } });
   });
 
-  it("keeps a started mutation tracked until its work settles when a wrapper throws after it ran", async () => {
-    const events: Array<string> = [];
-    const hold = gate();
-    const started = gate();
-    const error = vi.fn();
-    const server = createServer({
-      schema: basicSchema({
-        Mutation: {
-          bump: async () => {
-            started.resolve();
-            await hold.promise;
-            events.push("committed");
-            return 1;
-          },
-        },
-      }),
-      logger: { warn: () => {}, error },
-      plugins: [
-        {
-          // Calls the executor, then fails: the mutation it started keeps running.
-          wrapExecution: (_request, run) => {
-            run();
-            throw new Error("wrapper failed");
-          },
-        },
-      ],
+  for (const { name, delegate } of [
+    {
+      name: "keeps a started mutation tracked until its work settles when a wrapper throws after it ran",
+      delegate: false,
+    },
+    {
+      name: "keeps a started mutation tracked when a wrapper around an executor's next() throws after it ran",
+      delegate: true,
+    },
+  ]) {
+    it(name, async () => {
+      const { schema, events, started, hold } = heldMutation();
+      const server = createServer({
+        schema,
+        logger: delegate ? silent : { warn: () => {}, error: vi.fn() },
+        plugins: delegate
+          ? [{ onExecute: () => (next) => next() }, failAfterRun(firstNext)]
+          : [failAfterRun(() => true)],
+      });
+      const pending = gql(server, "mutation { bump }");
+      await started.promise;
+      const drained = server.control.drain().then(() => events.push("drained"));
+      await sleep(5);
+      expect(events).toEqual([]);
+      hold.resolve();
+      await drained;
+      expect(events).toEqual(["committed", "drained"]);
+      expect((await pending).status).toBe(500);
     });
-    const pending = gql(server, "mutation { bump }");
-    await started.promise;
-    const drained = server.control.drain().then(() => events.push("drained"));
-    await sleep(5);
-    expect(events).toEqual([]);
-    hold.resolve();
-    await drained;
-    expect(events).toEqual(["committed", "drained"]);
-    const sent = await pending;
-    expect(sent.status).toBe(500);
-  });
+  }
 
-  it("keeps a started mutation tracked when a wrapper around an executor's next() throws after it ran", async () => {
-    const events: Array<string> = [];
-    const hold = gate();
-    const started = gate();
-    let entries = 0;
-    const server = createServer({
-      schema: basicSchema({
-        Mutation: {
-          bump: async () => {
-            started.resolve();
-            await hold.promise;
-            events.push("committed");
-            return 1;
-          },
-        },
-      }),
-      logger: silent,
-      plugins: [
-        // Delegates: its next() enters the wrappers again, inside the executor call.
-        { onExecute: () => (next) => next() },
-        {
-          // The second entry is the one around next(): it starts the mutation, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const result = run();
-            if (entries === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
-      ],
-    });
-    const pending = gql(server, "mutation { bump }");
-    await started.promise;
-    const drained = server.control.drain().then(() => events.push("drained"));
-    await sleep(5);
-    expect(events).toEqual([]);
-    hold.resolve();
-    await drained;
-    expect(events).toEqual(["committed", "drained"]);
-    expect((await pending).status).toBe(500);
-  });
-
-  it("keeps a mutation tracked until the work an abandoned executor starts while the request waits for it has settled", async () => {
-    const events: Array<string> = [];
-    const answered = gate();
-    const delayed = gate();
-    const started = gate();
-    const hold = gate();
-    let entries = 0;
-    const server = createServer({
-      schema: basicSchema({
-        Mutation: {
-          bump: async () => {
-            started.resolve();
-            await hold.promise;
-            events.push("committed");
-            return 1;
-          },
-        },
-      }),
-      logger: silent,
-      plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback at once.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              answered.resolve();
-              return { data: { bump: 0 } };
-            }
-          },
-        },
-        {
-          // Left running by the wrapper's error; starts the mutation only once told to.
-          onExecute: () => async (next) => {
-            await delayed.promise;
-            try {
-              return await next();
-            } catch {
-              return { data: { bump: -1 } };
-            }
-          },
-        },
-        {
-          // The entries around each next() run it, then fail.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry > 1) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
-      ],
-    });
-    const pending = gql(server, "mutation { bump }");
-    await answered.promise;
-    await flush();
-    const drained = server.control.drain().then(() => events.push("drained"));
-    // The request now waits for the abandoned executor (the fallback's microtasks have run), which
-    // starts the mutation.
-    delayed.resolve();
-    await started.promise;
-    await flush();
-    expect(events).toEqual([]);
-    hold.resolve();
-    await drained;
-    expect(events).toEqual(["committed", "drained"]);
-    const sent = await pending;
-    expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ data: { bump: 0 } });
-  });
+  it("keeps a mutation tracked until the work an abandoned executor starts while the request waits for it has settled", () =>
+    checkAbandonedMutation("throws"));
 
   it("aborts a query a wrapper started before it threw, and answers its 500", async () => {
-    const started = gate();
-    let aborted = false;
+    const { schema, started, probe } = heldQuery();
     const request = post({ query: "{ hello }" });
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // Settles only once its abort signal aborts (the client stays connected).
-          hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
-            new Promise<string>((resolve) => {
-              started.resolve();
-              info.getAbortSignal()?.addEventListener(
-                "abort",
-                () => {
-                  aborted = true;
-                  resolve("late");
-                },
-                { once: true },
-              );
-            }),
-        },
-      }),
-      logger: silent,
-      plugins: [
-        {
-          // Calls the executor, then fails: the query it started keeps waiting.
-          wrapExecution: (_request, run) => {
-            run();
-            throw new Error("wrapper failed");
-          },
-        },
-      ],
-    });
+    const server = createServer({ schema, logger: silent, plugins: [failAfterRun(() => true)] });
     const sent = send(server, request);
     await started.promise;
     const answered = await Promise.race([sent, sleep(1000).then(() => "hung" as const)]);
     expect(answered).not.toBe("hung");
     expect(answered === "hung" ? undefined : answered.status).toBe(500);
-    expect(aborted).toBe(true);
+    expect(probe.aborted).toBe(true);
     expect(signalOf(request)?.aborted).toBe(true);
   });
 
@@ -1032,7 +1004,6 @@ describe("control.drain", () => {
     const abandon = gate();
     const fallback = gate();
     try {
-      let entries = 0;
       const server = createServer({
         schema: basicSchema(),
         logger: silent,
@@ -1056,18 +1027,7 @@ describe("control.drain", () => {
               throw new Error("abandoned");
             },
           },
-          {
-            // The second entry is the one around next(): it runs it, then fails.
-            wrapExecution: (_request, run) => {
-              entries += 1;
-              const entry = entries;
-              const result = run();
-              if (entry === 2) {
-                throw new Error("wrapper failed");
-              }
-              return result;
-            },
-          },
+          failAfterRun(firstNext),
         ],
       });
       const sent = gql(server, "{ hello }");
@@ -1089,169 +1049,35 @@ describe("control.drain", () => {
   });
 
   it("stops a query a wrapper around next() left running when the executor answers with a fallback", async () => {
-    const started = gate();
-    let aborted = false;
-    let entries = 0;
+    const { schema, started, probe } = heldQuery();
     const request = post({ query: "{ hello }" });
     const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // Settles only once its abort signal aborts (the client stays connected).
-          hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
-            new Promise<string>((resolve) => {
-              started.resolve();
-              info.getAbortSignal()?.addEventListener(
-                "abort",
-                () => {
-                  aborted = true;
-                  resolve("late");
-                },
-                { once: true },
-              );
-            }),
-        },
-      }),
+      schema,
       logger: silent,
-      plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              return { data: { hello: "fallback" } };
-            }
-          },
-        },
-        {
-          // The second entry is the one around next(): it starts the query, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
-      ],
+      plugins: [queryFallback(), failAfterRun(firstNext)],
     });
     const response = await send(server, request);
     await started.promise;
     expect(response.error).toBeUndefined();
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ data: { hello: "fallback" } });
-    expect(aborted).toBe(true);
+    expect(probe.aborted).toBe(true);
     // Its own signal aborted: the core signal (the fallback's) is untouched.
     expect(signalOf(request)?.aborted).toBe(false);
   });
 
-  it("keeps a mutation tracked until a next() an abandoned executor makes has settled, also when that next()'s wrapper succeeds", async () => {
-    const events: Array<string> = [];
-    const answered = gate();
-    const delayed = gate();
-    const started = gate();
-    const hold = gate();
-    let entries = 0;
-    const server = createServer({
-      schema: basicSchema({
-        Mutation: {
-          bump: async () => {
-            started.resolve();
-            await hold.promise;
-            events.push("committed");
-            return 1;
-          },
-        },
-      }),
-      logger: silent,
-      plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback at once.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              answered.resolve();
-              return { data: { bump: 0 } };
-            }
-          },
-        },
-        {
-          // Left running by the wrapper's error; later starts the mutation, and answers before
-          // it settles (a race it loses against a timeout, say).
-          onExecute: () => async (next) => {
-            await delayed.promise;
-            const child = Promise.resolve(next());
-            return Promise.race([child, Promise.resolve({ data: { bump: -1 } })]);
-          },
-        },
-        {
-          // Only the entry around the first claim's next() fails: the one around the second
-          // claim's next() succeeds.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
-      ],
-    });
-    const pending = gql(server, "mutation { bump }");
-    await answered.promise;
-    await flush();
-    const drained = server.control.drain().then(() => events.push("drained"));
-    delayed.resolve();
-    await started.promise;
-    await flush();
-    // The abandoned executor has answered; the mutation its next() started has not settled.
-    expect(events).toEqual([]);
-    hold.resolve();
-    await drained;
-    expect(events).toEqual(["committed", "drained"]);
-    const sent = await pending;
-    expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ data: { bump: 0 } });
-  });
+  it("keeps a mutation tracked until a next() an abandoned executor makes has settled, also when that next()'s wrapper succeeds", () =>
+    checkAbandonedMutation("succeeds"));
 
   it("stops the execution a claim's delayed next() starts once the wrapper around that claim failed and the executor answered with a fallback", async () => {
     const delayed = gate();
     let settled = false;
-    let entries = 0;
     const request = post({ query: "{ hello }" });
     const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // Settles only once its abort signal aborts (the client stays connected).
-          hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
-            new Promise<string>((resolve) => {
-              info.getAbortSignal()?.addEventListener(
-                "abort",
-                () => {
-                  resolve("late");
-                },
-                { once: true },
-              );
-            }),
-        },
-      }),
+      schema: heldQuery().schema,
       logger: silent,
       plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              return { data: { hello: "fallback" } };
-            }
-          },
-        },
+        queryFallback(),
         {
           // Delegates only later (a queue, say), after the entry it was called in has failed.
           onExecute: () => async (next) => {
@@ -1263,19 +1089,7 @@ describe("control.drain", () => {
             }
           },
         },
-        {
-          // The second entry is the one around the first claim's next(): it runs the second
-          // claim, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
+        failAfterRun(firstNext),
       ],
     });
     const response = await send(server, request);
@@ -1289,22 +1103,12 @@ describe("control.drain", () => {
 
   it("gives an executor a next() runs the signal of its own entry, aborted when the wrapper around that next() fails", async () => {
     let stopped = false;
-    let entries = 0;
     const request = post({ query: "{ hello }" });
     const server = createServer({
       schema: basicSchema(),
       logger: silent,
       plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              return { data: { hello: "fallback" } };
-            }
-          },
-        },
+        queryFallback(),
         {
           // Settles only once its own signal aborts.
           onExecute: () => (_next, signal) =>
@@ -1319,19 +1123,7 @@ describe("control.drain", () => {
               );
             }),
         },
-        {
-          // The second entry is the one around the first claim's next(): it runs the second
-          // claim, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
+        failAfterRun(firstNext),
       ],
     });
     const response = await send(server, request);
@@ -1344,7 +1136,6 @@ describe("control.drain", () => {
   it("closes a stream a wrapper around next() left running, and sends the stream the executor answers with instead", async () => {
     let returns = 0;
     let calls = 0;
-    let entries = 0;
     /** An incremental result with one deferred payload, sent after `delay` ms. */
     const incrementalOf = (
       hello: string,
@@ -1393,18 +1184,7 @@ describe("control.drain", () => {
             return calls === 1 ? incrementalOf("abandoned", 0) : incrementalOf("sent", 10);
           },
         },
-        {
-          // The second entry is the one around the first next(): it runs it, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
+        failAfterRun(firstNext),
       ],
     });
     const response = await server.handle(request);
@@ -1426,7 +1206,6 @@ describe("control.drain", () => {
     process.on("unhandledRejection", listener);
     try {
       let returns = 0;
-      let entries = 0;
       const server = createServer({
         schema: basicSchema(),
         logger: {
@@ -1464,18 +1243,7 @@ describe("control.drain", () => {
               },
             }),
           },
-          {
-            // The second entry is the one around next(): it runs it, then fails.
-            wrapExecution: (_request, run) => {
-              entries += 1;
-              const entry = entries;
-              const result = run();
-              if (entry === 2) {
-                throw new Error("wrapper failed");
-              }
-              return result;
-            },
-          },
+          failAfterRun(firstNext),
         ],
       });
       const response = await gql(server, "{ hello }");
@@ -2037,22 +1805,10 @@ describe("abort-link lifetimes", () => {
 
 describe("eager abandoned set for awaited next() calls", () => {
   it("waits for a held mutation started by an awaited next() whose wrapper throws before resolving drain() and mutationOf(req).settled", async () => {
-    const events: Array<string> = [];
-    const started = gate();
-    const hold = gate();
+    const { schema, started, hold, events } = heldMutation();
     const answered = gate();
-    let entries = 0;
     const server = createServer({
-      schema: basicSchema({
-        Mutation: {
-          bump: async () => {
-            started.resolve();
-            await hold.promise;
-            events.push("committed");
-            return 1;
-          },
-        },
-      }),
+      schema,
       logger: silent,
       plugins: [
         {
@@ -2068,17 +1824,7 @@ describe("eager abandoned set for awaited next() calls", () => {
             }
           },
         },
-        {
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed after starting mutation");
-            }
-            return result;
-          },
-        },
+        failAfterRun(firstNext, "wrapper failed after starting mutation"),
       ],
     });
     const request = post({ query: "mutation { bump }" });
@@ -2106,26 +1852,9 @@ describe("eager abandoned set for awaited next() calls", () => {
   });
 
   it("stops a held query started by an awaited next() whose wrapper throws", async () => {
-    const started = gate();
-    let aborted = false;
-    let entries = 0;
+    const { schema, started, probe } = heldQuery("stopped");
     const server = createServer({
-      schema: basicSchema({
-        Query: {
-          hello: (_source, _args, _context, info: GraphQLResolveInfo) =>
-            new Promise<string>((resolve) => {
-              started.resolve();
-              info.getAbortSignal()?.addEventListener(
-                "abort",
-                () => {
-                  aborted = true;
-                  resolve("stopped");
-                },
-                { once: true },
-              );
-            }),
-        },
-      }),
+      schema,
       logger: silent,
       plugins: [
         {
@@ -2139,17 +1868,7 @@ describe("eager abandoned set for awaited next() calls", () => {
             }
           },
         },
-        {
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed after starting query");
-            }
-            return result;
-          },
-        },
+        failAfterRun(firstNext, "wrapper failed after starting query"),
       ],
     });
     const request = post({ query: "{ hello }" });
@@ -2157,7 +1876,7 @@ describe("eager abandoned set for awaited next() calls", () => {
     await started.promise;
     expect(sent.status).toBe(200);
     expect(sent.body).toEqual({ data: { hello: "fallback" } });
-    expect(aborted).toBe(true);
+    expect(probe.aborted).toBe(true);
     expect(signalOf(request)?.aborted).toBe(false);
   });
 });
