@@ -12,7 +12,7 @@ import {
 import { collectResults } from "../utils/Result.ts";
 import { err } from "../utils/Result.ts";
 import { extend } from "../utils/helpers.ts";
-import { wording } from "../../effect/wording.ts";
+import { wording } from "../wording.ts";
 
 const TAG_REGEX = /@(gql)|(killsParentOnException)/i;
 

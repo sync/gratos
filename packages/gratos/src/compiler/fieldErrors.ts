@@ -1,7 +1,7 @@
 // Diagnostic messages for Effect-aware extraction and validation. They follow upstream's style
-// (src/upstream/Errors.ts): what is wrong, then what Gratos expects instead.
-import { wrapperName } from "./wrappers.ts";
-import type { EffectWrapper } from "./wrappers.ts";
+// (src/compiler/Errors.ts): what is wrong, then what Gratos expects instead.
+import { wrapperName } from "./extraction/wrappers.ts";
+import type { EffectWrapper } from "./extraction/wrappers.ts";
 
 export const effectInInputPosition = (wrapper: EffectWrapper): string =>
   `\`${wrapperName(wrapper)}\` is not a valid input type. Arguments and input fields are plain values: resolve the value before passing it in.`;

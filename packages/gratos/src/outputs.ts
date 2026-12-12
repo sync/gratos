@@ -3,9 +3,9 @@
 // function, so the playground shows what the CLI writes.
 import { dirname, resolve } from "node:path";
 
-import type { GratsConfig } from "./upstream/gratsConfig.ts";
-import type { SchemaAndDoc } from "./upstream/lib.ts";
-import { printEnumsModule, printExecutableSchema, printGratsSDL } from "./upstream/printSchema.ts";
+import type { GratsConfig } from "./compiler/gratsConfig.ts";
+import type { SchemaAndDoc } from "./compiler/lib.ts";
+import { printEnumsModule, printExecutableSchema, printGratsSDL } from "./compiler/printSchema.ts";
 
 /** The files Gratos writes for a config, in the order messages list them. */
 export const outputs = (

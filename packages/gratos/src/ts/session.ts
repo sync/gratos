@@ -48,7 +48,7 @@ export const bundledLibDirectory: string = (() => {
 export const ownPublicDeclarations: ReadonlySet<string> = (() => {
   const outDir = dirname(dirname(realpathOrSelf(import.meta.filename)));
   return new Set(
-    ["index.d.ts", "devApi.d.ts", join("upstream", "Types.d.ts")].map((file) => join(outDir, file)),
+    ["index.d.ts", "devApi.d.ts", join("compiler", "Types.d.ts")].map((file) => join(outDir, file)),
   );
 })();
 

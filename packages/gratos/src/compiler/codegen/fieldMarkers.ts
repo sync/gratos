@@ -1,4 +1,4 @@
-// Gratos' codegen rules (called from src/upstream/codegen/):
+// Gratos' codegen rules (called from src/compiler/codegen/):
 //
 // - Every method field gets an explicit `resolve`, because graphql-jit does not call
 //   function-valued properties.
@@ -11,9 +11,9 @@
 // - Directive annotations go in `extensions.gratos.directives` beside Gratos' markers.
 import type { GraphQLField } from "graphql";
 
-import type { ResolverDefinition } from "../upstream/metadata.ts";
-import { SEMANTIC_NON_NULL_DIRECTIVE } from "../upstream/publicDirectives.ts";
-import "./astExtensions.ts";
+import type { ResolverDefinition } from "../metadata.ts";
+import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
+import "../fieldExtensions.ts";
 
 /**
  * Whether a method field's explicit resolve calls the method with `?.`: the method is optional,

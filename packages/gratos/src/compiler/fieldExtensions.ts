@@ -1,5 +1,5 @@
 // Gratos metadata on graphql-js AST nodes, in the style of upstream's
-// src/upstream/GraphQLAstExtensions.ts: properties survive the engine's immutable AST updates,
+// src/compiler/GraphQLAstExtensions.ts: properties survive the engine's immutable AST updates,
 // where a side table keyed by node would not.
 import type {} from "graphql";
 

@@ -35,7 +35,7 @@ import TSAstBuilder, { type JsonValue } from "./TSAstBuilder.ts";
 import ResolverCodegen from "./resolverCodegen.ts";
 import { type Metadata } from "../metadata.ts";
 import { type ConstDirectiveNode } from "graphql/language/index.js";
-import { gratosFieldMarkers, type GratosMarkers } from "../../effect/codegen.ts";
+import { gratosFieldMarkers, type GratosMarkers } from "./fieldMarkers.ts";
 
 // These directives will be added to the schema by default, so we don't need to
 // include them in the generated schema.

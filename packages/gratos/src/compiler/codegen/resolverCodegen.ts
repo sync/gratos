@@ -13,7 +13,7 @@ import {
   alwaysResolveEffect,
   optionalMethodCall,
   isEffectSemanticNonNull,
-} from "../../effect/codegen.ts";
+} from "./fieldMarkers.ts";
 
 const RESOLVER_ARGS = ["source", "args", "context", "info"] as const;
 

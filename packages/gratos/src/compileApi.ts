@@ -16,7 +16,7 @@ export interface CompileInput {
   readonly files: Readonly<Record<string, string>>;
   /** The `gratos` key of a tsconfig: decoded and checked as the CLI does. Default `{}`. */
   readonly config?: unknown;
-  /** The text of gratos' `src/upstream/Types.ts`, which a source imports as `gratos`. */
+  /** The text of gratos' `src/compiler/Types.ts`, which a source imports as `gratos`. */
   readonly types: string;
 }
 

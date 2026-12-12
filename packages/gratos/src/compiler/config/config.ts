@@ -4,14 +4,14 @@
 // name before 0.4.0 (docs/plan.html, "Gratos names"), is an error that says to rename it.
 //
 // The accepted keys, their types and their defaults are upstream's config spec
-// (src/upstream/configSpecRaw.json); test/config.test.ts proves the schema matches it.
+// (src/compiler/configSpecRaw.json); test/config.test.ts proves the schema matches it.
 import { parse as parseJsonc, printParseErrorCode } from "jsonc-parser";
 import type { ParseError } from "jsonc-parser";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
-import { GratsConfigSpec } from "../upstream/configSpec.ts";
-import { gratosHeader } from "./configHeader.ts";
+import { GratsConfigSpec } from "./configSpec.ts";
+import { gratosHeader } from "../../effect/configHeader.ts";
 
 /** A string, or an array of lines (upstream's `longString`). */
 const LongString = Schema.Union([Schema.String, Schema.Array(Schema.String)]);

@@ -12,13 +12,13 @@ import { isIdentifier, isNumericLiteral } from "typescript/unstable/ast";
 
 import { getParsedCommandLineOfConfigFile as parseConfigFile, sys } from "#typescript";
 
-import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
+import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
 import { formatDiagnosticsWithColorAndContext } from "../src/ts/diagnostics.ts";
 import type { Diagnostic } from "../src/ts/diagnostics.ts";
 import { createProgram, getParsedCommandLineOfConfigFile } from "../src/ts/program.ts";
 import type { FacadeProgram } from "../src/ts/program.ts";
 import { closeDefaultSessions, withUnchangedFiles } from "../src/ts/session.ts";
-import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
+import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
 
 const directories: Array<string> = [];
 

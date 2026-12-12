@@ -14,7 +14,7 @@ import { err, ok } from "../utils/Result.ts";
 import { type GratsConfig } from "../gratsConfig.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
 import { astNode } from "../utils/helpers.ts";
-import { wording } from "../../effect/wording.ts";
+import { wording } from "../wording.ts";
 
 /**
  * Ensure that all semantically non-nullable fields on an interface are also

@@ -19,14 +19,14 @@ import type * as Scope from "effect/Scope";
 import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";
 
-import { decodeGratsConfigFast } from "./effect/configFast.ts";
+import { decodeGratsConfigFast } from "./compiler/config/configFast.ts";
 import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
 import type { Session, SessionOptions } from "./ts/session.ts";
-import type { GratsConfig, ParsedCommandLineGrats } from "./upstream/gratsConfig.ts";
-import { buildSchemaAndDocResult } from "./upstream/lib.ts";
-import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
+import type { GratsConfig, ParsedCommandLineGrats } from "./compiler/gratsConfig.ts";
+import { buildSchemaAndDocResult } from "./compiler/lib.ts";
+import { ReportableDiagnostics } from "./compiler/utils/DiagnosticError.ts";
 
 /** The tsconfig is missing, unreadable, or its `gratos` config is invalid (or it still has the old `grats` key). */
 export class ConfigError extends Data.TaggedError("ConfigError")<{

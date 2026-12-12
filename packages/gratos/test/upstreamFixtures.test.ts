@@ -10,14 +10,14 @@ import { buildASTSchema, graphql, GraphQLSchema, isSchema, printSchema } from "g
 import { createCompilerHost } from "#typescript";
 import { afterAll } from "vitest";
 
-import { decodeGratsConfig, DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
-import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
-import type { ParsedCommandLineGrats } from "../src/upstream/gratsConfig.ts";
-import { buildSchemaAndDocResultWithHost } from "../src/upstream/lib.ts";
-import { printEnumsModule } from "../src/upstream/printSchema.ts";
-import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/upstream/publicDirectives.ts";
-import { ReportableDiagnostics } from "../src/upstream/utils/DiagnosticError.ts";
-import { withUpstreamWording } from "../src/effect/wording.ts";
+import { decodeGratsConfig, DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
+import { codegen } from "../src/compiler/codegen/schemaCodegen.ts";
+import type { ParsedCommandLineGrats } from "../src/compiler/gratsConfig.ts";
+import { buildSchemaAndDocResultWithHost } from "../src/compiler/lib.ts";
+import { printEnumsModule } from "../src/compiler/printSchema.ts";
+import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/compiler/publicDirectives.ts";
+import { ReportableDiagnostics } from "../src/compiler/utils/DiagnosticError.ts";
+import { withUpstreamWording } from "../src/compiler/wording.ts";
 
 import { defineFixtureSuite } from "./support/fixtureRunner.ts";
 import { Markdown } from "./support/Markdown.ts";

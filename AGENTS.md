@@ -44,7 +44,7 @@ devDependencies.
 - Only erasable TypeScript syntax (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.
 - Gratos' own docs live under `packages/gratos/llm-docs/gratos/`: `effect.md` (Effect resolvers, the server's Effect layer and its contracts — read it before writing an Effect resolver), `differences.md` (what Gratos removed or renamed from Grats: the `gratos` binary, the `gratos` import, no `--watch`, `--fix` or `locate`), and `server.md` (`createServer` and its options, the hooks in call order, the HTTP matrix, the plugins and their order).
 - Code blocks in the docs tagged `file=<path>` must match that file (`examples/orders/test/docs.test.ts`): change both together.
-- The compiler code under `packages/gratos/src/upstream/` and its fixtures originate from Grats v0.0.36 (MIT; see `packages/gratos/NOTICE`), and are maintained as ordinary code in this repo.
+- Parts of the compiler under `packages/gratos/src/compiler/` and the original fixtures originate from Grats v0.0.36 (MIT; see `packages/gratos/NOTICE`), and are maintained as ordinary code in this repo.
 
 ## Upgrading a pinned dependency
 

@@ -44,7 +44,7 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
   you to import `Int`, `Float` and `GqlInfo` from. Its default is `gratos` (Grats always
   says `grats`):
 
-  ```json file=packages/gratos/src/upstream/configSpecRaw.json
+  ```json file=packages/gratos/src/compiler/configSpecRaw.json
       "libraryImport": {
         "description": "The module specifier of the library that exports the schema's types (`Int`, `Float`, `ID`, `GqlInfo`, `GqlScalar`). The generated TypeScript schema imports `GqlScalar` from it, and error messages tell you to import `Int`, `Float` and `GqlInfo` from it.",
         "type": { "kind": "string" },

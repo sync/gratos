@@ -13,10 +13,10 @@ import {
 import type { Node, TypeNode, TypeReferenceNode } from "#typescript";
 import type { TypeNode as GraphQLTypeNode } from "graphql";
 
-import { questionTokenOf } from "../ts/compat.ts";
-import type { GraphQLConstructor } from "../upstream/GraphQLConstructor.ts";
-import type { ResolverSignature } from "../upstream/resolverSignature.ts";
-import "./astExtensions.ts";
+import { questionTokenOf } from "../../ts/compat.ts";
+import type { GraphQLConstructor } from "../GraphQLConstructor.ts";
+import type { ResolverSignature } from "../resolverSignature.ts";
+import "../fieldExtensions.ts";
 import {
   effectDerivedContext,
   effectInInputPosition,
@@ -24,7 +24,7 @@ import {
   effectWrapperMissingTypeArg,
   promiseInsideEffect,
   streamInsideEffect,
-} from "./errors.ts";
+} from "../fieldErrors.ts";
 import { renamedWrapperHint } from "./renamedWrapper.ts";
 import {
   effectWrapperOf,

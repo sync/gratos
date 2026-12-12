@@ -1,4 +1,4 @@
-// The Schema decoder for the `gratos` config (src/effect/config.ts): its options, defaults,
+// The Schema decoder for the `gratos` config (src/compiler/config/config.ts): its options, defaults,
 // validation rules, JSONC handling and warnings.
 import { Effect, Result } from "effect";
 import { describe, expect, it } from "vitest";
@@ -9,9 +9,12 @@ import {
   GRATOS_DEFAULT_HEADERS,
   GratsConfigInput,
   GratsConfigSchema,
-} from "../src/effect/config.ts";
-import { decodeGratsConfigFast, tryDecodeGratsConfigFast } from "../src/effect/configFast.ts";
-import { GratsConfigSpec } from "../src/upstream/configSpec.ts";
+} from "../src/compiler/config/config.ts";
+import {
+  decodeGratsConfigFast,
+  tryDecodeGratsConfigFast,
+} from "../src/compiler/config/configFast.ts";
+import { GratsConfigSpec } from "../src/compiler/config/configSpec.ts";
 
 const validForSpec = (spec: (typeof GratsConfigSpec.properties)[string]): Array<unknown> => {
   const values: Array<unknown> = [];

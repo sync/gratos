@@ -9,12 +9,12 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createProgram, getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { ParsedCommandLine } from "#typescript";
 
-import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
-import { withUpstreamWording } from "../src/effect/wording.ts";
+import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
+import { withUpstreamWording } from "../src/compiler/wording.ts";
 import { withParseSession } from "../src/ts/program.ts";
 import { closeDefaultSessions, defaultSession } from "../src/ts/session.ts";
-import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
-import { traverseJSDocTags } from "../src/upstream/utils/JSDoc.ts";
+import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
+import { traverseJSDocTags } from "../src/compiler/utils/JSDoc.ts";
 
 const directories: Array<string> = [];
 

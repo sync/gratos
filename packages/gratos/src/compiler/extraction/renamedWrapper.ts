@@ -18,7 +18,7 @@ import {
 } from "#typescript";
 import type { EntityName, ImportDeclaration, Node } from "#typescript";
 
-import { renamedWrapperImport } from "./errors.ts";
+import { renamedWrapperImport } from "../fieldErrors.ts";
 import type { EffectWrapper } from "./wrappers.ts";
 
 const isWrapper = (name: string): name is EffectWrapper => name === "Effect" || name === "Stream";

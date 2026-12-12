@@ -45,7 +45,7 @@
       "types": "./src/compileApi.ts",
       "default": "./src/compileSource.ts"
     },
-    "./compile/Types.ts": "./src/upstream/Types.ts",
+    "./compile/Types.ts": "./src/compiler/Types.ts",
     "./compile/projects": {
       "types": "./src/compileProjectsApi.ts",
       "default": "./src/compileProjects.ts"
