@@ -1,15 +1,10 @@
-import {
-  type DocumentNode,
-  GraphQLSchema,
-  print,
-  specifiedScalarTypes,
-} from "graphql";
-import { type GratsConfig } from "./gratsConfig.ts";
+import type { DocumentNode, GraphQLSchema } from "graphql";
+import { Kind, print, specifiedScalarTypes } from "graphql";
+import type { GratsConfig } from "./gratsConfig.ts";
 import { codegen } from "./codegen/schemaCodegen.ts";
-import { type Metadata } from "./metadata.ts";
+import type { Metadata } from "./metadata.ts";
 import { resolverMapCodegen } from "./codegen/resolverMapCodegen.ts";
 import { codegenEnums } from "./codegen/enumCodegen.ts";
-import { mapDefinitions } from "./utils/visitor.ts";
 
 /**
  * Prints code for a TypeScript module that exports a GraphQLSchema.
@@ -27,17 +22,11 @@ export function printExecutableSchema(
   return applyTypeScriptHeader(config, code);
 }
 
-export function applyTypeScriptHeader(
-  config: GratsConfig,
-  code: string,
-): string {
+export function applyTypeScriptHeader(config: GratsConfig, code: string): string {
   return formatHeader(config.tsSchemaHeader, code);
 }
 
-export function applyTypeScriptEnumHeader(
-  config: GratsConfig,
-  code: string,
-): string {
+export function applyTypeScriptEnumHeader(config: GratsConfig, code: string): string {
   return formatHeader(config.tsClientEnumsHeader, code);
 }
 
@@ -68,14 +57,12 @@ export function printEnumsModule(
 }
 
 export function printSDLWithoutMetadata(doc: DocumentNode): string {
-  const trimmed = mapDefinitions(doc, {
-    ScalarTypeDefinition(t) {
-      return specifiedScalarTypes.some((scalar) => scalar.name === t.name.value)
-        ? null
-        : t;
-    },
-  });
-  return print(trimmed);
+  const definitions = doc.definitions.filter(
+    (node) =>
+      node.kind !== Kind.SCALAR_TYPE_DEFINITION ||
+      !specifiedScalarTypes.some((scalar) => scalar.name === node.name.value),
+  );
+  return print({ ...doc, definitions });
 }
 
 function formatHeader(header: string | null, code: string): string {

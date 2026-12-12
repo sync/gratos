@@ -47,7 +47,7 @@ export type NameDefinition = {
 
 export type DeclarationDefinition = NameDefinition | DerivedResolverDefinition;
 
-import type { TsIdentifier } from "./utils/helpers.ts";
+import type { TsIdentifier } from "./fieldExtensions.ts";
 
 /**
  * Public interface for TypeContext.

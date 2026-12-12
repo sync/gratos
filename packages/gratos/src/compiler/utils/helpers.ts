@@ -1,3 +1,4 @@
+import type { TsIdentifier } from "../fieldExtensions.ts";
 import { wording } from "../wording.ts";
 
 export class DefaultMap<K, V> {
@@ -28,12 +29,6 @@ export function astNode<T>(item: { astNode?: T | undefined | null }): T {
   }
   return item.astNode;
 }
-
-/**
- * A branded type representing a unique identifier for TypeScript nodes.
- * Used to track data about nodes in lookup data structures.
- */
-export type TsIdentifier = number & { readonly __brand: "TsIdentifier" };
 
 let i = 0;
 export function uniqueId(): TsIdentifier {

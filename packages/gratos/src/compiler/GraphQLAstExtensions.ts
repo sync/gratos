@@ -1,5 +1,5 @@
 import { type ResolverSignature } from "./resolverSignature.ts";
-import { type TsIdentifier } from "./utils/helpers.ts";
+import { type TsIdentifier } from "./fieldExtensions.ts";
 
 export type ExportDefinition = {
   tsModulePath: string;

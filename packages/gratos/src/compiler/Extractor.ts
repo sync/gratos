@@ -40,7 +40,8 @@ import { relativePath } from "./gratsRoot.ts";
 import { issueUrl } from "./Errors.ts";
 import { wording } from "./wording.ts";
 import { detectInvalidComments } from "./comments.ts";
-import { extend, invariant, type TsIdentifier } from "./utils/helpers.ts";
+import { extend, invariant } from "./utils/helpers.ts";
+import type { TsIdentifier } from "./fieldExtensions.ts";
 import {
   type InputValueDefinitionNodeOrResolverArg,
   type ResolverArgument,

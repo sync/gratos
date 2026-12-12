@@ -3,11 +3,14 @@
 // where a side table keyed by node would not.
 import type {} from "graphql";
 
+/** Synthesized roots have no corresponding TypeScript node. */
+export type TsIdentifier = -1 | (number & { readonly __brand: "TsIdentifier" });
+
 declare module "graphql" {
   export interface ListTypeNode {
     /**
      * Gratos metadata: the list type was written as Effect's `Stream.Stream`. Such a list is also
-     * `isAsyncIterable`, and validateEffectStreams rejects it outside `Subscription`.
+     * `isAsyncIterable`, and validateFields rejects it outside `Subscription`.
      */
     isEffectStream?: boolean;
   }

@@ -22,11 +22,9 @@ import { extractSnapshotsFromProgram } from "./transforms/snapshotsFromProgram.t
 import { validateMergedInterfaces } from "./validations/validateMergedInterfaces.ts";
 import { addInterfaceFields } from "./transforms/addInterfaceFields.ts";
 import { filterNonGqlInterfaces } from "./transforms/filterNonGqlInterfaces.ts";
-import { validateAsyncIterable } from "./validations/validateAsyncIterable.ts";
-import { validateEffectStreams } from "../effect/validateEffectStreams.ts";
-import { validateEffectResolverMap } from "../effect/validateEffectResolverMap.ts";
+import { validateFields } from "./validations/validateFields.ts";
 import { applyDefaultNullability } from "./transforms/applyDefaultNullability.ts";
-import { mergeExtensions } from "./transforms/mergeExtensions.ts";
+import { mergeDefinitions } from "./transforms/mergeDefinitions.ts";
 import { sortSchemaAst } from "./transforms/sortSchemaAst.ts";
 import { validateDuplicateContextOrInfo } from "./validations/validateDuplicateContextOrInfo.ts";
 import { validateSemanticNullability } from "./validations/validateSemanticNullability.ts";
@@ -34,7 +32,6 @@ import { resolveTypes } from "./transforms/resolveTypes.ts";
 import { resolveResolverParams } from "./transforms/resolveResolverParams.ts";
 import { customSpecValidations } from "./validations/customSpecValidations.ts";
 import { makeResolverSignature } from "./transforms/makeResolverSignature.ts";
-import { addImplicitRootTypes } from "./transforms/addImplicitRootTypes.ts";
 import { type Metadata } from "./metadata.ts";
 import { validateDirectiveArguments } from "./validations/validateDirectiveArguments.ts";
 import { coerceDefaultEnumValues } from "./transforms/coerceDefaultEnumValues.ts";
@@ -131,20 +128,11 @@ export function extractSchemaAndDoc(
         .andThen((definitions) => addInterfaceFields(ctx, definitions))
         // Convert the definitions into a DocumentNode
         .map((definitions) => ({ kind: Kind.DOCUMENT, definitions }) as const)
-        // Ensure Effect `Stream.Stream` is only returned by subscription fields.
-        .andThen((doc) => validateEffectStreams(doc))
-        // Ensure no Effect or Stream field is emitted in a resolver map.
-        .andThen((doc) => validateEffectResolverMap(doc, config))
-        // Ensure all subscription fields return an AsyncIterable.
-        .andThen((doc) => validateAsyncIterable(doc))
+        .andThen((doc) => validateFields(doc, config))
         // Apply default nullability to fields and arguments, and detect any misuse of
         // `@killsParentOnException`.
         .andThen((doc) => applyDefaultNullability(doc, config))
-        // Ensure we have Query/Mutation/Subscription types if they've been extended with
-        // `@gqlQueryField` and friends.
-        .map((doc) => addImplicitRootTypes(doc))
-        // Merge any `extend` definitions into their base definitions.
-        .map((doc) => mergeExtensions(doc))
+        .map(mergeDefinitions)
         // Perform custom validations that reimplement spec validation rules
         // with more tailored error messages.
         .andThen((doc) => customSpecValidations(doc))
