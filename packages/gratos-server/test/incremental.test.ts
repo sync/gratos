@@ -27,14 +27,15 @@ import type { ExecuteInput, Plugin } from "../src/index.ts";
 import { jit } from "../src/jit.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, sleep, waitFor } from "./support/http.ts";
-import { makeSchema } from "./support/schema.ts";
 import {
-  readApolloMultipart,
-  readMultipart,
-  readSse,
-  readUntil,
-  wireErrors,
-} from "./support/stream.ts";
+  heldQuery,
+  incrementalRequest,
+  observeResults,
+  readInitial,
+  watchedList,
+} from "./support/incremental.ts";
+import { makeSchema } from "./support/schema.ts";
+import { readApolloMultipart, readMultipart, readSse, wireErrors } from "./support/stream.ts";
 
 const MULTIPART = 'multipart/mixed; boundary="-"; deferSpec=20220824';
 const APOLLO_ACCEPT =
@@ -54,7 +55,6 @@ const SDL = `
   type Mutation { create: Created! }
 `;
 
-/** A schema with a counter of resolver calls, and hooks to hold the slow ones. */
 const PREMATURE = "The incremental result ended before its last payload.";
 
 /** Subsequent incremental payloads, from a list. */
@@ -66,58 +66,23 @@ async function* subsequent(
   }
 }
 
+/** A schema with a counter of resolver calls, and hooks to hold the slow ones. */
 const fixture = () => {
   const calls: Record<string, number> = {};
   const count = (name: string) => {
     calls[name] = (calls[name] ?? 0) + 1;
   };
-  const hold = gate();
-  // A list source whose cleanup is observable: one item, then a pull that only return() ends.
+  const { hold, fields } = heldQuery(count);
   const watched = { pulls: 0, returns: 0 };
   const schema = makeSchema(SDL, {
     Query: {
-      hello: () => {
-        count("hello");
-        return "world";
-      },
-      slow: async () => {
-        count("slow");
-        await hold.promise;
-        return "slow";
-      },
+      ...fields,
       fails: async () => {
         count("fails");
         await Promise.resolve();
         throw new Error("secret deferred failure");
       },
-      async *list() {
-        count("list");
-        yield 1;
-        yield 2;
-        yield 3;
-      },
-      items: () => [
-        { id: "1", name: "one" },
-        { id: "2", name: "two" },
-      ],
-      watched: () => {
-        const release = Promise.withResolvers<IteratorResult<number>>();
-        return {
-          [Symbol.asyncIterator]: () => ({
-            next: () => {
-              watched.pulls += 1;
-              return watched.pulls === 1
-                ? Promise.resolve({ done: false, value: 1 })
-                : release.promise;
-            },
-            return: () => {
-              watched.returns += 1;
-              release.resolve({ done: true, value: undefined });
-              return Promise.resolve({ done: true, value: undefined });
-            },
-          }),
-        };
-      },
+      watched: () => watchedList(watched, watched),
     },
     Item: {
       fails: () => {
@@ -181,13 +146,9 @@ describe("the default executor with incremental()", () => {
   });
 });
 
-/** Runs a query with an Apollo Client Accept header and reads the whole body. */
-const runDeferred = async (query: string, plugins: ReadonlyArray<Plugin> = [incremental()]) => {
-  const { schema } = fixture();
-  const server = createServer({ schema, plugins });
-  const response = await server.handle(post({ query }, { accept: APOLLO_ACCEPT }));
-  return { response, text: await response.text() };
-};
+const sendDeferred = incrementalRequest(fixture);
+const runDeferred = (query: string, plugins?: ReadonlyArray<Plugin>) =>
+  sendDeferred(query, APOLLO_ACCEPT, plugins);
 
 describe("multipart/mixed; deferSpec=20220824", () => {
   it("a @defer response matches its recorded snapshot", async () => {
@@ -317,13 +278,9 @@ describe("multipart/mixed; deferSpec=20220824", () => {
   it.each([["multipart/mixed"], ["multipart/*"], ["*/*"], [null]])(
     "Accept %s accepts it",
     async (accept) => {
-      const { schema } = fixture();
-      const server = createServer({ schema, plugins: [incremental()] });
-      const response = await server.handle(
-        post({ query: "{ hello ... @defer { list } }" }, { accept }),
-      );
+      const { response, text } = await sendDeferred("{ hello ... @defer { list } }", accept);
       expect(response.headers.get("content-type")).toBe(MULTIPART);
-      expect(readMultipart(await response.text())).toHaveLength(2);
+      expect(readMultipart(text)).toHaveLength(2);
     },
   );
 
@@ -335,14 +292,10 @@ describe("multipart/mixed; deferSpec=20220824", () => {
       'multipart/mixed;deferSpec=20220824;q=0, multipart/mixed;boundary="-";deferSpec=20220824',
     ],
   ])("Accept with %s accepts it", async (_name, accept) => {
-    const { schema } = fixture();
-    const server = createServer({ schema, plugins: [incremental()] });
-    const response = await server.handle(
-      post({ query: "{ hello ... @defer { list } }" }, { accept }),
-    );
+    const { response, text } = await sendDeferred("{ hello ... @defer { list } }", accept);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe(MULTIPART);
-    expect(readMultipart(await response.text())).toHaveLength(2);
+    expect(readMultipart(text)).toHaveLength(2);
   });
 
   it.each([
@@ -367,39 +320,28 @@ describe("multipart/mixed; deferSpec=20220824", () => {
   });
 
   it("a multipart-only client gets a single result as one part", async () => {
-    const { schema } = fixture();
-    const server = createServer({ schema, plugins: [incremental()] });
-    const response = await server.handle(
-      post({ query: "{ hello }" }, { accept: "multipart/mixed;deferSpec=20220824" }),
+    const { response, text } = await sendDeferred(
+      "{ hello }",
+      "multipart/mixed;deferSpec=20220824",
     );
     expect(response.headers.get("content-type")).toBe(MULTIPART);
-    expect(readMultipart(await response.text())).toEqual([
-      { data: { hello: "world" }, hasNext: false },
-    ]);
+    expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: false }]);
   });
 });
 
 describe("errors in incremental payloads", () => {
   it("a deferred resolver error is masked, and reportErrors sees it unmasked", async () => {
-    const { schema } = fixture();
     const reported: Array<string> = [];
-    const server = createServer({
-      schema,
-      plugins: [
+    const { text } = await runDeferred(
+      "{ hello ... @defer { fails } items @stream(initialCount: 0) { id fails } }",
+      [
         incremental(),
         reportErrors((error) => {
           reported.push(error.message);
         }),
         maskErrors(),
       ],
-    });
-    const response = await server.handle(
-      post(
-        { query: "{ hello ... @defer { fails } items @stream(initialCount: 0) { id fails } }" },
-        { accept: APOLLO_ACCEPT },
-      ),
     );
-    const text = await response.text();
     expect(text).not.toContain("secret");
     const parts = readMultipart(text);
     const messages = parts.flatMap(wireErrors);
@@ -468,15 +410,11 @@ describe("errors in incremental payloads", () => {
   });
 
   it("an onResult replacement cannot drop hasNext", async () => {
-    const { schema } = fixture();
-    const server = createServer({
-      schema,
-      plugins: [incremental(), { onResult: (payload) => ({ data: payload.data ?? null }) }],
-    });
-    const response = await server.handle(
-      post({ query: "{ hello ... @defer { list } }" }, { accept: APOLLO_ACCEPT }),
-    );
-    expect(readMultipart(await response.text()).map((part) => part.hasNext)).toEqual([true, false]);
+    const { text } = await runDeferred("{ hello ... @defer { list } }", [
+      incremental(),
+      { onResult: (payload) => ({ data: payload.data ?? null }) },
+    ]);
+    expect(readMultipart(text).map((part) => part.hasNext)).toEqual([true, false]);
   });
 
   it("a source that fails after a payload: the core signal aborts before return(), so a cleanup waiting on it ends", async () => {
@@ -676,29 +614,10 @@ describe("aborts", () => {
 
   it("a client that cancels after the initial payload stops the deferred work quietly", async () => {
     const { schema, hold } = fixture();
-    const reported: Array<GraphQLError> = [];
-    const seen: Array<unknown> = [];
-    const server = createServer({
-      schema,
-      plugins: [
-        incremental(),
-        reportErrors((error) => {
-          reported.push(error);
-        }),
-        {
-          onResult: (payload) => {
-            seen.push(payload);
-          },
-        },
-      ],
-    });
+    const { server, reported, seen } = observeResults(schema);
     const request = post({ query: "{ hello ... @defer { slow } }" }, { accept: APOLLO_ACCEPT });
     const response = await server.handle(request);
-    const body = response.body;
-    if (body === null) {
-      throw new Error("no body");
-    }
-    const { text, reader } = await readUntil(body, (sofar) => readMultipart(sofar).length === 1);
+    const { text, reader } = await readInitial(response);
     expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: true }]);
     await reader.cancel();
     expect(signalOf(request)?.aborted).toBe(true);
@@ -737,11 +656,7 @@ describe("a deferred resolver after a garbage collection", () => {
         { accept: APOLLO_ACCEPT, signal: client.signal },
       ),
     );
-    const body = response.body;
-    if (body === null) {
-      throw new Error("no body");
-    }
-    const { text, reader } = await readUntil(body, (sofar) => readMultipart(sofar).length === 1);
+    const { text, reader } = await readInitial(response);
     expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: true }]);
     // The deferred work runs as the body is pulled.
     const next = reader.read();
@@ -803,19 +718,11 @@ describe("regression: no @defer or @stream on mutations", () => {
   );
 
   it("a query using the same fragments is still served incrementally", async () => {
-    const { schema } = fixture();
-    const server = createServer({ schema, plugins: [incremental()] });
-    const response = await server.handle(
-      post(
-        {
-          query:
-            "{ items { ...Outer } } fragment Outer on Item { id ...Inner } fragment Inner on Item { ... @defer { name } }",
-        },
-        { accept: APOLLO_ACCEPT },
-      ),
+    const { response, text } = await runDeferred(
+      "{ items { ...Outer } } fragment Outer on Item { id ...Inner } fragment Inner on Item { ... @defer { name } }",
     );
     expect(response.headers.get("content-type")).toBe(MULTIPART);
-    const { parts, closed } = readApolloMultipart(await response.text());
+    const { parts, closed } = readApolloMultipart(text);
     expect(closed).toBe(true);
     expect(parts).toEqual([
       { data: { items: [{ id: "1" }, { id: "2" }] }, hasNext: true },

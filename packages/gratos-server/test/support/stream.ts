@@ -82,6 +82,25 @@ export interface ApolloMultipart {
   readonly closed: boolean;
 }
 
+/** Returns whether the closing delimiter arrived. Only visit complete parts. */
+const visitParts = (
+  text: string,
+  visit: (message: string, headersEnd: number) => void,
+): boolean => {
+  let buffer = text;
+  let encountered = false;
+  const passedFinal = () => encountered && buffer.startsWith("--");
+  let index = buffer.indexOf(DELIMITER);
+  while (index > -1 && !passedFinal()) {
+    encountered = true;
+    const message = buffer.slice(0, index);
+    buffer = buffer.slice(index + DELIMITER.length);
+    visit(message, message.indexOf("\r\n\r\n"));
+    index = buffer.indexOf(DELIMITER);
+  }
+  return passedFinal();
+};
+
 /**
  * Reads a multipart/mixed body (boundary "-") the way Apollo Client 4.1 does
  * (`consumeMultipartBody` in link/http/parseAndCheckHttpResponse.js): a part is delivered only
@@ -91,15 +110,7 @@ export interface ApolloMultipart {
  */
 export const readApolloMultipart = (text: string): ApolloMultipart => {
   const parts: Array<WirePayload> = [];
-  let buffer = text;
-  let encountered = false;
-  const passedFinal = () => encountered && buffer.startsWith("--");
-  let index = buffer.indexOf(DELIMITER);
-  while (index > -1 && !passedFinal()) {
-    encountered = true;
-    const message = buffer.slice(0, index);
-    buffer = buffer.slice(index + DELIMITER.length);
-    const headersEnd = message.indexOf("\r\n\r\n");
+  const closed = visitParts(text, (message, headersEnd) => {
     const body = message.slice(headersEnd);
     if (body !== "") {
       if (!message.slice(0, headersEnd).toLowerCase().includes("content-type: application/json")) {
@@ -107,9 +118,8 @@ export const readApolloMultipart = (text: string): ApolloMultipart => {
       }
       parts.push(parsePayload(body.trim()));
     }
-    index = buffer.indexOf(DELIMITER);
-  }
-  return { parts, closed: passedFinal() };
+  });
+  return { parts, closed };
 };
 
 /** The JSON payloads Apollo Client delivers from a multipart/mixed body (boundary "-"). */
@@ -122,14 +132,8 @@ export const readMultipart = (text: string): Array<WirePayload> => readApolloMul
  */
 export const readMultipartJson = (text: string): Array<JsonValue> => {
   const parts: Array<JsonValue> = [];
-  let buffer = text;
-  let encountered = false;
-  let index = buffer.indexOf(DELIMITER);
-  while (index > -1 && !(encountered && buffer.startsWith("--"))) {
-    encountered = true;
-    const message = buffer.slice(0, index);
-    buffer = buffer.slice(index + DELIMITER.length);
-    const body = message.slice(message.indexOf("\r\n\r\n")).trim();
+  visitParts(text, (message, headersEnd) => {
+    const body = message.slice(headersEnd).trim();
     if (body !== "") {
       const parsed: unknown = JSON.parse(body);
       if (!isJsonValue(parsed)) {
@@ -137,8 +141,7 @@ export const readMultipartJson = (text: string): Array<JsonValue> => {
       }
       parts.push(parsed);
     }
-    index = buffer.indexOf(DELIMITER);
-  }
+  });
   return parts;
 };
 
