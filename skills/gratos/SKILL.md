@@ -56,12 +56,27 @@ your modules (`".ts"` when Node runs the TypeScript directly, with `allowImporti
 `".js"` when it is compiled).
 
 ```json file=apps/docs/content/samples/first-type/tsconfig.json
-"include": ["*.ts"],
-"gratos": {
-  "graphqlSchema": "./generated/schema.graphql",
-  "tsSchema": "./generated/schema.ts",
-  "importModuleSpecifierEnding": ".ts",
-  "schemaHeader": null
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "lib": ["esnext"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["*.ts"],
+  "gratos": {
+    "graphqlSchema": "./generated/schema.graphql",
+    "tsSchema": "./generated/schema.ts",
+    "importModuleSpecifierEnding": ".ts",
+    "schemaHeader": null
+  }
 }
 ```
 
@@ -181,7 +196,8 @@ The compiler's rules:
   derived-context (`@gqlContext` function) return type.
 
 The request context is the type tagged `@gqlContext`, found by its type wherever it appears in
-the parameters; the arguments are passed positionally, in your parameter order. The example's
+the parameters (after the parent, which a standalone `@gqlField` function always takes first);
+the arguments are passed positionally, in your parameter order. The example's
 context carries the guards, built by `makeGuard` from `gratos-server/effect` in the context
 factory:
 
