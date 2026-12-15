@@ -196,6 +196,10 @@ To tell Gratos which parts of your code the schema exposes, annotate them with [
 
 For a deep dive into Gratos' _implementation_, see [How Gratos works](/docs/how-gratos-works).
 
+## Use it with a coding agent
+
+Gratos publishes an [agent skill](https://skills.sh) that teaches a coding agent (Claude Code, Codex, Cursor and others) to write Gratos models, Effect resolvers and `gratos-server` setups. Install it into your project with the `skills` CLI: run `npx skills add sync/gratos --skill gratos`, and add `-g` to install it for every project. The skill points the agent at the guides bundled in the `gratos` package (`node_modules/gratos/llm-docs/gratos/`), so its reference always matches the version you installed.
+
 ## Next steps
 
 - Learn every docblock tag in [Docblock tags](/docs/docblock-tags).

@@ -4,6 +4,11 @@
   "tasks": {
     "test": {
       "dependsOn": ["$TURBO_EXTENDS$", "gratos#test", "gratos-server#test"],
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/skills/**",
+        "$TURBO_ROOT$/apps/docs/content/samples/first-type/**"
+      ],
       "env": [
         "CI",
         "GRATOS_DEV_LATENCY_BUDGET_MS",
