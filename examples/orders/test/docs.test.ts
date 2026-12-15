@@ -21,6 +21,7 @@ const DOCS = {
   "packages/gratos/llm-docs/gratos/server.md": 6,
   "packages/gratos/README.md": 2,
   "packages/gratos-server/README.md": 1,
+  "skills/gratos/SKILL.md": 11,
 } as const;
 
 interface Snippet {
