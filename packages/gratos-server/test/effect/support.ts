@@ -100,7 +100,7 @@ export const buildServed = async <E>(
   layer: Layer.Layer<HttpServer.HttpServer, E>,
   path = "/graphql",
 ): Promise<Served> => {
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   const context = await Effect.runPromise(Layer.buildWithScope(layer, scope));
   const { address } = Context.get(context, HttpServer.HttpServer);
   if (address._tag === "UnixPathAddress") {

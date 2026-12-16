@@ -107,9 +107,7 @@ const Nav = Schema.Struct({
     Schema.Struct({ title: Schema.String, pages: Schema.Array(Schema.String) }),
   ),
 });
-const nav = Schema.decodeUnknownSync(Schema.fromJsonString(Nav))(
-  read(new URL("nav.json", contentDir)),
-);
+const nav = Schema.decodeSync(Schema.fromJsonString(Nav))(read(new URL("nav.json", contentDir)));
 
 const theme = createCssVariablesTheme({
   name: "css-variables",
@@ -273,7 +271,7 @@ const compileHrefOf = (sample: SampleRow): string => {
     sampleSources(sample.id).map((file) => [file, read(new URL(file, dir))]),
   );
   const captionFile = sample.file.slice(sample.file.lastIndexOf("/") + 1);
-  const { gratos } = Schema.decodeUnknownSync(Schema.fromJsonString(SampleConfig))(
+  const { gratos } = Schema.decodeSync(Schema.fromJsonString(SampleConfig))(
     read(new URL("tsconfig.json", dir)),
   );
   return codeHref(
@@ -630,7 +628,7 @@ const changelog = PACKAGES.flatMap((name) => releasesOf(name)).toSorted(
     (PACKAGE_ORDER.get(a.package) ?? 0) - (PACKAGE_ORDER.get(b.package) ?? 0),
 );
 
-const index = Schema.decodeUnknownSync(ContentIndex)({
+const index = Schema.decodeSync(ContentIndex)({
   pages,
   sections,
   samples: [...samples.values()],

@@ -116,7 +116,7 @@ describe("effectRoute over NodeHttpServer", () => {
         withMaxBodySize(
           req.text.pipe(
             Effect.map((text) => HttpServerResponse.text(`read ${text.length}`)),
-            Effect.catch(() => Effect.succeed(HttpServerResponse.text("refused", { status: 413 }))),
+            Effect.orElseSucceed(() => HttpServerResponse.text("refused", { status: 413 })),
           ),
         ),
       ),

@@ -8,9 +8,9 @@ import { warningCommand } from "./bounds.ts";
 import type { Miss } from "./bounds.ts";
 
 const Numbers = Schema.Struct({
-  filesLoaded: Schema.Number,
-  coldBuildMs: Schema.Number,
-  peakRssMb: Schema.Number,
+  filesLoaded: Schema.Finite,
+  coldBuildMs: Schema.Finite,
+  peakRssMb: Schema.Finite,
 });
 
 /** What bench/run.ts writes with `--out` (the fields the summary reads). */
@@ -26,7 +26,7 @@ export const DevTimings = Schema.Struct({
   timings: Schema.Array(
     Schema.Struct({
       name: Schema.String,
-      ms: Schema.Number,
+      ms: Schema.Finite,
       /** A reload in place (S8) or a restart (M6); a timing without one is a restart. */
       kind: Schema.optional(Schema.Literals(["reload", "restart"])),
     }),

@@ -908,7 +908,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
               guard.guardStream({
                 stream: Effect.gen(function* () {
                   if (slowSetup) {
-                    yield* Effect.never;
+                    return yield* Effect.never;
                   }
                   return Stream.make({ value: "1" }, { value: "2" }, { value: "3" }).pipe(
                     Stream.tap(() => Effect.sleep("15 millis")),

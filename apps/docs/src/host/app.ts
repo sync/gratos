@@ -132,23 +132,10 @@ export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
         HttpServerRequest.HttpServerRequest
       > =>
         files !== undefined && (request.method === "GET" || request.method === "HEAD")
-          ? files.pipe(
-              Effect.flatMap((response) =>
-                precompressed === undefined
-                  ? Effect.succeed(response)
-                  : precompressed(request, response),
-              ),
-              Effect.catchTag(
-                "HttpServerError",
-                (
-                  error,
-                ): Effect.Effect<
-                  HttpServerResponse.HttpServerResponse,
-                  HttpServerError.HttpServerError | HttpServerError.RequestError
-                > =>
-                  error.reason._tag === "RouteNotFound" ? documents(request) : Effect.fail(error),
-              ),
-            )
+          ? (precompressed === undefined
+              ? files
+              : Effect.flatMap(files, (response) => precompressed(request, response))
+            ).pipe(Effect.catchReason("HttpServerError", "RouteNotFound", () => documents(request)))
           : documents(request);
       const compressedPages = HttpMiddleware.compression()(
         Effect.flatMap(HttpServerRequest.HttpServerRequest, pages),

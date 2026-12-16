@@ -65,7 +65,7 @@ const WORDS_PER_TYPIST = 3;
 
 /** The server: started in a child process (`--serve`), which prints its port. */
 const serve = async () => {
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   const services = servicesWith({ probe: false, content: Content.layer });
   const layer = HttpRouter.serve(
     routesLayer(getSchema(), {

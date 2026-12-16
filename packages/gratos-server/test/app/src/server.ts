@@ -55,17 +55,16 @@ export interface AppOptions {
  * The session read, in the context factory: the scopes come from `x-scopes`, and
  * `x-session-delay-ms` makes it slow (the disconnect-during-context tests).
  */
-const readSession = (request: Request) =>
-  Effect.gen(function* () {
-    const delay = Number(request.headers.get("x-session-delay-ms") ?? "0");
-    if (delay > 0) {
-      yield* Effect.sleep(delay);
-    }
-    const scopes = (request.headers.get("x-scopes") ?? "orders:read orders:write")
-      .split(" ")
-      .filter((scope) => scope !== "");
-    return { viewer: request.headers.get("x-viewer") ?? "ada", scopes: new Set(scopes) };
-  }).pipe(Effect.withSpan("session.read"));
+const readSession = Effect.fn("session.read")(function* (request: Request) {
+  const delay = Number(request.headers.get("x-session-delay-ms") ?? "0");
+  if (delay > 0) {
+    yield* Effect.sleep(delay);
+  }
+  const scopes = (request.headers.get("x-scopes") ?? "orders:read orders:write")
+    .split(" ")
+    .filter((scope) => scope !== "");
+  return { viewer: request.headers.get("x-viewer") ?? "ada", scopes: new Set(scopes) };
+});
 
 /** The GraphQL server, given the app's services (and, standalone, the context to fork with). */
 export const makeServer = (services: Context.Context<Services>, options: AppOptions): Server =>

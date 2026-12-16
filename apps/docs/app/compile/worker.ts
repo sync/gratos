@@ -18,7 +18,7 @@ export const compile = (files: Readonly<Record<string, string>>, config?: unknow
  * not the defaults (compileSource decodes it as the CLI does a tsconfig's).
  */
 const Request = Schema.Struct({
-  id: Schema.Number,
+  id: Schema.Finite,
   files: Schema.Record(Schema.String, Schema.String),
   config: Schema.optional(Schema.Unknown),
 });

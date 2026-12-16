@@ -10,7 +10,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 /** A heading of a page (h2 or h3), with the anchor its HTML element has as its id. */
 export const HeadingRow = Schema.Struct({
-  depth: Schema.Number,
+  depth: Schema.Finite,
   text: Schema.String,
   anchor: Schema.String,
 });

@@ -66,7 +66,7 @@ const loadBuild = () => {
 
 export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   const reported: Array<GraphQLError> = [];
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   const services = await Effect.runPromise(
     Layer.buildWithScope(
       options.services ??
