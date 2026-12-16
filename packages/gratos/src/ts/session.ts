@@ -200,7 +200,7 @@ export const acquireSession = (
 // own child of one process-wide scope, closed by closeDefaultSessions(). A process that exits
 // without closing it leaves nothing behind: the TypeScript API kills its child processes on exit
 // (closing them from another exit handler races that and makes tsgo print "context canceled").
-let processScope = Effect.runSync(Scope.make());
+let processScope = Scope.makeUnsafe();
 const defaultSessions = new Map<
   boolean,
   { readonly session: Session; readonly scope: Scope.Closeable }
@@ -209,7 +209,7 @@ const defaultSessions = new Map<
 /** Closes every default session (their tsgo processes). Later calls start new ones. */
 export const closeDefaultSessions = (): void => {
   const scope = processScope;
-  processScope = Effect.runSync(Scope.make());
+  processScope = Scope.makeUnsafe();
   defaultSessions.clear();
   Effect.runSync(Scope.close(scope, Exit.void));
 };

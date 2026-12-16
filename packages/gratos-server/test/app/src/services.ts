@@ -52,19 +52,18 @@ export class Api extends Context.Service<
       };
       return Api.of({
         order: (id) => find(id).pipe(Effect.withSpan("rpc Api.order")),
-        setStatus: (id, status) =>
-          Effect.gen(function* () {
-            yield* find(id);
-            const hold = journal.holds.get(id);
-            if (hold !== undefined) {
-              journal.entries.push(`held ${id}`);
-              yield* Effect.promise(() => hold);
-            }
-            const row = { id, status };
-            rows.set(id, row);
-            journal.entries.push(`commit ${id}=${status}`);
-            return row;
-          }).pipe(Effect.withSpan("rpc Api.setStatus")),
+        setStatus: Effect.fn("rpc Api.setStatus")(function* (id, status) {
+          yield* find(id);
+          const hold = journal.holds.get(id);
+          if (hold !== undefined) {
+            journal.entries.push(`held ${id}`);
+            yield* Effect.promise(() => hold);
+          }
+          const row = { id, status };
+          rows.set(id, row);
+          journal.entries.push(`commit ${id}=${status}`);
+          return row;
+        }),
       });
     }),
   );

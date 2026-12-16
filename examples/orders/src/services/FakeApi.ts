@@ -42,25 +42,24 @@ const apiLayer = (seed: ReadonlyArray<OrderRow>) =>
               .toReversed()
               .slice(0, limit),
           ).pipe(Effect.withSpan("rpc order_list")),
-        order_cancel: ({ id }) =>
-          Effect.gen(function* () {
-            const current = yield* find(orders, "order", id);
-            if (current.status === "cancelled") {
-              // A retry: nothing changes, so nothing is published.
-              return current;
-            }
-            if (current.status !== "open") {
-              return yield* new Forbidden();
-            }
-            const row: OrderRow = {
-              ...current,
-              status: "cancelled",
-              revision: current.revision + 1,
-            };
-            orders.set(id, row);
-            yield* bus.publish(`orders.${id}`, row);
-            return row;
-          }).pipe(Effect.withSpan("rpc order_cancel")),
+        order_cancel: Effect.fn("rpc order_cancel")(function* ({ id }) {
+          const current = yield* find(orders, "order", id);
+          if (current.status === "cancelled") {
+            // A retry: nothing changes, so nothing is published.
+            return current;
+          }
+          if (current.status !== "open") {
+            return yield* new Forbidden();
+          }
+          const row: OrderRow = {
+            ...current,
+            status: "cancelled",
+            revision: current.revision + 1,
+          };
+          orders.set(id, row);
+          yield* bus.publish(`orders.${id}`, row);
+          return row;
+        }),
         user_get: ({ id }) => find(users, "user", id).pipe(Effect.withSpan("rpc user_get")),
       });
     }),

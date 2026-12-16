@@ -1,8 +1,9 @@
 import cloudflare from "@cloudflare/oxlint-config";
+import { recommended as effect } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
-  extends: [cloudflare],
+  extends: [cloudflare, effect],
   env: cloudflare.env,
   ignorePatterns: [
     ...cloudflare.ignorePatterns,
@@ -68,6 +69,18 @@ export default defineConfig({
     // namespaces the `effect` barrel re-exports, without loading the barrel's other modules: the
     // compiler's CLI starts about 40 ms sooner (docs/plan.html "Faster everywhere", S6).
     "import/no-namespace": ["error", { ignore: ["effect/*"] }],
+    // Effect's rules (the `recommended` preset above) need the patched Oxlint: `pnpm lint` runs
+    // `effect-tsgo oxlint`. Three of them are off on purpose:
+    // - Effect 4 ships HTTP, RPC and the platform layers under `effect/unstable/*`, which
+    //   gratos-server is built on; the catalog pins `effect` exactly and the canary tries each
+    //   new release.
+    "effecttsgo/unstable-api-usage": "off",
+    // A Gratos field resolver is a function, so a zero-argument resolver returning an Effect or a
+    // Stream is the shape Gratos reads, not extra indirection.
+    "effecttsgo/lazy-effect": "off",
+    // Every Schema class here is a tagged error: its `_tag` literal already keeps it from
+    // matching another class's instances.
+    "effecttsgo/schema-class-missing-brand": "off",
   },
   overrides: [
     {
@@ -115,6 +128,17 @@ export default defineConfig({
         "typescript/no-unsafe-type-assertion": "off",
         "quality/no-unsafe-dictionary-type": "off",
         "quality/no-unknown-returns": "off",
+      },
+    },
+    {
+      // The wrapper returns an Exit (what `Effect.succeed` builds) without forking it; these tests
+      // use `Effect.sync` for a synchronous Effect that still takes the forked path.
+      files: [
+        "packages/gratos-server/test/effect/tracing.test.ts",
+        "packages/gratos-server/test/effect/wrapper.test.ts",
+      ],
+      rules: {
+        "effecttsgo/sync-to-succeed": "off",
       },
     },
   ],

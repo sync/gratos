@@ -100,7 +100,7 @@ export const decodeGratsConfig = (text: string): Result.Result<DecodedConfig, Co
   if (typeof raw === "object" && raw !== null && Object.hasOwn(raw, "grats")) {
     return Result.fail(RENAMED_KEY_PROBLEM);
   }
-  const input = Schema.decodeUnknownResult(GratsConfigInput)(tsconfig.success.gratos ?? {}, {
+  const input = Schema.decodeResult(GratsConfigInput)(tsconfig.success.gratos ?? {}, {
     onExcessProperty: "error",
   });
   if (Result.isFailure(input)) {

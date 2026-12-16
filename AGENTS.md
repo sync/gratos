@@ -28,7 +28,10 @@ devDependencies.
 - pnpm 12 (`packageManager`). Node 26 has no corepack: install with `npm i -g pnpm@12.26.0`. In CI, `pnpm/action-setup`.
 - Turborepo: `pnpm check` runs everything (`turbo run check`). Read `node_modules/turbo/docs` before changing `turbo.json`.
 - TypeScript 7 (`tsc --noEmit` per package). The compiler talks to TypeScript only through `packages/gratos/src/ts/`.
-- oxfmt (`pnpm fmt`) and oxlint with `@cloudflare/oxlint-config` (`pnpm lint`).
+- oxfmt (`pnpm fmt`) and oxlint with `@cloudflare/oxlint-config` and Effect's rules (`@effect/tsgo`'s `recommended`
+  preset). `pnpm lint` is `effect-tsgo oxlint . --deny-warnings`: stock `oxlint` cannot load the `effecttsgo`
+  plugin, so an editor starts Oxlint's language server as `effect-tsgo oxlint --lsp`. The tsconfigs load the Effect
+  language service (`@effect/language-service`) with its diagnostics off, since Oxlint reports them.
 - vitest with `@effect/vitest` (`it.effect`).
 
 ## Rules
@@ -52,6 +55,7 @@ devDependencies.
 Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekly canary (`.github/workflows/canary.yml`) shows which newer release breaks `pnpm check`. An upgrade is its own PR:
 
 1. Bump the `catalog:` entry, with the `@effect/*` packages at the same version as `effect`, then run `pnpm install` (a release younger than `minimumReleaseAge` needs `minimumReleaseAgeExclude` lines).
+   `@effect/tsgo` has its own versions: each release supports exact `typescript`, `oxlint` and `tsrs` versions (the table at the top of its README), so moving one of those may need a newer `@effect/tsgo` in the same PR.
 2. Run both parity runs with `pnpm --filter gratos test` (TypeScript 7 and 5.9.2, same snapshots), then `npx turbo run check --force`.
 3. Run the bench: `pnpm --filter gratos bench` and `pnpm --filter orders-example bench:compiler`. If the file count changes, `test/filesLoaded.test.ts` fails: record it with `bench --record`.
 4. Run the upstream-fact tests: `pnpm --filter gratos-server exec vitest run test/jit.test.ts -t "the premise|upstream facts"` and the late-source test in `test/subscriptions.test.ts` ("while the source is set up"). A changed fact means a workaround to review: the failure names it.

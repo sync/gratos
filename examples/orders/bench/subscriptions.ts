@@ -262,7 +262,7 @@ export const measure = async (
   options: { readonly timeoutMs?: number } = {},
 ): Promise<Run> => {
   const deadline = performance.now() + (options.timeoutMs ?? 60_000);
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   let counter: EventCounter | undefined;
   try {
     const services = await Effect.runPromise(Layer.buildWithScope(FakeApi.layer, scope));

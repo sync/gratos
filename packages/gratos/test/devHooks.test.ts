@@ -76,7 +76,7 @@ const Result = Schema.Struct({
   type: Schema.Literal("result"),
   leafCopies: Schema.Boolean,
   sameGenerationOnce: Schema.Boolean,
-  leafEvaluations: Schema.Number,
+  leafEvaluations: Schema.Finite,
   bootOnce: Schema.Boolean,
   outsideOnce: Schema.Boolean,
   commonJsOnce: Schema.Boolean,

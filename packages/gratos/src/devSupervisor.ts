@@ -74,10 +74,10 @@ const DEFAULT_LIMITS: Limits = {
 
 /** GRATOS_DEV_TEST_LIMITS: any of the limits, as JSON. */
 const LimitsJson = Schema.Struct({
-  debounceMs: Schema.optional(Schema.Number),
-  appliedTimeoutMs: Schema.optional(Schema.Number),
-  maxReloads: Schema.optional(Schema.Number),
-  stopTimeoutMs: Schema.optional(Schema.Number),
+  debounceMs: Schema.optional(Schema.Finite),
+  appliedTimeoutMs: Schema.optional(Schema.Finite),
+  maxReloads: Schema.optional(Schema.Finite),
+  stopTimeoutMs: Schema.optional(Schema.Finite),
   folderWatches: Schema.optional(Schema.Boolean),
 });
 
@@ -399,7 +399,7 @@ class Builder {
     if (existing !== undefined) {
       return Effect.succeed(existing.session);
     }
-    const scope = Effect.runSync(Scope.make());
+    const scope = Scope.makeUnsafe();
     return Scope.provide(scope)(acquireSession(options)).pipe(
       Effect.tap((session) =>
         Effect.sync(() => {

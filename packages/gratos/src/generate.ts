@@ -193,7 +193,7 @@ const outputError =
  */
 const readOutput = (fs: FileSystem.FileSystem, path: string) =>
   fs.readFile(path).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
     Effect.mapError(outputError("read", path)),
   );

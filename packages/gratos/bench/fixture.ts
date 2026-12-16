@@ -130,13 +130,13 @@ export const Baseline = Schema.Struct({
   runner: Schema.Struct({
     platform: Schema.String,
     cpu: Schema.String,
-    cores: Schema.Number,
-    memoryGb: Schema.Number,
+    cores: Schema.Finite,
+    memoryGb: Schema.Finite,
     node: Schema.String,
   }),
-  filesLoaded: Schema.Number,
-  coldBuildMs: Schema.Number,
-  peakRssMb: Schema.Number,
+  filesLoaded: Schema.Finite,
+  coldBuildMs: Schema.Finite,
+  peakRssMb: Schema.Finite,
 });
 
 export const readBaseline = (path: string | URL): typeof Baseline.Type =>
