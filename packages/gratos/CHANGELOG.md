@@ -1,5 +1,11 @@
 # gratos
 
+## 0.8.2
+
+### Patch Changes
+
+- [#124](https://github.com/sync/gratos/pull/124) [`b98023b`](https://github.com/sync/gratos/commit/b98023bdadc0a5ae91401fd7458eaf5b64d3da1f) Thanks [@sync](https://github.com/sync)! - Tidy the CLI's and the dev loop's Effect code with Effect's lint rules; behaviour is unchanged.
+
 ## 0.8.1
 
 ### Patch Changes
