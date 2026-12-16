@@ -5034,6 +5034,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.8.2",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Tidy the CLI&#39;s and the dev loop&#39;s Effect code with Effect&#39;s lint rules; behaviour is unchanged.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/124\">#124</a> · <a href=\"https://github.com/sync/gratos/commit/b98023bdadc0a5ae91401fd7458eaf5b64d3da1f\"><code>b98023b</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.8.2",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.8.1",
       "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Generate TypeScript schemas faster by printing all statements in one compiler call.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/117\">#117</a> · <a href=\"https://github.com/sync/gratos/commit/8def3592ed5015a7c5b72081edae269edbfa60a2\"><code>8def359</code></a></p></li>\n</ul>\n"
     },
