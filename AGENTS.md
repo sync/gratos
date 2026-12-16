@@ -31,7 +31,8 @@ devDependencies.
 - oxfmt (`pnpm fmt`) and oxlint with `@cloudflare/oxlint-config` and Effect's rules (`@effect/tsgo`'s `recommended`
   preset). `pnpm lint` is `effect-tsgo oxlint . --deny-warnings`: stock `oxlint` cannot load the `effecttsgo`
   plugin, so an editor starts Oxlint's language server as `effect-tsgo oxlint --lsp`. The tsconfigs load the Effect
-  language service (`@effect/language-service`) with its diagnostics off, since Oxlint reports them.
+  language service (`@effect/language-service`) with its diagnostics off, since Oxlint reports them; stock
+  TypeScript 7 ignores it, so an editor starts its TypeScript server as `effect-tsgo tsc --lsp --stdio`.
 - vitest with `@effect/vitest` (`it.effect`).
 
 ## Rules
