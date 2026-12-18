@@ -24,13 +24,12 @@ export type {
   EnumDeclaration,
   ExclamationToken,
   Expression,
+  ExpressionWithTypeArguments,
   FunctionDeclaration,
   GetAccessorDeclaration,
-  HeritageClauseElement,
   Identifier,
   ImportDeclaration,
   InterfaceDeclaration,
-  JSDoc,
   JSDocComment,
   JSDocTag,
   JsxElement,
@@ -65,7 +64,7 @@ export type {
   DiagnosticRelatedInformation,
   FormatDiagnosticsHost,
 } from "./diagnostics.ts";
-export type { CompilerHost, CompilerOptions, ParsedCommandLine } from "./program.ts";
+export type { CompilerHost, ParsedCommandLine } from "./program.ts";
 
 export type DeclarationStatement = Statement & Declaration;
 export type PropertySignature = PropertySignatureDeclaration;

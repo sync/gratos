@@ -13,7 +13,7 @@ import {
 } from "#typescript";
 import type {
   ExclamationToken,
-  HeritageClauseElement,
+  ExpressionWithTypeArguments,
   JSDocComment,
   LanguageVariant,
   Node,
@@ -21,6 +21,7 @@ import type {
   QuestionToken,
   SourceFile,
   TypeChecker,
+  TypeReferenceNode,
 } from "#typescript";
 
 type JSDocCommentValue = string | NodeArray<JSDocComment> | undefined;
@@ -90,8 +91,9 @@ export const questionTokenOf = (node: {
  * whose name (an identifier or a qualified name) is `typeName`; a class's `extends` elements stay
  * expressions with type arguments.
  */
-export const heritageElementExpression = (element: HeritageClauseElement): Node =>
-  element.kind === SyntaxKind.TypeReference ? element.typeName : element.expression;
+export const heritageElementExpression = (
+  element: ExpressionWithTypeArguments | TypeReferenceNode,
+): Node => (element.kind === SyntaxKind.TypeReference ? element.typeName : element.expression);
 
 /** A token synthesized from the scanner, as TypeScript 5's services create for getChildren. */
 interface SyntheticToken {

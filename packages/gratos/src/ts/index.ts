@@ -5,8 +5,8 @@
 // exported below under its TypeScript 5 name, implemented on TypeScript 7's API (`typescript/ast`,
 // `typescript/sync`, …), and the types (./types.ts) are TypeScript 7's under the same names.
 // This folder is the only importer of the TypeScript 7 API. The parity run and the docs site's
-// compile page swap in ./ts5.js, a pass-through to TypeScript 5.9.2, which nothing typechecks the
-// engine against: the parity run's fixtures are what hold the engine to it.
+// compile page swap in ./ts5.js, a pass-through to TypeScript 5.9.2; tsconfig.ts5.json typechecks the
+// engine against its declarations too, so it cannot rely on what only TypeScript 7 has.
 import { version as typescriptVersion } from "typescript";
 import {
   createScanner as createScanner7,
@@ -119,7 +119,7 @@ export const SyntaxKind = {
   EndOfFileToken: Ts7SyntaxKind.EndOfFile,
   JSDocComment: Ts7SyntaxKind.JSDoc,
   JSDocTag: Ts7SyntaxKind.JSDocUnknownTag,
-};
+} as const;
 
 export type SyntaxKind = Ts7SyntaxKind;
 

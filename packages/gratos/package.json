@@ -71,7 +71,7 @@
     "access": "public"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.ts5.json",
     "test": "vitest run",
     "codegen": "node src/cli.ts --tsconfig test/smoke/tsconfig.json",
     "codegen:check": "node src/cli.ts --check --tsconfig test/smoke/tsconfig.json",
