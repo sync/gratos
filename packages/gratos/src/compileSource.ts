@@ -15,9 +15,16 @@ import {
   ModuleKind,
   ModuleResolutionKind,
   ScriptTarget,
-  version,
-} from "#typescript";
-import type { CompilerHost, CompilerOptions, FormatDiagnosticsHost, SourceFile } from "#typescript";
+} from "typescript-baseline";
+import type {
+  CompilerHost as TypeScript5Host,
+  CompilerOptions,
+  FormatDiagnosticsHost,
+  SourceFile,
+} from "typescript-baseline";
+
+import { version } from "#typescript";
+import type { CompilerHost } from "#typescript";
 
 import type {
   CompileInput,
@@ -61,7 +68,9 @@ let typesFile:
   | { readonly text: string; readonly key: string; readonly file: SourceFile }
   | undefined;
 
-const compilerHost = (files: ReadonlyMap<string, string>): CompilerHost => ({
+const compilerHost = (files: ReadonlyMap<string, string>): CompilerHost & TypeScript5Host => ({
+  // The facade's host is its options; the rest is what TypeScript 5.9.2 reads the sources through.
+  options: COMPILER_OPTIONS,
   getSourceFile: (fileName, languageVersion) => {
     const text = files.get(fileName);
     if (text === undefined) {

@@ -1,0 +1,12 @@
+{
+  // The engine again, against TypeScript 5.9.2's declarations: the docs site's compile page and the
+  // parity run load it on 5.9.2 (src/ts/ts5.js). tsconfig.json checks it against the TypeScript 7
+  // facade; the engine must pass both to run on both.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "#typescript": ["./node_modules/typescript-baseline/lib/typescript.d.ts"]
+    }
+  },
+  "include": ["src/compiler/**/*.ts", "src/outputs.ts"]
+}

@@ -48,7 +48,7 @@ export const GratsConfigSchema = Schema.Struct({
 });
 
 export type GratsConfig = typeof GratsConfigSchema.Type;
-export type ParsedCommandLineGrats = Omit<ParsedCommandLine, "raw"> & {
+export type ParsedCommandLineGrats = Omit<ParsedCommandLine, "raw" | "program"> & {
   raw: { grats: GratsConfig };
 };
 

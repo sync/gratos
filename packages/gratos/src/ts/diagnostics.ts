@@ -25,7 +25,7 @@ export interface DiagnosticMessageChain {
   readonly next?: ReadonlyArray<DiagnosticMessageChain> | undefined;
 }
 
-interface DiagnosticRelatedInformation {
+export interface DiagnosticRelatedInformation {
   readonly category: DiagnosticCategory;
   readonly code: number;
   readonly file: DiagnosticFile | undefined;

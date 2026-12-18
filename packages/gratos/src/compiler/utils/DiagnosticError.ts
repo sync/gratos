@@ -87,7 +87,7 @@ export function graphQlErrorToDiagnostic(error: GraphQLError): ts.Diagnostic {
     }
   }
 
-  let sourceFile: ts.SourceFile | undefined;
+  let sourceFile: ts.Diagnostic["file"];
   if (error.source != null) {
     sourceFile = graphqlSourceToSourceFile(error.source);
   }
@@ -222,6 +222,8 @@ export function tsRelated(
   };
 }
 
-function graphqlSourceToSourceFile(source: Source): ts.SourceFile {
+function graphqlSourceToSourceFile(
+  source: Source,
+): ts.DiagnosticWithLocation["file"] {
   return ts.createSourceFile(source.name, source.body, ts.ScriptTarget.Latest);
 }

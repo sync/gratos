@@ -1,11 +1,12 @@
 // The TypeScript 7 implementation of the `#typescript` facade.
 //
-// The compiler engine imports `* as ts from "#typescript"` and is typechecked against TypeScript
-// 5.9.2's declarations (see tsconfig.json `paths`). At runtime `#typescript` resolves here
-// (package.json `imports`), so every value the engine reads from `ts` is exported below under its
-// TypeScript 5 name, implemented on TypeScript 7's API (`typescript/ast`, `typescript/sync`, …).
-// This folder is the only importer of the TypeScript 7 API. The parity run swaps in ./ts5.ts, a
-// pass-through to TypeScript 5.9.2.
+// The compiler engine imports `* as ts from "#typescript"`, which resolves here (package.json
+// `imports`) both at runtime and for typechecking: every value the engine reads from `ts` is
+// exported below under its TypeScript 5 name, implemented on TypeScript 7's API (`typescript/ast`,
+// `typescript/sync`, …), and the types (./types.ts) are TypeScript 7's under the same names.
+// This folder is the only importer of the TypeScript 7 API. The parity run and the docs site's
+// compile page swap in ./ts5.js, a pass-through to TypeScript 5.9.2; tsconfig.ts5.json typechecks the
+// engine against its declarations too, so it cannot rely on what only TypeScript 7 has.
 import { version as typescriptVersion } from "typescript";
 import {
   createScanner as createScanner7,
@@ -26,7 +27,14 @@ import {
   ScriptTarget,
   SyntaxKind as Ts7SyntaxKind,
 } from "typescript/ast";
-import type { DeclarationName, Node, NodeArray, Scanner } from "typescript/ast";
+import type {
+  Declaration,
+  DeclarationName,
+  Node,
+  NodeArray,
+  Scanner,
+  Statement,
+} from "typescript/ast";
 import {
   isMethodSignatureDeclaration,
   isParameterDeclaration,
@@ -101,6 +109,8 @@ export {
   SymbolFlags,
 };
 
+export type * from "./types.ts";
+
 export const version: string = typescriptVersion;
 
 /** TypeScript 7's SyntaxKind plus the TypeScript 5 aliases it dropped. */
@@ -109,7 +119,9 @@ export const SyntaxKind = {
   EndOfFileToken: Ts7SyntaxKind.EndOfFile,
   JSDocComment: Ts7SyntaxKind.JSDoc,
   JSDocTag: Ts7SyntaxKind.JSDocUnknownTag,
-};
+} as const;
+
+export type SyntaxKind = Ts7SyntaxKind;
 
 /** TypeScript 5's ListFormat, for the one format the engine prints. */
 export const ListFormat = { MultiLine: 1 } as const;
@@ -143,7 +155,7 @@ const DECLARATION_STATEMENT_KINDS: ReadonlySet<Ts7SyntaxKind> = new Set([
   Ts7SyntaxKind.NamespaceExportDeclaration,
 ]);
 /** TypeScript 5's isDeclarationStatement (isDeclarationStatementKind). */
-export const isDeclarationStatement = (node: Node): boolean =>
+export const isDeclarationStatement = (node: Node): node is Statement & Declaration =>
   DECLARATION_STATEMENT_KINDS.has(node.kind);
 
 /** TypeScript 5's forEachChild(node, cbNode, cbNodes); TypeScript 7 has it as a node method. */

@@ -12,6 +12,7 @@ import {
   SyntaxKind,
 } from "#typescript";
 import type {
+  ExclamationToken,
   ExpressionWithTypeArguments,
   JSDocComment,
   LanguageVariant,
@@ -20,6 +21,7 @@ import type {
   QuestionToken,
   SourceFile,
   TypeChecker,
+  TypeReferenceNode,
 } from "#typescript";
 
 type JSDocCommentValue = string | NodeArray<JSDocComment> | undefined;
@@ -74,13 +76,13 @@ export const jsDocCommentStart = (jsDoc: Node): number => {
  */
 export const questionTokenOf = (node: {
   readonly questionToken?: QuestionToken | undefined;
+  readonly postfixToken?: QuestionToken | ExclamationToken | undefined;
 }): QuestionToken | undefined => {
   if (node.questionToken !== undefined) {
     return node.questionToken;
   }
-  const postfix: { readonly kind?: unknown } | undefined = Reflect.get(node, "postfixToken");
-  // The kind check makes it a QuestionToken.
-  return postfix?.kind === SyntaxKind.QuestionToken ? (postfix as QuestionToken) : undefined;
+  const postfix = node.postfixToken;
+  return postfix?.kind === SyntaxKind.QuestionToken ? postfix : undefined;
 };
 
 /**
@@ -89,14 +91,9 @@ export const questionTokenOf = (node: {
  * whose name (an identifier or a qualified name) is `typeName`; a class's `extends` elements stay
  * expressions with type arguments.
  */
-export const heritageElementExpression = (element: ExpressionWithTypeArguments): Node => {
-  // The kind check makes it a type reference, which TypeScript 5's types do not expect here.
-  if ((element.kind as SyntaxKind) === SyntaxKind.TypeReference) {
-    const typeName: Node = Reflect.get(element, "typeName");
-    return typeName;
-  }
-  return element.expression;
-};
+export const heritageElementExpression = (
+  element: ExpressionWithTypeArguments | TypeReferenceNode,
+): Node => (element.kind === SyntaxKind.TypeReference ? element.typeName : element.expression);
 
 /** A token synthesized from the scanner, as TypeScript 5's services create for getChildren. */
 interface SyntheticToken {
@@ -108,7 +105,7 @@ interface SyntheticToken {
 /** A child as getChildren returns it: a node, a synthesized token, or a SyntaxList. */
 type Child = Node | SyntheticToken | SyntaxList;
 interface SyntaxList {
-  readonly kind: SyntaxKind.SyntaxList;
+  readonly kind: typeof SyntaxKind.SyntaxList;
   readonly pos: number;
   readonly end: number;
   readonly parent: Node;

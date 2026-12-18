@@ -47,7 +47,7 @@ export function extractSnapshotsFromProgram(
   program: ts.Program,
   options: ParsedCommandLineGrats,
 ): DiagnosticsWithoutLocationResult<ExtractionSnapshot[]> {
-  const errors: ts.DiagnosticWithLocation[] = [];
+  const errors: ts.Diagnostic[] = [];
   const gratsSourceFiles = program.getSourceFiles().filter((sourceFile) => {
     // If the file doesn't contain any GraphQL definitions, skip it.
     if (!hasGratsTag(sourceFile)) {
