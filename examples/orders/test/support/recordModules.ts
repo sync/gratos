@@ -13,6 +13,10 @@ registerHooks({
     return result;
   },
 });
+// `gratos dev` stopped by its process group signals the app twice: the group's SIGTERM, then the
+// supervisor's. Effect's runMain removes its own listener just before it exits, so a second signal
+// landing there would kill the process before it writes its recording. This listener outlives it.
+process.on("SIGTERM", () => {});
 process.on("exit", () => {
   const output = process.env["GRATOS_RECORD_MODULES"];
   if (output !== undefined) {
