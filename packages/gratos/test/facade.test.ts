@@ -17,6 +17,7 @@ import {
   bundledLibDirectory,
   bundledLibFiles,
   closeDefaultSessions,
+  openSessionList,
   ownPublicDeclarations,
   readFileOverride,
 } from "../src/ts/session.ts";
@@ -178,8 +179,15 @@ describe("the engine on a real tsconfig", () => {
 
 describe("the printer", () => {
   it("prints all statements in one call and falls back to individual statements on failure", () => {
-    const { project } = getParsedCommandLineOfConfigFile(smokeConfig).program;
-    const emit = vi.spyOn(project.emitter, "printNode");
+    getParsedCommandLineOfConfigFile(smokeConfig);
+    // The printer prints through the session that opened a project last.
+    const session = openSessionList().findLast((open) => open.current !== null);
+    if (session === undefined) {
+      throw new Error("no session has an open project");
+    }
+    // printNode is a getter that caches the method on first read: read it so spyOn finds it.
+    void session.api.printer.printNode;
+    const emit = vi.spyOn(session.api.printer, "printNode");
     try {
       const printer = createPrinter();
       const statements = [

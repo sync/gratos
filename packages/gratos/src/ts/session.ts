@@ -178,7 +178,7 @@ const isChildProcess = (value: unknown): value is ChildProcess =>
   Predicate.isFunction(value.once);
 
 /**
- * The tsgo child process behind an API (`api.client.channel.child` in TypeScript 7.1.1-rc). Exported
+ * The tsgo child process behind an API (`api.client.channel.child` in TypeScript 7.1.2). Exported
  * for the test that proves closing a session reaches it.
  * @internal
  */
