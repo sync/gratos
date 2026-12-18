@@ -5034,6 +5034,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.9.0",
+      "html": "<h3>Minor Changes</h3>\n<ul>\n<li><p>The compiler runs on TypeScript 7.1 (<code>typescript</code> 7.1.2, still an exact dependency). With <code>reportTypeScriptTypeErrors</code> on, TypeScript 7.1&#39;s checker and lib files can report errors 7.0.2 did not. The generated files do not change.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/83\">#83</a> · <a href=\"https://github.com/sync/gratos/commit/d75f829e92ac8b3872aa4a41a6727005e90fdf47\"><code>d75f829</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.9.0",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.8.2",
       "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Tidy the CLI&#39;s and the dev loop&#39;s Effect code with Effect&#39;s lint rules; behaviour is unchanged.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/124\">#124</a> · <a href=\"https://github.com/sync/gratos/commit/b98023bdadc0a5ae91401fd7458eaf5b64d3da1f\"><code>b98023b</code></a></p></li>\n</ul>\n"
     },
