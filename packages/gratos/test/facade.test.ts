@@ -3,11 +3,11 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 
 import { Result } from "effect";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { getParsedCommandLineOfConfigFile as parseConfigFile, sys } from "#typescript";
 
-import { decodeGratsConfig } from "../src/effect/config.ts";
+import { decodeGratsConfig } from "../src/compiler/config/config.ts";
 
 import { getParsedCommandLineOfConfigFile } from "../src/ts/program.ts";
 import { createPrinter } from "../src/ts/printer.ts";
@@ -20,8 +20,8 @@ import {
   ownPublicDeclarations,
   readFileOverride,
 } from "../src/ts/session.ts";
-import { buildSchemaAndDocResult } from "../src/upstream/lib.ts";
-import { ReportableDiagnostics } from "../src/upstream/utils/DiagnosticError.ts";
+import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
+import { ReportableDiagnostics } from "../src/compiler/utils/DiagnosticError.ts";
 
 const repoRoot = join(import.meta.dirname, "..", "..", "..");
 const smokeConfig = join(import.meta.dirname, "smoke", "tsconfig.json");
@@ -85,7 +85,7 @@ describe("fast loading (readFile policy)", () => {
     expect([...ownPublicDeclarations].map((file) => file.slice(outDir.length + 1))).toEqual([
       "index.d.ts",
       "devApi.d.ts",
-      join("upstream", "Types.d.ts"),
+      join("compiler", "Types.d.ts"),
     ]);
   });
 
@@ -93,7 +93,7 @@ describe("fast loading (readFile policy)", () => {
     expect(
       readFileOverride(
         policy(true),
-        join(import.meta.dirname, "..", "src", "upstream", "Types.ts"),
+        join(import.meta.dirname, "..", "src", "compiler", "Types.ts"),
       ),
     ).toBeUndefined();
   });
@@ -177,6 +177,29 @@ describe("the engine on a real tsconfig", () => {
 });
 
 describe("the printer", () => {
+  it("prints all statements in one call and falls back to individual statements on failure", () => {
+    const { project } = getParsedCommandLineOfConfigFile(smokeConfig).program;
+    const emit = vi.spyOn(project.emitter, "printNode");
+    try {
+      const printer = createPrinter();
+      const statements = [
+        factory.createReturnStatement(factory.createTrue()),
+        factory.createReturnStatement(factory.createNull()),
+      ];
+      const print = () => printer.printList(ListFormat.MultiLine, statements, undefined);
+      expect(printer.printList(ListFormat.MultiLine, [], undefined)).toBe("");
+      expect(print()).toBe("return true;\nreturn null;\n");
+      expect(emit).toHaveBeenCalledTimes(1);
+      emit.mockImplementationOnce(() => {
+        throw new Error("batch failed");
+      });
+      expect(print()).toBe("return true;\nreturn null;\n");
+      expect(emit).toHaveBeenCalledTimes(4);
+    } finally {
+      emit.mockRestore();
+    }
+  });
+
   it("prints a synthetic node with no program open", () => {
     closeDefaultSessions();
     const printer = createPrinter();

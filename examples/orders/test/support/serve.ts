@@ -31,7 +31,7 @@ export interface ServeOptions {
 
 export const serve = async (options: ServeOptions = {}): Promise<Served> => {
   const reported: Array<GraphQLError> = [];
-  const scope = Effect.runSync(Scope.make());
+  const scope = Scope.makeUnsafe();
   // Built first, in the same scope: released after the app (whose drain runs first).
   const services = await Effect.runPromise(Layer.buildWithScope(FakeApi.layer, scope));
   const bus = Context.get(services, Bus);

@@ -106,7 +106,7 @@ export const precompressedAssets = (staticRoot: string) =>
             : HttpServerResponse.setHeader(encoded, "content-length", length);
         }),
         // A `.br` that cannot be read (removed under a running host) leaves the plain answer.
-        Effect.catch(() => Effect.succeed(response)),
+        Effect.orElseSucceed(() => response),
       );
     };
   });

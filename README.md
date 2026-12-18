@@ -11,6 +11,9 @@ request's fiber context. The documentation is at [gratos.dev](https://gratos.dev
 - [`examples/orders`](examples/orders): the example app. Its README adds a resolver in five steps
   (write, generate, nothing, guard, test) and lists the rules for a new resolver.
 
+Coding agents can learn Gratos from its skill, [`skills/gratos`](skills/gratos/SKILL.md):
+`npx skills add sync/gratos --skill gratos`.
+
 The Effect chapter of the docs is
 [`packages/gratos/llm-docs/gratos/effect.md`](packages/gratos/llm-docs/gratos/effect.md).
 The approved build plan is in [`docs/plan.html`](docs/plan.html). Agent and contributor rules

@@ -21,7 +21,7 @@ import { API } from "typescript/sync";
 import type { Project, Snapshot } from "typescript/sync";
 
 /** The code files that fast loading may blank; `.json` and everything else is never blanked. */
-export const BLANKABLE_FILE = /\.(d\.)?[cm]?[tj]sx?$/;
+const BLANKABLE_FILE = /\.(d\.)?[cm]?[tj]sx?$/;
 export const BLANK_SOURCE = "export {};";
 
 const realpathOrSelf = (path: string): string => {
@@ -66,7 +66,7 @@ export const bundledLibFiles: ReadonlySet<string> = (() => {
 export const ownPublicDeclarations: ReadonlySet<string> = (() => {
   const outDir = dirname(dirname(realpathOrSelf(import.meta.filename)));
   return new Set(
-    ["index.d.ts", "devApi.d.ts", join("upstream", "Types.d.ts")].map((file) => join(outDir, file)),
+    ["index.d.ts", "devApi.d.ts", join("compiler", "Types.d.ts")].map((file) => join(outDir, file)),
   );
 })();
 
@@ -230,7 +230,7 @@ export const acquireSession = (
 // own child of one process-wide scope, closed by closeDefaultSessions(). A process that exits
 // without closing it leaves nothing behind: the TypeScript API kills its child processes on exit
 // (closing them from another exit handler races that and makes tsgo print "context canceled").
-let processScope = Effect.runSync(Scope.make());
+let processScope = Scope.makeUnsafe();
 const defaultSessions = new Map<
   boolean,
   { readonly session: Session; readonly scope: Scope.Closeable }
@@ -239,7 +239,7 @@ const defaultSessions = new Map<
 /** Closes every default session (their tsgo processes). Later calls start new ones. */
 export const closeDefaultSessions = (): void => {
   const scope = processScope;
-  processScope = Effect.runSync(Scope.make());
+  processScope = Scope.makeUnsafe();
   defaultSessions.clear();
   Effect.runSync(Scope.close(scope, Exit.void));
 };

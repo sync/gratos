@@ -856,60 +856,61 @@ describe("wrapExecution", () => {
   });
 });
 
-/** A server with a @stream source, and what its source's `return()` saw. */
-interface StreamServer {
-  readonly server: Server;
-  readonly seen: Array<string>;
-  readonly pulls: () => number;
-}
+/** One item, then an idle pull that only return() settles. Record each close in its caller's store. */
+const idleItems = (onReturn: () => string) => {
+  const returned: Array<string> = [];
+  let pulls = 0;
+  const schema = makeSchema("type Query { items: [Int] }", {
+    Query: {
+      items: () => {
+        const release = Promise.withResolvers<IteratorResult<number>>();
+        return {
+          [Symbol.asyncIterator]: () => ({
+            next: () => {
+              pulls += 1;
+              return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
+            },
+            return: () => {
+              returned.push(onReturn());
+              release.resolve({ done: true, value: undefined });
+              return Promise.resolve({ done: true, value: undefined });
+            },
+          }),
+        };
+      },
+    },
+  });
+  return { schema, returned, pulls: () => pulls };
+};
+
+const streamRequest = (accept: string) =>
+  post({ query: "{ items @stream(initialCount: 1) }" }, { accept });
 
 /**
- * A server whose `items` field is a @stream source: one item, then an idle pull that only the
- * cleanup settles. Its `return()` records whether the request's wrapper store is in effect.
- * The executor is the default one, with the core's abort signal; with `outsideStore` it runs
- * outside the wrappers' store, so nothing it starts carries the store.
+ * Check which request's wrapper store is in effect when the source closes.
+ * The default executor keeps the core's abort signal.
  */
-const streamServer = (request: Request, outsideStore = false): StreamServer => {
+const streamServer = (
+  request: Request,
+  mode: "default" | "outside store" | "without signal" = "default",
+) => {
   const storage = new AsyncLocalStorage<Request>();
-  const seen: Array<string> = [];
-  const where = (): string => (storage.getStore() === request ? "in" : "out");
-  let pulls = 0;
-  const server = createServer({
-    schema: makeSchema("type Query { items: [Int] }", {
-      Query: {
-        items: () => {
-          const release = Promise.withResolvers<IteratorResult<number>>();
-          return {
-            [Symbol.asyncIterator]: () => ({
-              next: () => {
-                pulls += 1;
-                return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
-              },
-              return: () => {
-                seen.push(`return ${where()}`);
-                release.resolve({ done: true, value: undefined });
-                return Promise.resolve({ done: true, value: undefined });
-              },
-            }),
-          };
-        },
-      },
-    }),
-    plugins: [
-      ...(outsideStore
-        ? [
-            {
-              onExecute: (_input, args) => () =>
-                storage.exit(() => legacyExecuteIncrementally(args)),
-            } satisfies Plugin,
-          ]
-        : []),
-      incremental(),
-      { wrapExecution: (req, run) => storage.run(req, run) },
-    ],
-    logger: silent,
-  });
-  return { server, seen, pulls: () => pulls };
+  const source = idleItems(() => (storage.getStore() === request ? "return in" : "return out"));
+  const plugins: Array<Plugin> = [];
+  if (mode === "outside store") {
+    plugins.push({
+      onExecute: (_input, args) => () => storage.exit(() => legacyExecuteIncrementally(args)),
+    });
+  } else if (mode === "without signal") {
+    plugins.push({
+      onExecute: (_input, args) => () =>
+        legacyExecuteIncrementally({ ...args, abortSignal: undefined }),
+    });
+  }
+  plugins.push(incremental(), { wrapExecution: (req, run) => storage.run(req, run) });
+  const options = { schema: source.schema, plugins };
+  const server = createServer(mode === "without signal" ? options : { ...options, logger: silent });
+  return { server, seen: source.returned, pulls: source.pulls };
 };
 
 /** Waits, bounded, for the source's `return()` to have been called (`returned` records each call). */
@@ -935,52 +936,15 @@ describe("wrapExecution of a @stream source's cleanup", () => {
   it("closes a cancelled @stream's source inside the request's wrappers", async () => {
     // The executor runs without the abort signal (graphql-js would close the source from its
     // abort listener, outside the wrappers): only the core's close of the results reaches it.
-    const storage = new AsyncLocalStorage<Request>();
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "multipart/mixed" },
-    );
-    const seen: Array<string> = [];
-    const where = (): string => (storage.getStore() === request ? "in" : "out");
-    let pulls = 0;
-    const server = createServer({
-      schema: makeSchema("type Query { items: [Int] }", {
-        Query: {
-          // One item, then an idle pull that only the cleanup settles.
-          items: () => {
-            const release = Promise.withResolvers<IteratorResult<number>>();
-            return {
-              [Symbol.asyncIterator]: () => ({
-                next: () => {
-                  pulls += 1;
-                  return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
-                },
-                return: () => {
-                  seen.push(`return ${where()}`);
-                  release.resolve({ done: true, value: undefined });
-                  return Promise.resolve({ done: true, value: undefined });
-                },
-              }),
-            };
-          },
-        },
-      }),
-      plugins: [
-        {
-          onExecute: (_input, args) => () =>
-            legacyExecuteIncrementally({ ...args, abortSignal: undefined }),
-        },
-        incremental(),
-        { wrapExecution: (req, run) => storage.run(req, run) },
-      ],
-    });
+    const request = streamRequest("multipart/mixed");
+    const { server, seen, pulls } = streamServer(request, "without signal");
     const response = await server.handle(request);
     const { reader } = await readUntil(response.body ?? new ReadableStream(), (text) =>
       text.includes('"hasNext":true'),
     );
     // A second read, pending on the idle pull, which the cancel ends.
     const pending = reader.read();
-    while (pulls < 2) {
+    while (pulls() < 2) {
       await flush();
     }
     await reader.cancel();
@@ -992,10 +956,7 @@ describe("wrapExecution of a @stream source's cleanup", () => {
   it("closes a @stream source inside the wrappers on a body cancel, with the abort signal", async () => {
     // graphql-js closes the source from its own listener on the core signal: the core aborts
     // that signal inside the request's wrappers.
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "multipart/mixed" },
-    );
+    const request = streamRequest("multipart/mixed");
     const { server, seen, pulls } = streamServer(request);
     const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
     await reader.cancel();
@@ -1021,11 +982,8 @@ describe("wrapExecution of a @stream source's cleanup", () => {
   it("closes an unsent incremental result inside the wrappers (a 406)", async () => {
     // The executor runs outside the wrappers' store, so nothing it started carries the store:
     // only the core's own close, and its abort of the core signal, can enter the wrappers.
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "application/json" },
-    );
-    const { server, seen } = streamServer(request, true);
+    const request = streamRequest("application/json");
+    const { server, seen } = streamServer(request, "outside store");
     const response = await server.handle(request);
     expect(response.status).toBe(406);
     await returnCalled(seen);
@@ -1038,36 +996,24 @@ describe("wrapExecution of a @stream source's cleanup", () => {
  * `armOnExecute`, once the executor has returned (only the core's later entries fail). Its
  * logger records errors, and throws on each one with `loggerThrows`.
  */
-const throwingWrapperServer = (armOnExecute: boolean, withSignal = true, loggerThrows = false) => {
+const throwingWrapperServer = ({
+  armOnExecute,
+  withSignal = true,
+  loggerThrows = false,
+}: {
+  armOnExecute: boolean;
+  withSignal?: boolean;
+  loggerThrows?: boolean;
+}) => {
   let armed = false;
-  let pulls = 0;
-  const returned: Array<string> = [];
+  const { schema, returned, pulls } = idleItems(() => "return");
   const error = vi.fn((..._args: ReadonlyArray<unknown>): void => {
     if (loggerThrows) {
       throw new Error("logger failed");
     }
   });
   const server = createServer({
-    schema: makeSchema("type Query { items: [Int] }", {
-      Query: {
-        items: () => {
-          const release = Promise.withResolvers<IteratorResult<number>>();
-          return {
-            [Symbol.asyncIterator]: () => ({
-              next: () => {
-                pulls += 1;
-                return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
-              },
-              return: () => {
-                returned.push("return");
-                release.resolve({ done: true, value: undefined });
-                return Promise.resolve({ done: true, value: undefined });
-              },
-            }),
-          };
-        },
-      },
-    }),
+    schema,
     plugins: [
       {
         // Without the signal only the core's own close of the results reaches the source.
@@ -1094,7 +1040,30 @@ const throwingWrapperServer = (armOnExecute: boolean, withSignal = true, loggerT
   const arm = (): void => {
     armed = true;
   };
-  return { server, returned, error, arm, pulls: () => pulls };
+  return { server, returned, error, arm, pulls };
+};
+
+const rejectOnAbort = (signal: AbortSignal | null | undefined) =>
+  new Promise<never>((_resolve, reject) => {
+    signal?.addEventListener(
+      "abort",
+      () => {
+        reject(new Error("pull aborted"));
+      },
+      { once: true },
+    );
+  });
+
+const recordUnhandledRejections = () => {
+  const unhandled: Array<unknown> = [];
+  const onUnhandled = (reason: unknown): void => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  onTestFinished(() => {
+    process.off("unhandledRejection", onUnhandled);
+  });
+  return unhandled;
 };
 
 /**
@@ -1118,15 +1087,7 @@ const throwingSubscriptionServer = (when: "before" | "after", armOnPull = false)
         next: () => {
           probe.pulls += 1;
           probe.armed ||= armOnPull;
-          return new Promise<never>((_resolve, reject) => {
-            info.getAbortSignal()?.addEventListener(
-              "abort",
-              () => {
-                reject(new Error("pull aborted"));
-              },
-              { once: true },
-            );
-          });
+          return rejectOnAbort(info.getAbortSignal());
         },
         return: () => {
           probe.returns += 1;
@@ -1161,86 +1122,67 @@ const throwingSubscriptionServer = (when: "before" | "after", armOnPull = false)
 };
 
 describe("a wrapper that throws on the core's own entries", () => {
-  it("still aborts the core signal and closes an unsent result (a 406)", async () => {
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "application/json" },
-    );
-    const { server, returned, error } = throwingWrapperServer(true);
-    const response = await server.handle(request);
-    expect(response.status).toBe(406);
-    expect(signalOf(request)?.aborted).toBe(true);
-    await returnCalled(returned);
-    expect(returned).toEqual(["return"]);
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on an abort.",
-      expect.any(Error),
-    );
-  });
+  for (const { name, withSignal, failure } of [
+    {
+      name: "still aborts the core signal and closes an unsent result (a 406)",
+      withSignal: true,
+      failure: "an abort",
+    },
+    {
+      name: "still closes an unsent result directly when the executor ignores the signal",
+      withSignal: false,
+      failure: "a close",
+    },
+  ]) {
+    it(name, async () => {
+      const request = streamRequest("application/json");
+      const { server, returned, error } = throwingWrapperServer({ armOnExecute: true, withSignal });
+      const response = await server.handle(request);
+      expect(response.status).toBe(406);
+      if (withSignal) {
+        expect(signalOf(request)?.aborted).toBe(true);
+      }
+      await returnCalled(returned);
+      expect(returned).toEqual(["return"]);
+      expect(error).toHaveBeenCalledWith(
+        `gratos-server: a wrapExecution wrapper failed on ${failure}.`,
+        expect.any(Error),
+      );
+    });
+  }
 
-  it("still closes an unsent result directly when the executor ignores the signal", async () => {
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "application/json" },
-    );
-    const { server, returned, error } = throwingWrapperServer(true, false);
-    const response = await server.handle(request);
-    expect(response.status).toBe(406);
-    await returnCalled(returned);
-    expect(returned).toEqual(["return"]);
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on a close.",
-      expect.any(Error),
-    );
-  });
-
-  it("still aborts the core signal and releases the source when a stream's body is cancelled", async () => {
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "multipart/mixed" },
-    );
-    const { server, returned, error, arm, pulls } = throwingWrapperServer(false);
-    const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
-    arm();
-    await expect(reader.cancel()).resolves.toBeUndefined();
-    await pending;
-    expect(signalOf(request)?.aborted).toBe(true);
-    await returnCalled(returned);
-    expect(returned).toEqual(["return"]);
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on an abort.",
-      expect.any(Error),
-    );
-  });
-
-  it("still aborts the core signal and releases the source when the logger throws too", async () => {
-    const request = post(
-      { query: "{ items @stream(initialCount: 1) }" },
-      { accept: "multipart/mixed" },
-    );
-    const { server, returned, error, arm, pulls } = throwingWrapperServer(false, true, true);
-    const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
-    arm();
-    await expect(reader.cancel()).resolves.toBeUndefined();
-    await pending;
-    expect(signalOf(request)?.aborted).toBe(true);
-    await returnCalled(returned);
-    expect(returned).toEqual(["return"]);
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on an abort.",
-      expect.any(Error),
-    );
-  });
+  for (const { name, loggerThrows } of [
+    {
+      name: "still aborts the core signal and releases the source when a stream's body is cancelled",
+      loggerThrows: false,
+    },
+    {
+      name: "still aborts the core signal and releases the source when the logger throws too",
+      loggerThrows: true,
+    },
+  ]) {
+    it(name, async () => {
+      const request = streamRequest("multipart/mixed");
+      const { server, returned, error, arm, pulls } = throwingWrapperServer({
+        armOnExecute: false,
+        loggerThrows,
+      });
+      const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
+      arm();
+      await expect(reader.cancel()).resolves.toBeUndefined();
+      await pending;
+      expect(signalOf(request)?.aborted).toBe(true);
+      await returnCalled(returned);
+      expect(returned).toEqual(["return"]);
+      expect(error).toHaveBeenCalledWith(
+        "gratos-server: a wrapExecution wrapper failed on an abort.",
+        expect.any(Error),
+      );
+    });
+  }
 
   it("observes a pull that a wrapper started before it threw", async () => {
-    const unhandled: Array<unknown> = [];
-    const onUnhandled = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on("unhandledRejection", onUnhandled);
-    onTestFinished(() => {
-      process.off("unhandledRejection", onUnhandled);
-    });
+    const unhandled = recordUnhandledRejections();
     let entries = 0;
     const server = createServer({
       schema: makeSchema("type Query { items: [Int] }"),
@@ -1251,15 +1193,7 @@ describe("a wrapper that throws on the core's own entries", () => {
           onExecute: (_input, args) => () => {
             const { abortSignal } = args;
             const subsequentResults = (async function* () {
-              await new Promise<never>((_resolve, reject) => {
-                abortSignal?.addEventListener(
-                  "abort",
-                  () => {
-                    reject(new Error("pull aborted"));
-                  },
-                  { once: true },
-                );
-              });
+              await rejectOnAbort(abortSignal);
               // Never reached: the pull rejects.
               yield* [];
             })();
@@ -1308,14 +1242,7 @@ describe("a wrapper that throws on the core's own entries", () => {
   });
 
   it("observes a subscription pull that a wrapper started before it threw", async () => {
-    const unhandled: Array<unknown> = [];
-    const onUnhandled = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on("unhandledRejection", onUnhandled);
-    onTestFinished(() => {
-      process.off("unhandledRejection", onUnhandled);
-    });
+    const unhandled = recordUnhandledRejections();
     // The entry around the first pull starts it, then fails, and so does every later entry.
     const { server, probe } = throwingSubscriptionServer("after", true);
     const response = await server.handle(

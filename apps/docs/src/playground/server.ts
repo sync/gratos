@@ -546,6 +546,9 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
             { "retry-after": String(PLAYGROUND_LIMITS.retryAfterSeconds) },
           );
         }
+        // A deadline its own timer aborts, with a TimeoutError reason: not the fiber's interruption,
+        // which is all Effect.abortSignal follows.
+        // oxlint-disable-next-line effecttsgo/abort-controller-in-effect
         const deadline = new AbortController();
         let grace: ReturnType<typeof setTimeout> | undefined;
         const timer = setTimeout(() => {

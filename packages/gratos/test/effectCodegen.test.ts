@@ -7,10 +7,10 @@ import { buildASTSchema, Kind, parse, visit } from "graphql";
 import type { DocumentNode } from "graphql";
 import { describe, expect, it } from "vitest";
 
-import "../src/effect/astExtensions.ts";
-import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
-import { codegen } from "../src/upstream/codegen/schemaCodegen.ts";
-import type { Metadata } from "../src/upstream/metadata.ts";
+import "../src/compiler/fieldExtensions.ts";
+import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
+import { codegen } from "../src/compiler/codegen/schemaCodegen.ts";
+import type { Metadata } from "../src/compiler/metadata.ts";
 
 const SEMANTIC_NON_NULL = "directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION";
 

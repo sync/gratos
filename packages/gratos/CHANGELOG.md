@@ -1,5 +1,17 @@
 # gratos
 
+## 0.8.2
+
+### Patch Changes
+
+- [#124](https://github.com/sync/gratos/pull/124) [`b98023b`](https://github.com/sync/gratos/commit/b98023bdadc0a5ae91401fd7458eaf5b64d3da1f) Thanks [@sync](https://github.com/sync)! - Tidy the CLI's and the dev loop's Effect code with Effect's lint rules; behaviour is unchanged.
+
+## 0.8.1
+
+### Patch Changes
+
+- [#117](https://github.com/sync/gratos/pull/117) [`8def359`](https://github.com/sync/gratos/commit/8def3592ed5015a7c5b72081edae269edbfa60a2) Thanks [@sync](https://github.com/sync)! - Generate TypeScript schemas faster by printing all statements in one compiler call.
+
 ## 0.8.0
 
 No changes in this release.

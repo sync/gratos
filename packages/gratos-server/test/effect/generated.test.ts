@@ -15,7 +15,7 @@ import { readSse } from "../support/stream.ts";
 import { executors, recordingTracer, until } from "./support.ts";
 
 const journal = makeJournal();
-const scope = Effect.runSync(Scope.make());
+const scope = Scope.makeUnsafe();
 let services: Context.Context<Services>;
 
 beforeAll(async () => {

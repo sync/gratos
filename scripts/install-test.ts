@@ -230,7 +230,7 @@ const inspectCompiler = (packed: Packed): void => {
     stringAt(recordAt(manifest, "imports"), "#typescript") === "./dist/ts/index.js",
     `${name}: imports["#typescript"] is ./dist/ts/index.js`,
   );
-  for (const declaration of ["dist/index.d.ts", "dist/devApi.d.ts", "dist/upstream/Types.d.ts"]) {
+  for (const declaration of ["dist/index.d.ts", "dist/devApi.d.ts", "dist/compiler/Types.d.ts"]) {
     expect(files.has(declaration), `${name}: ${declaration} is packed`);
   }
   const declarations = [...files.keys()].filter((path) => path.endsWith(".d.ts"));
@@ -260,7 +260,10 @@ const inspectCompiler = (packed: Packed): void => {
   );
   expect(!files.has("dist/ts/ts5.js"), `${name}: the TypeScript 5.9.2 facade is not packed`);
   // gratos/compile is workspace-only (src/compileApi.ts): the docs site bundles it from source.
-  const compileFiles = [...files.keys()].filter((path) => path.startsWith("dist/compile"));
+  // Match the workspace entry modules without mistaking dist/compiler/ for an entry.
+  const compileFiles = [...files.keys()].filter(
+    (path) => path.startsWith("dist/compile") && !path.startsWith("dist/compiler/"),
+  );
   expect(
     compileFiles.length === 0,
     `${name}: gratos/compile is not packed`,
@@ -555,10 +558,10 @@ const answer = async (): Promise<string | undefined> => {
     return undefined;
   }
 };
-const until = async (expected: string, timeoutMs: number): Promise<boolean> => {
+const until = async (expected: string, timeoutMs: number, log = ""): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if ((await answer()) === expected) return true;
+    if ((await answer()) === expected && output.includes(log)) return true;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return false;
@@ -571,9 +574,9 @@ try {
     "src/models.ts",
     readFileSync("src/models.ts", "utf8").replace('Effect.succeed("hello")', 'Effect.succeed("reloaded")'),
   );
-  result.reloaded = await until(JSON.stringify({ data: { greeting: "reloaded" } }), 15_000);
-  result.oneProcess =
-    output.split("Gratos: app started (pid").length - 1 === 1 && output.includes("Gratos: reloaded (");
+  // The new app may answer before the supervisor receives and logs its acknowledgement.
+  result.reloaded = await until(JSON.stringify({ data: { greeting: "reloaded" } }), 15_000, "Gratos: reloaded (");
+  result.oneProcess = output.split("Gratos: app started (pid").length - 1 === 1;
 } finally {
   if (child.pid !== undefined) process.kill(-child.pid, "SIGTERM");
   const timer = setTimeout(() => child.pid !== undefined && process.kill(-child.pid, "SIGKILL"), 5000);
@@ -670,9 +673,12 @@ const workspaceVersion = (name: string): string => {
  * Where the project installs a package from: its tarball, or, when a publish plan leaves the
  * package out because the registry already has its version, the registry, at that exact version.
  */
-type Source =
-  | { readonly from: "tarball"; readonly packed: Packed }
-  | { readonly from: "registry"; readonly version: string; readonly manifest: Json };
+interface Source {
+  readonly name: string;
+  readonly from: "tarball" | "registry";
+  readonly spec: string;
+  readonly manifest: Json;
+}
 
 /** The registry's manifest of `name`@`version`, which must exist. */
 const registryManifest = (name: string, version: string): Json => {
@@ -740,25 +746,15 @@ const main = (): void => {
   // Each package the project installs, from its tarball, or from the registry when the plan
   // leaves it out (it is never added to the plan: the plan stays what Changesets publishes).
   const needed = mode === "core" ? [SERVER] : [COMPILER, SERVER];
-  const sources = new Map<string, Source>(
-    needed.map((name): [string, Source] => {
-      const tarball = packed.get(name);
-      if (tarball !== undefined) {
-        return [name, { from: "tarball", packed: tarball }];
-      }
-      const version = workspaceVersion(name);
-      log(`${name} is not in the publish plan: installing ${name}@${version} from the registry`);
-      return [name, { from: "registry", version, manifest: registryManifest(name, version) }];
-    }),
-  );
-  const manifestOfSource = (name: string): Json => {
-    const source = sources.get(name);
-    return source === undefined
-      ? null
-      : source.from === "tarball"
-        ? source.packed.manifest
-        : source.manifest;
-  };
+  const sources = needed.map((name): Source => {
+    const tarball = packed.get(name);
+    if (tarball !== undefined) {
+      return { name, from: "tarball", spec: `file:${tarball.file}`, manifest: tarball.manifest };
+    }
+    const version = workspaceVersion(name);
+    log(`${name} is not in the publish plan: installing ${name}@${version} from the registry`);
+    return { name, from: "registry", spec: version, manifest: registryManifest(name, version) };
+  });
 
   log("inspecting the tarballs");
   for (const release of packed.values()) {
@@ -767,7 +763,8 @@ const main = (): void => {
       inspectCompiler(release);
     }
   }
-  const version = stringAt(manifestOfSource(COMPILER), "version") ?? "";
+  const version =
+    stringAt(sources.find(({ name }) => name === COMPILER)?.manifest ?? null, "version") ?? "";
 
   // The project, outside the workspace.
   const project = mkdtempSync(join(realpathSync(tmpdir()), "gratos-install-test-"));
@@ -775,38 +772,21 @@ const main = (): void => {
     relative(root, project).startsWith(".."),
     `the project ${project} is outside the workspace`,
   );
-  const peerRange = (name: string): string =>
-    needed
-      .map((pkg) => stringAt(recordAt(manifestOfSource(pkg), "peerDependencies"), name))
-      .find((range) => range !== undefined) ?? stop(`no package has ${name} as a peer`);
-  const spec = (name: string): string =>
-    mode === "newest" ? peerRange(name) : catalogVersion(name);
-  const packageSpec = (name: string): string => {
-    const source = sources.get(name);
-    return source === undefined
-      ? stop(`no source for ${name}`)
-      : source.from === "tarball"
-        ? `file:${source.packed.file}`
-        : source.version;
-  };
-  const dependencies = {
-    ...Object.fromEntries(needed.map((name) => [name, packageSpec(name)])),
-    ...(mode === "core"
-      ? { graphql: spec("graphql") }
-      : Object.fromEntries(PEERS.map((name) => [name, spec(name)]))),
-  };
-  const devDependencies: Record<string, string> =
-    mode === "core"
-      ? {}
-      : mode === "newest"
-        ? {
-            typescript: `^${catalogVersion("typescript")}`,
-            "@types/node": `^${catalogVersion("@types/node")}`,
-          }
-        : {
-            typescript: catalogVersion("typescript"),
-            "@types/node": catalogVersion("@types/node"),
-          };
+  const peers = mode === "core" ? ["graphql"] : PEERS;
+  const peerSpec = (name: string) =>
+    mode !== "newest"
+      ? catalogVersion(name)
+      : (sources
+          .map(({ manifest }) => stringAt(recordAt(manifest, "peerDependencies"), name))
+          .find((range) => range !== undefined) ?? stop(`no package has ${name} as a peer`));
+  const dependencies = Object.fromEntries([
+    ...sources.map(({ name, spec }) => [name, spec] as const),
+    ...peers.map((name) => [name, peerSpec(name)] as const),
+  ]);
+  const tools = mode === "core" ? [] : ["typescript", "@types/node"];
+  const devDependencies = Object.fromEntries(
+    tools.map((name) => [name, (mode === "newest" ? "^" : "") + catalogVersion(name)]),
+  );
   writeFileSync(
     join(project, "package.json"),
     `${JSON.stringify(
@@ -831,12 +811,12 @@ const main = (): void => {
   }
   // Where npm took each package from, as its lockfile records it.
   const lock = parseJson(readFileSync(join(project, "package-lock.json"), "utf8"));
-  for (const [name, source] of sources) {
+  for (const { name, from, spec } of sources) {
     const resolved = stringAt(
       recordAt(recordAt(lock, "packages"), `node_modules/${name}`),
       "resolved",
     );
-    if (source.from === "tarball") {
+    if (from === "tarball") {
       expect(
         resolved !== undefined && resolved.startsWith("file:"),
         `${name} is installed from its tarball`,
@@ -844,10 +824,8 @@ const main = (): void => {
       );
     } else {
       expect(
-        installed(name) === source.version &&
-          resolved !== undefined &&
-          /^https?:\/\//.test(resolved),
-        `${name}@${source.version} is installed from the registry (${String(resolved)})`,
+        installed(name) === spec && resolved !== undefined && /^https?:\/\//.test(resolved),
+        `${name}@${spec} is installed from the registry (${String(resolved)})`,
       );
     }
   }
@@ -920,20 +898,15 @@ const main = (): void => {
       `npx gratos generates the schema`,
       show(generated.result),
     );
-    const sdl = (() => {
+    const generatedText = (file: string) => {
       try {
-        return readFileSync(join(project, "src", "generated", "schema.graphql"), "utf8");
+        return readFileSync(join(project, "src", "generated", file), "utf8");
       } catch {
         return "";
       }
-    })();
-    const ts = (() => {
-      try {
-        return readFileSync(join(project, "src", "generated", "schema.ts"), "utf8");
-      } catch {
-        return "";
-      }
-    })();
+    };
+    const sdl = generatedText("schema.graphql");
+    const ts = generatedText("schema.ts");
     for (const [field, scalar] of [
       ["id", "ID"],
       ["count", "Int"],
@@ -1003,15 +976,15 @@ const main = (): void => {
 
     // jit() from /jit, past its threshold.
     const jitted = traced("jit", process.execPath, ["src/jit.ts"]);
-    const jitOutput = (() => {
+    const outputOf = (result: Run) => {
       try {
-        return parseJson(jitted.result.stdout);
+        const value = parseJson(result.stdout);
+        return isRecord(value) ? value : {};
       } catch {
-        return null;
+        return {};
       }
-    })();
-    const answers = isRecord(jitOutput) ? jitOutput["answers"] : undefined;
-    const phases = isRecord(jitOutput) ? jitOutput["phases"] : undefined;
+    };
+    const { answers, phases } = outputOf(jitted.result);
     const item = { data: { item: EXPECTED_ANSWER.data.item } };
     expect(
       jitted.result.status === 0 &&
@@ -1064,23 +1037,16 @@ const main = (): void => {
       GRATOS_BIN: typeof bin === "string" ? join(compilerDir, bin) : "",
     });
     // What devSmoke.ts printed: a JSON object, or nothing it could print.
-    const sawField = (key: string): Json | undefined => {
-      try {
-        const saw = parseJson(smoke.stdout);
-        return isRecord(saw) ? saw[key] : undefined;
-      } catch {
-        return undefined;
-      }
-    };
+    const saw = outputOf(smoke);
     expect(
-      smoke.status === 0 && sawField("served") === true,
+      smoke.status === 0 && saw["served"] === true,
       "gratos dev serves the app",
-      `${show(smoke)}\n${String(sawField("output"))}`,
+      `${show(smoke)}\n${String(saw["output"])}`,
     );
     expect(
-      sawField("reloaded") === true && sawField("oneProcess") === true,
+      saw["reloaded"] === true && saw["oneProcess"] === true,
       "gratos dev reloads a resolver's new body in the same process",
-      String(sawField("output")),
+      String(saw["output"]),
     );
   }
 

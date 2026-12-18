@@ -3,13 +3,14 @@
 // as the printer's context file): a file name, its text and a line map.
 import * as Data from "effect/Data";
 import { computeLineStarts, LanguageVariant, ScriptKind, SyntaxKind } from "typescript/ast";
-import type { Node } from "typescript/ast";
+import { createSourceFile as sourceFile, createToken } from "typescript/ast/factory";
+import type { Node, PathKey, RootedFilePath, Statement } from "typescript/ast";
 import type { API } from "typescript/sync";
 
 import { defaultSession, openSessionList } from "./session.ts";
 
 /** TypeScript 7's printer failed on a node the codegen built: a bug, not a user error. */
-export class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
+class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
   readonly kind: string;
   readonly cause: unknown;
 }> {}
@@ -21,7 +22,7 @@ export class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
 const printingApi = (): API =>
   (openSessionList().findLast((session) => session.current !== null) ?? defaultSession(false)).api;
 
-export const printNode = (node: Node): string => {
+const printNode = (node: Node): string => {
   try {
     return printingApi().printer.printNode(node);
   } catch (error) {
@@ -30,7 +31,7 @@ export const printNode = (node: Node): string => {
 };
 
 export interface Printer {
-  printList(format: number, list: ReadonlyArray<Node>, sourceFile: unknown): string;
+  printList(format: number, list: ReadonlyArray<Statement>, sourceFile: unknown): string;
   printNode(hint: number, node: Node, sourceFile: unknown): string;
 }
 
@@ -39,12 +40,34 @@ export interface Printer {
  * its own line, with a final newline. Output uses "\n" line endings, as the engine asks for.
  */
 export const createPrinter = (_options?: unknown): Printer => ({
-  printList: (_format, list) =>
-    list.length === 0 ? "" : `${list.map((node) => printNode(node)).join("\n")}\n`,
+  printList: (_format, list) => {
+    if (list.length === 0) {
+      return "";
+    }
+    if (list.length > 1) {
+      // The emitter prints a synthetic source file with the same separators as MultiLine.
+      // A normalized absolute path is required even though the file never touches disk.
+      const path = "/schema.ts";
+      try {
+        return printNode(
+          sourceFile(
+            list,
+            createToken(SyntaxKind.EndOfFile),
+            "",
+            path as RootedFilePath,
+            path as PathKey,
+          ),
+        );
+      } catch {
+        // Retry separately so PrintNodeDefect identifies the failing statement.
+      }
+    }
+    return `${list.map((node) => printNode(node)).join("\n")}\n`;
+  },
   printNode: (_hint, node) => printNode(node),
 });
 
-export interface LineMapSourceFile {
+interface LineMapSourceFile {
   readonly kind: SyntaxKind.SourceFile;
   readonly fileName: string;
   readonly text: string;

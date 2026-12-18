@@ -8,7 +8,6 @@ import {
   forEachChild,
   forEachLeadingCommentRange,
   forEachTrailingCommentRange,
-  isTokenKind,
   ScriptTarget,
   SyntaxKind,
 } from "#typescript";
@@ -233,5 +232,3 @@ export const prefetchSymbolsAtLocations = (
     prefetch(nodes);
   }
 };
-
-export { isTokenKind };

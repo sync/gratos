@@ -28,10 +28,18 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
-import type { ExecutorResult, IncrementalFormat, Logger, Plugin } from "../src/index.ts";
-import { flush, gate, gql, post } from "./support/http.ts";
+import type { ExecutorResult, IncrementalFormat, Plugin } from "../src/index.ts";
+import { flush, gql, post } from "./support/http.ts";
+import {
+  heldQuery,
+  incrementalRequest,
+  observeResults,
+  readInitial,
+  watchedList,
+  recordingLogger,
+} from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
-import { parsePayload, readMultipart, readUntil } from "./support/stream.ts";
+import { parsePayload, readMultipart } from "./support/stream.ts";
 import type { WirePayload } from "./support/stream.ts";
 
 const V02 = "multipart/mixed; incrementalSpec=v0.2";
@@ -57,50 +65,20 @@ const SDL = `
 
 const fixture = () => {
   const calls = { counted: 0 };
-  const hold = gate();
-  // A list source whose close is observable: one item, then a pull only return() ends.
+  const { hold, fields } = heldQuery();
   const watched = { returns: 0 };
   const schema = makeSchema(SDL, {
     Query: {
-      hello: () => "world",
+      ...fields,
       counted: () => {
         calls.counted += 1;
         return "once";
-      },
-      slow: async () => {
-        await hold.promise;
-        return "slow";
       },
       failsNonNull: async () => {
         await Promise.resolve();
         throw new Error("secret non-null failure");
       },
-      async *list() {
-        yield 1;
-        yield 2;
-        yield 3;
-      },
-      items: () => [
-        { id: "1", name: "one" },
-        { id: "2", name: "two" },
-      ],
-      watched: () => {
-        const release = Promise.withResolvers<IteratorResult<number>>();
-        let pulls = 0;
-        return {
-          [Symbol.asyncIterator]: () => ({
-            next: () => {
-              pulls += 1;
-              return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
-            },
-            return: () => {
-              watched.returns += 1;
-              release.resolve({ done: true, value: undefined });
-              return Promise.resolve({ done: true, value: undefined });
-            },
-          }),
-        };
-      },
+      watched: () => watchedList(watched),
     },
   });
   return { schema, calls, hold, watched };
@@ -129,18 +107,7 @@ const ownOutput = async (
   return payloads.map(wire);
 };
 
-/** Sends `query` with `accept` and reads the whole multipart body. */
-const sendDeferred = async (
-  query: string,
-  accept: string | null,
-  plugins: ReadonlyArray<Plugin> = [incremental()],
-) => {
-  const { schema, calls } = fixture();
-  const server = createServer({ schema, plugins });
-  const response = await server.handle(post({ query }, { accept }));
-  const text = await response.text();
-  return { response, text, calls, schema: server.control.schema() };
-};
+const sendDeferred = incrementalRequest(fixture);
 
 const hasPending = (part: unknown): boolean =>
   typeof part === "object" && part !== null && "pending" in part;
@@ -318,18 +285,6 @@ const fixedFormat = (
     return result;
   },
 });
-
-/** A logger that keeps what it is given. */
-const recordingLogger = (): Logger & { readonly errors: Array<string> } => {
-  const errors: Array<string> = [];
-  return {
-    errors,
-    warn: () => undefined,
-    error: (message) => {
-      errors.push(message);
-    },
-  };
-};
 
 describe("an executor written for one format", () => {
   it.each([
@@ -661,33 +616,14 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
 describe("aborts on graphql 17's format", () => {
   it("a client that cancels after the initial payload closes the @stream source, and no later payload reaches the result hooks", async () => {
     const { schema, hold, watched } = fixture();
-    const reported: Array<GraphQLError> = [];
-    const seen: Array<unknown> = [];
-    const server = createServer({
-      schema,
-      plugins: [
-        incremental(),
-        reportErrors((error) => {
-          reported.push(error);
-        }),
-        {
-          onResult: (payload) => {
-            seen.push(payload);
-          },
-        },
-      ],
-    });
+    const { server, reported, seen } = observeResults(schema);
     const request = post(
       { query: "{ hello watched @stream(initialCount: 1) ... @defer { slow } }" },
       { accept: V02 },
     );
     const response = await server.handle(request);
     expect(response.headers.get("content-type")).toBe(V02_TYPE);
-    const body = response.body;
-    if (body === null) {
-      throw new Error("no body");
-    }
-    const { text, reader } = await readUntil(body, (sofar) => readMultipart(sofar).length === 1);
+    const { text, reader } = await readInitial(response);
     expect(readMultipart(text)).toEqual([
       {
         data: { hello: "world", watched: [1] },

@@ -2,7 +2,7 @@
 // compiler.
 //
 // package.json points the `./dev` entry's `types` condition here, and its runtime at src/dev.ts.
-// A consumer's typecheck (examples/orders) then never reaches the vendored engine, which only
+// A consumer's typecheck (examples/orders) then never reaches the compiler engine, which only
 // typechecks under this package's own tsconfig (its `#typescript` paths mapping and upstream's
 // strictness). src/dev.ts implements the functions declared below, and is typechecked against
 // these declarations. This module itself imports only `effect`.

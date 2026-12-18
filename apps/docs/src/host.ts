@@ -181,9 +181,12 @@ const development = Effect.gen(function* () {
 
 (dev
   ? Effect.scoped(development).pipe(
-      Effect.provide(defaultServices({ probe })),
-      Effect.provide(tracing),
-      Effect.provide(NodeHttpPlatform.layer),
+      Effect.provide(
+        defaultServices({ probe }).pipe(
+          Layer.provideMerge(tracing),
+          Layer.provideMerge(NodeHttpPlatform.layer),
+        ),
+      ),
     )
   : Layer.launch(production)
 ).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);

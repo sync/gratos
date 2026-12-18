@@ -1,6 +1,6 @@
 // The API of gratos/compile/projects (docs/plan.html "Faster everywhere", S2), without the
 // compiler. A workspace-only entry, as gratos/compile is (src/compileApi.ts): its `types`
-// condition points here, so the docs app's typecheck never reaches the vendored engine;
+// condition points here, so the docs app's typecheck never reaches the compiler engine;
 // src/compileProjects.ts implements the function declared below.
 
 /** One project's run: what `gratos [--check] --tsconfig <tsconfig>` would do and print. */

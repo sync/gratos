@@ -1,4 +1,4 @@
-// The Effect shell around the vendored engine (docs/plan.html M3): config, file IO, the
+// The Effect shell around the compiler engine (docs/plan.html M3): config, file IO, the
 // compiler-process lifecycle and errors are Effect; extraction and codegen stay upstream's.
 //
 // generate(tsconfig) reads the tsconfig through FileSystem, decodes its `gratos` key with Schema,
@@ -19,14 +19,14 @@ import type * as Scope from "effect/Scope";
 import { getParsedCommandLineOfConfigFile, sys } from "#typescript";
 import type { Diagnostic } from "#typescript";
 
-import { decodeGratsConfigFast } from "./effect/configFast.ts";
+import { decodeGratsConfigFast } from "./compiler/config/configFast.ts";
 import { outputs } from "./outputs.ts";
 import { decodeFileText, withParseSession } from "./ts/program.ts";
 import { acquireSession } from "./ts/session.ts";
 import type { Session, SessionOptions } from "./ts/session.ts";
-import type { GratsConfig, ParsedCommandLineGrats } from "./upstream/gratsConfig.ts";
-import { buildSchemaAndDocResult } from "./upstream/lib.ts";
-import { ReportableDiagnostics } from "./upstream/utils/DiagnosticError.ts";
+import type { GratsConfig, ParsedCommandLineGrats } from "./compiler/config/config.ts";
+import { buildSchemaAndDocResult } from "./compiler/lib.ts";
+import { ReportableDiagnostics } from "./compiler/utils/DiagnosticError.ts";
 
 /** The tsconfig is missing, unreadable, or its `gratos` config is invalid (or it still has the old `grats` key). */
 export class ConfigError extends Data.TaggedError("ConfigError")<{
@@ -62,7 +62,7 @@ export class OutputError extends Data.TaggedError("OutputError")<{
 
 export type GratsError = ConfigError | DiagnosticsError | StaleFilesError | OutputError;
 
-export interface GeneratedFile {
+interface GeneratedFile {
   /** Absolute path. */
   readonly path: string;
   /** Path relative to the tsconfig's directory, as messages print it. */
@@ -193,7 +193,7 @@ const outputError =
  */
 const readOutput = (fs: FileSystem.FileSystem, path: string) =>
   fs.readFile(path).pipe(
-    Effect.map(Option.some),
+    Effect.asSome,
     Effect.catchReason("PlatformError", "NotFound", () => Effect.succeedNone),
     Effect.mapError(outputError("read", path)),
   );

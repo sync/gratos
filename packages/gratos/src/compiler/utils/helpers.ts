@@ -1,0 +1,62 @@
+import type { TsIdentifier } from "../fieldExtensions.ts";
+import { wording } from "../wording.ts";
+
+export class DefaultMap<K, V> {
+  _map: Map<K, V> = new Map();
+  private readonly getDefault: () => V;
+  constructor(getDefault: () => V) {
+    this.getDefault = getDefault;
+  }
+
+  get(key: K): V {
+    if (!this._map.has(key)) {
+      this._map.set(key, this.getDefault());
+    }
+    return this._map.get(key)!;
+  }
+}
+
+// Similar to a.push(...b), but avoids potential stack overflows.
+export function extend<T>(a: T[], b: readonly T[]) {
+  for (const item of b) {
+    a.push(item);
+  }
+}
+
+export function astNode<T>(item: { astNode?: T | undefined | null }): T {
+  if (item.astNode == null) {
+    throw new Error("Expected item to have astNode");
+  }
+  return item.astNode;
+}
+
+let i = 0;
+export function uniqueId(): TsIdentifier {
+  return i++ as TsIdentifier;
+}
+
+export function invariant(
+  condition: unknown,
+  message: string,
+): asserts condition {
+  if (!condition) {
+    throw new Error(
+      `${wording().name} Error. Invariant failed: ${message}. This error represents an error in ${wording().name}. Please report it.`,
+    );
+  }
+}
+
+export function nullThrows<T>(value: T | null | undefined): T {
+  if (value == null) {
+    throw new Error(
+      wording().name + " Error. Expected value to be non-nullish. This error represents an error in " + wording().name + ". Please report it.",
+    );
+  }
+  return value;
+}
+
+// Predicate function for filtering out null values
+// Includes TypeScript refinement for narrowing the type
+export function isNonNull<T>(value: T | null | undefined): value is T {
+  return value != null;
+}

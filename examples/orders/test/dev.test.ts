@@ -496,6 +496,8 @@ describe("pnpm dev, in place", () => {
     );
     await firstGood(dev, ORDER, { order: { id: "o-1", status: "OPEN" } }, BOOT_MS);
     measured("reload: resolver body → new code", savedAt, "reload");
+    // The new generation can answer before the supervisor logs its acknowledgement.
+    await outputHas(dev, "Gratos: reloaded (");
 
     // The schema did not change: nothing was written, and the same process answers.
     expect(app.read("src/generated/schema.ts")).toBe(schema);

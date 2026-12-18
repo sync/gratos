@@ -42,7 +42,7 @@ export interface ParsedCommandLine {
 }
 
 /** A TS5-shaped symbol: `declarations` are resolved nodes, not TypeScript 7 NodeHandles. */
-export interface FacadeSymbol {
+interface FacadeSymbol {
   readonly name: string;
   readonly escapedName: string;
   readonly flags: SymbolFlags;
@@ -50,7 +50,7 @@ export interface FacadeSymbol {
   readonly valueDeclaration: Node | undefined;
 }
 
-export interface FacadeChecker {
+interface FacadeChecker {
   getSymbolAtLocation(node: Node): FacadeSymbol | undefined;
   /** Prefetch symbols for a batch of AST nodes in a single tsgo RPC. */
   prefetchSymbolsAtLocations(nodes: ReadonlyArray<Node>): void;

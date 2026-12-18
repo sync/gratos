@@ -1,21 +1,21 @@
-// The compiler's wording (src/effect/wording.ts, docs/plan.html "Gratos names"): Gratos' by
+// The compiler's wording (src/compiler/wording.ts, docs/plan.html "Gratos names"): Gratos' by
 // default, upstream's only inside withUpstreamWording, restored even when the scope throws. The
 // internal-error messages, which no fixture reaches, name Gratos too.
 import { buildSchema } from "graphql";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_GRATS_CONFIG } from "../src/effect/config.ts";
+import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
 import {
   GRATOS_WORDING,
   UPSTREAM_WORDING,
   withUpstreamWording,
   wording,
-} from "../src/effect/wording.ts";
-import { issueUrl } from "../src/upstream/Errors.ts";
-import { libraryName } from "../src/upstream/Extractor.ts";
-import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/upstream/publicDirectives.ts";
-import { invariant, nullThrows } from "../src/upstream/utils/helpers.ts";
-import { validateSemanticNullability } from "../src/upstream/validations/validateSemanticNullability.ts";
+} from "../src/compiler/wording.ts";
+import { issueUrl } from "../src/compiler/Errors.ts";
+import { libraryName } from "../src/compiler/Extractor.ts";
+import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/compiler/publicDirectives.ts";
+import { invariant, nullThrows } from "../src/compiler/utils/helpers.ts";
+import { validateSemanticNullability } from "../src/compiler/validations/validateSemanticNullability.ts";
 
 const thrown = (f: () => void): string => {
   try {
@@ -65,7 +65,7 @@ describe("wording()", () => {
 });
 
 /** Everything Errors.ts exports: its message functions, and issueUrl. */
-const exported = Object.values(await import("../src/upstream/Errors.ts"));
+const exported = Object.values(await import("../src/compiler/Errors.ts"));
 
 /** The placeholder arguments each message function of Errors.ts is called with. */
 const PLACEHOLDERS: ReadonlyArray<string> = ["x", "y", "z", "w"];

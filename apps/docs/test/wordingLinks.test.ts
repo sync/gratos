@@ -1,4 +1,4 @@
-// The compiler's messages link to pages of this site (packages/gratos/src/effect/wording.ts,
+// The compiler's messages link to pages of this site (packages/gratos/src/compiler/wording.ts,
 // docs/plan.html "Gratos names"): each link names a page that exists, and, when it has a fragment,
 // a heading anchor on that page. Here, not in packages/gratos, so a renamed page or heading
 // re-runs it (this package's test inputs include the content).
@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { GRATOS_WORDING } from "../../../packages/gratos/src/effect/wording.ts";
+import { GRATOS_WORDING } from "../../../packages/gratos/src/compiler/wording.ts";
 
 const Content = Schema.Struct({
   pages: Schema.Array(Schema.Struct({ slug: Schema.String, html: Schema.String })),

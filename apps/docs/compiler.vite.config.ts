@@ -6,7 +6,7 @@
 // The engine runs on TypeScript 5.9.2 in a browser, so `#typescript` is the facade's 5.9.2
 // pass-through (packages/gratos/src/ts/ts5.js), and the Node modules the engine imports are
 // replaced: `path` and `node:path` by pathe (POSIX paths, which the in-memory compile uses),
-// `url` by a module whose `fileURLToPath` is undefined (upstream's gratsRoot.ts checks for it).
+// `url` by a module whose `fileURLToPath` is undefined (compiler/gratsRoot.ts checks for it).
 // Nothing else is in this build, so the aliases need no scoping; the site's own configuration
 // (vite.config.ts) has none.
 import { dirname, join } from "node:path";
@@ -23,7 +23,7 @@ const pathe = fileURLToPath(import.meta.resolve("pathe"));
 
 const URL_STUB = "\0compiler:url";
 
-/** `url`, for upstream's gratsRoot.ts: no fileURLToPath in a browser. */
+/** `url`, for compiler/gratsRoot.ts: no fileURLToPath in a browser. */
 const urlStub: Plugin = {
   name: "compiler:url",
   enforce: "pre",

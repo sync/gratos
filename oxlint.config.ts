@@ -1,8 +1,9 @@
 import cloudflare from "@cloudflare/oxlint-config";
+import { recommended as effect } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 
 export default defineConfig({
-  extends: [cloudflare],
+  extends: [cloudflare, effect],
   env: cloudflare.env,
   ignorePatterns: [
     ...cloudflare.ignorePatterns,
@@ -12,7 +13,44 @@ export default defineConfig({
     // The compile playground's examples' schemas (gratos writes them beside models.ts).
     "apps/docs/content/compile-examples/*/schema.ts",
     "packages/gratos/llm-docs/**",
-    "packages/gratos/src/upstream/**",
+    "packages/gratos/src/compiler/Extractor.ts",
+    "packages/gratos/src/compiler/GraphQLAstExtensions.ts",
+    "packages/gratos/src/compiler/GraphQLConstructor.ts",
+    "packages/gratos/src/compiler/InterfaceGraph.ts",
+    "packages/gratos/src/compiler/TypeContext.ts",
+    "packages/gratos/src/compiler/codegen/TSAstBuilder.ts",
+    "packages/gratos/src/compiler/codegen/enumCodegen.ts",
+    "packages/gratos/src/compiler/codegen/resolverCodegen.ts",
+    "packages/gratos/src/compiler/codegen/resolverMapCodegen.ts",
+    "packages/gratos/src/compiler/codegen/schemaCodegen.ts",
+    "packages/gratos/src/compiler/codegenHelpers.ts",
+    "packages/gratos/src/compiler/comments.ts",
+    "packages/gratos/src/compiler/gratsRoot.ts",
+    "packages/gratos/src/compiler/lib.ts",
+    "packages/gratos/src/compiler/metadata.ts",
+    "packages/gratos/src/compiler/publicDirectives.ts",
+    "packages/gratos/src/compiler/resolverSignature.ts",
+    "packages/gratos/src/compiler/transforms/addInterfaceFields.ts",
+    "packages/gratos/src/compiler/transforms/applyDefaultNullability.ts",
+    "packages/gratos/src/compiler/transforms/coerceDefaultEnumValues.ts",
+    "packages/gratos/src/compiler/transforms/filterNonGqlInterfaces.ts",
+    "packages/gratos/src/compiler/transforms/makeResolverSignature.ts",
+    "packages/gratos/src/compiler/transforms/resolveResolverParams.ts",
+    "packages/gratos/src/compiler/transforms/resolveTypes.ts",
+    "packages/gratos/src/compiler/transforms/snapshotsFromProgram.ts",
+    "packages/gratos/src/compiler/transforms/sortSchemaAst.ts",
+    "packages/gratos/src/compiler/utils/DiagnosticError.ts",
+    "packages/gratos/src/compiler/utils/JSDoc.ts",
+    "packages/gratos/src/compiler/utils/Result.ts",
+    "packages/gratos/src/compiler/utils/helpers.ts",
+    "packages/gratos/src/compiler/utils/naturalCompare.ts",
+    "packages/gratos/src/compiler/validations/customSpecValidations.ts",
+    "packages/gratos/src/compiler/validations/validateDirectiveArguments.ts",
+    "packages/gratos/src/compiler/validations/validateDuplicateContextOrInfo.ts",
+    "packages/gratos/src/compiler/validations/validateMergedInterfaces.ts",
+    "packages/gratos/src/compiler/validations/validateSemanticNullability.ts",
+    "packages/gratos/src/compiler/validations/validateSomeTypesAreDefined.ts",
+    "packages/gratos/src/compiler/validations/validateTypenames.ts",
     "packages/gratos/test/fixtures/**",
     "packages/gratos/test/integrationFixtures/**",
     "packages/gratos/test/ts7Fixtures/**",
@@ -31,6 +69,18 @@ export default defineConfig({
     // namespaces the `effect` barrel re-exports, without loading the barrel's other modules: the
     // compiler's CLI starts about 40 ms sooner (docs/plan.html "Faster everywhere", S6).
     "import/no-namespace": ["error", { ignore: ["effect/*"] }],
+    // Effect's rules (the `recommended` preset above) need the patched Oxlint: `pnpm lint` runs
+    // `effect-tsgo oxlint`. Three of them are off on purpose:
+    // - Effect 4 ships HTTP, RPC and the platform layers under `effect/unstable/*`, which
+    //   gratos-server is built on; the catalog pins `effect` exactly and the canary tries each
+    //   new release.
+    "effecttsgo/unstable-api-usage": "off",
+    // A Gratos field resolver is a function, so a zero-argument resolver returning an Effect or a
+    // Stream is the shape Gratos reads, not extra indirection.
+    "effecttsgo/lazy-effect": "off",
+    // Every Schema class here is a tagged error: its `_tag` literal already keeps it from
+    // matching another class's instances.
+    "effecttsgo/schema-class-missing-brand": "off",
   },
   overrides: [
     {
@@ -78,6 +128,17 @@ export default defineConfig({
         "typescript/no-unsafe-type-assertion": "off",
         "quality/no-unsafe-dictionary-type": "off",
         "quality/no-unknown-returns": "off",
+      },
+    },
+    {
+      // The wrapper returns an Exit (what `Effect.succeed` builds) without forking it; these tests
+      // use `Effect.sync` for a synchronous Effect that still takes the forked path.
+      files: [
+        "packages/gratos-server/test/effect/tracing.test.ts",
+        "packages/gratos-server/test/effect/wrapper.test.ts",
+      ],
+      rules: {
+        "effecttsgo/sync-to-succeed": "off",
       },
     },
   ],
