@@ -44,8 +44,9 @@ devDependencies.
 - All TypeScript compiler API access goes through `packages/gratos/src/ts/`.
 - The engine imports TypeScript as `#typescript`: the TypeScript 7 facade in `src/ts/`, at runtime and
   for typechecking (its types are in `src/ts/types.ts`). `typecheck` also checks the engine against
-  TypeScript 5.9.2's declarations (`tsconfig.ts5.json`), as the docs site runs it on 5.9.2. `src/compileSource.ts` is the exception to the
-  rule above: it runs only on TypeScript 5.9.2, and imports it as `typescript-baseline`.
+  TypeScript 5.9.2's declarations (`tsconfig.ts5.json`), as the docs site runs it on 5.9.2.
+  `src/compileSource.ts` is the exception to the rule above: it runs only on TypeScript 5.9.2, and
+  imports it as `typescript-baseline`.
   The package's `test` script runs the fixture suites twice, at the same time, as two Vitest projects:
   on TypeScript 7, and on TypeScript 5.9.2 through `vitest.parity.config.ts` (parity bar (b)). Both
   must stay green with the same snapshots. One project alone: `vitest run --project ts7` or `--project ts5`.
