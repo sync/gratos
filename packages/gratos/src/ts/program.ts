@@ -18,7 +18,7 @@ import type {
   SymbolFlags,
   Diagnostic as Ts7Diagnostic,
 } from "typescript/sync";
-import type { Node, SourceFile } from "typescript/ast";
+import type { Declaration, Node, SourceFile } from "typescript/ast";
 
 import { fromTs7Diagnostic, sortAndDeduplicateDiagnostics } from "./diagnostics.ts";
 import type { Diagnostic, DiagnosticFile } from "./diagnostics.ts";
@@ -42,15 +42,15 @@ export interface ParsedCommandLine {
 }
 
 /** A TS5-shaped symbol: `declarations` are resolved nodes, not TypeScript 7 NodeHandles. */
-interface FacadeSymbol {
+export interface FacadeSymbol {
   readonly name: string;
   readonly escapedName: string;
   readonly flags: SymbolFlags;
-  readonly declarations: ReadonlyArray<Node> | undefined;
-  readonly valueDeclaration: Node | undefined;
+  readonly declarations: ReadonlyArray<Declaration> | undefined;
+  readonly valueDeclaration: Declaration | undefined;
 }
 
-interface FacadeChecker {
+export interface FacadeChecker {
   getSymbolAtLocation(node: Node): FacadeSymbol | undefined;
   /** Prefetch symbols for a batch of AST nodes in a single tsgo RPC. */
   prefetchSymbolsAtLocations(nodes: ReadonlyArray<Node>): void;
@@ -79,7 +79,7 @@ export interface FacadeProgram {
 class SymbolView implements FacadeSymbol {
   readonly inner: Ts7Symbol;
   readonly #project: Project;
-  #declarations: ReadonlyArray<Node> | undefined;
+  #declarations: ReadonlyArray<Declaration> | undefined;
 
   constructor(inner: Ts7Symbol, project: Project) {
     this.inner = inner;
@@ -94,14 +94,14 @@ class SymbolView implements FacadeSymbol {
   get flags(): SymbolFlags {
     return this.inner.flags;
   }
-  get declarations(): ReadonlyArray<Node> | undefined {
+  get declarations(): ReadonlyArray<Declaration> | undefined {
     this.#declarations ??= this.inner.declarations.flatMap((handle) => {
       const node = handle.resolve(this.#project);
       return node === undefined ? [] : [node];
     });
     return this.#declarations;
   }
-  get valueDeclaration(): Node | undefined {
+  get valueDeclaration(): Declaration | undefined {
     return this.inner.valueDeclaration?.resolve(this.#project);
   }
 }

@@ -1405,10 +1405,11 @@ class Extractor {
     member: ts.ClassElement | ts.TypeElement,
     expectedName: string,
   ): boolean {
+    const name = ts.getNameOfDeclaration(member);
     if (
-      member.name == null ||
-      !ts.isIdentifier(member.name) ||
-      member.name.text !== "__typename"
+      name == null ||
+      !ts.isIdentifier(name) ||
+      name.text !== "__typename"
     ) {
       return false;
     }
@@ -1421,7 +1422,7 @@ class Extractor {
     }
 
     // TODO: Could show what kind we found, but TS AST does not have node names.
-    this.report(member.name, E.typeNameNotDeclaration());
+    this.report(name, E.typeNameNotDeclaration());
     return false;
   }
 
@@ -1752,6 +1753,7 @@ class Extractor {
       if (
         ts.isBindingElement(element) &&
         element.initializer &&
+        name != null &&
         ts.isIdentifier(name)
       ) {
         defaults.set(name.text, element.initializer);
@@ -2373,9 +2375,7 @@ class Extractor {
   }
 
   collectDescription(node: ts.Node): StringValueNode | null {
-    const docs: readonly (ts.JSDoc | ts.JSDocTag)[] =
-      // @ts-ignore Exposed as stable in https://github.com/microsoft/TypeScript/pull/53627
-      ts.getJSDocCommentsAndTags(node);
+    const docs = ts.getJSDocCommentsAndTags(node);
 
     const comment = docs
       .filter((doc) => doc.kind === ts.SyntaxKind.JSDoc)

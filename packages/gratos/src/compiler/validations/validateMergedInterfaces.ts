@@ -22,8 +22,7 @@ export function validateMergedInterfaces(
     if (symbol == null) {
       continue;
     }
-    // @ts-ignore Exposed as public in https://github.com/microsoft/TypeScript/pull/56193
-    const mergedSymbol: ts.Symbol = checker.getMergedSymbol(symbol);
+    const mergedSymbol = checker.getMergedSymbol(symbol);
     if (
       mergedSymbol.declarations == null ||
       mergedSymbol.declarations.length < 2
