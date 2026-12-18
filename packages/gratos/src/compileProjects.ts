@@ -7,10 +7,11 @@
 //
 // A session is reused only across projects with the same blanking mode (fast loading is off for a
 // config with `reportTypeScriptTypeErrors`), as each project's own CLI run would choose it, and
-// only while nothing has changed the files it listed: tsgo's invalidateAll reads changed files
-// again, but does not list a directory again, so a file one project writes could go unseen by the
-// next. After a project writes a file, or fails (its session may be broken), the next project
-// gets new sessions. A check writes nothing, so a run of checks keeps its sessions.
+// only while nothing has changed the files it listed. On TypeScript 7.0, tsgo's invalidateAll read
+// changed files again but did not list a directory again, so a file one project wrote could go
+// unseen by the next; 7.1 lists the include globs again, and the renewal is now a precaution.
+// After a project writes a file, or fails (its session may be broken), the next project gets new
+// sessions. A check writes nothing, so a run of checks keeps its sessions.
 import { layer as NodeServicesLayer } from "@effect/platform-node/NodeServices";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

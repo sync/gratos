@@ -16,9 +16,10 @@
 // 6. it runs as `gratos dev --restart`: every save restarts, as M6's `node --watch-path` did, with
 //    the session kept warm, and without the hooks.
 //
-// The session is renewed when the set of files the tsconfig matches changes (tsgo does not list a
-// folder again), when the tsconfig or a config it extends changes, when tsgo has exited, and once
-// after a build on a reused session fails with anything but the models' diagnostics.
+// The session is renewed when the set of files the tsconfig matches changes (tsgo 7.0 did not list
+// a folder again; 7.1 does, and the renewal stays as a precaution), when the tsconfig or a config
+// it extends changes, when tsgo has exited, and once after a build on a reused session fails with
+// anything but the models' diagnostics.
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
@@ -362,7 +363,8 @@ export const classify = (
     }
     if (underRoot && state.extensions.has(extname(path))) {
       relevant = true;
-      // Added or removed (the event's type cannot tell): tsgo would not list the folder again.
+      // Added or removed (the event's type cannot tell): renew, as tsgo 7.0 did not list the folder
+      // again (7.1 does; the renewal stays as a precaution).
       const exists = state.exists(path);
       if (exists !== state.known.has(path)) {
         renew = true;
@@ -972,7 +974,8 @@ export const createDev = (options: DevOptions): Dev => {
           created = true;
         }
       }
-      // A new file the program can match: tsgo would not list its folder again.
+      // A new file the program can match: renew, as tsgo 7.0 did not list its folder again (7.1
+      // does; the renewal stays as a precaution).
       if (created) {
         builder.renew();
       }

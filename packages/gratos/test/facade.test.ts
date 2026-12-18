@@ -1,6 +1,6 @@
 // The TypeScript 7 facade (src/ts/): fast loading, the printer and config reading.
-import { readFileSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 
 import { Result } from "effect";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -15,7 +15,9 @@ import { factory, ListFormat } from "../src/ts/index.ts";
 import {
   BLANK_SOURCE,
   bundledLibDirectory,
+  bundledLibFiles,
   closeDefaultSessions,
+  openSessionList,
   ownPublicDeclarations,
   readFileOverride,
 } from "../src/ts/session.ts";
@@ -58,6 +60,14 @@ describe("fast loading (readFile policy)", () => {
     expect(
       readFileOverride(policy(true), join(bundledLibDirectory, "lib.es2022.d.ts")),
     ).toBeUndefined();
+  });
+
+  it("knows the lib files by name: the regular files directly in the lib directory", () => {
+    expect(bundledLibFiles.has(join(bundledLibDirectory, "lib.es2022.d.ts"))).toBe(true);
+    for (const file of bundledLibFiles) {
+      expect(dirname(file)).toBe(bundledLibDirectory);
+      expect(lstatSync(file).isFile()).toBe(true);
+    }
   });
 
   it("serves this package's own public declarations in full, also under node_modules", () => {
@@ -114,6 +124,11 @@ describe("a program from a real tsconfig", () => {
     );
     expect(libFiles.length).toBeGreaterThan(0);
     expect(libFiles.filter((fileName) => session.blanked.has(fileName))).toEqual([]);
+    // tsgo asks for them by the names bundledLibFiles holds, so they skip the realpath (a miss
+    // would only be slower). Windows paths use another separator: not compared there.
+    if (sep === "/") {
+      expect(libFiles.filter((fileName) => !bundledLibFiles.has(fileName))).toEqual([]);
+    }
     // The lib's Promise declaration is really there: the checker resolves it.
     const orderFile = parsed.program.getSourceFile(
       join(import.meta.dirname, "smoke", "models", "Order.ts"),
@@ -164,8 +179,15 @@ describe("the engine on a real tsconfig", () => {
 
 describe("the printer", () => {
   it("prints all statements in one call and falls back to individual statements on failure", () => {
-    const { project } = getParsedCommandLineOfConfigFile(smokeConfig).program;
-    const emit = vi.spyOn(project.emitter, "printNode");
+    getParsedCommandLineOfConfigFile(smokeConfig);
+    // The printer prints through the session that opened a project last.
+    const session = openSessionList().findLast((open) => open.current !== null);
+    if (session === undefined) {
+      throw new Error("no session has an open project");
+    }
+    // printNode is a getter that caches the method on first read: read it so spyOn finds it.
+    void session.api.printer.printNode;
+    const emit = vi.spyOn(session.api.printer, "printNode");
     try {
       const printer = createPrinter();
       const statements = [

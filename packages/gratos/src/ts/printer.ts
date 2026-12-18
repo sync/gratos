@@ -1,21 +1,13 @@
-// TypeScript 5's createPrinter().printList on top of TypeScript 7's emitter.printNode, and the
+// TypeScript 5's createPrinter().printList on top of TypeScript 7's printer.printNode, and the
 // minimal createSourceFile the engine needs (DiagnosticError for GraphQL sources, TSAstBuilder
 // as the printer's context file): a file name, its text and a line map.
-import { join } from "node:path";
-
 import * as Data from "effect/Data";
-import {
-  computeLineStarts,
-  LanguageVariant,
-  ScriptKind,
-  SyntaxKind,
-} from "typescript/unstable/ast";
-import { createSourceFile as sourceFile, createToken } from "typescript/unstable/ast/factory";
-import type { Node, Path, Statement } from "typescript/unstable/ast";
-import type { Project } from "typescript/unstable/sync";
+import { computeLineStarts, LanguageVariant, ScriptKind, SyntaxKind } from "typescript/ast";
+import { createSourceFile as sourceFile, createToken } from "typescript/ast/factory";
+import type { Node, PathKey, RootedFilePath, Statement } from "typescript/ast";
+import type { API } from "typescript/sync";
 
-import { anyOpenProject } from "./program.ts";
-import { defaultSession, openProject, openSessionList } from "./session.ts";
+import { defaultSession, openSessionList } from "./session.ts";
 
 /** TypeScript 7's printer failed on a node the codegen built: a bug, not a user error. */
 class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
@@ -24,23 +16,15 @@ class PrintNodeDefect extends Data.TaggedError("PrintNodeDefect")<{
 }> {}
 
 /**
- * printNode is an RPC on an open project; reuse one on any open session (a default one, or one
- * the Effect shell scoped to a generate() call), or open an empty one.
+ * printNode is an RPC that needs no project: print through the session that opened a project
+ * last (a default one, or one the Effect shell scoped to a generate() call), or a default one.
  */
-const printingProject = (): Project => {
-  const open = anyOpenProject(openSessionList());
-  if (open !== undefined) {
-    return open;
-  }
-  const session = defaultSession(false);
-  const configPath = join(process.cwd(), `__gratos_printer_${process.pid}__.tsconfig.json`);
-  session.virtualFiles.set(configPath, JSON.stringify({ compilerOptions: {}, files: [] }));
-  return openProject(session, configPath);
-};
+const printingApi = (): API =>
+  (openSessionList().findLast((session) => session.current !== null) ?? defaultSession(false)).api;
 
 const printNode = (node: Node): string => {
   try {
-    return printingProject().emitter.printNode(node);
+    return printingApi().printer.printNode(node);
   } catch (error) {
     throw new PrintNodeDefect({ kind: SyntaxKind[node.kind] ?? `${node.kind}`, cause: error });
   }
@@ -63,9 +47,17 @@ export const createPrinter = (_options?: unknown): Printer => ({
     if (list.length > 1) {
       // The emitter prints a synthetic source file with the same separators as MultiLine.
       // A normalized absolute path is required even though the file never touches disk.
-      const path = "/schema.ts" as Path;
+      const path = "/schema.ts";
       try {
-        return printNode(sourceFile(list, createToken(SyntaxKind.EndOfFile), "", path, path));
+        return printNode(
+          sourceFile(
+            list,
+            createToken(SyntaxKind.EndOfFile),
+            "",
+            path as RootedFilePath,
+            path as PathKey,
+          ),
+        );
       } catch {
         // Retry separately so PrintNodeDefect identifies the failing statement.
       }

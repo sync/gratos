@@ -8,9 +8,9 @@
 // TypeScript 7 source files and on the line-map shims of createSourceFile alike.
 import { isAbsolute, resolve, sep } from "node:path";
 
-import { computeLineStarts } from "typescript/unstable/ast";
-import { DiagnosticCategory } from "typescript/unstable/sync";
-import type { Diagnostic as Ts7Diagnostic } from "typescript/unstable/sync";
+import { computeLineStarts } from "typescript/ast";
+import { DiagnosticCategory } from "typescript/sync";
+import type { Diagnostic as Ts7Diagnostic } from "typescript/sync";
 
 /** The parts of a source file that diagnostics read. */
 export interface DiagnosticFile {

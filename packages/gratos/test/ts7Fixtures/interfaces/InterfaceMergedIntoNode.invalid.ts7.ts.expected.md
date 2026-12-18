@@ -23,8 +23,8 @@ test/ts7Fixtures/interfaces/InterfaceMergedIntoNode.invalid.ts7.ts:3:11 - error:
 3 interface Node {
             ~~~~
 
-  <typescript>/lib/lib.dom.d.ts:26035:11
-    26035 interface Node extends EventTarget {
+  <typescript>/lib/lib.dom.d.ts:26617:11
+    26617 interface Node extends EventTarget {
                     ~~~~
     Other declaration
 ```

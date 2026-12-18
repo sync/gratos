@@ -23,7 +23,7 @@ import {
   isVoidExpression,
   NodeFlags,
   SyntaxKind,
-} from "typescript/unstable/ast";
+} from "typescript/ast";
 import type {
   BinaryExpression,
   ElementAccessExpression,
@@ -33,7 +33,7 @@ import type {
   ParameterDeclaration,
   PropertyAccessExpression,
   TypeParameterDeclaration,
-} from "typescript/unstable/ast";
+} from "typescript/ast";
 
 const JSDOC_HOST_KINDS: ReadonlySet<SyntaxKind> = new Set([
   SyntaxKind.ArrowFunction,
@@ -135,7 +135,7 @@ const jsDocNodesOf = (node: Node): ReadonlyArray<JSDoc> => {
     }
   }
   if (allJsDoc) {
-    return raw as ReadonlyArray<JSDoc>;
+    return raw;
   }
   return raw.filter(isJSDoc);
 };

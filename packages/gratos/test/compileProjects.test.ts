@@ -5,11 +5,12 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { API } from "typescript/unstable/sync";
+import type { API, Project } from "typescript/sync";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runProjects } from "../src/compileProjects.ts";
 import { tsgoProcess } from "../src/ts/session.ts";
+import type { openProject as OpenProject } from "../src/ts/session.ts";
 
 import { scratchProject, smokeCopy } from "./support/scratch.ts";
 import type { ScratchProject } from "./support/scratch.ts";
@@ -46,21 +47,29 @@ const copy = (name: string, { reportTypeErrors = false, typeError = false } = {}
 
 const TYPE_ERROR = "Type 'string' is not assignable to type 'number'.";
 
-/** Spies on every snapshot tsgo opens: `each` runs around the original. */
-const onSnapshot = (
-  each: (
-    api: API,
-    open: () => ReturnType<API["updateSnapshot"]>,
-  ) => ReturnType<API["updateSnapshot"]>,
-) => {
-  const update: API["updateSnapshot"] = API.prototype.updateSnapshot;
-  return vi.spyOn(API.prototype, "updateSnapshot").mockImplementation(function (
-    this: API,
-    ...args: Parameters<API["updateSnapshot"]>
-  ) {
-    // oxlint-disable-next-line typescript/no-unsafe-return -- the original method, typed by API.
-    return each(this, () => update.call(this, ...args));
-  });
+/** What runs around every project a session opens, while a test sets it. */
+const opens = vi.hoisted(() => ({
+  each: undefined as ((api: API, open: () => Project) => Project) | undefined,
+}));
+
+// The real session module, with openProject wrapped: program.ts opens every project through it.
+vi.mock("../src/ts/session.ts", async (importOriginal) => {
+  const original = await importOriginal<{ readonly openProject: typeof OpenProject }>();
+  const openProject: typeof OpenProject = (session, configPath) => {
+    const open = () => original.openProject(session, configPath);
+    return opens.each === undefined ? open() : opens.each(session.api, open);
+  };
+  return { ...original, openProject };
+});
+
+/** Spies on every project a session opens: `each` runs around the original. */
+const onSnapshot = (each: (api: API, open: () => Project) => Project) => {
+  opens.each = each;
+  return {
+    mockRestore: () => {
+      opens.each = undefined;
+    },
+  };
 };
 
 describe("runProjects", () => {
@@ -113,8 +122,9 @@ describe("runProjects", () => {
   it("sees a file an earlier project wrote, as separate CLI runs do", async () => {
     // Project a references b (so a's program loads b's file list), and writes its schema.ts into
     // b's directory, where b's `include` matches it. Its header holds a query field, so b's
-    // schema gets that field once b sees the file. tsgo's invalidateAll does not list a created
-    // file again, so b must not reuse the session that listed its directory before a wrote it.
+    // schema gets that field once b sees the file. On TypeScript 7.0, tsgo's invalidateAll did not
+    // list a created file again, so b gets a new session rather than the one that listed its
+    // directory before a wrote it.
     const compilerOptions = {
       strict: true,
       target: "es2022",

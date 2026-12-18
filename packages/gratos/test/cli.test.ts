@@ -111,7 +111,7 @@ describe("gratos CLI", () => {
   it("keeps the fallback config decoder and TypeScript 5.9.2 out of valid CLI runs", () => {
     const urls = decodeUrls(JSON.parse(readFileSync(modulesFile, "utf8")));
     expect(
-      urls.some((url) => url.includes("/typescript@7.0.2/") && url.includes("/api/sync/")),
+      urls.some((url) => url.includes("/typescript@7.1.2/") && url.includes("/api/sync/")),
     ).toBe(true);
     expect(urls.some((url) => url.endsWith("/src/cli.ts"))).toBe(true);
     expect(urls.some((url) => url.endsWith("/compiler/config/configFast.ts"))).toBe(true);

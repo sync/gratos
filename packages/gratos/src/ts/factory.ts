@@ -4,7 +4,7 @@
 // createModifier/createAssignment/createEquality/createPropertyAccessChain/createPropertySignature;
 // those are built from the nodes TypeScript 7 does have. Arrays are always passed where TypeScript 7
 // builds a NodeArray unconditionally (createCallExpression's arguments).
-import { NodeFlags, SyntaxKind } from "typescript/unstable/ast";
+import { NodeFlags, SyntaxKind } from "typescript/ast";
 import type {
   ArrayLiteralExpression,
   AsteriskToken,
@@ -74,7 +74,7 @@ import type {
   WhileStatement,
   AwaitExpression,
   ExpressionStatement,
-} from "typescript/unstable/ast";
+} from "typescript/ast";
 import {
   createArrayLiteralExpression as createArrayLiteralExpression7,
   createAwaitExpression,
@@ -121,7 +121,7 @@ import {
   createVariableStatement as createVariableStatement7,
   createWhileStatement,
   updateMethodDeclaration as updateMethodDeclaration7,
-} from "typescript/unstable/ast/factory";
+} from "typescript/ast/factory";
 
 /** TokenFlags.None and TokenFlags.SingleQuote, as TypeScript 5 sets them for string literals. */
 const TOKEN_FLAGS_NONE = 0;
