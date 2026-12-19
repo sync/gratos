@@ -34,7 +34,7 @@ devDependencies.
   language service (`@effect/language-service`) with its diagnostics off, since Oxlint reports them; stock
   TypeScript 7 ignores it, so an editor starts its TypeScript server as `effect-tsgo tsc --lsp --stdio`.
   That runs the installed `typescript` when the pinned `@effect/tsgo` supports it, and otherwise its newest
-  supported build (`effect-tsgo tsc --version` names it), so until an `@effect/tsgo` release lists the pinned
+  supported build (`effect-tsgo tsc --version` names it), so while the pinned `@effect/tsgo` doesn't list the pinned
   `typescript`, the editor's diagnostics can differ from `tsc --noEmit`, which is the one that counts.
 - vitest with `@effect/vitest` (`it.effect`).
 
