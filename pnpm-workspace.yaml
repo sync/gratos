@@ -11,7 +11,7 @@ catalog:
   "@changesets/cli": 3.1.0
   "@cloudflare/oxlint-config": 0.2.0
   "@effect/platform-node": 4.2.1
-  "@effect/tsgo": 0.78.0
+  "@effect/tsgo": 0.79.0
   "@effect/vitest": 4.2.1
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/instrument-sans": 5.3.1
@@ -31,7 +31,7 @@ catalog:
   lighthouse: 13.7.0
   marked: 18.4.0
   oxfmt: 0.81.0
-  oxlint: 1.97.0
+  oxlint: 1.98.0
   pathe: 2.0.3
   railway: 3.20.3
   react: 19.3.1
@@ -42,7 +42,7 @@ catalog:
   relay-runtime: 21.0.1
   rxjs: 7.8.2
   shiki: 4.6.0
-  tsrs: 7.1.0-rc.3
+  tsrs: 7.1.0
   turbo: 2.11.14
   typescript: 7.1.2
   vite: 8.4.1
@@ -73,6 +73,14 @@ minimumReleaseAgeExclude:
   - "@typescript/typescript-win32-arm64@7.1.2"
   - "@typescript/typescript-win32-x64@7.1.2"
   - typescript@7.1.2
+  - "@effect/tsgo-darwin-arm64@0.79.0"
+  - "@effect/tsgo-darwin-x64@0.79.0"
+  - "@effect/tsgo-linux-arm64@0.79.0"
+  - "@effect/tsgo-linux-arm@0.79.0"
+  - "@effect/tsgo-linux-x64@0.79.0"
+  - "@effect/tsgo-win32-arm64@0.79.0"
+  - "@effect/tsgo-win32-x64@0.79.0"
+  - "@effect/tsgo@0.79.0"
 
 permissions:
   '@apollo/client':
