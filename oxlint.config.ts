@@ -5,6 +5,9 @@ import { defineConfig } from "oxlint";
 export default defineConfig({
   extends: [cloudflare, effect],
   env: cloudflare.env,
+  // `tsc` reports type errors (each package's `typecheck`). Oxlint would also report them in the docs'
+  // sketches and counterexamples, which no tsconfig includes.
+  options: { typeCheck: false },
   ignorePatterns: [
     ...cloudflare.ignorePatterns,
     "**/src/generated/**",
@@ -99,7 +102,6 @@ export default defineConfig({
         "eslint/eqeqeq": "off",
         "eslint/no-promise-executor-return": "off",
         "@nkzw/no-instanceof": "off",
-        "quality/no-known-value-widening": "off",
         "quality/no-unknown-type-aliases": "off",
         "typescript/array-type": "off",
         "typescript/no-empty-object-type": "off",
