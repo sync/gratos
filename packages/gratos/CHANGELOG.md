@@ -1,5 +1,11 @@
 # gratos
 
+## 0.9.0
+
+### Minor Changes
+
+- [#83](https://github.com/sync/gratos/pull/83) [`d75f829`](https://github.com/sync/gratos/commit/d75f829e92ac8b3872aa4a41a6727005e90fdf47) Thanks [@sync](https://github.com/sync)! - The compiler runs on TypeScript 7.1 (`typescript` 7.1.2, still an exact dependency). With `reportTypeScriptTypeErrors` on, TypeScript 7.1's checker and lib files can report errors 7.0.2 did not. The generated files do not change.
+
 ## 0.8.2
 
 ### Patch Changes
