@@ -898,7 +898,13 @@ const serve = <Ctx>(
   ): Answer | Dispatched => {
     try {
       for (const hook of onExecute) {
-        hook(input, args);
+        const returned: unknown = hook(input, args);
+        if (typeof returned === "function") {
+          // An executor, which Gratos 0.9 called instead of the operation (to deny it, say).
+          throw new TypeError(
+            "onExecute returned a function: it can only refuse an operation, by throwing.",
+          );
+        }
       }
     } catch (error) {
       // A refusal, or an unstarted mutation once the drain has begun, answers here (notStarted's

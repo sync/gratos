@@ -222,7 +222,7 @@ server (a unit test) defaults to `"query"`.
 
 `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees unmasked errors. Plugins
 that only observe or refuse (`effect()`, `serverTiming()`, `readOnly()`, `maxDepth()`) can go
-anywhere: every `onExecute` hook runs before anything executes.
+anywhere: the `onExecute` hooks run before anything executes.
 
 ## Contracts to know
 

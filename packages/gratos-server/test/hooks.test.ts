@@ -515,14 +515,16 @@ describe("onExecute", () => {
     expect(count).not.toHaveBeenCalled();
   });
 
-  it("cannot answer the operation: what a hook returns is ignored, and does not typecheck", async () => {
-    const executor = vi.fn(() => ({ data: { count: 42 } }));
+  it("fails the request when a hook returns an executor, as one that denies did before 0.10", async () => {
+    const executor = vi.fn(() => ({ errors: [new GraphQLError("denied")] }));
+    const count = vi.fn(() => 1);
     const server = createServer({
-      schema: basicSchema(),
+      schema: basicSchema({ Query: { count } }),
       // @ts-expect-error onExecute can only refuse: it returns nothing.
       plugins: [{ onExecute: () => executor }],
     });
-    expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
+    expect((await gql(server, "{ count }")).status).toBe(500);
+    expect(count).not.toHaveBeenCalled();
     expect(executor).not.toHaveBeenCalled();
   });
 

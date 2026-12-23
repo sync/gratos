@@ -1,6 +1,5 @@
 // graphql 17's incremental format beside the 2022 one (docs/plan.html D2): the Accept header picks
-// the format once, in the core; the core runs the matching graphql function; the core
-// refuses (500) an incremental result whose first payload has the other format's shape; the error
+// the format once, in the core; the core runs the matching graphql function; the error
 // helpers read `completed[].errors`; and a field selected both deferred and not runs once. The
 // wire shapes are checked against graphql 17.1's own output, run in the test on the same schema.
 import {
@@ -14,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { abortKindOf } from "../src/core/abortReason.ts";
 import { negotiate } from "../src/core/http.ts";
+import type { IncrementalFormat } from "../src/core/http.ts";
 import {
   createServer,
   incremental,
@@ -23,7 +23,6 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
-import type { IncrementalFormat } from "../src/index.ts";
 import { flush, gql, post } from "./support/http.ts";
 import {
   heldQuery,

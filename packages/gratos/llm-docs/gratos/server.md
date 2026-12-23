@@ -87,7 +87,7 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | `onParams`      | After the body is read, before the "no query" check (so APQ hash-only requests get here). Returns replacement params, or nothing. A throw is a 400, or a 200 SSE error event for an SSE-only client | no   |
 | `onPhase`       | A finished phase: parse and validate, on a cache miss                                                                                                       | yes  |
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                                                                    | no   |
-| `onExecute`     | Every hook, in list order, before anything executes. Throws to refuse the operation; it returns nothing                                                                             | yes  |
+| `onExecute`     | In list order until one throws, before anything executes. Throws to refuse the operation; it returns nothing                                                                             | yes  |
 | `wrapExecution` | Around each synchronous entry into the execution (the call that starts it, each source pull, each event…). Calls `run` once                                                                               | yes  |
 | `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of graphql 17's initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always graphql's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport (also a streamed one). Not a "stream ended" hook                                                                          | no   |
@@ -112,10 +112,11 @@ schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and re
 
 Rules a plugin keeps:
 
-- **`onExecute` can only refuse.** Every `onExecute` hook runs before anything executes, and a
-  thrown `GraphQLError` refuses the operation, whatever the order. It cannot answer the operation:
-  the core always runs it with graphql, so what a hook returns is ignored. To answer without
-  executing, return a Response from `onRequest`.
+- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything
+  executes, until one throws. A thrown `GraphQLError` refuses the operation. A hook cannot answer
+  the operation: the core always runs it with graphql, and a hook that returns a function (an
+  executor, before 0.10) fails the request. To answer without executing, return a Response from
+  `onRequest`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `res.body`, reusing
   it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end)
   depend on it. `serverTiming()` is the reference:

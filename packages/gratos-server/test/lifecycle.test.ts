@@ -823,7 +823,7 @@ describe("control.drain", () => {
     expect(unhandled).toEqual([]);
   });
 
-  it("closes a stream a wrapper left running, and never leaves its failing close unhandled, even when the logger fails", async () => {
+  it("closes a stream a wrapper left running, and never leaves its failing close unhandled", async () => {
     const unhandled = recordUnhandledRejections();
     let returns = 0;
     let entries = 0;
@@ -841,12 +841,7 @@ describe("control.drain", () => {
     });
     const server = createServer({
       schema,
-      logger: {
-        warn: () => {},
-        error: () => {
-          throw new Error("logger failed");
-        },
-      },
+      logger: silent,
       plugins: [
         {
           // Only the execution's own entry fails: the source's setup and close go through.

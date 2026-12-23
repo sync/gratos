@@ -530,16 +530,15 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       let ran = 0;
       const built = build({
         Query: {
-          slow: () =>
-            (() => {
-              called.resolve();
-              return late.promise.then(() =>
-                Effect.sync(() => {
-                  ran += 1;
-                  return "late";
-                }),
-              );
-            })(),
+          slow: () => {
+            called.resolve();
+            return late.promise.then(() =>
+              Effect.sync(() => {
+                ran += 1;
+                return "late";
+              }),
+            );
+          },
         },
       });
       const controller = new AbortController();
@@ -570,7 +569,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
             }),
         },
       });
-      writes.length = 0;
       const controller = new AbortController();
       const pending = built.server.handle(
         post({ query: "mutation { write }" }, { signal: controller.signal }),
@@ -612,7 +610,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { context: () => shared },
       );
       const MUTATION = "mutation M { first: write second: writeTwo }";
-      built.tracer.clear();
       const mutation = gql(built.server, MUTATION);
       onTestFinished(async () => {
         hold.resolve();

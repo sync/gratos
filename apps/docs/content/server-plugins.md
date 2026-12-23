@@ -21,7 +21,7 @@ Every plugin comes from `gratos-server`.
 
 - `apq()` first, so the hooks after it see the query a hash stands for. A server that takes trusted documents only has no use for it.
 - `reportErrors()` before `maskErrors()`, so the report sees the unmasked errors.
-- Plugins that only observe or refuse (`serverTiming()`, `maxDepth()`, `readOnly()`, the Effect layer's `effect()`) go anywhere: every `onExecute` hook runs before anything executes.
+- Plugins that only observe or refuse (`serverTiming()`, `maxDepth()`, `readOnly()`, the Effect layer's `effect()`) go anywhere: the `onExecute` hooks run before anything executes.
 
 This site's list: incremental delivery, trusted documents only, the Effect layer, then the errors reported and masked.
 

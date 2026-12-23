@@ -137,7 +137,7 @@ resolve(_source, args) {
 }
 ```
 
-Gratos writes two markers in a field's `extensions.gratos`:
+Gratos writes one marker in a field's `extensions.gratos`:
 
 - **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. The generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
 

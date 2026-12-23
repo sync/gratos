@@ -172,12 +172,13 @@ export interface Plugin<Ctx = unknown> {
     operation: OperationDefinitionNode,
   ) => PromiseOrValue<void>;
   /**
-   * Refuses the operation by throwing, or lets it run. Synchronous. Every onExecute hook runs, in
-   * list order, before anything executes, a subscription's source setup included. A thrown
-   * GraphQLError refuses the operation with that error (status from `gqlError`, else 400). Two
-   * outcomes take precedence over the refusal, in this order: a mutation is refused with 503
-   * SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499. A
-   * hook cannot run the operation itself: what it returns is ignored, and the types allow nothing.
+   * Refuses the operation by throwing, or lets it run. Synchronous. The onExecute hooks run in
+   * list order until one throws, before anything executes, a subscription's source setup included.
+   * A thrown GraphQLError refuses the operation with that error (status from `gqlError`, else
+   * 400). Two outcomes take precedence over the refusal, in this order: a mutation is refused with
+   * 503 SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499. A
+   * hook cannot run the operation itself: it returns nothing, and a function it returns (an
+   * executor, before Gratos 0.10) fails the request.
    * `args` is what the core then executes with, to read only: a changed one would run an operation
    * no other hook, nor the drain, has seen.
    */
