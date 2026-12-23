@@ -7,12 +7,12 @@
 import { experimentalExecuteIncrementally, GraphQLError, parse } from "graphql";
 import type {
   ExecutionResult,
-  GraphQLSchema,
   InitialIncrementalExecutionResult,
   SubsequentIncrementalExecutionResult,
 } from "graphql";
 import { describe, expect, it } from "vitest";
 
+import { buildEngineSchema } from "../src/engine/schema.ts";
 import { negotiate } from "../src/core/http.ts";
 import { createRelayConverter } from "../src/core/relayPayloads.ts";
 import type { PayloadSource, StreamPayload } from "../src/core/stream.ts";
@@ -26,10 +26,10 @@ import {
   sha256Hex,
   trustedDocuments,
 } from "../src/index.ts";
-import type { JsonObject, Plugin } from "../src/index.ts";
+import type { GratosSchema, JsonObject, Plugin } from "../src/index.ts";
 import { flush, gate, gql, post, send } from "./support/http.ts";
 import { incrementalRequest, recordingLogger, respondFrom } from "./support/incremental.ts";
-import { makeSchema } from "./support/schema.ts";
+import { fieldOf, makeSchema } from "./support/schema.ts";
 import { readMultipartJson, readSse, readUntil } from "./support/stream.ts";
 
 const RELAY = "multipart/mixed; incrementalSpec=relay";
@@ -99,10 +99,7 @@ const fixture = () => {
       },
     },
   });
-  const tick = schema.getSubscriptionType()?.getFields()["tick"];
-  if (tick === undefined) {
-    throw new Error("no Subscription.tick");
-  }
+  const tick = fieldOf(schema, "Subscription.tick");
   Object.assign(tick, {
     async *subscribe() {
       yield { tick: { n: 1 } };
@@ -203,11 +200,14 @@ const later = (
 
 /** Runs `query` with graphql 17 and converts every part, recording the most the converter kept. */
 const keptWhile = async (
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   query: string,
 ): Promise<{ readonly most: number; readonly last: number; readonly payloads: number }> => {
   const converter = createRelayConverter();
-  const result = await experimentalExecuteIncrementally({ schema, document: parse(query) });
+  const result = await experimentalExecuteIncrementally({
+    schema: buildEngineSchema(schema),
+    document: parse(query),
+  });
   if (!("initialResult" in result)) {
     throw new Error("not incremental");
   }

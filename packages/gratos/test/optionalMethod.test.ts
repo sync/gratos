@@ -5,27 +5,25 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Predicate } from "effect";
-import { graphql, isSchema } from "graphql";
+import { graphql } from "graphql";
 import type { GraphQLSchema } from "graphql";
 
+import { buildEngineSchema } from "../../gratos-server/src/engine/schema.ts";
+import type { GratosSchema } from "../src/compiler/Types.ts";
 import { generate } from "../src/generate.ts";
 
 import { scratchProject } from "./support/scratch.ts";
 
-/** The generated schema.ts exports `getSchema()`; isSchema checks what it returns. */
-type GetSchema = () => GraphQLSchema;
+/** The generated schema.ts exports `getSchema()`. */
+type GetSchema = () => GratosSchema;
 const isGetSchema = (value: unknown): value is GetSchema => Predicate.isFunction(value);
 
-/** The schema exported by a generated schema.ts module. */
+/** The schema exported by a generated schema.ts module, on the server's engine. */
 const schemaOf = (schemaModule: unknown): GraphQLSchema => {
   if (!Predicate.hasProperty(schemaModule, "getSchema") || !isGetSchema(schemaModule.getSchema)) {
     throw new Error("schema.ts does not export getSchema()");
   }
-  const schema = schemaModule.getSchema();
-  if (!isSchema(schema)) {
-    throw new Error("getSchema() did not return a GraphQLSchema");
-  }
-  return schema;
+  return buildEngineSchema(schemaModule.getSchema());
 };
 
 describe("an optional method field", () => {

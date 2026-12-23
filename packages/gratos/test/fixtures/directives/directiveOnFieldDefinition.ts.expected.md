@@ -37,52 +37,33 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { likes as queryLikesResolver } from "./directiveOnFieldDefinition";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                likes: {
-                    description: "All likes in the system. Note that there is no guarantee of order.",
-                    name: "likes",
-                    type: GraphQLString,
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on FIELD_DEFINITION
+
+type Query {
+  """All likes in the system. Note that there is no guarantee of order."""
+  likes(first: Int): String @max(foo: 10)
+}
+`,
+        fields: {
+            "Query.likes": {
+                resolve(_source, args) {
+                    return queryLikesResolver(args);
+                }
+            }
+        },
+        directives: {
+            "Query.likes": [{
+                    name: "max",
                     args: {
-                        first: {
-                            type: GraphQLInt
-                        }
-                    },
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "max",
-                                    args: {
-                                        foo: 10
-                                    }
-                                }]
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryLikesResolver(args);
+                        foo: 10
                     }
-                }
-            };
+                }]
         }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
-                    }
-                }
-            })],
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

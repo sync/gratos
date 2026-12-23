@@ -3,46 +3,26 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLID, GraphQLFloat, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "gratos";
 import { order as queryOrderResolver } from "./../Order.ts";
-export function getSchema(): GraphQLSchema {
-    const OrderType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Order",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                },
-                total: {
-                    name: "total",
-                    type: GraphQLFloat
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Order {
+  id: ID
+  total: Float
+}
+
+type Query {
+  """One order, by its id."""
+  order(id: ID!): Order
+}
+`,
+        fields: {
+            "Query.order": {
+                resolve(_source, args) {
+                    return queryOrderResolver(args.id);
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                order: {
-                    description: "One order, by its id.",
-                    name: "order",
-                    type: OrderType,
-                    args: {
-                        id: {
-                            type: new GraphQLNonNull(GraphQLID)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryOrderResolver(args.id);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [OrderType, QueryType]
-    });
+    };
 }

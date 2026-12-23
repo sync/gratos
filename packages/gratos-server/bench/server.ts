@@ -14,10 +14,10 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { Effect } from "effect";
-import { buildSchema, GraphQLError, isObjectType } from "graphql";
-import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
+import { GraphQLError } from "graphql";
 
 import { createServer } from "../src/index.ts";
+import type { GratosResolver, GratosSchema } from "../src/index.ts";
 import { effect, effectSchema } from "../src/effect/index.ts";
 
 /** The Effect variant's requests a second, as a share of the plain variant's, at least. */
@@ -34,28 +34,23 @@ const QUERY = `query Large { orders(first: ${String(ORDERS)}) { ${FIELDS.join(" 
 
 type Variant = "effect" | "plain";
 
-const schemaFor = (variant: Variant): GraphQLSchema => {
-  const schema = buildSchema(SDL);
-  const order = schema.getType("Order");
-  const query = schema.getType("Query");
-  if (!isObjectType(order) || !isObjectType(query)) {
-    throw new Error("unexpected schema");
-  }
-  const orders = query.getFields()["orders"];
-  if (orders === undefined) {
-    throw new Error("no Query.orders");
-  }
-  orders.resolve = () => Array.from({ length: ORDERS }, (_, index) => ({ index }));
-  for (const field of FIELDS) {
-    const resolve: GraphQLFieldResolver<{ readonly index: number }, unknown> =
-      variant === "effect"
-        ? (source) => Effect.sync(() => `${field}-${String(source.index)}`)
-        : (source) => `${field}-${String(source.index)}`;
-    const definition = order.getFields()[field];
-    if (definition !== undefined) {
-      definition.resolve = resolve;
-    }
-  }
+const schemaFor = (variant: Variant): GratosSchema => {
+  const schema: GratosSchema = {
+    typeDefs: SDL,
+    fields: {
+      "Query.orders": { resolve: () => Array.from({ length: ORDERS }, (_, index) => ({ index })) },
+      ...Object.fromEntries(
+        FIELDS.map((field) => {
+          const value = (source: { readonly index: number }) => `${field}-${String(source.index)}`;
+          const resolve: GratosResolver =
+            variant === "effect"
+              ? (source: { readonly index: number }) => Effect.sync(() => value(source))
+              : value;
+          return [`Order.${field}`, { resolve }];
+        }),
+      ),
+    },
+  };
   // No resolver here fails with a typed error: every failure is a defect.
   return variant === "effect"
     ? effectSchema(schema, {

@@ -35,28 +35,17 @@ input Greeting @oneOf {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const GreetingType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "Greeting",
-        fields() {
-            return {
-                firstName: {
-                    description: "First Name",
-                    name: "firstName",
-                    type: GraphQLString
-                },
-                lastName: {
-                    description: "Last Name",
-                    name: "lastName",
-                    type: GraphQLString
-                }
-            };
-        },
-        isOneOf: true
-    });
-    return new GraphQLSchema({
-        types: [GreetingType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input Greeting @oneOf {
+  """First Name"""
+  firstName: String
+  """Last Name"""
+  lastName: String
+}
+`,
+        fields: {}
+    };
 }
 ```

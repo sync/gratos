@@ -2,8 +2,6 @@
 // The trace covers every module the entry imports statically, plus any module this one request
 // loads lazily; a module that only another path would load (an error, an APQ hit…)
 // is not covered.
-import { buildSchema } from "graphql";
-
 import {
   apq,
   createServer,
@@ -15,7 +13,7 @@ import {
   serverTiming,
 } from "gratos-server";
 
-const schema = buildSchema("type Query { count: Int }");
+const schema = { typeDefs: "type Query { count: Int }", fields: {} };
 const server = createServer({
   schema,
   rootValue: { count: 1 },

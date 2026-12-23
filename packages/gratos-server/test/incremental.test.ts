@@ -9,6 +9,7 @@ import type {
 } from "graphql";
 import { describe, expect, it } from "vitest";
 
+import { buildEngineSchema } from "../src/engine/schema.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   createServer,
@@ -91,11 +92,12 @@ const fixture = () => {
 describe("incremental() at startup", () => {
   it("adds @defer and @stream to the schema through replaceSchema", () => {
     const { schema } = fixture();
-    expect(schema.getDirective("defer")).toBeUndefined();
+    expect(buildEngineSchema(schema).getDirective("defer")).toBeUndefined();
     const server = createServer({ schema, plugins: [incremental()] });
     expect(server.control.generation()).toBe(1);
-    expect(server.control.schema().getDirective("defer")).toBeDefined();
-    expect(server.control.schema().getDirective("stream")).toBeDefined();
+    const added = buildEngineSchema(server.control.schema());
+    expect(added.getDirective("defer")).toBeDefined();
+    expect(added.getDirective("stream")).toBeDefined();
   });
 
   it("leaves a schema that already has both alone", () => {

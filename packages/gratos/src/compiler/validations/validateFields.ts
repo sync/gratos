@@ -5,12 +5,9 @@ import type { DiagnosticWithLocation } from "#typescript";
 import { subscriptionFieldNotAsyncIterable } from "../Errors.ts";
 import {
   effectOnSubscription,
-  effectWithResolverMap,
   streamInSubscriptionEvent,
   streamOutsideSubscription,
-  streamWithResolverMap,
 } from "../fieldErrors.ts";
-import type { GratsConfig } from "../config/config.ts";
 import { gqlErr } from "../utils/DiagnosticError.ts";
 import type { DiagnosticsResult } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";
@@ -27,17 +24,12 @@ function streamIn(type: TypeNode): TypeNode | undefined {
 
 /** Check original types in a single pass, retaining diagnostic priority across the
  * whole document. Only subscription fields change, before default nullability. */
-export function validateFields(
-  doc: DocumentNode,
-  config: Pick<GratsConfig, "EXPERIMENTAL__emitResolverMap">,
-): DiagnosticsResult<DocumentNode> {
+export function validateFields(doc: DocumentNode): DiagnosticsResult<DocumentNode> {
   const streams: Array<DiagnosticWithLocation> = [];
-  const resolverMap: Array<DiagnosticWithLocation> = [];
   const subscriptions: Array<DiagnosticWithLocation> = [];
   // Interface fields may be shared by many implementations. Each rule reports a node once,
   // except for missing AsyncIterable sources, which are reported per occurrence.
   const streamNodes = new Set<TypeNode>();
-  const resolverNodes = new Set<TypeNode>();
   let definitions: Array<DefinitionNode> | undefined;
 
   for (let index = 0; index < doc.definitions.length; index++) {
@@ -81,22 +73,7 @@ export function validateFields(
         continue;
       }
 
-      // Resolver maps cannot wrap Effect and Stream resolvers.
-      if (config.EXPERIMENTAL__emitResolverMap) {
-        const node = returnsEffect
-          ? type
-          : source.kind === Kind.LIST_TYPE && source.isEffectStream
-            ? source
-            : undefined;
-        if (node && !resolverNodes.has(node)) {
-          resolverNodes.add(node);
-          resolverMap.push(
-            gqlErr(node, returnsEffect ? effectWithResolverMap() : streamWithResolverMap()),
-          );
-        }
-      }
-
-      if (events && !resolverMap.length) {
+      if (events) {
         if (source.kind !== Kind.LIST_TYPE || !source.isAsyncIterable) {
           subscriptions.push(gqlErr(type, subscriptionFieldNotAsyncIterable()));
         } else {
@@ -117,7 +94,7 @@ export function validateFields(
       definitions[index] = { ...definition, fields: events };
     }
   }
-  for (const errors of [streams, resolverMap, subscriptions]) {
+  for (const errors of [streams, subscriptions]) {
     if (errors.length) {
       return err(errors);
     }

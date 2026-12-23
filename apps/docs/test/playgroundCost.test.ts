@@ -12,8 +12,9 @@
 //   multipart/mixed and SSE, and the bytes sent, that error included, are never over the cap.
 import { readFileSync } from "node:fs";
 
-import { buildSchema, defaultFieldResolver, isObjectType, Kind, parse } from "graphql";
-import type { ExecutionArgs, GraphQLSchema } from "graphql";
+import type { GratosSchema } from "gratos-server";
+import { buildSchema, isObjectType, Kind, parse } from "graphql";
+import type { ExecutionArgs } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_QUERY, EXAMPLES } from "../app/routes/playground.tsx";
@@ -25,6 +26,7 @@ import { FIELD_COSTS, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playgrou
 import { playgroundProblems } from "../src/playground/rules.ts";
 import { maxResponseBytes } from "../src/playground/server.ts";
 import { readIndex } from "../src/services/Content.ts";
+import { withResolver } from "./support/schema.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -80,19 +82,22 @@ const VARIABLE = `query Related($n: Int) { pages(first: $n) { edges { node { rel
 
 /** The docs schema, with every call of a Query or Page resolver counted. */
 const counted = () => {
-  const schema = getSchema();
+  let schema = getSchema();
   let calls = 0;
   for (const name of ["Query", "Page"]) {
-    const type = schema.getType(name);
+    const type = sdl.getType(name);
     if (!isObjectType(type)) {
       throw new Error(`The docs schema has no ${name}`);
     }
-    for (const field of Object.values(type.getFields())) {
-      const resolve = field.resolve ?? defaultFieldResolver;
-      field.resolve = (source, args, context, info) => {
-        calls += 1;
-        return resolve(source, args, context, info);
-      };
+    for (const field of Object.keys(type.getFields())) {
+      schema = withResolver(
+        schema,
+        `${name}.${field}`,
+        (resolve) => (source, args, context, info) => {
+          calls += 1;
+          return resolve(source, args, context, info);
+        },
+      );
     }
   }
   return { schema, calls: () => calls };
@@ -276,18 +281,14 @@ describe("the playground's cost budget", () => {
 });
 
 /** The docs schema whose Page.description is `bytes` long in an operation named Big. */
-const bigSchema = (bytes: number): GraphQLSchema => {
-  const schema = getSchema();
-  const page = schema.getType("Page");
-  const field = isObjectType(page) ? page.getFields()["description"] : undefined;
-  if (field === undefined) {
-    throw new Error("The docs schema has no Page.description");
-  }
+const bigSchema = (bytes: number): GratosSchema => {
   const big = "x".repeat(bytes);
-  const resolve = field.resolve ?? defaultFieldResolver;
-  field.resolve = (source, args, context, info) =>
-    info.operation.name?.value === "Big" ? big : resolve(source, args, context, info);
-  return schema;
+  return withResolver(
+    getSchema(),
+    "Page.description",
+    (resolve) => (source, args, context, info) =>
+      info.operation.name?.value === "Big" ? big : resolve(source, args, context, info),
+  );
 };
 
 const TOO_LARGE = {

@@ -1,36 +1,29 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { arrayOfArrayOfPromises as queryArrayOfArrayOfPromisesResolver, arrayOfPromises as queryArrayOfPromisesResolver, asyncIterableOfArrayOfPromises as queryAsyncIterableOfArrayOfPromisesResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                arrayOfArrayOfPromises: {
-                    name: "arrayOfArrayOfPromises",
-                    type: new GraphQLList(new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(GraphQLString)))),
-                    resolve() {
-                        return queryArrayOfArrayOfPromisesResolver();
-                    }
-                },
-                arrayOfPromises: {
-                    name: "arrayOfPromises",
-                    type: new GraphQLList(new GraphQLNonNull(GraphQLString)),
-                    resolve() {
-                        return queryArrayOfPromisesResolver();
-                    }
-                },
-                asyncIterableOfArrayOfPromises: {
-                    name: "asyncIterableOfArrayOfPromises",
-                    type: new GraphQLList(new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(GraphQLString)))),
-                    resolve() {
-                        return queryAsyncIterableOfArrayOfPromisesResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  arrayOfArrayOfPromises: [[String!]!]
+  arrayOfPromises: [String!]
+  asyncIterableOfArrayOfPromises: [[String!]!]
+}
+`,
+        fields: {
+            "Query.arrayOfArrayOfPromises": {
+                resolve() {
+                    return queryArrayOfArrayOfPromisesResolver();
                 }
-            };
+            },
+            "Query.arrayOfPromises": {
+                resolve() {
+                    return queryArrayOfPromisesResolver();
+                }
+            },
+            "Query.asyncIterableOfArrayOfPromises": {
+                resolve() {
+                    return queryAsyncIterableOfArrayOfPromisesResolver();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

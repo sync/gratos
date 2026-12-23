@@ -3,26 +3,25 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { someField as querySomeFieldResolver, adminCheck } from "./../adminCheck.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                someField: {
-                    description: "This field will throw for any user that is not an admin. This is enabled\nsimply by adding an argument typed as `AssertAdminToken`, even if it's\nunused.",
-                    name: "someField",
-                    type: GraphQLString,
-                    resolve(_source, _args, context) {
-                        return querySomeFieldResolver(adminCheck(context));
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  """
+  This field will throw for any user that is not an admin. This is enabled
+  simply by adding an argument typed as \`AssertAdminToken\`, even if it's
+  unused.
+  """
+  someField: String
+}
+`,
+        fields: {
+            "Query.someField": {
+                resolve(_source, _args, context) {
+                    return querySomeFieldResolver(adminCheck(context));
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

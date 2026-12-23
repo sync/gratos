@@ -1,30 +1,28 @@
-import { defaultFieldResolver, GraphQLObjectType } from "graphql";
-import type { GraphQLSchema } from "graphql";
+import type { GratosField, GratosSchema } from "gratos";
 
 import { requiresRole } from "./directives.ts";
 import type { Ctx, Role } from "./directives.ts";
 
-/** A directive annotation, as Gratos writes it in a field's `extensions`. */
-type Annotation = { name: string; args: { is: Role } };
-
 // Wraps the `resolve` function of every field annotated with `@assert`.
-export function applyRolePermissions(schema: GraphQLSchema): GraphQLSchema {
-  for (const type of Object.values(schema.getTypeMap())) {
-    if (!(type instanceof GraphQLObjectType)) {
+export function applyRolePermissions(schema: GratosSchema): GratosSchema {
+  const fields: Record<string, GratosField> = { ...schema.fields };
+  // Annotations are keyed by coordinate: "Query.getAllUsers" for a field.
+  for (const [coordinate, annotations] of Object.entries(schema.directives ?? {})) {
+    const assert = annotations.find((annotation) => annotation.name === "assert");
+    if (assert === undefined) {
       continue;
     }
-    for (const field of Object.values(type.getFields())) {
-      const annotations = field.extensions.gratos as { directives?: Annotation[] } | undefined;
-      const assert = annotations?.directives?.find((directive) => directive.name === "assert");
-      if (assert === undefined) {
-        continue;
-      }
-      const originalResolve = field.resolve ?? defaultFieldResolver;
-      field.resolve = (source, args, context: Ctx, info) => {
-        requiresRole(assert.args, context);
-        return originalResolve(source, args, context, info);
-      };
-    }
+    const field = fields[coordinate];
+    // A plain property has no resolver: read it from its source.
+    const name = coordinate.slice(coordinate.indexOf(".") + 1);
+    const resolve = field?.resolve ?? ((source) => source[name]);
+    fields[coordinate] = {
+      ...field,
+      resolve: (source, args, context: Ctx, info) => {
+        requiresRole(assert.args as { is: Role }, context);
+        return resolve(source, args, context, info);
+      },
+    };
   }
-  return schema;
+  return { ...schema, fields };
 }

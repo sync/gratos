@@ -98,14 +98,10 @@ const SAYS_REMOVED: ReadonlyArray<RegExp> = [
 /** The migration lines: each an exact sentence, allowed on its pages only. */
 const KEY_MIGRATION =
   "Before 0.4.0, the key was `grats`: on an earlier version, keep `grats` until you upgrade, then rename it.";
-/** The migration line beside the code that reads directives: where they were before 0.4.0. */
-const DIRECTIVES_MIGRATION = "Before 0.4.0, directives were under `extensions.grats`.";
 const MIGRATION_LINES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
   ["configuration", [KEY_MIGRATION]],
   ["getting-started", [KEY_MIGRATION]],
   ["strict-semantic-nullability", [KEY_MIGRATION]],
-  ["permissions", [DIRECTIVES_MIGRATION]],
-  ["directive-annotations", [DIRECTIVES_MIGRATION]],
 ]);
 
 /** The text of a page that may not say the old name: no upstream link, no allowed use. */

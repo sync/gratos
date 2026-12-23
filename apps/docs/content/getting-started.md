@@ -139,7 +139,7 @@ Run `gratos` to write the schema, and `gratos --check` in CI: it writes nothing,
 "codegen:check": "gratos --check --tsconfig src/schema/tsconfig.json && node scripts/samples.ts --check",
 ```
 
-The CLI writes two files: the schema as SDL, which clients and tools read, and `schema.ts`, which exports `getSchema()`, the executable schema with every resolver wired to your functions. You never edit either: a change to your models is a change to them on the next run.
+The CLI writes two files: the schema as SDL, which clients and tools read, and `schema.ts`, which exports `getSchema()`, the schema with every resolver wired to your functions, as plain data. You never edit either: a change to your models is a change to them on the next run.
 
 ## Serve it
 
@@ -147,7 +147,7 @@ The CLI writes two files: the schema as SDL, which clients and tools read, and `
 
 ```ts file=apps/docs/src/graphql.ts
 export const makeServer = (
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   services: Context.Context<Services>,
   options: ServerOptions,
 ): Server => {

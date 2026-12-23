@@ -48,52 +48,30 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { createEdge as queryCreateEdgeResolver } from "./genericTypeUsingInterface";
-export function getSchema(): GraphQLSchema {
-    const PageType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Page",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Page {
+  name: String
+}
+
+type PageEdge {
+  cursor: String
+  node: Page
+}
+
+type Query {
+  createEdge: PageEdge
+}
+`,
+        fields: {
+            "Query.createEdge": {
+                resolve(source) {
+                    return queryCreateEdgeResolver(source);
                 }
-            };
+            }
         }
-    });
-    const PageEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "PageEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: PageType
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                createEdge: {
-                    name: "createEdge",
-                    type: PageEdgeType,
-                    resolve(source) {
-                        return queryCreateEdgeResolver(source);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [PageType, PageEdgeType, QueryType]
-    });
+    };
 }
 ```

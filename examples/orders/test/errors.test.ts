@@ -7,7 +7,8 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "@effect/vitest";
 import type { GraphQLError } from "graphql";
 import { Effect, Layer } from "effect";
-import { GraphQLObjectType, GraphQLSchema, GraphQLString } from "graphql";
+
+import type { GratosSchema } from "gratos-server";
 
 import { getSchema } from "../src/generated/schema.ts";
 import { makeServer } from "../src/graphql.ts";
@@ -32,18 +33,13 @@ describe("isAppError", () => {
 });
 
 /** A schema whose `real` field fails with a NotFound, and `foreign` with a look-alike. */
-const failing = new GraphQLSchema({
-  query: new GraphQLObjectType({
-    name: "Query",
-    fields: {
-      real: { type: GraphQLString, resolve: () => Effect.fail(new NotFound({ what: "order" })) },
-      foreign: {
-        type: GraphQLString,
-        resolve: () => Effect.fail({ _tag: "NotFound", what: "secret-o-9" }),
-      },
-    },
-  }),
-});
+const failing: GratosSchema = {
+  typeDefs: "type Query { real: String foreign: String }",
+  fields: {
+    "Query.real": { resolve: () => Effect.fail(new NotFound({ what: "order" })) },
+    "Query.foreign": { resolve: () => Effect.fail({ _tag: "NotFound", what: "secret-o-9" }) },
+  },
+};
 
 describe("the app's server", () => {
   it.effect("resolves an order through its services with no route (handle() alone)", () =>

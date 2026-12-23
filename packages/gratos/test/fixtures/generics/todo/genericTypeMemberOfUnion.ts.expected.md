@@ -36,21 +36,14 @@ type Dog {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const DogType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Dog",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [DogType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Dog {
+  name: String
+}
+`,
+        fields: {}
+    };
 }
 ```

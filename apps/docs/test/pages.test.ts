@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { getSchema } from "../src/generated/schema.ts";
 import { readIndex } from "../src/services/Content.ts";
+import { withResolver } from "./support/schema.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -166,14 +167,9 @@ describe("every page in the sidebar", () => {
 
   it("answers a 500, not a 404, when the page lookup fails", async () => {
     // The generated schema with Query.page failing: its null comes with an error.
-    const schema = getSchema();
-    const page = schema.getQueryType()?.getFields()["page"];
-    if (page === undefined) {
-      throw new Error("Query.page is missing");
-    }
-    page.resolve = () => {
+    const schema = withResolver(getSchema(), "Query.page", () => () => {
       throw new Error("the index is unreadable");
-    };
+    });
     const failing = await serve({ schema });
     try {
       const response = await fetch(`${failing.origin}/docs/relay`);

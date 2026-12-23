@@ -34,41 +34,26 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                hello1: {
-                    name: "hello1",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            type: GraphQLString
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.hello1(args);
-                    }
-                },
-                hello2: {
-                    name: "hello2",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            type: GraphQLString
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.hello2(args);
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  hello1(greeting: String): String
+  hello2(greeting: String): String
+}
+`,
+        fields: {
+            "SomeType.hello1": {
+                resolve(source, args) {
+                    return source.hello1(args);
                 }
-            };
+            },
+            "SomeType.hello2": {
+                resolve(source, args) {
+                    return source.hello2(args);
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

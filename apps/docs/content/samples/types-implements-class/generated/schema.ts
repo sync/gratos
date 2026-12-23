@@ -3,38 +3,23 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString, GraphQLObjectType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { User as UserClass } from "./../User.ts";
-export function getSchema(): GraphQLSchema {
-    const PersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Person",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        resolveType
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [PersonType];
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Person {
+  name: String
+}
+
+type User implements Person {
+  name: String
+}
+`,
+        fields: {},
+        resolveType: {
+            Person: resolveType
         }
-    });
-    return new GraphQLSchema({
-        types: [PersonType, UserType]
-    });
+    };
 }
 const typeNameMap = new Map();
 typeNameMap.set(UserClass, "User");

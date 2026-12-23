@@ -26,7 +26,6 @@ export const GratsConfigInput = Schema.Struct({
   tsClientEnumsHeader: Schema.optionalKey(Schema.NullOr(LongString)),
   importModuleSpecifierEnding: Schema.optionalKey(Schema.String),
   EXPERIMENTAL__emitMetadata: Schema.optionalKey(Schema.Boolean),
-  EXPERIMENTAL__emitResolverMap: Schema.optionalKey(Schema.Boolean),
   libraryImport: Schema.optionalKey(Schema.String),
 });
 
@@ -43,7 +42,6 @@ export const GratsConfigSchema = Schema.Struct({
   tsClientEnumsHeader: Schema.NullOr(Schema.String),
   importModuleSpecifierEnding: Schema.String,
   EXPERIMENTAL__emitMetadata: Schema.Boolean,
-  EXPERIMENTAL__emitResolverMap: Schema.Boolean,
   libraryImport: Schema.String,
 });
 

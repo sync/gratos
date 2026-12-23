@@ -1,62 +1,28 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull, GraphQLInputObjectType, GraphQLID } from "graphql";
+import type { GratosSchema } from "grats";
 import { greet as queryGreetResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const UserPayloadType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "UserPayload",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: new GraphQLNonNull(GraphQLID)
-                },
-                name: {
-                    name: "name",
-                    type: new GraphQLNonNull(GraphQLString)
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input Greeting @oneOf {
+  name: String
+  user: UserPayload
+  userId: ID
+}
+
+input UserPayload {
+  id: ID!
+  name: String!
+}
+
+type Query {
+  greet(greeting: Greeting!): String
+}
+`,
+        fields: {
+            "Query.greet": {
+                resolve(_source, args) {
+                    return queryGreetResolver(args);
                 }
-            };
+            }
         }
-    });
-    const GreetingType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "Greeting",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                },
-                user: {
-                    name: "user",
-                    type: UserPayloadType
-                },
-                userId: {
-                    name: "userId",
-                    type: GraphQLID
-                }
-            };
-        },
-        isOneOf: true
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greet: {
-                    name: "greet",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            type: new GraphQLNonNull(GreetingType)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryGreetResolver(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [GreetingType, UserPayloadType, QueryType]
-    });
+    };
 }

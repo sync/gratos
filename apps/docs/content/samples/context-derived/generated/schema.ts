@@ -3,26 +3,24 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { me as queryMeResolver, getDb } from "./../me.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    description: "A field which reads a derived context. Gratos will invoke the above `getDb`\nfunction and pass it to this resolver function.",
-                    name: "me",
-                    type: GraphQLString,
-                    resolve(_source, _args, context) {
-                        return queryMeResolver(getDb(context));
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  """
+  A field which reads a derived context. Gratos will invoke the above \`getDb\`
+  function and pass it to this resolver function.
+  """
+  me: String
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve(_source, _args, context) {
+                    return queryMeResolver(getDb(context));
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

@@ -57,58 +57,31 @@ type B {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLUnionType, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const AType: GraphQLObjectType = new GraphQLObjectType({
-        name: "A",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const BType: GraphQLObjectType = new GraphQLObjectType({
-        name: "B",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const MyUnionType: GraphQLUnionType = new GraphQLUnionType({
-        name: "MyUnion",
-        types() {
-            return [AType, BType];
-        },
-        extensions: {
-            gratos: {
-                directives: [{
-                        name: "max",
-                        args: {
-                            foo: 10
-                        }
-                    }]
-            }
-        }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.UNION],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on UNION
+
+union MyUnion @max(foo: 10) = A | B
+
+type A {
+  myField: String
+}
+
+type B {
+  myField: String
+}
+`,
+        fields: {},
+        directives: {
+            MyUnion: [{
+                    name: "max",
+                    args: {
+                        foo: 10
                     }
-                }
-            })],
-        types: [MyUnionType, AType, BType]
-    });
+                }]
+        }
+    };
 }
 ```

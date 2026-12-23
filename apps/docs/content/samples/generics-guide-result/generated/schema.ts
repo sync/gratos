@@ -3,77 +3,42 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLUnionType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { myOtherValue as queryMyOtherValueResolver, myValue as queryMyValueResolver } from "./../Result.ts";
-export function getSchema(): GraphQLSchema {
-    const MyErrorType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyError",
-        fields() {
-            return {
-                message: {
-                    name: "message",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `union MyOtherValueResult = MyError | MyOtherValue
+
+union MyValueResult = MyError | MyValue
+
+type MyError {
+  message: String
+}
+
+type MyOtherValue {
+  value: String
+}
+
+type MyValue {
+  value: String
+}
+
+type Query {
+  myOtherValue: MyOtherValueResult
+  myValue: MyValueResult
+}
+`,
+        fields: {
+            "Query.myOtherValue": {
+                resolve() {
+                    return queryMyOtherValueResolver();
                 }
-            };
-        }
-    });
-    const MyOtherValueType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyOtherValue",
-        fields() {
-            return {
-                value: {
-                    name: "value",
-                    type: GraphQLString
+            },
+            "Query.myValue": {
+                resolve() {
+                    return queryMyValueResolver();
                 }
-            };
+            }
         }
-    });
-    const MyOtherValueResultType: GraphQLUnionType = new GraphQLUnionType({
-        name: "MyOtherValueResult",
-        types() {
-            return [MyErrorType, MyOtherValueType];
-        }
-    });
-    const MyValueType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyValue",
-        fields() {
-            return {
-                value: {
-                    name: "value",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const MyValueResultType: GraphQLUnionType = new GraphQLUnionType({
-        name: "MyValueResult",
-        types() {
-            return [MyErrorType, MyValueType];
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                myOtherValue: {
-                    name: "myOtherValue",
-                    type: MyOtherValueResultType,
-                    resolve() {
-                        return queryMyOtherValueResolver();
-                    }
-                },
-                myValue: {
-                    name: "myValue",
-                    type: MyValueResultType,
-                    resolve() {
-                        return queryMyValueResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [MyOtherValueResultType, MyValueResultType, MyErrorType, MyOtherValueType, MyValueType, QueryType]
-    });
+    };
 }

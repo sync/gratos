@@ -16,8 +16,8 @@ declare module "graphql" {
   }
   export interface FieldDefinitionNode {
     /**
-     * Gratos metadata: the field's resolver (or property) returns `Effect.Effect` directly. Its
-     * generated resolve method gets the `semanticNonNull` marker instead of `assertNonNull`.
+     * Gratos metadata: the field's resolver (or property) returns `Effect.Effect` directly, so
+     * it always gets a generated resolve method, for the Effect layer to wrap.
      */
     returnsEffect?: boolean;
     /**

@@ -27,6 +27,7 @@ const packageDir = join(import.meta.dirname, "..");
 const cli = join(packageDir, "src", "cli.ts");
 const smokeDir = join(import.meta.dirname, "smoke");
 const recordModules = join(import.meta.dirname, "support", "recordModules.ts");
+const runSmoke = join(import.meta.dirname, "support", "runSmoke.ts");
 
 const decodeUrls = Schema.decodeUnknownSync(Schema.Array(Schema.String));
 const PackageBin = Schema.Struct({ bin: Schema.Record(Schema.String, Schema.String) });
@@ -96,7 +97,7 @@ describe("gratos CLI", () => {
     expect(sdl).toContain("  quantity: Int\n");
     expect(sdl).toContain("scalar DateTime");
     const schema = readFileSync(project.path("schema.ts"), "utf8");
-    expect(schema).toContain('import type { GqlScalar } from "gratos";');
+    expect(schema).toContain('import type { GratosSchema, GqlScalar } from "gratos";');
     expect(schema).toContain('from "./models/Order.ts";');
   });
 
@@ -211,7 +212,7 @@ describe("gratos CLI", () => {
   });
 
   it("generates a schema that Node imports and executes", () => {
-    const output = execFileSync(process.execPath, [project.path("query.ts")], {
+    const output = execFileSync(process.execPath, [runSmoke, project.path("query.ts")], {
       cwd: packageDir,
       encoding: "utf8",
     });

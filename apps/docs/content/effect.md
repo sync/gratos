@@ -137,19 +137,7 @@ resolve(_source, args) {
 }
 ```
 
-Gratos writes one marker in a field's `extensions.gratos`:
-
-- **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. The generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
-
-  ```ts file=apps/docs/src/generated/schema.ts
-  extensions: {
-      gratos: {
-          semanticNonNull: true
-      }
-  },
-  ```
-
-  A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null item is one event with an error, and the subscription carries on.
+Under `strictSemanticNullability`, the server checks each `@semanticNonNull` field once its Effect has run: an Effect that succeeds with a null is a field error ("Cannot return null for semantically non-nullable field."). On a subscription it checks each event, so a null item is one event with an error, and the subscription carries on.
 
 ## Testing a resolver
 

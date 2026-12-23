@@ -3,25 +3,14 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                newField: {
-                    name: "newField",
-                    type: GraphQLString
-                },
-                oldField: {
-                    deprecationReason: "Please use newField instead.",
-                    name: "oldField",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  newField: String
+  oldField: String @deprecated(reason: "Please use newField instead.")
+}
+`,
+        fields: {}
+    };
 }

@@ -3,67 +3,36 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString, GraphQLObjectType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greeting as petGreetingResolver, greeting as userGreetingResolver } from "./../Greetable.ts";
-export function getSchema(): GraphQLSchema {
-    const GreetableType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Greetable",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Greetable {
+  greeting: String
+  name: String
+}
+
+type Pet implements Greetable {
+  greeting: String
+  name: String
+}
+
+type User implements Greetable {
+  greeting: String
+  name: String
+}
+`,
+        fields: {
+            "Pet.greeting": {
+                resolve(source) {
+                    return petGreetingResolver(source);
                 }
-            };
-        }
-    });
-    const PetType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Pet",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return petGreetingResolver(source);
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+            },
+            "User.greeting": {
+                resolve(source) {
+                    return userGreetingResolver(source);
                 }
-            };
-        },
-        interfaces() {
-            return [GreetableType];
+            }
         }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return userGreetingResolver(source);
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [GreetableType];
-        }
-    });
-    return new GraphQLSchema({
-        types: [GreetableType, PetType, UserType]
-    });
+    };
 }

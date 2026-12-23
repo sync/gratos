@@ -3,98 +3,42 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString, GraphQLBoolean, GraphQLInt } from "graphql";
+import type { GratosSchema } from "gratos";
 import { books as queryBooksResolver } from "./../books.ts";
-export function getSchema(): GraphQLSchema {
-    const BookType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Book",
-        fields() {
-            return {
-                title: {
-                    name: "title",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Book {
+  title: String
+}
+
+type BookConnection {
+  edges: [BookEdge!]
+  pageInfo: PageInfo!
+}
+
+type BookEdge {
+  cursor: String
+  node: Book
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Query {
+  """Every book, \`first\` at a time."""
+  books(after: String, first: Int!): BookConnection
+}
+`,
+        fields: {
+            "Query.books": {
+                resolve(_source, args) {
+                    return queryBooksResolver(args.first, args.after);
                 }
-            };
+            }
         }
-    });
-    const BookEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "BookEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: BookType
-                }
-            };
-        }
-    });
-    const PageInfoType: GraphQLObjectType = new GraphQLObjectType({
-        name: "PageInfo",
-        fields() {
-            return {
-                endCursor: {
-                    name: "endCursor",
-                    type: GraphQLString
-                },
-                hasNextPage: {
-                    name: "hasNextPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                hasPreviousPage: {
-                    name: "hasPreviousPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                startCursor: {
-                    name: "startCursor",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const BookConnectionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "BookConnection",
-        fields() {
-            return {
-                edges: {
-                    name: "edges",
-                    type: new GraphQLList(new GraphQLNonNull(BookEdgeType))
-                },
-                pageInfo: {
-                    name: "pageInfo",
-                    type: new GraphQLNonNull(PageInfoType)
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                books: {
-                    description: "Every book, `first` at a time.",
-                    name: "books",
-                    type: BookConnectionType,
-                    args: {
-                        after: {
-                            type: GraphQLString
-                        },
-                        first: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryBooksResolver(args.first, args.after);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [BookType, BookConnectionType, BookEdgeType, PageInfoType, QueryType]
-    });
+    };
 }

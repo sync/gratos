@@ -3,75 +3,41 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLUnionType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { firstUpload as queryFirstUploadResolver, lastUpload as queryLastUploadResolver } from "./../generics.ts";
-export function getSchema(): GraphQLSchema {
-    const UploadType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Upload",
-        fields() {
-            return {
-                url: {
-                    name: "url",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `union UploadResult = GqlError | Upload
+
+type GqlError {
+  message: String
+}
+
+type Query {
+  firstUpload: UploadEdge
+  lastUpload: UploadResult
+}
+
+type Upload {
+  url: String
+}
+
+type UploadEdge {
+  cursor: String
+  node: Upload
+}
+`,
+        fields: {
+            "Query.firstUpload": {
+                resolve() {
+                    return queryFirstUploadResolver();
                 }
-            };
-        }
-    });
-    const UploadEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "UploadEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: UploadType
+            },
+            "Query.lastUpload": {
+                resolve() {
+                    return queryLastUploadResolver();
                 }
-            };
+            }
         }
-    });
-    const GqlErrorType: GraphQLObjectType = new GraphQLObjectType({
-        name: "GqlError",
-        fields() {
-            return {
-                message: {
-                    name: "message",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const UploadResultType: GraphQLUnionType = new GraphQLUnionType({
-        name: "UploadResult",
-        types() {
-            return [GqlErrorType, UploadType];
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                firstUpload: {
-                    name: "firstUpload",
-                    type: UploadEdgeType,
-                    resolve() {
-                        return queryFirstUploadResolver();
-                    }
-                },
-                lastUpload: {
-                    name: "lastUpload",
-                    type: UploadResultType,
-                    resolve() {
-                        return queryLastUploadResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [UploadResultType, GqlErrorType, QueryType, UploadType, UploadEdgeType]
-    });
+    };
 }

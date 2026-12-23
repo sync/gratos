@@ -22,16 +22,13 @@ directive @customDirective repeatable on FIELD_DEFINITION
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, specifiedDirectives } from "graphql";
-export function getSchema(): GraphQLSchema {
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "customDirective",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                description: "This is my custom directive.",
-                isRepeatable: true
-            })],
-        types: []
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @customDirective repeatable on FIELD_DEFINITION
+`,
+        fields: {}
+    };
 }
 ```

@@ -27,25 +27,21 @@ type Cat {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { catSound as catCatSoundResolver } from "./functionFieldOnTypeDefinedWithInterface";
-export function getSchema(): GraphQLSchema {
-    const CatType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Cat",
-        fields() {
-            return {
-                catSound: {
-                    name: "catSound",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return catCatSoundResolver(source);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Cat {
+  catSound: String
+}
+`,
+        fields: {
+            "Cat.catSound": {
+                resolve(source) {
+                    return catCatSoundResolver(source);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [CatType]
-    });
+    };
 }
 ```

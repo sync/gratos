@@ -22,7 +22,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 import { Context, Effect, Exit, Layer, Scope } from "effect";
-import type { GraphQLFieldResolver } from "graphql";
 
 import { getSchema } from "../src/generated/schema.ts";
 import { makeServer } from "../src/graphql.ts";
@@ -266,16 +265,18 @@ export const measure = async (
   let counter: EventCounter | undefined;
   try {
     const services = await Effect.runPromise(Layer.buildWithScope(FakeApi.layer, scope));
-    const schema = getSchema();
+    let schema = getSchema();
     let publish: (row: OrderRow) => void;
     if (variant === "plain") {
       const queue = plainQueue();
-      const field = schema.getSubscriptionType()?.getFields()["orderChanged"];
-      if (field === undefined) {
-        throw new Error("the schema has no orderChanged subscription");
-      }
-      const subscribe: GraphQLFieldResolver<unknown, unknown> = () => queue.iterator;
-      field.subscribe = subscribe;
+      const field = "Subscription.orderChanged";
+      schema = {
+        ...schema,
+        fields: {
+          ...schema.fields,
+          [field]: { ...schema.fields[field], subscribe: () => queue.iterator },
+        },
+      };
       publish = (row) => {
         queue.push(row);
       };

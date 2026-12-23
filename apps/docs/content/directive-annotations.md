@@ -59,19 +59,17 @@ The GraphQL specification does not require the arguments of a directive used in 
 
 The directive annotations of your schema are in the generated `.graphql` file. For directives meant for clients or other infrastructure, that is enough.
 
-A directive meant to act during execution must be in the graphql-js `GraphQLSchema` that Gratos generates. `GraphQLSchema` has no first-class place for directive annotations, so **Gratos writes them in the `extensions` object of the relevant graphql-js object, under a `gratos` key**, beside Gratos' own markers. The generated schema of the sample above holds:
+A directive meant to act during execution is in the schema that the generated `getSchema()` returns, a plain object. **Its `directives` lists the annotations of each element that has some, by [schema coordinate](https://spec.graphql.org/draft/#sec-Schema-Coordinates)**: `Query.order` for a field, `Order` for a type, `Query.order(id:)` for an argument, `Status.OPEN` for an enum value. The generated schema of the sample above holds:
 
 ```ts file=apps/docs/content/samples/directive-annotations-arguments/generated/schema.ts
-extensions: {
-    gratos: {
-        directives: [{
-                name: "myDirective",
-                args: {
-                    someArg: "Some String"
-                }
-            }]
-    }
-},
+directives: {
+    "Query.greet": [{
+            name: "myDirective",
+            args: {
+                someArg: "Some String"
+            }
+        }]
+}
 ```
 
-Before 0.4.0, directives were under `extensions.grats`. The [Permissions](/docs/permissions#permission-directives) guide reads them to check an `@assert` directive.
+It leaves out the directives the server applies itself, such as `@deprecated`. Before 0.10.0, annotations were in each graphql-js object's `extensions.gratos.directives`. The [Permissions](/docs/permissions#permission-directives) guide reads them to check an `@assert` directive.

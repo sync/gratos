@@ -11,14 +11,10 @@ import {
   parse,
   validateSubscriptionArgs,
 } from "graphql";
-import type {
-  GraphQLError,
-  GraphQLFieldResolver,
-  GraphQLResolveInfo,
-  GraphQLSchema,
-} from "graphql";
+import type { GraphQLError, GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { buildEngineSchema } from "../../src/engine/schema.ts";
 import {
   createServer,
   gqlError,
@@ -27,7 +23,7 @@ import {
   signalOf,
   withIncrementalDirectives,
 } from "../../src/index.ts";
-import type { Plugin, Server } from "../../src/index.ts";
+import type { GratosSchema, Plugin, Server } from "../../src/index.ts";
 import {
   effect,
   effectRoute,
@@ -42,7 +38,8 @@ import { internals } from "../../src/effect/schema.ts";
 import { currentScope, scopeOfRequest } from "../../src/effect/state.ts";
 import { collectGarbage } from "../support/gc.ts";
 import { flush, gate, gql, post, send, waitFor } from "../support/http.ts";
-import { makeSchema } from "../support/schema.ts";
+import { asSubscriptions, fieldOf, makeSchema } from "../support/schema.ts";
+import type { Resolvers } from "../support/schema.ts";
 import { readSse } from "../support/stream.ts";
 import { executors, expectChildOf, recordingTracer, until } from "./support.ts";
 
@@ -70,9 +67,10 @@ const failure = Match.type<AppError>().pipe(
 );
 
 const SDL = `
+  directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
   type Query {
     value: String
-    marked: String
+    marked: String @semanticNonNull
     unmarked: String
     nested: Item
     items: [Item]
@@ -84,18 +82,14 @@ const SDL = `
   type Subscription { events: Item, failing(die: Boolean): String, greet: String }
 `;
 
-type Resolver = GraphQLFieldResolver<never, unknown>;
-type Overrides = Readonly<Record<string, Readonly<Record<string, Resolver>>>>;
+type Overrides = Resolvers;
 
 /** The context values the tests use: an object (shared or fresh), a primitive, or nothing. */
 type TestContext = object | string | undefined;
 
-/** The `extensions.gratos` marker of an Effect field whose success must not be null. */
-const NON_NULL = { gratos: { semanticNonNull: true } };
-
 interface Built {
   readonly server: Server;
-  readonly schema: GraphQLSchema;
+  readonly schema: GratosSchema;
   readonly tracer: ReturnType<typeof recordingTracer>;
   /** The requests that reached onContext, in order. */
   readonly requests: Array<Request>;
@@ -111,20 +105,6 @@ const resolvers = (overrides: Overrides) => ({
     Object.entries(overrides).filter(([name]) => name !== "Query" && name !== "Item"),
   ),
 });
-
-/**
- * makeSchema attaches `resolve`; on Subscription it is the source resolver, so it becomes
- * `subscribe`, and each event is resolved as itself (as Gratos generates it).
- */
-const asSubscriptions = (schema: GraphQLSchema): GraphQLSchema => {
-  for (const field of Object.values(schema.getSubscriptionType()?.getFields() ?? {})) {
-    if (field.resolve !== undefined) {
-      field.subscribe = field.resolve;
-      field.resolve = (payload: unknown) => payload;
-    }
-  }
-  return schema;
-};
 
 /** Subscribes to `greet` and reads the whole SSE response. */
 const greet = async (built: Built) => {
@@ -158,7 +138,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     overrides: Overrides,
     options: {
       readonly plugins?: ReadonlyArray<Plugin>;
-      readonly extensions?: Readonly<Record<string, Readonly<Record<string, typeof NON_NULL>>>>;
       readonly onDefect?: ((defect: ResolverDefect) => void) | undefined;
       readonly mapper?: (error: AppError) => GraphQLError;
       /** The context factory (default: a fresh object per request). */
@@ -172,10 +151,11 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         requests.push(request);
       },
     };
-    const schema = effectSchema(
-      asSubscriptions(makeSchema(SDL, resolvers(overrides), options.extensions ?? {})),
-      { failure: options.mapper ?? failure, isFailure: isAppError, onDefect: options.onDefect },
-    );
+    const schema = effectSchema(asSubscriptions(makeSchema(SDL, resolvers(overrides))), {
+      failure: options.mapper ?? failure,
+      isFailure: isAppError,
+      onDefect: options.onDefect,
+    });
     const server = createServer({
       schema,
       context: options.context ?? (() => ({})),
@@ -191,15 +171,12 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 
   describe("semantic non-null", () => {
     it("turns a null success of a marked Effect field into a field error", async () => {
-      const built = build(
-        {
-          Query: {
-            marked: () => Effect.succeed(null),
-            unmarked: () => Effect.succeed(null),
-          },
+      const built = build({
+        Query: {
+          marked: () => Effect.succeed(null),
+          unmarked: () => Effect.succeed(null),
         },
-        { extensions: { Query: { marked: NON_NULL } } },
-      );
+      });
       const sent = await gql(built.server, "{ marked unmarked }");
       expect(sent.body).toEqual({
         data: { marked: null, unmarked: null },
@@ -214,10 +191,9 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     });
 
     it("checks the value of an async Effect too", async () => {
-      const built = build(
-        { Query: { marked: () => Effect.succeed(null).pipe(Effect.delay("1 millis")) } },
-        { extensions: { Query: { marked: NON_NULL } } },
-      );
+      const built = build({
+        Query: { marked: () => Effect.succeed(null).pipe(Effect.delay("1 millis")) },
+      });
       const sent = await gql(built.server, "{ marked }");
       expect(sent.error?.message).toBe("Cannot return null for semantically non-nullable field.");
     });
@@ -236,7 +212,10 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     it("returns a synchronous Effect's value, not a Promise (graphql-js stays synchronous)", () => {
       const built = build({ Query: { value: () => Effect.sync(() => "sync") } });
       const fork = vi.spyOn(internals, "runForkWith");
-      const result = execute({ schema: built.schema, document: parse("{ value }") });
+      const result = execute({
+        schema: buildEngineSchema(built.schema),
+        document: parse("{ value }"),
+      });
       expect("then" in result).toBe(false);
       expect(result).toEqual({ data: { value: "sync" } });
       expect(fork).toHaveBeenCalledTimes(1);
@@ -244,7 +223,10 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 
     it("returns a plain value unchanged", () => {
       const built = build({ Query: { value: () => "plain" } });
-      const result = execute({ schema: built.schema, document: parse("{ value }") });
+      const result = execute({
+        schema: buildEngineSchema(built.schema),
+        document: parse("{ value }"),
+      });
       expect(result).toEqual({ data: { value: "plain" } });
     });
 
@@ -837,18 +819,17 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 });
 
 describe("effectSchema", () => {
-  it("wraps a field once, also through another schema that shares it (incremental())", () => {
+  it("wraps a resolver once, also in a copy of the schema, and leaves the given schema alone", () => {
     const schema = makeSchema(SDL, resolvers({}));
+    const own = fieldOf(schema, "Query.value").resolve;
     const wrapped = effectSchema(schema, { failure, isFailure: isAppError });
-    const field = wrapped.getQueryType()?.getFields()["value"];
-    const once = field?.resolve;
-    expect(effectSchema(wrapped, { failure, isFailure: isAppError })).toBe(wrapped);
-    expect(field?.resolve).toBe(once);
-    const shared = withIncrementalDirectives(wrapped);
-    expect(shared).not.toBe(wrapped);
-    expect(shared.getQueryType()?.getFields()["value"]).toBe(field);
-    effectSchema(shared, { failure, isFailure: isAppError });
-    expect(field?.resolve).toBe(once);
+    const once = wrapped.fields["Query.value"]?.resolve;
+    expect(once).not.toBe(own);
+    expect(fieldOf(schema, "Query.value").resolve).toBe(own);
+    const copy = withIncrementalDirectives(wrapped);
+    expect(copy).not.toBe(wrapped);
+    const again = effectSchema(copy, { failure, isFailure: isAppError });
+    expect(again.fields["Query.value"]?.resolve).toBe(once);
   });
 
   it("names the field in a defect's stack, though no stack is captured for its span", async () => {
@@ -866,7 +847,7 @@ describe("effectSchema", () => {
       }),
       { failure, isFailure: isAppError },
     );
-    const result = await graphql({ schema, source: "{ boom }" });
+    const result = await graphql({ schema: buildEngineSchema(schema), source: "{ boom }" });
     const defect = result.errors?.[0]?.originalError;
     expect(defect?.name).toBe("ResolverDefect");
     expect(defect?.stack).toMatch(/(?:^|\n)\s*at resolve Query\.boom(?:\r?\n|$)/);
@@ -974,7 +955,10 @@ describe("a resolver with no request scope", () => {
       schema: makeSchema("type Query { nested: String }", {
         Query: {
           nested: async () => {
-            const result = await graphql({ schema: inner, source: "mutation { write }" });
+            const result = await graphql({
+              schema: buildEngineSchema(inner),
+              source: "mutation { write }",
+            });
             return JSON.stringify(result);
           },
         },
@@ -1083,7 +1067,7 @@ describe("effectRoute with a Web-backed request, after a garbage collection", ()
     const schema = makeSchema("type Query { a: String } type Subscription { waits: Int }", {
       Subscription: { waits: (payload: number) => payload },
     });
-    Object.assign(schema.getSubscriptionType()?.getFields()["waits"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.waits"), {
       async *subscribe(_s: unknown, _a: unknown, _c: unknown, info: GraphQLResolveInfo) {
         waiting.resolve();
         try {
@@ -1181,10 +1165,7 @@ describe("wrapSubscribe", () => {
   it("returns a request-local iterable whose iterator is always the same one", async () => {
     const events: Array<string> = [];
     const schema = makeSchema("type Query { a: String } type Subscription { never: String }");
-    const field = schema.getSubscriptionType()?.getFields()["never"];
-    if (field === undefined) {
-      throw new Error("no field");
-    }
+    const field = fieldOf(schema, "Subscription.never");
     field.subscribe = wrapSubscribe(
       () =>
         Stream.unwrap(
@@ -1202,7 +1183,7 @@ describe("wrapSubscribe", () => {
     );
     // graphql-js hands back the source iterable the subscribe resolver returned.
     const validated = validateSubscriptionArgs({
-      schema,
+      schema: buildEngineSchema(schema),
       document: parse("subscription { never }"),
     });
     if (!("schema" in validated)) {

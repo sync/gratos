@@ -44,64 +44,42 @@ type Subscription {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLInt, GraphQLNonNull } from "graphql";
-import { greeting as queryGreetingResolver, deleteSomething as mutationDeleteSomethingResolver, range as subscriptionRangeResolver } from "./rootFields";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryGreetingResolver();
-                    }
+import type { GratosSchema } from "grats";
+import { deleteSomething as mutationDeleteSomethingResolver, greeting as queryGreetingResolver, range as subscriptionRangeResolver } from "./rootFields";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Mutation {
+  deleteSomething: String
+}
+
+type Query {
+  greeting: String
+}
+
+type Subscription {
+  range(from: Int!): Int
+}
+`,
+        fields: {
+            "Mutation.deleteSomething": {
+                resolve() {
+                    return mutationDeleteSomethingResolver();
                 }
-            };
-        }
-    });
-    const MutationType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Mutation",
-        fields() {
-            return {
-                deleteSomething: {
-                    name: "deleteSomething",
-                    type: GraphQLString,
-                    resolve() {
-                        return mutationDeleteSomethingResolver();
-                    }
+            },
+            "Query.greeting": {
+                resolve() {
+                    return queryGreetingResolver();
                 }
-            };
-        }
-    });
-    const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Subscription",
-        fields() {
-            return {
-                range: {
-                    name: "range",
-                    type: GraphQLInt,
-                    args: {
-                        from: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        }
-                    },
-                    subscribe(_source, args) {
-                        return subscriptionRangeResolver(args.from);
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
+            },
+            "Subscription.range": {
+                subscribe(_source, args) {
+                    return subscriptionRangeResolver(args.from);
+                },
+                resolve(payload) {
+                    return payload;
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        mutation: MutationType,
-        subscription: SubscriptionType,
-        types: [MutationType, QueryType, SubscriptionType]
-    });
+    };
 }
 ```

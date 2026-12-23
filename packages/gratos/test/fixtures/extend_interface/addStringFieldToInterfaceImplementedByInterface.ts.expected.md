@@ -62,70 +62,38 @@ type User implements IPerson & IThing {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString, GraphQLObjectType } from "graphql";
+import type { GratosSchema } from "grats";
 import { greeting as adminGreetingResolver, greeting as userGreetingResolver } from "./addStringFieldToInterfaceImplementedByInterface";
-export function getSchema(): GraphQLSchema {
-    const IThingType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "IThing",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface IPerson implements IThing {
+  greeting: String
+}
+
+interface IThing {
+  greeting: String
+}
+
+type Admin implements IPerson & IThing {
+  greeting: String
+}
+
+type User implements IPerson & IThing {
+  greeting: String
+}
+`,
+        fields: {
+            "Admin.greeting": {
+                resolve(source) {
+                    return adminGreetingResolver(source);
                 }
-            };
-        }
-    });
-    const IPersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "IPerson",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString
+            },
+            "User.greeting": {
+                resolve(source) {
+                    return userGreetingResolver(source);
                 }
-            };
-        },
-        interfaces() {
-            return [IThingType];
+            }
         }
-    });
-    const AdminType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Admin",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return adminGreetingResolver(source);
-                    }
-                }
-            };
-        },
-        interfaces() {
-            return [IPersonType, IThingType];
-        }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return userGreetingResolver(source);
-                    }
-                }
-            };
-        },
-        interfaces() {
-            return [IPersonType, IThingType];
-        }
-    });
-    return new GraphQLSchema({
-        types: [IPersonType, IThingType, AdminType, UserType]
-    });
+    };
 }
 ```

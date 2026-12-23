@@ -40,7 +40,7 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
   the key was `grats`). Coming from Grats, rename the key and keep its options as they are.
 
 - **`libraryImport` is a new config option**, under the `gratos` key of `tsconfig.json`. It is
-  the module the generated `schema.ts` imports `GqlScalar` from, and the one error messages tell
+  the module the generated `schema.ts` imports its types from, and the one error messages tell
   you to import `Int`, `Float` and `GqlInfo` from. Its default is `gratos` (Grats always
   says `grats`):
 
@@ -58,13 +58,17 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
 
 - **The compiler's messages name Gratos**, and link to gratos.dev and to Gratos' issues.
 
-- **Directive annotations are in `extensions.gratos.directives`**, where Grats writes
-  `extensions.grats.directives`, on every schema element (types, fields, arguments, enum values,
-  input fields), beside Gratos' own markers (see [effect.md](./effect.md)). Before 0.4.0, they
-  were under `extensions.grats`. Coming from Grats, or from an earlier Gratos, update the code that
-  reads them together with the regenerated schema: a reader that still looks under
-  `extensions.grats` finds nothing, and a permission check written that way leaves the field
-  unguarded.
+- **`getSchema()` returns plain data**, a `GratosSchema`, where Grats returns a `GraphQLSchema`:
+  `typeDefs` (the SDL), and by schema coordinate `fields` (`resolve` and `subscribe`) and
+  `directives` (see [effect.md](./effect.md)). `gratos-server`'s `createServer` takes it, and
+  other GraphQL servers do not. Before 0.10.0, Gratos returned a `GraphQLSchema` too.
+
+- **Directive annotations are in `schema.directives`**, by coordinate
+  (`"Query.users": [{ name: "assert", args: { is: "ADMIN" } }]`), where Grats writes
+  `extensions.grats.directives` on each graphql-js object. Coming from Grats, or from a Gratos
+  before 0.10.0 (`extensions.gratos.directives`), change the code that reads them: loop over
+  `schema.directives`, and replace entries in `schema.fields`; a plain property has no entry, so
+  wrap `source[name]`.
 
 ## The `gratos` CLI
 
@@ -109,6 +113,7 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
 
 - **`--fix`** and the code actions it applied (a docblock tag's casing, a deprecated tag).
 - **`locate`** (`grats locate User.name`).
+- **`EXPERIMENTAL__emitResolverMap`** (removed in 0.10.0): `schema.fields` is the resolver map.
 - **The editor plugin**: Grats' experimental TypeScript language-service plugin (`initTsPlugin`),
   which showed Grats' diagnostics and code actions in the editor. Run `gratos` (or
   `gratos --check`) to see them.
@@ -120,8 +125,7 @@ None of these ports to the TypeScript 7 API, so all of them were cut (M1b in `do
   `Effect<A>` gets an error that suggests `Effect.Effect<A>`, and a renamed import
   (`import { Effect as Fx }` with `Fx.Effect<A>`, or `import * as Fx from "effect/Effect"`) gets
   one that suggests importing `Effect` under its own name. The rules are in
-  [effect.md](./effect.md), "Return types". With `EXPERIMENTAL__emitResolverMap` on, an Effect
-  field or a Stream subscription is an error.
+  [effect.md](./effect.md), "Return types".
 - **Generated resolvers.** Every method field gets its own explicit `resolve` (Grats uses the
   default resolver for some), with its arguments passed positionally.
 - **Outputs never overwrite each other.** `gratos` fails, writing nothing, when two of its outputs

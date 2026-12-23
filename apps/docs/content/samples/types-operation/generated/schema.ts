@@ -3,26 +3,25 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greet as queryGreetResolver } from "./../Query.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        description: "# Welcome to GenericCorp's GraphQL Schema!\n\nThis is root type of our system. Everything you need can be access from here.",
-        fields() {
-            return {
-                greet: {
-                    name: "greet",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryGreetResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""
+# Welcome to GenericCorp's GraphQL Schema!
+
+This is root type of our system. Everything you need can be access from here.
+"""
+type Query {
+  greet: String
+}
+`,
+        fields: {
+            "Query.greet": {
+                resolve() {
+                    return queryGreetResolver();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

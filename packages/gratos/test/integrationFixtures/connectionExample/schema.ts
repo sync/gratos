@@ -1,83 +1,34 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString, GraphQLInt, GraphQLBoolean } from "graphql";
+import type { GratosSchema } from "grats";
 import { firstHundredIntegers as queryFirstHundredIntegersResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const FirstHundredIntegersEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "FirstHundredIntegersEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: GraphQLInt
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type FirstHundredIntegersConnection {
+  edges: [FirstHundredIntegersEdge!]
+  pageInfo: FirstHundredIntegersPageInfo
+}
+
+type FirstHundredIntegersEdge {
+  cursor: String
+  node: Int
+}
+
+type FirstHundredIntegersPageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Query {
+  firstHundredIntegers(after: String, first: Int): FirstHundredIntegersConnection
+}
+`,
+        fields: {
+            "Query.firstHundredIntegers": {
+                resolve(_source, args) {
+                    return queryFirstHundredIntegersResolver(args);
                 }
-            };
+            }
         }
-    });
-    const FirstHundredIntegersPageInfoType: GraphQLObjectType = new GraphQLObjectType({
-        name: "FirstHundredIntegersPageInfo",
-        fields() {
-            return {
-                endCursor: {
-                    name: "endCursor",
-                    type: GraphQLString
-                },
-                hasNextPage: {
-                    name: "hasNextPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                hasPreviousPage: {
-                    name: "hasPreviousPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                startCursor: {
-                    name: "startCursor",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const FirstHundredIntegersConnectionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "FirstHundredIntegersConnection",
-        fields() {
-            return {
-                edges: {
-                    name: "edges",
-                    type: new GraphQLList(new GraphQLNonNull(FirstHundredIntegersEdgeType))
-                },
-                pageInfo: {
-                    name: "pageInfo",
-                    type: FirstHundredIntegersPageInfoType
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                firstHundredIntegers: {
-                    name: "firstHundredIntegers",
-                    type: FirstHundredIntegersConnectionType,
-                    args: {
-                        after: {
-                            type: GraphQLString
-                        },
-                        first: {
-                            type: GraphQLInt
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryFirstHundredIntegersResolver(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [FirstHundredIntegersConnectionType, FirstHundredIntegersEdgeType, FirstHundredIntegersPageInfoType, QueryType]
-    });
+    };
 }

@@ -3,33 +3,21 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greeting as userGreetingResolver } from "./../greeting.ts";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        salutation: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return userGreetingResolver(source, args.salutation);
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  greeting(salutation: String!): String
+  name: String
+}
+`,
+        fields: {
+            "User.greeting": {
+                resolve(source, args) {
+                    return userGreetingResolver(source, args.salutation);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }

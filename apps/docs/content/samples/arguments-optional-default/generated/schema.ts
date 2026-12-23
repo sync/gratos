@@ -3,31 +3,20 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greeting as queryGreetingResolver } from "./../greeting.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        name: {
-                            type: new GraphQLNonNull(GraphQLString),
-                            defaultValue: "Max"
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryGreetingResolver(args.name);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  greeting(name: String! = "Max"): String
+}
+`,
+        fields: {
+            "Query.greeting": {
+                resolve(_source, args) {
+                    return queryGreetingResolver(args.name);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

@@ -3,18 +3,11 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLString, specifiedDirectives } from "graphql";
-export function getSchema(): GraphQLSchema {
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "myDirective",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                args: {
-                    someArg: {
-                        type: new GraphQLNonNull(GraphQLString)
-                    }
-                }
-            })],
-        types: []
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `directive @myDirective(someArg: String!) on FIELD_DEFINITION
+`,
+        fields: {}
+    };
 }

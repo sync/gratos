@@ -3,59 +3,41 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { viewer as queryViewerResolver } from "./../Viewer.ts";
-export function getSchema(): GraphQLSchema {
-    const PostType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Post",
-        fields() {
-            return {
-                content: {
-                    name: "content",
-                    type: GraphQLString
-                },
-                id: {
-                    name: "id",
-                    type: GraphQLString
-                },
-                title: {
-                    name: "title",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Post {
+  content: String
+  id: String
+  title: String
+}
+
+type Query {
+  viewer: Viewer
+}
+
+type Viewer {
+  """
+  An "algorithmically generated" feed of posts.
+  
+  **Note:** Due to the extreme complexity of this algorithm, it can be slow.
+  It is recommended to use \`@stream\` to avoid blocking the client.
+  """
+  feed: [Post!]
+}
+`,
+        fields: {
+            "Query.viewer": {
+                resolve() {
+                    return queryViewerResolver();
                 }
-            };
-        }
-    });
-    const ViewerType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Viewer",
-        fields() {
-            return {
-                feed: {
-                    description: "An \"algorithmically generated\" feed of posts.\n\n**Note:** Due to the extreme complexity of this algorithm, it can be slow.\nIt is recommended to use `@stream` to avoid blocking the client.",
-                    name: "feed",
-                    type: new GraphQLList(new GraphQLNonNull(PostType)),
-                    resolve(source, _args, context) {
-                        return source.feed(context);
-                    }
+            },
+            "Viewer.feed": {
+                resolve(source, _args, context) {
+                    return source.feed(context);
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                viewer: {
-                    name: "viewer",
-                    type: ViewerType,
-                    resolve() {
-                        return queryViewerResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [PostType, QueryType, ViewerType]
-    });
+    };
 }

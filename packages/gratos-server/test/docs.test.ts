@@ -17,7 +17,7 @@ import {
 } from "../src/index.ts";
 import type { ContextServerOptions, Plugin, Server } from "../src/index.ts";
 import { gate, gql, post, send } from "./support/http.ts";
-import { basicSchema, makeSchema } from "./support/schema.ts";
+import { basicSchema, fieldOf, makeSchema } from "./support/schema.ts";
 
 const page = readFileSync(
   join(import.meta.dirname, "..", "..", "gratos", "llm-docs", "gratos", "server.md"),
@@ -236,17 +236,16 @@ describe("server.md's HTTP claims", () => {
       type Mutation { bump: Int! }
       type Subscription { tick: Int }
     `);
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    Object.assign(tick ?? {}, {
+    const tick = fieldOf(schema, "Subscription.tick");
+    Object.assign(tick, {
       async *subscribe() {
         yield 1;
       },
       resolve: (payload: number) => payload,
     });
-    const query = schema.getQueryType()?.getFields() ?? {};
-    Object.assign(query["count"] ?? {}, { resolve: () => 1 });
-    Object.assign(query["later"] ?? {}, { resolve: () => 2 });
-    Object.assign(schema.getMutationType()?.getFields()["bump"] ?? {}, { resolve: () => 3 });
+    fieldOf(schema, "Query.count").resolve = () => 1;
+    fieldOf(schema, "Query.later").resolve = () => 2;
+    fieldOf(schema, "Mutation.bump").resolve = () => 3;
     const server = createServer({ schema, plugins: [incremental()] });
 
     // No Accept header allows every type: a subscription gets SSE.

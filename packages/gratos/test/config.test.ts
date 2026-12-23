@@ -70,16 +70,13 @@ describe("gratos config schema", () => {
     }
   });
 
-  it("warns on experimental options in schema order, including explicit false", () => {
-    const decoded = decodeGratsConfig(
-      '{ "gratos": { "EXPERIMENTAL__emitResolverMap": false, "EXPERIMENTAL__emitMetadata": true } }',
-    );
+  it("warns on an experimental option, including an explicit false", () => {
+    const decoded = decodeGratsConfig('{ "gratos": { "EXPERIMENTAL__emitMetadata": false } }');
     expect(Result.isSuccess(decoded)).toBe(true);
     if (Result.isSuccess(decoded)) {
-      expect(decoded.success.config.EXPERIMENTAL__emitMetadata).toBe(true);
+      expect(decoded.success.config.EXPERIMENTAL__emitMetadata).toBe(false);
       expect(decoded.success.warnings).toEqual([
         "Gratos: The `EXPERIMENTAL__emitMetadata` option is experimental and will be renamed or removed in a future release.",
-        "Gratos: The `EXPERIMENTAL__emitResolverMap` option is experimental and will be renamed or removed in a future release.",
       ]);
     }
   });
@@ -188,10 +185,7 @@ describe("gratos config schema", () => {
         "comments and trailing commas",
         '{\n // comment\n "gratos": { "nullableByDefault": false, "schemaHeader": ["# a", "# b"], },\n}',
       ],
-      [
-        "multiple experimental options in reverse JSON order",
-        '{ "gratos": { "EXPERIMENTAL__emitResolverMap": true, "EXPERIMENTAL__emitMetadata": true } }',
-      ],
+      ["an experimental option", '{ "gratos": { "EXPERIMENTAL__emitMetadata": true } }'],
       ["excess key", '{ "gratos": { "unknownKey": true } }'],
       [
         "several bad keys at once",

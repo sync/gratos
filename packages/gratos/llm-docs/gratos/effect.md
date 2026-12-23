@@ -65,16 +65,18 @@ default resolver), and arguments are passed positionally, in your parameter orde
                     }
 ```
 
-Generated markers, in the field's `extensions.gratos`:
+`getSchema()` returns a `GratosSchema`, plain data: `typeDefs` (the SDL), `fields` (each field with
+a `resolve` or `subscribe`, by coordinate: `"Query.orders"`; a plain property has no entry),
+`resolveType`, `scalars`, and `directives` (annotations, by coordinate). To change a resolver, copy
+the schema: `{ ...schema, fields: { ...schema.fields, "Query.orders": { resolve } } }`.
 
-- `semanticNonNull: true` on an Effect-returning field under `strictSemanticNullability`. The
-  generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the unwrapped value: a
-  null success becomes a field error ("Cannot return null for semantically non-nullable
-  field."). A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null
-  item is one event with an error and the subscription carries on.
+Under `strictSemanticNullability`, the server checks every `@semanticNonNull` field on the value it
+finally has, after its Effect has run: a null is a field error ("Cannot return null for
+semantically non-nullable field."). On a subscription it checks each event, so a null item is one
+event with an error and the subscription carries on.
 
-The generated `schema.ts` imports the schema's types (`GqlScalar`) from `gratos` (the
-`libraryImport` option). The CLI is `gratos` (`gratos --check` writes nothing and fails when the committed files
+The generated `schema.ts` imports only your modules, and types (`GratosSchema`, `GqlScalar`) from
+`gratos` (the `libraryImport` option). The CLI is `gratos` (`gratos --check` writes nothing and fails when the committed files
 are stale).
 
 ## The Effect layer
@@ -141,7 +143,7 @@ yieldable) and fails with itself.
   `Layer.unwrap`, so each build of the layer gets a new one.
 
 ```ts file=examples/orders/src/graphql.ts
-export const appLayer = (schema: GraphQLSchema, options: AppOptions = {}) =>
+export const appLayer = (schema: GratosSchema, options: AppOptions = {}) =>
   HttpRouter.serve(
     Layer.unwrap(
       Effect.map(Effect.context<Services>(), (services) =>

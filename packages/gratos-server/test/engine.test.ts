@@ -1,0 +1,156 @@
+// The engine's schema, built from what Gratos generates (src/engine/schema.ts).
+import { Predicate } from "effect";
+import { buildSchema, execute, parse } from "graphql";
+import type { GqlInfo, GqlScalar, GratosField, GratosSchema } from "gratos";
+import { describe, expect, expectTypeOf, it } from "vitest";
+
+import { buildEngineSchema } from "../src/engine/schema.ts";
+import { createServer } from "../src/index.ts";
+import type {
+  GqlInfo as ServerInfo,
+  GqlScalar as ServerScalar,
+  GratosField as ServerField,
+  GratosSchema as ServerSchema,
+} from "../src/index.ts";
+import { gql, post } from "./support/http.ts";
+import { makeSchema } from "./support/schema.ts";
+import { readSse } from "./support/stream.ts";
+
+const NON_NULL = "directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION";
+const NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
+
+describe("GratosSchema", () => {
+  it("is the same type in gratos and gratos-server", () => {
+    expectTypeOf<ServerSchema>().toEqualTypeOf<GratosSchema>();
+    expectTypeOf<ServerField>().toEqualTypeOf<GratosField>();
+    expectTypeOf<ServerInfo>().toEqualTypeOf<GqlInfo>();
+    expectTypeOf<ServerScalar<Date>>().toEqualTypeOf<GqlScalar<Date>>();
+  });
+
+  it("is refused, with what to do, when it is an older Gratos' GraphQLSchema", () => {
+    const schema = buildSchema("type Query { a: Int }");
+    // @ts-expect-error: what an older schema.ts exports.
+    expect(() => createServer({ schema })).toThrow(/not a GratosSchema\. Run `gratos` again/);
+  });
+
+  it.each([
+    ["fields", { fields: { "Query.b": { resolve: () => 1 } } }, "Query.b"],
+    ["resolveType", { resolveType: { Query: () => "Query" } }, "Query"],
+    ["scalars", { scalars: { Date: {} } }, "Date"],
+  ])(
+    "is refused when its %s name something else in its typeDefs, or nothing",
+    (part, extra, key) => {
+      const schema = { ...makeSchema("type Query { a: Int }"), ...extra };
+      expect(() => buildEngineSchema(schema)).toThrow(`the schema's ${part} has "${key}"`);
+    },
+  );
+});
+
+describe("@semanticNonNull", () => {
+  it("makes a null value a field error: from a resolver, its promise, or a plain property", async () => {
+    const schema = makeSchema(
+      `${NON_NULL}
+      type Query {
+        now: Int @semanticNonNull
+        later: Int @semanticNonNull
+        item: Item
+        fine: Int @semanticNonNull
+        items: [Int] @semanticNonNull(levels: [1])
+        unmarked: Int
+      }
+      type Item { name: String @semanticNonNull }`,
+      {
+        Query: {
+          now: () => null,
+          later: () => Promise.resolve(null),
+          item: () => ({}),
+          fine: () => 1,
+          items: () => null,
+          unmarked: () => null,
+        },
+      },
+    );
+    const sent = await gql(
+      createServer({ schema }),
+      "{ now later item { name } fine items unmarked }",
+    );
+    expect(sent.body).toMatchObject({
+      data: { now: null, later: null, item: { name: null }, fine: 1, items: null, unmarked: null },
+    });
+    const errors = sent.body?.errors ?? [];
+    expect(errors.map(({ message, path }) => [message, path])).toEqual(
+      expect.arrayContaining([
+        [NULL_MESSAGE, ["now"]],
+        [NULL_MESSAGE, ["later"]],
+        [NULL_MESSAGE, ["item", "name"]],
+      ]),
+    );
+    expect(errors).toHaveLength(3);
+  });
+
+  it("is checked with no promise when the value is there", () => {
+    const schema = buildEngineSchema(
+      makeSchema(`${NON_NULL} type Query { a: Int @semanticNonNull }`, { Query: { a: () => 1 } }),
+    );
+    // graphql-js answers synchronously only when every resolver does.
+    expect(execute({ schema, document: parse("{ a }") })).toEqual({ data: { a: 1 } });
+  });
+
+  it("covers a subscription's events, not its source", async () => {
+    const schema: GratosSchema = {
+      typeDefs: `${NON_NULL} type Query { a: Int } type Subscription { n: Int @semanticNonNull }`,
+      fields: {
+        "Subscription.n": {
+          async *subscribe() {
+            yield null;
+            yield 2;
+          },
+          resolve: (event: unknown) => event,
+        },
+      },
+    };
+    const response = await createServer({ schema }).handle(
+      post({ query: "subscription { n }" }, { accept: "text/event-stream" }),
+    );
+    const { payloads } = readSse(await response.text());
+    expect(payloads[0]).toMatchObject({ data: { n: null }, errors: [{ message: NULL_MESSAGE }] });
+    expect(payloads[1]).toEqual({ data: { n: 2 } });
+  });
+});
+
+it("uses the app's scalar functions and type resolvers", async () => {
+  const schema: GratosSchema = {
+    typeDefs: `
+      scalar Date
+      scalar Raw
+      interface Node { id: ID }
+      type Order implements Node { id: ID }
+      type Query { next(date: Date, raw: Raw): Date node: Node raw(raw: Raw): Raw }`,
+    fields: {
+      "Query.next": { resolve: (_source, args: { date: Date }) => args.date },
+      "Query.node": { resolve: () => ({ id: "o-1" }) },
+      "Query.raw": { resolve: (_source, args: { raw: unknown }) => args.raw },
+    },
+    resolveType: { Node: () => "Order" },
+    scalars: {
+      Date: {
+        serialize: (value) => (Predicate.isDate(value) ? value.toISOString() : null),
+        parseValue: (value) => new Date(String(value)),
+      },
+      Raw: {},
+    },
+  };
+  const server = createServer({ schema });
+  // Without a parseLiteral, a literal goes through parseValue.
+  const sent = await gql(
+    server,
+    '{ next(date: "2026-01-02") node { __typename id } raw(raw: { a: [1] }) }',
+  );
+  expect(sent.body).toEqual({
+    data: {
+      next: "2026-01-02T00:00:00.000Z",
+      node: { __typename: "Order", id: "o-1" },
+      raw: { a: [1] },
+    },
+  });
+});

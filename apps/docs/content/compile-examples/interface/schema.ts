@@ -3,68 +3,36 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLInterfaceType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { named as queryNamedResolver } from "./models";
-export function getSchema(): GraphQLSchema {
-    const NamedType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        description: "Anything with a name.",
-        name: "Named",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""Anything with a name."""
+interface Named {
+  name: String
+}
+
+type Query {
+  """Everything with a name."""
+  named: [Named!]
+}
+
+"""A team of users."""
+type Team implements Named {
+  name: String
+}
+
+"""A person using the app."""
+type User implements Named {
+  name: String
+}
+`,
+        fields: {
+            "Query.named": {
+                resolve() {
+                    return queryNamedResolver();
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                named: {
-                    description: "Everything with a name.",
-                    name: "named",
-                    type: new GraphQLList(new GraphQLNonNull(NamedType)),
-                    resolve() {
-                        return queryNamedResolver();
-                    }
-                }
-            };
-        }
-    });
-    const TeamType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Team",
-        description: "A team of users.",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [NamedType];
-        }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        description: "A person using the app.",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [NamedType];
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [NamedType, QueryType, TeamType, UserType]
-    });
+    };
 }

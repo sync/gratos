@@ -1,53 +1,49 @@
-// Test schemas: SDL plus resolvers and field extensions attached to the built schema, the shape
-// Gratos generates (one explicit resolve per method field, `extensions.gratos` markers).
-import { buildSchema, isInterfaceType, isObjectType } from "graphql";
-import type {
-  GraphQLField,
-  GraphQLFieldExtensions,
-  GraphQLFieldResolver,
-  GraphQLSchema,
-} from "graphql";
+// Test schemas: a GratosSchema, the shape Gratos generates, whose fields a test can change until it
+// creates its server.
 
-export type Resolvers = Readonly<
-  Record<string, Readonly<Record<string, GraphQLFieldResolver<never, unknown>>>>
->;
-export type Extensions = Readonly<
-  Record<string, Readonly<Record<string, GraphQLFieldExtensions<unknown, unknown>>>>
->;
+import type { GratosResolver, GratosSchema } from "../../src/index.ts";
 
-/** Builds `sdl` and attaches `resolvers[Type][field]` and `extensions[Type][field]`. */
-export const makeSchema = (
-  sdl: string,
-  resolvers: Resolvers = {},
-  extensions: Extensions = {},
-): GraphQLSchema => {
-  const schema = buildSchema(sdl);
-  const fieldOf = (typeName: string, fieldName: string): GraphQLField<unknown, unknown> => {
-    const type = schema.getType(typeName);
-    if (!isObjectType(type) && !isInterfaceType(type)) {
-      throw new Error(`${typeName} has no fields`);
-    }
-    const field = type.getFields()[fieldName];
-    if (field === undefined) {
-      throw new Error(`${typeName}.${fieldName} does not exist`);
-    }
-    return field;
-  };
-  for (const [typeName, fields] of Object.entries(resolvers)) {
-    for (const [fieldName, resolve] of Object.entries(fields)) {
-      Object.assign(fieldOf(typeName, fieldName), { resolve });
-    }
-  }
-  for (const [typeName, fields] of Object.entries(extensions)) {
-    for (const [fieldName, value] of Object.entries(fields)) {
-      Object.assign(fieldOf(typeName, fieldName), { extensions: value });
+export type Resolvers = Readonly<Record<string, Readonly<Record<string, GratosResolver>>>>;
+
+/** A field's functions, which a test can set. */
+export interface TestField {
+  resolve?: GratosResolver;
+  subscribe?: GratosResolver;
+}
+
+export interface TestSchema extends GratosSchema {
+  readonly fields: Record<string, TestField>;
+}
+
+/** The schema of `sdl`, with `resolvers[Type][field]`. */
+export const makeSchema = (sdl: string, resolvers: Resolvers = {}): TestSchema => ({
+  typeDefs: sdl,
+  fields: Object.fromEntries(
+    Object.entries(resolvers).flatMap(([type, fields]) =>
+      Object.entries(fields).map(([field, resolve]) => [`${type}.${field}`, { resolve }]),
+    ),
+  ),
+});
+
+/** The functions of the field at `coordinate`, to change: none, for a plain property. */
+export const fieldOf = (schema: TestSchema, coordinate: string): TestField =>
+  (schema.fields[coordinate] ??= {});
+
+/** Makes each Subscription resolver the field's source, and each of its events the field's value. */
+export const asSubscriptions = (schema: TestSchema): TestSchema => {
+  for (const [coordinate, field] of Object.entries(schema.fields)) {
+    if (coordinate.startsWith("Subscription.") && field.resolve !== undefined) {
+      schema.fields[coordinate] = {
+        subscribe: field.resolve,
+        resolve: (payload: unknown) => payload,
+      };
     }
   }
   return schema;
 };
 
 /** A small schema for HTTP and hook tests. */
-export const basicSchema = (resolvers: Resolvers = {}, sdlExtra = ""): GraphQLSchema =>
+export const basicSchema = (resolvers: Resolvers = {}, sdlExtra = ""): TestSchema =>
   makeSchema(
     `
       type Query {

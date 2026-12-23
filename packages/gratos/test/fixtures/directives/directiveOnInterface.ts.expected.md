@@ -36,41 +36,25 @@ interface MyInterface @max(foo: 10) {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLInterfaceType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyInterfaceType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "MyInterface",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString
-                }
-            };
-        },
-        extensions: {
-            gratos: {
-                directives: [{
-                        name: "max",
-                        args: {
-                            foo: 10
-                        }
-                    }]
-            }
-        }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.INTERFACE],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on INTERFACE
+
+interface MyInterface @max(foo: 10) {
+  myField: String
+}
+`,
+        fields: {},
+        directives: {
+            MyInterface: [{
+                    name: "max",
+                    args: {
+                        foo: 10
                     }
-                }
-            })],
-        types: [MyInterfaceType]
-    });
+                }]
+        }
+    };
 }
 ```

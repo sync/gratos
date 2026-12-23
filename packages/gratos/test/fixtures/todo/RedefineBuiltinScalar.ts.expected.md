@@ -18,10 +18,12 @@ export type MyUrl = string;
 ### TypeScript
 
 ```ts
-import { GraphQLSchema } from "graphql";
-export function getSchema(): GraphQLSchema {
-    return new GraphQLSchema({
-        types: []
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `
+`,
+        fields: {}
+    };
 }
 ```

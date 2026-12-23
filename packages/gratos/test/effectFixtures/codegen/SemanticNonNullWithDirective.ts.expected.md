@@ -96,95 +96,89 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, GraphQLList, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver } from "./SemanticNonNullWithDirective";
-async function assertNonNull<T>(value: T | Promise<T>): Promise<T> {
-    const awaited = await value;
-    if (awaited == null)
-        throw new Error("Cannot return null for semantically non-nullable field.");
-    return awaited;
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `directive @cost(weight: Int!) on FIELD_DEFINITION
+
+"""
+Indicates that a position is semantically non null: it is only null if there is a matching error in the \`errors\` array.
+In all other cases, the position is non-null.
+
+Tools doing code generation may use this information to generate the position as non-null if field errors are handled out of band:
+
+\`\`\`graphql
+type User {
+    # email is semantically non-null and can be generated as non-null by error-handling clients.
+    email: String @semanticNonNull
 }
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    description: "The marker merges with the user directive into one `extensions` object.",
-                    name: "name",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "cost",
-                                    args: {
-                                        weight: 2
-                                    }
-                                }],
-                            semanticNonNull: true
-                        }
-                    },
-                    resolve(source, _args, _context, info) {
-                        return source.name(info);
-                    }
-                },
-                plain: {
-                    description: "The directive alone, unchanged.",
-                    name: "plain",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "cost",
-                                    args: {
-                                        weight: 1
-                                    }
-                                }]
-                        }
-                    },
-                    resolve(source) {
-                        return assertNonNull(source.plain());
-                    }
+\`\`\`
+
+The \`levels\` argument indicates what levels are semantically non null in case of lists:
+
+\`\`\`graphql
+type User {
+    # friends is semantically non null
+    friends: [User] @semanticNonNull # same as @semanticNonNull(levels: [0])
+
+    # every friends[k] is semantically non null
+    friends: [User] @semanticNonNull(levels: [1])
+
+    # friends as well as every friends[k] is semantically non null
+    friends: [User] @semanticNonNull(levels: [0, 1])
+}
+\`\`\`
+
+\`levels\` are zero indexed.
+Passing a negative level or a level greater than the list dimension is an error.
+"""
+directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
+
+type Query {
+  me: User @semanticNonNull
+}
+
+type User {
+  """
+  The marker merges with the user directive into one \`extensions\` object.
+  """
+  name: String @cost(weight: 2) @semanticNonNull
+  """The directive alone, unchanged."""
+  plain: String @cost(weight: 1) @semanticNonNull
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve() {
+                    return queryMeResolver();
                 }
-            };
+            },
+            "User.name": {
+                resolve(source, _args, _context, info) {
+                    return source.name(info);
+                }
+            },
+            "User.plain": {
+                resolve(source) {
+                    return source.plain();
+                }
+            }
+        },
+        directives: {
+            "User.name": [{
+                    name: "cost",
+                    args: {
+                        weight: 2
+                    }
+                }],
+            "User.plain": [{
+                    name: "cost",
+                    args: {
+                        weight: 1
+                    }
+                }]
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve() {
-                        return assertNonNull(queryMeResolver());
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "cost",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                args: {
-                    weight: {
-                        type: new GraphQLNonNull(GraphQLInt)
-                    }
-                }
-            }), new GraphQLDirective({
-                name: "semanticNonNull",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                description: "Indicates that a position is semantically non null: it is only null if there is a matching error in the `errors` array.\nIn all other cases, the position is non-null.\n\nTools doing code generation may use this information to generate the position as non-null if field errors are handled out of band:\n\n```graphql\ntype User {\n    # email is semantically non-null and can be generated as non-null by error-handling clients.\n    email: String @semanticNonNull\n}\n```\n\nThe `levels` argument indicates what levels are semantically non null in case of lists:\n\n```graphql\ntype User {\n    # friends is semantically non null\n    friends: [User] @semanticNonNull # same as @semanticNonNull(levels: [0])\n\n    # every friends[k] is semantically non null\n    friends: [User] @semanticNonNull(levels: [1])\n\n    # friends as well as every friends[k] is semantically non null\n    friends: [User] @semanticNonNull(levels: [0, 1])\n}\n```\n\n`levels` are zero indexed.\nPassing a negative level or a level greater than the list dimension is an error.",
-                args: {
-                    levels: {
-                        type: new GraphQLList(GraphQLInt),
-                        defaultValue: [0]
-                    }
-                }
-            })],
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }
 ```

@@ -167,39 +167,22 @@ describe("the model samples", () => {
   });
 });
 
-/** The model samples tsc skips, and why. */
-const UNTYPECHECKED = new Map([
-  [
-    "schema-merging",
-    "it imports @graphql-tools/schema, which its page installs and this app does not",
-  ],
-]);
-
 describe("the model samples' types", () => {
-  const names = sampleNames();
-
-  it("skip only samples that exist", () => {
-    expect([...UNTYPECHECKED.keys()].filter((name) => !names.includes(name))).toEqual([]);
-  });
-
   // One tsc process per sample, a few at a time.
-  it.concurrent.each(names.filter((name) => !UNTYPECHECKED.has(name)))(
-    "%s typechecks under its own config",
-    async (name) => {
-      const output = await run(
-        join(appDir, "node_modules/.bin/tsc"),
-        ["--noEmit", "-p", join(contentDir, "samples", name, "tsconfig.json")],
-        { cwd: appDir },
-      ).then(
-        ({ stdout }) => stdout,
-        (error: unknown) =>
-          Predicate.hasProperty(error, "stdout") && typeof error.stdout === "string"
-            ? error.stdout || String(error)
-            : String(error),
-      );
-      expect(output).toBe("");
-    },
-  );
+  it.concurrent.each(sampleNames())("%s typechecks under its own config", async (name) => {
+    const output = await run(
+      join(appDir, "node_modules/.bin/tsc"),
+      ["--noEmit", "-p", join(contentDir, "samples", name, "tsconfig.json")],
+      { cwd: appDir },
+    ).then(
+      ({ stdout }) => stdout,
+      (error: unknown) =>
+        Predicate.hasProperty(error, "stdout") && typeof error.stdout === "string"
+          ? error.stdout || String(error)
+          : String(error),
+    );
+    expect(output).toBe("");
+  });
 });
 
 describe("the changelog", () => {

@@ -19,12 +19,12 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import type { Server } from "gratos-server";
+import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 import { Effect, Layer, Match } from "effect";
 import type { Context } from "effect";
 import { HttpRouter } from "effect/http";
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import type { GraphQLError } from "graphql";
 
 import { contextFor } from "./models/context.ts";
 import type { Ctx, Services } from "./models/context.ts";
@@ -56,7 +56,7 @@ export interface AppOptions {
 }
 
 export const makeServer = (
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   services: Context.Context<Services>,
   options: AppOptions = {},
 ): Server => {
@@ -94,7 +94,7 @@ export const makeServer = (
  * services are released. The tracer is released last, so its last export (on shutdown) holds
  * the spans of the drained requests.
  */
-export const appLayer = (schema: GraphQLSchema, options: AppOptions = {}) =>
+export const appLayer = (schema: GratosSchema, options: AppOptions = {}) =>
   HttpRouter.serve(
     Layer.unwrap(
       Effect.map(Effect.context<Services>(), (services) =>

@@ -1,66 +1,56 @@
 import {
+  type ConstDirectiveNode,
   type GraphQLAbstractType,
   type GraphQLArgument,
-  GraphQLDirective,
-  GraphQLEnumType,
-  type GraphQLEnumValue,
   type GraphQLField,
-  type GraphQLInputField,
-  GraphQLInputObjectType,
-  type GraphQLInputType,
-  GraphQLInterfaceType,
   GraphQLObjectType,
-  type GraphQLOutputType,
   GraphQLScalarType,
   GraphQLSchema,
-  GraphQLUnionType,
+  isAbstractType,
   isEnumType,
   isInputObjectType,
-  isInputType,
   isInterfaceType,
-  isListType,
-  isNonNullType,
   isObjectType,
-  isOutputType,
-  isScalarType,
-  isUnionType,
   valueFromASTUntyped,
-  coerceInputLiteral,
 } from "graphql";
 import * as ts from "#typescript";
-import { extend, nullThrows } from "../utils/helpers.ts";
+import { nullThrows } from "../utils/helpers.ts";
 import type { GratsConfig } from "../config/config.ts";
 import { naturalCompare } from "../utils/naturalCompare.ts";
 import TSAstBuilder, { type JsonValue } from "./TSAstBuilder.ts";
 import ResolverCodegen from "./resolverCodegen.ts";
 import { type Metadata } from "../metadata.ts";
-import { type ConstDirectiveNode } from "graphql/language/index.js";
-import { gratosFieldMarkers, type GratosMarkers } from "./fieldMarkers.ts";
+import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
 
-// These directives will be added to the schema by default, so we don't need to
-// include them in the generated schema.
-const BUILT_IN_DIRECTIVES = new Set([
+// `directives` leaves these out: `typeDefs` carries them, and the engine applies them itself.
+const ENGINE_DIRECTIVES = new Set([
   "skip",
   "include",
   "deprecated",
   "specifiedBy",
   "oneOf",
+  SEMANTIC_NON_NULL_DIRECTIVE,
 ]);
 
 const BUILT_IN_SCALARS = new Set(["String", "Int", "Float", "Boolean", "ID"]);
 const GQL_SCALAR_TYPE_NAME = "GqlScalar";
+const SCHEMA_TYPE_NAME = "GratosSchema";
 
 const F = ts.factory;
 
-// Given a GraphQL SDL, returns the a string of TypeScript code that generates a
-// GraphQLSchema implementing that schema.
+/**
+ * The TypeScript module that exports `getSchema()`: the schema as plain data (`GratosSchema`,
+ * src/compiler/Types.ts), with the SDL as text and a resolver for each field that needs one. It
+ * imports only the app's code, and types.
+ */
 export function codegen(
   schema: GraphQLSchema,
+  typeDefs: string,
   resolvers: Metadata,
   config: GratsConfig,
   destination: string,
 ): string {
-  const codegen = new Codegen(schema, resolvers, config, destination);
+  const codegen = new Codegen(schema, typeDefs, resolvers, config, destination);
 
   codegen.schemaDeclarationExport();
 
@@ -71,33 +61,28 @@ class Codegen {
   ts: TSAstBuilder;
   resolvers: ResolverCodegen;
   _typeNameMappings: Map<string, string> = new Map();
-  _typeDefinitions: Set<string> = new Set();
 
   public _schema: GraphQLSchema;
+  private _typeDefs: string;
   private _libraryImport: string;
   constructor(
     _schema: GraphQLSchema,
+    _typeDefs: string,
     _resolvers: Metadata,
     config: GratsConfig,
     destination: string,
   ) {
     this._schema = _schema;
+    this._typeDefs = _typeDefs;
     this._libraryImport = config.libraryImport;
     this.ts = new TSAstBuilder(destination, config.importModuleSpecifierEnding);
     this.resolvers = new ResolverCodegen(this.ts, _resolvers);
   }
 
-  graphQLImport(name: string): ts.Identifier {
-    this.ts.import("graphql", [{ name, isTypeOnly: false }]);
-    return F.createIdentifier(name);
-  }
-
-  graphQLTypeImport(name: string): ts.TypeReferenceNode {
-    this.ts.import("graphql", [{ name, isTypeOnly: true }]);
-    return F.createTypeReferenceNode(name);
-  }
-
   schemaDeclarationExport(): void {
+    this.ts.import(this._libraryImport, [
+      { name: SCHEMA_TYPE_NAME, isTypeOnly: true },
+    ]);
     const scalars = Object.values(this._schema.getTypeMap())
       .filter((type) => {
         return type instanceof GraphQLScalarType;
@@ -160,271 +145,96 @@ class Codegen {
       "getSchema",
       [F.createModifier(ts.SyntaxKind.ExportKeyword)],
       params,
-      this.graphQLTypeImport("GraphQLSchema"),
+      F.createTypeReferenceNode(SCHEMA_TYPE_NAME),
       this.ts.createBlockWithScope(() => {
         this.ts.addStatement(
-          F.createReturnStatement(
-            F.createNewExpression(
-              this.graphQLImport("GraphQLSchema"),
-              [],
-              [this.schemaConfig()],
-            ),
-          ),
+          F.createReturnStatement(this.schemaLiteral(scalars.length > 0)),
         );
       }),
     );
   }
 
-  schemaConfig(): ts.ObjectLiteralExpression {
+  schemaLiteral(hasCustomScalars: boolean): ts.ObjectLiteralExpression {
     return this.ts.objectLiteral([
-      this.description(this._schema.description),
-      this.directives(),
-      this.query(),
-      this.mutation(),
-      this.subscription(),
-      this.types(),
-    ]);
-  }
-
-  directives(): ts.PropertyAssignment | null {
-    const directives = this._schema.getDirectives().filter((directive) => {
-      return !BUILT_IN_DIRECTIVES.has(directive.name);
-    });
-    if (directives.length === 0) {
-      return null;
-    }
-
-    const directiveObjs = directives.map((directive) => {
-      return F.createNewExpression(
-        this.graphQLImport("GraphQLDirective"),
-        [],
-        [this.directiveConfig(directive)],
-      );
-    });
-    return F.createPropertyAssignment(
-      "directives",
-      F.createArrayLiteralExpression([
-        F.createSpreadElement(this.graphQLImport("specifiedDirectives")),
-        ...directiveObjs,
-      ]),
-    );
-  }
-
-  directiveConfig(directive: GraphQLDirective): ts.ObjectLiteralExpression {
-    const props: (ts.ObjectLiteralElementLike | null)[] = [
-      F.createPropertyAssignment("name", F.createStringLiteral(directive.name)),
       F.createPropertyAssignment(
-        "locations",
-        F.createArrayLiteralExpression(
-          directive.locations.map((location) =>
-            F.createPropertyAccessExpression(
-              this.graphQLImport("DirectiveLocation"),
-              location,
-            ),
-          ),
-        ),
+        "typeDefs",
+        F.createNoSubstitutionTemplateLiteral(this._typeDefs),
       ),
-    ];
-
-    if (directive.description) {
-      props.push(this.description(directive.description));
-    }
-
-    if (directive.args.length > 0) {
-      props.push(
-        F.createPropertyAssignment("args", this.argMap(directive.args)),
-      );
-    }
-
-    if (directive.isRepeatable) {
-      props.push(F.createPropertyAssignment("isRepeatable", F.createTrue()));
-    }
-
-    return this.ts.objectLiteral(props);
-  }
-
-  types(): ts.PropertyAssignment {
-    const types = Object.values(this._schema.getTypeMap())
-      .filter((type) => {
-        return !(
-          type.name.startsWith("__") ||
-          type.name.startsWith("Introspection") ||
-          type.name.startsWith("Schema") ||
-          BUILT_IN_SCALARS.has(type.name)
-        );
-      })
-      .map((type) => this.typeReference(type));
-    return F.createPropertyAssignment(
-      "types",
-      F.createArrayLiteralExpression(types),
-    );
-  }
-
-  deprecated(
-    obj:
-      | GraphQLField<unknown, unknown>
-      | GraphQLEnumValue
-      | GraphQLArgument
-      | GraphQLInputField,
-  ): ts.PropertyAssignment | null {
-    if (!obj.deprecationReason) return null;
-    return F.createPropertyAssignment(
-      "deprecationReason",
-      F.createStringLiteral(obj.deprecationReason),
-    );
-  }
-
-  description(
-    description: string | null | undefined,
-  ): ts.PropertyAssignment | null {
-    if (!description) return null;
-    return F.createPropertyAssignment(
-      "description",
-      F.createStringLiteral(description),
-    );
-  }
-
-  query(): ts.PropertyAssignment | null {
-    const query = this._schema.getQueryType();
-    if (!query) return null;
-    return F.createPropertyAssignment("query", this.objectType(query));
-  }
-
-  mutation(): ts.PropertyAssignment | null {
-    const mutation = this._schema.getMutationType();
-    if (!mutation) return null;
-    return F.createPropertyAssignment("mutation", this.objectType(mutation));
-  }
-
-  subscription(): ts.PropertyAssignment | null {
-    const subscription = this._schema.getSubscriptionType();
-    if (!subscription) return null;
-    return F.createPropertyAssignment(
-      "subscription",
-      this.objectType(subscription),
-    );
-  }
-
-  objectType(obj: GraphQLObjectType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-
-      nullThrows(obj.astNode);
-
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLObjectType"),
-          [],
-          [this.objectTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode("GraphQLObjectType"),
-      );
-    }
-    return F.createIdentifier(varName);
-  }
-
-  objectTypeConfig(obj: GraphQLObjectType): ts.ObjectLiteralExpression {
-    return this.ts.objectLiteral([
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.description(obj.description),
-      this.fields(obj, false),
-      this.interfaces(obj),
-      this.extensions(obj.astNode?.directives),
+      F.createPropertyAssignment("fields", this.fields()),
+      this.resolveTypes(),
+      hasCustomScalars
+        ? F.createPropertyAssignment(
+            "scalars",
+            F.createPropertyAccessExpression(
+              F.createIdentifier("config"),
+              F.createIdentifier("scalars"),
+            ),
+          )
+        : null,
+      this.directives(),
     ]);
   }
 
-  fields(
-    obj: GraphQLObjectType | GraphQLInterfaceType,
-    isInterface: boolean,
-  ): ts.MethodDeclaration {
-    const fields = Object.entries(obj.getFields()).map(([name, field]) => {
-      return F.createPropertyAssignment(
-        name,
-        this.fieldConfig(field, obj.name, isInterface),
-      );
-    });
-
-    return this.ts.method(
-      "fields",
-      [],
-      [F.createReturnStatement(this.ts.objectLiteral(fields))],
+  // The app's types, in the schema's order.
+  types() {
+    return Object.values(this._schema.getTypeMap()).filter(
+      (type) => !type.name.startsWith("__") && !BUILT_IN_SCALARS.has(type.name),
     );
   }
 
-  interfaces(
-    obj: GraphQLObjectType | GraphQLInterfaceType,
-  ): ts.MethodDeclaration | null {
-    const interfaces = obj.getInterfaces();
-    if (!interfaces.length) return null;
-    return this.ts.method(
-      "interfaces",
-      [],
-      [
-        F.createReturnStatement(
-          F.createArrayLiteralExpression(
-            interfaces.map((i) => this.interfaceType(i)),
-          ),
-        ),
-      ],
-    );
-  }
-
-  interfaceType(obj: GraphQLInterfaceType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLInterfaceType"),
-          [],
-          [this.interfaceTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode(this.graphQLImport("GraphQLInterfaceType")),
-      );
+  // One entry for each field with a resolver, keyed by its coordinate. A plain property has none.
+  fields(): ts.ObjectLiteralExpression {
+    const entries: ts.PropertyAssignment[] = [];
+    for (const type of this.types()) {
+      if (!(type instanceof GraphQLObjectType)) {
+        continue;
+      }
+      for (const field of Object.values(type.getFields())) {
+        const methods = this.fieldMethods(type.name, field);
+        if (methods.length > 0) {
+          entries.push(
+            this.keyed(`${type.name}.${field.name}`, this.ts.objectLiteral(methods)),
+          );
+        }
+      }
     }
-    return F.createIdentifier(varName);
+    return this.ts.objectLiteral(entries);
   }
 
-  interfaceTypeConfig(obj: GraphQLInterfaceType): ts.ObjectLiteralExpression {
-    this._schema.getPossibleTypes(obj);
-    return this.ts.objectLiteral([
-      this.description(obj.description),
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.fields(obj, true),
-      this.interfaces(obj),
-      this.resolveType(obj),
-      this.extensions(obj.astNode?.directives),
-    ]);
-  }
-
-  unionType(obj: GraphQLUnionType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLUnionType"),
-          [],
-          [this.unionTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode(this.graphQLImport("GraphQLUnionType")),
+  fieldMethods(
+    typeName: string,
+    field: GraphQLField<unknown, unknown>,
+  ): ts.MethodDeclaration[] {
+    // Note: We assume the default name is used here. When custom operation types are supported
+    // we'll need to update this.
+    if (typeName === "Subscription") {
+      const subscribe = this.resolvers.resolveMethod(field.name, "subscribe", typeName);
+      // Each event is the field's value.
+      const resolve = this.ts.method(
+        "resolve",
+        [this.ts.param("payload")],
+        [F.createReturnStatement(F.createIdentifier("payload"))],
       );
+      return subscribe === null ? [resolve] : [subscribe, resolve];
     }
-    return F.createIdentifier(varName);
+    const resolve = this.resolvers.resolveMethod(field.name, "resolve", typeName, field);
+    return resolve === null ? [] : [resolve];
   }
 
-  resolveType(obj: GraphQLAbstractType): ts.ShorthandPropertyAssignment | null {
+  // The abstract types whose values need their class to tell their type.
+  resolveTypes(): ts.PropertyAssignment | null {
+    const entries = this.types()
+      .filter(isAbstractType)
+      .filter((type) => this.needsResolveType(type))
+      .map((type) =>
+        F.createPropertyAssignment(type.name, F.createIdentifier("resolveType")),
+      );
+    return entries.length === 0
+      ? null
+      : F.createPropertyAssignment("resolveType", this.ts.objectLiteral(entries));
+  }
+
+  needsResolveType(obj: GraphQLAbstractType): boolean {
     let needsResolveType = false;
     for (const t of this._schema.getPossibleTypes(obj)) {
       const ast = nullThrows(t.astNode);
@@ -448,359 +258,66 @@ class Codegen {
         needsResolveType = true;
       }
     }
-    if (needsResolveType) {
-      return F.createShorthandPropertyAssignment("resolveType");
+    return needsResolveType;
+  }
+
+  // The directive annotations of every element that has some, keyed by its coordinate
+  // (https://spec.graphql.org/draft/#sec-Schema-Coordinates).
+  directives(): ts.PropertyAssignment | null {
+    const entries: ts.PropertyAssignment[] = [];
+    const add = (
+      coordinate: string,
+      nodes: readonly ConstDirectiveNode[] | undefined,
+    ): void => {
+      const annotations = (nodes ?? [])
+        .filter((node) => !ENGINE_DIRECTIVES.has(node.name.value))
+        .map(annotationOf);
+      if (annotations.length > 0) {
+        entries.push(this.keyed(coordinate, this.ts.json(annotations)));
+      }
+    };
+    const addArgs = (
+      args: ReadonlyArray<GraphQLArgument>,
+      coordinateOf: (name: string) => string,
+    ): void => {
+      for (const arg of args) {
+        add(coordinateOf(arg.name), arg.astNode?.directives);
+      }
+    };
+    for (const directive of this._schema.getDirectives()) {
+      if (!ENGINE_DIRECTIVES.has(directive.name)) {
+        addArgs(directive.args, (name) => `@${directive.name}(${name}:)`);
+      }
     }
-    // Just use the default resolveType
-    return null;
-  }
-
-  unionTypeConfig(obj: GraphQLUnionType): ts.ObjectLiteralExpression {
-    return this.ts.objectLiteral([
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.description(obj.description),
-      this.ts.method(
-        "types",
-        [],
-        [
-          F.createReturnStatement(
-            F.createArrayLiteralExpression(
-              obj.getTypes().map((t) => this.typeReference(t)),
-            ),
-          ),
-        ],
-      ),
-      this.resolveType(obj),
-      this.extensions(obj.astNode?.directives),
-    ]);
-  }
-
-  customScalarType(obj: GraphQLScalarType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLScalarType"),
-          [],
-          [this.customScalarTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode(this.graphQLImport("GraphQLScalarType")),
-      );
-    }
-    return F.createIdentifier(varName);
-  }
-
-  customScalarTypeConfig(obj: GraphQLScalarType): ts.ObjectLiteralExpression {
-    const scalarConfig = this.ts.propertyAccessChain(
-      F.createIdentifier("config"),
-      [F.createIdentifier("scalars"), F.createIdentifier(obj.name)],
-    );
-
-    return this.ts.objectLiteral([
-      this.description(obj.description),
-      obj.specifiedByURL
-        ? F.createPropertyAssignment(
-            "specifiedByURL",
-            F.createStringLiteral(obj.specifiedByURL),
-          )
-        : null,
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.extensions(obj.astNode?.directives),
-      F.createSpreadAssignment(scalarConfig),
-    ]);
-  }
-
-  inputType(obj: GraphQLInputObjectType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLInputObjectType"),
-          [],
-          [this.inputTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode(this.graphQLImport("GraphQLInputObjectType")),
-      );
-    }
-    return F.createIdentifier(varName);
-  }
-
-  inputTypeConfig(obj: GraphQLInputObjectType): ts.ObjectLiteralExpression {
-    const properties = [
-      this.description(obj.description),
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.inputFields(obj),
-      this.extensions(obj.astNode?.directives),
-    ];
-    if (obj.isOneOf) {
-      properties.push(F.createPropertyAssignment("isOneOf", F.createTrue()));
-    }
-    return this.ts.objectLiteral(properties);
-  }
-
-  inputFields(obj: GraphQLInputObjectType): ts.MethodDeclaration {
-    const fields = Object.entries(obj.getFields()).map(([name, field]) => {
-      return F.createPropertyAssignment(name, this.inputFieldConfig(field));
-    });
-
-    return this.ts.method(
-      "fields",
-      [],
-      [F.createReturnStatement(this.ts.objectLiteral(fields))],
-    );
-  }
-
-  inputFieldConfig(field: GraphQLInputField): ts.Expression {
-    return this.ts.objectLiteral([
-      this.description(field.description),
-      this.deprecated(field),
-      F.createPropertyAssignment("name", F.createStringLiteral(field.name)),
-      F.createPropertyAssignment("type", this.typeReference(field.type)),
-      this.extensions(field.astNode?.directives),
-    ]);
-  }
-
-  // Creates an `extensions` property containing a `gratos` namespace containing
-  // directive metadata and Gratos markers for a given construct.
-  extensions(
-    directiveNodes: readonly ConstDirectiveNode[] | undefined,
-    gratos: GratosMarkers | null = null,
-  ): ts.PropertyAssignment | null {
-    const directivesSansBuiltin = (directiveNodes ?? []).filter((directive) => {
-      // These directives have first-class ways of being represented in the
-      // `GraphQLSchema` so we omit them from the extensions data.
-      return (
-        !BUILT_IN_DIRECTIVES.has(directive.name.value) &&
-        directive.name.value !== "semanticNonNull"
-      );
-    });
-    if (directivesSansBuiltin.length === 0 && gratos == null) {
-      return null;
-    }
-
-    const directives: JsonValue[] = [];
-    for (const directive of directivesSansBuiltin) {
-      const directiveArgs: JsonValue = {};
-      if (directive.arguments != null) {
-        for (const arg of directive.arguments) {
-          directiveArgs[arg.name.value] = valueFromASTUntyped(
-            arg.value,
-          ) as JsonValue;
+    for (const type of this.types()) {
+      add(type.name, type.astNode?.directives);
+      if (isObjectType(type) || isInterfaceType(type)) {
+        const fields: GraphQLField<unknown, unknown>[] = Object.values(type.getFields());
+        for (const field of fields) {
+          add(`${type.name}.${field.name}`, field.astNode?.directives);
+          addArgs(field.args, (name) => `${type.name}.${field.name}(${name}:)`);
+        }
+      } else if (isInputObjectType(type)) {
+        for (const field of Object.values(type.getFields())) {
+          add(`${type.name}.${field.name}`, field.astNode?.directives);
+        }
+      } else if (isEnumType(type)) {
+        for (const value of type.getValues()) {
+          add(`${type.name}.${value.name}`, value.astNode?.directives);
         }
       }
-      directives.push({
-        name: directive.name.value,
-        args: directiveArgs,
-      });
     }
+    return entries.length === 0
+      ? null
+      : F.createPropertyAssignment("directives", this.ts.objectLiteral(entries));
+  }
 
+  // A property whose name is a coordinate, quoted unless it is an identifier (a type's name).
+  keyed(coordinate: string, value: ts.Expression): ts.PropertyAssignment {
     return F.createPropertyAssignment(
-      "extensions",
-      this.ts.json({
-        gratos: {
-          ...(directives.length > 0 ? { directives } : {}),
-          ...(gratos ?? {}),
-        },
-      }),
+      /^\w+$/.test(coordinate) ? coordinate : F.createStringLiteral(coordinate),
+      value,
     );
-  }
-
-  fieldConfig(
-    field: GraphQLField<unknown, unknown>,
-    parentTypeName: string,
-    isInterface: boolean,
-  ): ts.ObjectLiteralExpression {
-    const props = [
-      this.description(field.description),
-      this.deprecated(field),
-      F.createPropertyAssignment("name", F.createStringLiteral(field.name)),
-      F.createPropertyAssignment("type", this.typeReference(field.type)),
-      field.args.length
-        ? F.createPropertyAssignment("args", this.argMap(field.args))
-        : null,
-      this.extensions(
-        nullThrows(field.astNode).directives,
-        isInterface
-          ? null
-          : gratosFieldMarkers(field, parentTypeName === "Subscription"),
-      ),
-    ];
-
-    if (!isInterface) {
-      extend(props, this.fieldMethods(field, parentTypeName));
-    }
-
-    return this.ts.objectLiteral(props);
-  }
-
-  fieldMethods(
-    field: GraphQLField<unknown, unknown>,
-    parentTypeName: string,
-  ): Array<ts.ObjectLiteralElementLike | null> {
-    // Note: We assume the default name is used here. When custom operation types are supported
-    // we'll need to update this.
-    if (parentTypeName !== "Subscription") {
-      const resolve = this.resolvers.resolveMethod(
-        field.name,
-        "resolve",
-        parentTypeName,
-        field,
-      );
-      return [
-        this.resolvers.maybeApplySemanticNullRuntimeCheck(
-          field,
-          resolve,
-          "resolve",
-        ),
-      ];
-    }
-    return [
-      // TODO: Maybe avoid adding `assertNonNull` for subscription resolvers?
-      this.resolvers.resolveMethod(
-        field.name,
-        "subscribe",
-        parentTypeName,
-      ),
-      // Identity function (method?)
-      this.resolvers.maybeApplySemanticNullRuntimeCheck(
-        field,
-        this.ts.method(
-          "resolve",
-          [this.ts.param("payload")],
-          [F.createReturnStatement(F.createIdentifier("payload"))],
-        ),
-        "resolve",
-        true,
-      ),
-    ];
-  }
-
-  argMap(args: ReadonlyArray<GraphQLArgument>): ts.ObjectLiteralExpression {
-    return this.ts.objectLiteral(
-      args.map((arg) =>
-        F.createPropertyAssignment(arg.name, this.argConfig(arg)),
-      ),
-    );
-  }
-
-  argConfig(arg: GraphQLArgument): ts.Expression {
-    return this.ts.objectLiteral([
-      this.description(arg.description),
-      this.deprecated(arg),
-      F.createPropertyAssignment("type", this.typeReference(arg.type)),
-      // TODO: arg.defaultValue seems to be missing for complex objects
-      defaultValueOf(arg) !== undefined
-        ? F.createPropertyAssignment(
-            "defaultValue",
-            this.defaultValue(defaultValueOf(arg)),
-          )
-        : null,
-      this.extensions(arg.astNode?.directives),
-    ]);
-  }
-
-  enumType(obj: GraphQLEnumType): ts.Expression {
-    const varName = `${obj.name}Type`;
-    if (!this._typeDefinitions.has(varName)) {
-      this._typeDefinitions.add(varName);
-      this.ts.constDeclaration(
-        varName,
-        F.createNewExpression(
-          this.graphQLImport("GraphQLEnumType"),
-          [],
-          [this.enumTypeConfig(obj)],
-        ),
-        // We need to explicitly specify the type due to circular references in
-        // the definition.
-        F.createTypeReferenceNode(this.graphQLImport("GraphQLEnumType")),
-      );
-    }
-    return F.createIdentifier(varName);
-  }
-
-  enumTypeConfig(obj: GraphQLEnumType): ts.ObjectLiteralExpression {
-    return this.ts.objectLiteral([
-      this.description(obj.description),
-      F.createPropertyAssignment("name", F.createStringLiteral(obj.name)),
-      this.enumValues(obj),
-      this.extensions(obj.astNode?.directives),
-    ]);
-  }
-
-  enumValues(obj: GraphQLEnumType): ts.PropertyAssignment {
-    const values = obj.getValues().map((value) => {
-      return F.createPropertyAssignment(value.name, this.enumValue(value));
-    });
-
-    return F.createPropertyAssignment("values", this.ts.objectLiteral(values));
-  }
-
-  enumValue(obj: GraphQLEnumValue): ts.Expression {
-    return this.ts.objectLiteral([
-      this.description(obj.description),
-      this.deprecated(obj),
-      F.createPropertyAssignment("value", F.createStringLiteral(obj.name)),
-      this.extensions(obj.astNode?.directives),
-    ]);
-  }
-
-  defaultValue(value: any) {
-    return this.ts.json(value);
-  }
-
-  typeReference(t: GraphQLOutputType | GraphQLInputType): ts.Expression {
-    if (isNonNullType(t)) {
-      return F.createNewExpression(
-        this.graphQLImport("GraphQLNonNull"),
-        [],
-        [this.typeReference(t.ofType)],
-      );
-    } else if (isListType(t)) {
-      if (!(isInputType(t.ofType) || isOutputType(t.ofType))) {
-        // I think this is just a TS type and TS can't prove that this never happens.
-        throw new Error(`TODO: unhandled type ${t}`);
-      }
-      return F.createNewExpression(
-        this.graphQLImport("GraphQLList"),
-        [],
-        [this.typeReference(t.ofType)],
-      );
-    } else if (isInterfaceType(t)) {
-      return this.interfaceType(t);
-    } else if (isObjectType(t)) {
-      return this.objectType(t);
-    } else if (isUnionType(t)) {
-      return this.unionType(t);
-    } else if (isInputObjectType(t)) {
-      return this.inputType(t);
-    } else if (isEnumType(t)) {
-      return this.enumType(t);
-    } else if (isScalarType(t)) {
-      switch (t.name) {
-        case "String":
-          return this.graphQLImport("GraphQLString");
-        case "Int":
-          return this.graphQLImport("GraphQLInt");
-        case "Float":
-          return this.graphQLImport("GraphQLFloat");
-        case "Boolean":
-          return this.graphQLImport("GraphQLBoolean");
-        case "ID":
-          return this.graphQLImport("GraphQLID");
-        default:
-          return this.customScalarType(t);
-      }
-    } else {
-      throw new Error(`TODO: unhandled type ${t}`);
-    }
   }
 
   resolveTypeFunctionDeclaration(): ts.FunctionDeclaration {
@@ -979,15 +496,11 @@ class Codegen {
   }
 }
 
-// graphql 17 keeps a default read from SDL as `arg.default.literal`; the deprecated
-// `arg.defaultValue` (what graphql 16 set) is undefined. Recover the runtime value so the
-// generated `defaultValue:` stays the same as before.
-function defaultValueOf(arg: GraphQLArgument): unknown {
-  if (arg.default === undefined) {
-    return arg.defaultValue;
+// An annotation as `GratosSchema` holds it: the argument values as written, without defaults.
+function annotationOf(directive: ConstDirectiveNode): JsonValue {
+  const args: JsonValue = {};
+  for (const arg of directive.arguments ?? []) {
+    args[arg.name.value] = valueFromASTUntyped(arg.value) as JsonValue;
   }
-  if (arg.default.literal !== undefined) {
-    return coerceInputLiteral(arg.default.literal, arg.type);
-  }
-  return arg.default.value;
+  return { name: directive.name.value, args };
 }

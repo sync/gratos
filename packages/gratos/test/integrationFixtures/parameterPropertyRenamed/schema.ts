@@ -1,36 +1,26 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                hello: {
-                    name: "hello",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.NOT_THIS;
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  me: User
+}
+
+type User {
+  hello: String
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve() {
+                    return queryMeResolver();
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve() {
-                        return queryMeResolver();
-                    }
+            },
+            "User.hello": {
+                resolve(source) {
+                    return source.NOT_THIS;
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }

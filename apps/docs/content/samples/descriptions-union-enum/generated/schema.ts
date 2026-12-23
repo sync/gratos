@@ -3,20 +3,14 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLEnumType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const GreetingStyleType: GraphQLEnumType = new GraphQLEnumType({
-        name: "GreetingStyle",
-        values: {
-            casual: {
-                value: "casual"
-            },
-            formal: {
-                value: "formal"
-            }
-        }
-    });
-    return new GraphQLSchema({
-        types: [GreetingStyleType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `enum GreetingStyle {
+  casual
+  formal
+}
+`,
+        fields: {}
+    };
 }

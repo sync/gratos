@@ -110,7 +110,7 @@ Gratos lets the community experiment with strict semantic nullability by support
 
 ## Runtime validation
 
-With strict semantic nullability on, Gratos inserts runtime validation to ensure that fields marked as semantically non-null never return null. If such a field returns null, the validation throws an error, so the field is in an error state. This is needed because TypeScript is not fully sound, and a function typed as non-nullable can return null:
+With strict semantic nullability on, `gratos-server` checks at runtime that fields marked `@semanticNonNull` never return null. If such a field returns null, the validation throws an error, so the field is in an error state. This is needed because TypeScript is not fully sound, and a function typed as non-nullable can return null:
 
 ```ts file=apps/docs/content/samples/strict-semantic-nullability-runtime/aString.ts
 /** @gqlQueryField */

@@ -3,61 +3,31 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLInterfaceType, GraphQLNonNull, GraphQLID, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { node as queryNodeResolver } from "./../Node.ts";
-export function getSchema(): GraphQLSchema {
-    const NodeType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        description: "An object with a global id.",
-        name: "Node",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: new GraphQLNonNull(GraphQLID)
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""An object with a global id."""
+interface Node {
+  id: ID!
+}
+
+type Author implements Node {
+  id: ID!
+  name: String
+}
+
+type Query {
+  """Any record, by its global id."""
+  node(id: ID!): Node
+}
+`,
+        fields: {
+            "Query.node": {
+                resolve(_source, args) {
+                    return queryNodeResolver(args.id);
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                node: {
-                    description: "Any record, by its global id.",
-                    name: "node",
-                    type: NodeType,
-                    args: {
-                        id: {
-                            type: new GraphQLNonNull(GraphQLID)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryNodeResolver(args.id);
-                    }
-                }
-            };
-        }
-    });
-    const AuthorType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Author",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: new GraphQLNonNull(GraphQLID)
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [NodeType];
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [NodeType, AuthorType, QueryType]
-    });
+    };
 }

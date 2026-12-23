@@ -3,41 +3,24 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLBoolean, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { deleteUser as mutationDeleteUserResolver } from "./../deleteUser.ts";
-export function getSchema(): GraphQLSchema {
-    const MutationType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Mutation",
-        fields() {
-            return {
-                deleteUser: {
-                    name: "deleteUser",
-                    type: GraphQLBoolean,
-                    args: {
-                        id: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return mutationDeleteUserResolver(args.id);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Mutation {
+  deleteUser(id: String!): Boolean
+}
+
+type User {
+  name: String
+}
+`,
+        fields: {
+            "Mutation.deleteUser": {
+                resolve(_source, args) {
+                    return mutationDeleteUserResolver(args.id);
                 }
-            };
+            }
         }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        mutation: MutationType,
-        types: [MutationType, UserType]
-    });
+    };
 }

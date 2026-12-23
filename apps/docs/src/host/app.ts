@@ -24,8 +24,8 @@ import {
 } from "effect/http";
 import type { HttpServerError } from "effect/http";
 import { effectRouteLayer } from "gratos-server/effect";
-import type { Server } from "gratos-server";
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import type { GratosSchema, Server } from "gratos-server";
+import type { GraphQLError } from "graphql";
 
 import { makeServer } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
@@ -93,7 +93,7 @@ export const servicesWith = (options: {
   ).pipe(Layer.provideMerge(Layer.mergeAll(options.content, SearchGate.layer)));
 
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
-export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
+export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const services = yield* Effect.context<Services>();

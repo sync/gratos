@@ -48,7 +48,7 @@ describe("the failure mapper", () => {
         Forbidden: () => gqlError("forbidden", 403),
       }),
     );
-    expect(effectSchema(schema, { failure, isFailure: isAppError })).toBe(schema);
+    expect(effectSchema(schema, { failure, isFailure: isAppError })).toEqual(schema);
   });
 
   it("comes with isFailure, so the mapper only receives the type it was written for", () => {

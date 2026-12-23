@@ -40,6 +40,14 @@ export type {
   ServerOptions,
 } from "./core/types.ts";
 
+export type {
+  GqlInfo,
+  GqlScalar,
+  GratosDirective,
+  GratosField,
+  GratosResolver,
+  GratosSchema,
+} from "./engine/gratosSchema.ts";
 export { apq, sha256Hex } from "./plugins/apq.ts";
 export { NoIncrementalMutationsRule } from "./core/incremental.ts";
 export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";

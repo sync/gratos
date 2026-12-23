@@ -25,26 +25,21 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { foo as queryFooResolver } from "./QueryAsAliasOfUnknown";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                foo: {
-                    name: "foo",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return queryFooResolver(source);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  foo: String
+}
+`,
+        fields: {
+            "Query.foo": {
+                resolve(source) {
+                    return queryFooResolver(source);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

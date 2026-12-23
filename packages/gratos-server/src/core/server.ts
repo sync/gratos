@@ -5,7 +5,6 @@
 // negotiated format (M4b, D2) and subscription events as GraphQL-over-SSE (M4b).
 import {
   AbortedGraphQLExecutionError,
-  assertValidSchema,
   execute,
   getOperationAST,
   GraphQLError,
@@ -51,6 +50,7 @@ import {
   NoIncrementalMutationsRule,
   unlabelledDirectives,
 } from "./incremental.ts";
+import { isPromiseLike } from "../engine/promise.ts";
 import {
   beginHandling,
   endHandling,
@@ -60,6 +60,7 @@ import {
   registerRequest,
 } from "./requestState.ts";
 import type { MutationTracker } from "./requestState.ts";
+import { buildEngineSchema } from "../engine/schema.ts";
 import { enterOrRun, multipartResponse, sseResponse } from "./stream.ts";
 import { subscribeOnce } from "./subscribe.ts";
 import type { Enter, PayloadSource, StreamOptions, StreamPayload } from "./stream.ts";
@@ -132,13 +133,6 @@ const STARTUP_FAILED = new Error("gratos-server: the startup failed.");
 
 /** The status of the response sent when the client has gone (it never reads it). */
 export const CLIENT_CLOSED_REQUEST = 499;
-
-/** A Promise as graphql-js tells one (isPromise): an object whose `then` is a function. */
-const isPromiseLike = <T>(value: PromiseOrValue<T>): value is Promise<T> =>
-  typeof value === "object" &&
-  value !== null &&
-  "then" in value &&
-  typeof value.then === "function";
 
 /** Awaits a hook's result only when it is a Promise, so synchronous hooks cost no microtask. */
 const settle = async <T>(value: PromiseOrValue<T>): Promise<T> =>
@@ -404,7 +398,8 @@ const serve = <Ctx>(
   plugins: ReadonlyArray<Plugin<Ctx>>,
 ): Server => {
   let schema = options.schema;
-  assertValidSchema(schema);
+  /** What `schema` executes and validates with. */
+  let engineSchema = buildEngineSchema(schema);
   const maxBodyBytes = maxBodyBytesOf(options.maxBodyBytes);
   const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
@@ -530,12 +525,13 @@ const serve = <Ctx>(
     schema: () => schema,
     generation: () => generation,
     replaceSchema: (next) => {
-      assertValidSchema(next);
+      const nextEngineSchema = buildEngineSchema(next);
       // A refusal throws before anything changes: the current schema and generation keep serving.
       if (!starting) {
-        checkReady(next);
+        checkReady(nextEngineSchema);
       }
       schema = next;
+      engineSchema = nextEngineSchema;
       generation += 1;
       cache.clear();
     },
@@ -569,7 +565,7 @@ const serve = <Ctx>(
           for (const next of rest) {
             await settle(next({ schema, control }));
           }
-          checkReady(schema);
+          checkReady(engineSchema);
         } finally {
           starting = false;
         }
@@ -584,7 +580,7 @@ const serve = <Ctx>(
   }
   if (ready === undefined) {
     try {
-      checkReady(schema);
+      checkReady(engineSchema);
     } finally {
       starting = false;
     }
@@ -1336,7 +1332,7 @@ const serve = <Ctx>(
     const run: Run = {
       request,
       controller,
-      schema,
+      schema: engineSchema,
       generation,
       mediaType: GRAPHQL_RESPONSE_JSON,
       accepted: DEFAULT_ACCEPTED,
@@ -1358,7 +1354,7 @@ const serve = <Ctx>(
           // A failed startup is reported once, where it failed (see `ready`).
           throw STARTUP_FAILED;
         }
-        run.schema = schema;
+        run.schema = engineSchema;
         run.generation = generation;
       }
       response = await process(run);

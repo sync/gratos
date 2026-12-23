@@ -3,53 +3,30 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLUnionType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { myValue as queryMyValueResolver } from "./../MyValueResult.ts";
-export function getSchema(): GraphQLSchema {
-    const MyErrorType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyError",
-        fields() {
-            return {
-                message: {
-                    name: "message",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `union MyValueResult = MyError | MyValue
+
+type MyError {
+  message: String
+}
+
+type MyValue {
+  value: String
+}
+
+type Query {
+  myValue: MyValueResult
+}
+`,
+        fields: {
+            "Query.myValue": {
+                resolve() {
+                    return queryMyValueResolver();
                 }
-            };
+            }
         }
-    });
-    const MyValueType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyValue",
-        fields() {
-            return {
-                value: {
-                    name: "value",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const MyValueResultType: GraphQLUnionType = new GraphQLUnionType({
-        name: "MyValueResult",
-        types() {
-            return [MyErrorType, MyValueType];
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                myValue: {
-                    name: "myValue",
-                    type: MyValueResultType,
-                    resolve() {
-                        return queryMyValueResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [MyValueResultType, MyErrorType, MyValueType, QueryType]
-    });
+    };
 }

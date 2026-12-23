@@ -1,17 +1,17 @@
 import { GraphQLError } from "graphql";
-import type { ExecutionResult, GraphQLSchema } from "graphql";
+import type { ExecutionResult } from "graphql";
 
 import type { MultipartFormat } from "../../src/core/http.ts";
 import { multipartResponse } from "../../src/core/stream.ts";
 import type { PayloadSource } from "../../src/core/stream.ts";
 import { createServer, incremental, reportErrors } from "../../src/index.ts";
-import type { Logger, Plugin } from "../../src/index.ts";
+import type { GratosSchema, Logger, Plugin } from "../../src/index.ts";
 import { gate, post } from "./http.ts";
 import { readMultipart, readUntil } from "./stream.ts";
 
 /** A fresh server per query. Leave decoding to each format's test. */
 export const incrementalRequest =
-  <Calls>(fixture: () => { schema: GraphQLSchema; calls: Calls }) =>
+  <Calls>(fixture: () => { schema: GratosSchema; calls: Calls }) =>
   async (
     query: string,
     accept: string | null,
@@ -70,7 +70,7 @@ export const heldQuery = (count?: (name: string) => void) => {
   return { hold, fields };
 };
 
-export const observeResults = (schema: GraphQLSchema) => {
+export const observeResults = (schema: GratosSchema) => {
   const reported: Array<GraphQLError> = [];
   const seen: Array<unknown> = [];
   const server = createServer({

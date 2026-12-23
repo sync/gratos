@@ -34,37 +34,25 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { effect as queryEffectResolver } from "./UserNamedEffect";
-export function getSchema(): GraphQLSchema {
-    const EffectType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Effect",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Effect {
+  name: String
+}
+
+type Query {
+  effect: Effect
+}
+`,
+        fields: {
+            "Query.effect": {
+                resolve() {
+                    return queryEffectResolver();
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                effect: {
-                    name: "effect",
-                    type: EffectType,
-                    resolve() {
-                        return queryEffectResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [EffectType, QueryType]
-    });
+    };
 }
 ```

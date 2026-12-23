@@ -22,7 +22,7 @@ import {
 import type { Phase, Plugin, Server } from "../src/index.ts";
 import { flush, gate, gql, post, send, URL_, waitFor } from "./support/http.ts";
 import type { Sent } from "./support/http.ts";
-import { basicSchema, makeSchema } from "./support/schema.ts";
+import { basicSchema, fieldOf, makeSchema } from "./support/schema.ts";
 import { readUntil } from "./support/stream.ts";
 
 const silent = { warn: () => {}, error: () => {} };
@@ -133,7 +133,7 @@ describe("onReady", () => {
     expect(calls).toEqual(["onServer", "onReady"]);
     expect(seen).toHaveLength(1);
     // incremental()'s replaceSchema ran no onReady; the one call has its schema.
-    expect(seen[0]?.schema).toBe(server.control.schema());
+    expect(server.control.generation()).toBe(1);
     expect(seen[0]?.schema.getDirective("defer")).toBeDefined();
     expect(seen[0]?.rules).toEqual([...specifiedRules, extraRule, NoIncrementalMutationsRule]);
   });
@@ -231,7 +231,8 @@ describe("onReady", () => {
     expect(() => {
       server.control.replaceSchema(next);
     }).toThrow("refused");
-    expect(checked.at(-1)).toBe(next);
+    const refused = checked.at(-1)?.getQueryType()?.getFields()["count"];
+    expect(refused?.resolve).toBe(next.fields["Query.count"]?.resolve);
     expect(server.control.schema()).toBe(current);
     expect(server.control.generation()).toBe(0);
     expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
@@ -457,12 +458,13 @@ describe("onContext", () => {
 describe("onExecute", () => {
   it("gets { operation, document, operationName } and the ExecutionArgs", async () => {
     const onExecute = vi.fn();
+    const onReady = vi.fn(() => undefined);
     const ctx = { id: 1 };
     const server = createServer({
       schema: basicSchema(),
       context: () => ctx,
       rootValue: { root: true },
-      plugins: [{ onExecute }],
+      plugins: [{ onExecute, onReady }],
     });
     const request = post({
       query: "query A($v: Int!) { n(value: $v) } query B { count }",
@@ -476,7 +478,7 @@ describe("onExecute", () => {
     expect(input.document.definitions).toHaveLength(2);
     expect(input.request).toBe(request);
     expect(typeof input.operationKey).toBe("object");
-    expect(args.schema).toBe(server.control.schema());
+    expect(onReady).toHaveBeenCalledWith(expect.objectContaining({ schema: args.schema }));
     expect(args.document).toBe(input.document);
     expect(args.operationName).toBe("A");
     expect(args.variableValues).toEqual({ v: 3 });
@@ -631,10 +633,7 @@ describe("wrapExecution", () => {
     const current: Current = {};
     const seen: Array<Request | undefined> = [];
     const schema = basicSchema({}, "type Subscription { tick: Int }");
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    if (tick === undefined) {
-      throw new Error("no tick");
-    }
+    const tick = fieldOf(schema, "Subscription.tick");
     tick.subscribe = async function* () {
       yield 1;
       yield 2;
@@ -742,10 +741,7 @@ describe("wrapExecution", () => {
     const storage = new AsyncLocalStorage<Request>();
     const seen: Array<string> = [];
     const schema = basicSchema({}, "type Subscription { tick: Int }");
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    if (tick === undefined) {
-      throw new Error("no tick");
-    }
+    const tick = fieldOf(schema, "Subscription.tick");
     const request = post({ query: "subscription { tick }" }, { accept: "text/event-stream" });
     const where = (): string => (storage.getStore() === request ? "in" : "out");
     let pulls = 0;
@@ -1011,7 +1007,7 @@ const throwingSubscriptionServer = (when: "before" | "after", armOnPull = false)
     `,
     { Subscription: { held: (payload: number) => payload } },
   );
-  Object.assign(schema.getSubscriptionType()?.getFields()["held"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.held"), {
     subscribe: (_root: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) => ({
       [Symbol.asyncIterator]: () => ({
         next: () => {

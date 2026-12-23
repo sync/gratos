@@ -113,7 +113,7 @@ function extractSchemaAndDoc(
         .andThen((definitions) => addInterfaceFields(ctx, definitions))
         // Convert the definitions into a DocumentNode
         .map((definitions) => ({ kind: Kind.DOCUMENT, definitions }) as const)
-        .andThen((doc) => validateFields(doc, config))
+        .andThen((doc) => validateFields(doc))
         // Apply default nullability to fields and arguments, and detect any misuse of
         // `@killsParentOnException`.
         .andThen((doc) => applyDefaultNullability(doc, config))

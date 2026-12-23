@@ -15,4 +15,3 @@ graphql-jit support is removed, and a plugin can no longer supply its own execut
 **`gratos`:**
 
 - The compiler no longer writes `extensions.gratos.jit: false` on a field whose resolver takes a `GqlInfo` parameter. Run `gratos` to regenerate your schema, or `gratos --check` fails.
-- A resolver that takes a `GqlInfo` parameter now compiles with `EXPERIMENTAL__emitResolverMap`.

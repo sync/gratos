@@ -28,7 +28,7 @@ Where a resolver returns `Effect.Effect<A, E, R>`, Gratos reads the field's type
 
 ### TypeScript code generation
 
-With the GraphQL AST in hand, Gratos generates the TypeScript code that constructs your `GraphQLSchema` at runtime. It uses the AST to construct a `GraphQLSchema` object in memory. This normalized representation of the schema, with every extension merged and every type in a flat list, is passed to a code generator, which walks the schema recursively and generates TypeScript code for each type.
+With the GraphQL AST in hand, Gratos generates a TypeScript module whose `getSchema()` returns your schema as plain data: the SDL as text (`typeDefs`), and the functions that go with it (`fields`, by coordinate: `"Query.order"`). It uses the AST to construct a `GraphQLSchema` object in memory. This normalized representation of the schema, with every extension merged and every type in a flat list, is passed to a code generator, which walks its types and writes an entry for each field that needs a resolver. A field that is a plain property of its object needs none.
 
 The `resolve` function of each field is synthesized from what the `Metadata` object holds about that field. Sometimes that means importing your resolver functions.
 
@@ -43,6 +43,6 @@ The GraphQL SDL file is printed from the GraphQL AST, not from the `GraphQLSchem
 
 ## At runtime
 
-At runtime, the compiler is not involved at all. The generated TypeScript code is just a module that returns a `GraphQLSchema` object: it imports `graphql` and your modules, and no Gratos code (its only import from `gratos` is a type). It also avoids parsing GraphQL SDL at runtime, which can be a significant performance improvement, especially at the edge or in the browser.
+At runtime, the compiler is not involved at all. The generated TypeScript code is just a module that returns your schema as data: it imports your modules, and nothing else at runtime (its imports from `gratos` are types). `createServer` builds the schema it executes from that data once, when the server starts.
 
 A resolver that returns an Effect returns it as it is: `effectSchema`, from `gratos-server/effect`, runs it in the request's context (see [The Effect layer](/docs/effect-layer)).

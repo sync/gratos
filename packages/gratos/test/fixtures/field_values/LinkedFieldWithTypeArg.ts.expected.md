@@ -44,45 +44,35 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                friends: {
-                    name: "friends",
-                    type: new GraphQLList(new GraphQLNonNull(UserType)),
-                    resolve(source) {
-                        return source.friends();
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.name();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  me: User
+}
+
+type User {
+  friends: [User!]
+  name: String
+}
+`,
+        fields: {
+            "SomeType.me": {
+                resolve(source) {
+                    return source.me();
                 }
-            };
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return source.me();
-                    }
+            },
+            "User.friends": {
+                resolve(source) {
+                    return source.friends();
                 }
-            };
+            },
+            "User.name": {
+                resolve(source) {
+                    return source.name();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType, UserType]
-    });
+    };
 }
 ```

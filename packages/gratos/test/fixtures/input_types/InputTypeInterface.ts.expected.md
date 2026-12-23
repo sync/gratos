@@ -34,40 +34,24 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLNonNull, GraphQLString, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyInputTypeType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "MyInputType",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: new GraphQLNonNull(GraphQLString)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input MyInputType {
+  someField: String!
+}
+
+type User {
+  myField(input: MyInputType!): String
+}
+`,
+        fields: {
+            "User.myField": {
+                resolve(source, args) {
+                    return source.myField(args);
                 }
-            };
+            }
         }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString,
-                    args: {
-                        input: {
-                            type: new GraphQLNonNull(MyInputTypeType)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.myField(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [MyInputTypeType, UserType]
-    });
+    };
 }
 ```

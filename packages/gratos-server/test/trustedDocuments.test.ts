@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createServer, incremental, trustedDocuments } from "../src/index.ts";
 import type { Plugin } from "../src/index.ts";
 import { gql, post, send } from "./support/http.ts";
-import { makeSchema } from "./support/schema.ts";
+import { fieldOf, makeSchema } from "./support/schema.ts";
 import { readMultipart, readSse } from "./support/stream.ts";
 
 const MULTIPART = 'multipart/mixed; boundary="-"; deferSpec=20220824';
@@ -32,7 +32,7 @@ const schemaOf = (sdlExtra = "") => {
       },
     },
   );
-  const ticks = schema.getSubscriptionType()?.getFields()["ticks"];
+  const ticks = fieldOf(schema, "Subscription.ticks");
   if (ticks !== undefined) {
     ticks.subscribe = async function* () {
       calls.ticks += 1;

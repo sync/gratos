@@ -88,13 +88,6 @@ export const options = {
     default: false,
     experimental: true,
   },
-  EXPERIMENTAL__emitResolverMap: {
-    description: "Generate a resolver map in place of an executable schema.",
-    kind: "boolean",
-    nullable: false,
-    default: false,
-    experimental: true,
-  },
   libraryImport: {
     description: "Module that exports Int, Float, ID, GqlInfo and GqlScalar.",
     kind: "string",

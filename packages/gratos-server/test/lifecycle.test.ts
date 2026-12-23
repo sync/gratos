@@ -21,7 +21,7 @@ import {
 import type { ExecuteInput, Plugin } from "../src/index.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep, waitFor } from "./support/http.ts";
-import { basicSchema, makeSchema } from "./support/schema.ts";
+import { basicSchema, fieldOf, makeSchema } from "./support/schema.ts";
 
 const silent = { warn: () => {}, error: () => {} };
 
@@ -828,7 +828,7 @@ describe("control.drain", () => {
     let returns = 0;
     let entries = 0;
     const schema = basicSchema({}, "type Subscription { tick: Int }");
-    Object.assign(schema.getSubscriptionType()?.getFields()["tick"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.tick"), {
       subscribe: () => ({
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: false, value: 1 }),
@@ -1185,10 +1185,7 @@ describe("abort-link lifetimes", () => {
     const client = new AbortController();
     const clientReason = new Error("client disconnect");
     const schema = basicSchema({}, "type Subscription { tick: Int }");
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    if (tick === undefined) {
-      throw new Error("no tick");
-    }
+    const tick = fieldOf(schema, "Subscription.tick");
     tick.subscribe = () => ({
       [Symbol.asyncIterator]() {
         return {

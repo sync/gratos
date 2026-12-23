@@ -28,25 +28,20 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    deprecationReason: "No longer supported",
-                    name: "name",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.graphQLName();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  name: String @deprecated
+}
+`,
+        fields: {
+            "User.name": {
+                resolve(source) {
+                    return source.graphQLName();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }
 ```

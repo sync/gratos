@@ -28,21 +28,14 @@ interface Foo {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const FooType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Foo",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [FooType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Foo {
+  id: String
+}
+`,
+        fields: {}
+    };
 }
 ```

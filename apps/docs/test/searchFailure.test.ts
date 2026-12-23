@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createBrowserEnvironment } from "../app/relay/environment.ts";
 import { getSchema } from "../src/generated/schema.ts";
+import { withResolver } from "./support/schema.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -35,14 +36,9 @@ let healthy: Served;
 
 beforeAll(async () => {
   // The generated schema with Query.search failing: its null comes with an error.
-  const schema = getSchema();
-  const search = schema.getQueryType()?.getFields()["search"];
-  if (search === undefined) {
-    throw new Error("Query.search is missing");
-  }
-  search.resolve = () => {
+  const schema = withResolver(getSchema(), "Query.search", () => () => {
     throw new Error("the index is unreadable");
-  };
+  });
   failing = await serve({ schema });
   healthy = await serve();
 });

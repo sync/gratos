@@ -31,7 +31,7 @@ Options:
 
 | Option              | Default   | What it does                                                                                                                                                                                     |
 | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`            | required  | The executable schema. A Gratos schema with Effect resolvers is wrapped by `effectSchema` first                                                                                                  |
+| `schema`            | required  | What the generated `getSchema()` returns, a `GratosSchema`. Wrapped by `effectSchema` first when resolvers return Effects                                                                                                  |
 | `rootValue`         | none      | The root value of every operation                                                                                                                                                                |
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, after the operation is known. Required when `Ctx` excludes `undefined`                                                                      |
 | `plugins`           | `[]`      | The plugins, in order (see below)                                                                                                                                                                |
@@ -44,6 +44,10 @@ Options:
 ```ts file=packages/gratos-server/src/core/types.ts
   readonly maxBodyBytes?: number | undefined;
 ```
+
+A schema is data: `{ typeDefs, fields }`, by hand or from `getSchema()`. A key its `typeDefs` lack
+is an error, and so is a graphql-js `GraphQLSchema`, which Gratos generated before 0.10.0 (run
+`gratos` again).
 
 `createServer` returns `{ handle, control }`. `control` has `schema()`, `generation()`,
 `replaceSchema(schema)` (a new generation: in-flight requests finish on the one they pinned;
@@ -95,7 +99,9 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 Two more members are read once, at startup: `validationRules` (run with graphql's specified rules
 on every document the cache does not hold yet) and `hideSuggestions` (`maskErrors()` sets it).
 
-`onReady({ schema, validationRules })` checks a schema before the server serves it. Its
+`onReady({ schema, validationRules })` checks a schema before the server serves it. Its `schema` is
+the graphql-js one the server built from your `GratosSchema` (which `control.schema()` and
+`onServer` give). Its
 `validationRules` are the rules the core validates that schema's documents with: graphql's
 specified rules, every plugin's `validationRules`, and `NoIncrementalMutationsRule` when the
 schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and refuses by throwing:

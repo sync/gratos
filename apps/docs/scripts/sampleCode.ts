@@ -19,7 +19,6 @@ export type Joined = Readonly<Record<string, ReadonlyArray<string>>>;
 export const JOINED = {
   "permissions-directives": ["getAllUsers.ts", "directives.ts"],
   "scalars-serialization": ["scalars.ts"],
-  "schema-merging": ["greeting.ts"],
 } as const satisfies Joined;
 
 /**

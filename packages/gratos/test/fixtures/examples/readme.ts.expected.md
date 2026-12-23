@@ -53,58 +53,38 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver, viewer as queryViewerResolver } from "./readme";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        description: "A user in our kick-ass system!",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        salutation: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.greeting(args);
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  me: User
+  viewer: User @deprecated(reason: "Please use \`me\` instead.")
+}
+
+"""A user in our kick-ass system!"""
+type User {
+  greeting(salutation: String!): String
+  name: String
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve(source) {
+                    return queryMeResolver(source);
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return queryMeResolver(source);
-                    }
-                },
-                viewer: {
-                    deprecationReason: "Please use `me` instead.",
-                    name: "viewer",
-                    type: UserType,
-                    resolve(source) {
-                        return queryViewerResolver(source);
-                    }
+            },
+            "Query.viewer": {
+                resolve(source) {
+                    return queryViewerResolver(source);
                 }
-            };
+            },
+            "User.greeting": {
+                resolve(source, args) {
+                    return source.greeting(args);
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }
 ```

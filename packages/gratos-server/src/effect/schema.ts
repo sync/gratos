@@ -15,22 +15,15 @@
 // resolver that returns a tagged-error instance as data counts as an Effect (a Data.TaggedError
 // is yieldable): it fails with itself and goes through the mapper.
 //
-// Semantic non-null: Gratos emits `extensions.gratos.semanticNonNull` instead of assertNonNull for
-// an Effect-returning resolve, and the wrapper checks the unwrapped value, raising the same error.
-// Stream items are not checked here: the subscription field's own resolve(payload) keeps Gratos'
-// assertNonNull, so a null item is one event with an error and the subscription carries on.
+// Semantic non-null is the engine's (src/engine/schema.ts): it checks what a field finally has, so
+// an Effect's success and a subscription's event as any other value.
 import { Context, Effect, Exit, Predicate, Stream } from "effect";
 import type { Fiber, Tracer } from "effect";
-import { isObjectType } from "graphql";
-import type {
-  GraphQLField,
-  GraphQLFieldResolver,
-  GraphQLResolveInfo,
-  GraphQLSchema,
-} from "graphql";
+import type { GraphQLFieldResolver, GraphQLResolveInfo } from "graphql";
 
 import { cancelled } from "../core/errors.ts";
 import type { PromiseOrValue } from "../core/types.ts";
+import type { GratosField, GratosResolver, GratosSchema } from "../engine/gratosSchema.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
@@ -88,16 +81,8 @@ const isUnbound = (scope: RequestScope): boolean => scope.operation === undefine
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   Predicate.hasProperty(value, "then") && Predicate.isFunction(value.then);
 
-const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
-
 /** Shared span option: avoids stack capture and per-field option object allocation. */
 const NO_STACK_TRACE = { captureStackTrace: false } as const;
-
-/** Reads `extensions.gratos.semanticNonNull`, the Gratos marker for an Effect resolve. */
-const isSemanticNonNull = (field: GraphQLField<unknown, unknown>): boolean => {
-  const gratos: unknown = field.extensions["gratos"];
-  return Predicate.hasProperty(gratos, "semanticNonNull") && gratos.semanticNonNull === true;
-};
 
 /**
  * Starts tracking a running fiber in its request scope; it removes itself when it completes.
@@ -137,14 +122,11 @@ const track = (
   }
 };
 
-/** One field's wrapped resolver (or subscribe), with its error mapping and markers. */
-const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNull: boolean) => {
+/** One field's wrapped resolver (or subscribe), with its error mapping. */
+const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
   /** A finished Effect's value, or the error it fails with (thrown). */
   const settleExit = (exit: Exit.Exit<unknown, unknown>): PromiseOrValue<unknown> => {
     if (Exit.isSuccess(exit)) {
-      if (nonNull && (exit.value === null || exit.value === undefined)) {
-        throw new Error(NON_NULL_MESSAGE);
-      }
       return exit.value;
     }
     throw fromCause(exit.cause, options);
@@ -223,9 +205,6 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
     }
     if (isThenable(value)) {
       return Promise.resolve(value).then((fulfilled) => resolveValue(fulfilled, info));
-    }
-    if (nonNull && (value === null || value === undefined)) {
-      throw new Error(NON_NULL_MESSAGE);
     }
     return value;
   };
@@ -350,55 +329,53 @@ export const wrapSubscribe = <TSource, TContext, TArgs, E>(
   options: EffectSchemaOptions<E>,
   spanName = "subscribe",
 ): GraphQLFieldResolver<TSource, TContext, TArgs> => {
-  const { sourceValue } = makeRunner(options, spanName, false);
+  const { sourceValue } = makeRunner(options, spanName);
   return (source, args, ctx, info) => sourceValue(subscribe(source, args, ctx, info), info);
 };
 
-/**
- * The resolve and subscribe functions effectSchema made. Tracked by identity, not per schema:
- * two schemas can share their field objects (incremental()'s schema is rebuilt from the app's
- * config, with the same types), and a function already wrapped is never wrapped again.
- */
-const wrappedFunctions = new WeakSet<object>();
+/** The functions effectSchema made: a schema wrapped twice runs each resolver once. */
+const wrappedFunctions = new WeakSet<GratosResolver>();
 
-/** Marks a wrapper effectSchema made, and returns it. */
-const wrapped = <F extends object>(fn: F): F => {
-  wrappedFunctions.add(fn);
-  return fn;
+/** `inner` with `settle` run on what it returns, unless effectSchema made it. */
+const wrap = (
+  inner: GratosResolver,
+  settle: ReturnType<typeof makeRunner>["resolveValue"],
+): GratosResolver => {
+  if (wrappedFunctions.has(inner)) {
+    return inner;
+  }
+  const outer: GratosResolver = (source, args, ctx, info) =>
+    settle(inner(source, args, ctx, info), info);
+  wrappedFunctions.add(outer);
+  return outer;
 };
 
 /**
- * Wraps every field's `resolve` and `subscribe` in place, once (a function it already wrapped,
- * through this schema or another one that shares the field, is left as it is), and returns the
- * schema. `failure` maps the typed failures `isFailure` accepts (see `FailureMapper`); any other
- * failure is a defect.
+ * `schema` with every field's `resolve` and `subscribe` wrapped, so they may return an Effect (and
+ * a source a Stream); the given schema is not changed. `failure` maps the typed failures
+ * `isFailure` accepts (see `FailureMapper`); any other failure is a defect.
  */
 export const effectSchema = <E>(
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   options: EffectSchemaOptions<E>,
-): GraphQLSchema => {
-  for (const type of Object.values(schema.getTypeMap())) {
-    if (!isObjectType(type) || type.name.startsWith("__")) {
-      continue;
-    }
-    for (const field of Object.values(type.getFields())) {
-      const spanName = `resolve ${type.name}.${field.name}`;
-      const runner = makeRunner(options, spanName, isSemanticNonNull(field));
-      // A source's Effect is not checked for null: the marker is about the field's values.
-      const sources = makeRunner(options, `subscribe ${type.name}.${field.name}`, false);
-      const { resolve, subscribe } = field;
-      if (resolve !== undefined && !wrappedFunctions.has(resolve)) {
-        field.resolve = wrapped<GraphQLFieldResolver<unknown, unknown>>((source, args, ctx, info) =>
-          runner.resolveValue(resolve(source, args, ctx, info), info),
-        );
-      }
-      if (subscribe !== undefined && !wrappedFunctions.has(subscribe)) {
-        field.subscribe = wrapped<GraphQLFieldResolver<unknown, unknown>>(
-          (source, args, ctx, info) =>
-            sources.sourceValue(subscribe(source, args, ctx, info), info),
-        );
-      }
-    }
-  }
-  return schema;
-};
+): GratosSchema => ({
+  ...schema,
+  fields: Object.fromEntries(
+    Object.entries(schema.fields).map(([coordinate, { resolve, subscribe }]) => {
+      const field: GratosField = {
+        ...(resolve === undefined
+          ? null
+          : { resolve: wrap(resolve, makeRunner(options, `resolve ${coordinate}`).resolveValue) }),
+        ...(subscribe === undefined
+          ? null
+          : {
+              subscribe: wrap(
+                subscribe,
+                makeRunner(options, `subscribe ${coordinate}`).sourceValue,
+              ),
+            }),
+      };
+      return [coordinate, field];
+    }),
+  ),
+});

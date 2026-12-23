@@ -20,7 +20,7 @@ export const outputs = (
     { path: sdlPath, content: printGratsSDL(build.doc, config) },
     {
       path: tsPath,
-      content: printExecutableSchema(build.schema, build.resolvers, config, tsPath),
+      content: printExecutableSchema(build.schema, build.doc, build.resolvers, config, tsPath),
     },
   ];
   if (config.tsClientEnums !== null) {

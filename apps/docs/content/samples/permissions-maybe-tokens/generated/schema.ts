@@ -3,25 +3,20 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { someField as querySomeFieldResolver, maybeAdminToken } from "./../maybeAdminToken.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: GraphQLString,
-                    resolve(_source, _args, context) {
-                        return querySomeFieldResolver(maybeAdminToken(context));
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  someField: String
+}
+`,
+        fields: {
+            "Query.someField": {
+                resolve(_source, _args, context) {
+                    return querySomeFieldResolver(maybeAdminToken(context));
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

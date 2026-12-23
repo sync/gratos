@@ -3,20 +3,18 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import type { GqlScalar } from "gratos";
+import type { GratosSchema, GqlScalar } from "gratos";
 import type { GqlDate as DateInternal } from "./../scalars.ts";
-import { GraphQLSchema, GraphQLScalarType } from "graphql";
 export type SchemaConfig = {
     scalars: {
         Date: GqlScalar<DateInternal>;
     };
 };
-export function getSchema(config: SchemaConfig): GraphQLSchema {
-    const DateType: GraphQLScalarType = new GraphQLScalarType({
-        name: "Date",
-        ...config.scalars.Date
-    });
-    return new GraphQLSchema({
-        types: [DateType]
-    });
+export function getSchema(config: SchemaConfig): GratosSchema {
+    return {
+        typeDefs: `scalar Date
+`,
+        fields: {},
+        scalars: config.scalars
+    };
 }

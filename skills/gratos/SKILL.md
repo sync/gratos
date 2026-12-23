@@ -7,7 +7,7 @@ description: Build GraphQL APIs with Gratos, which generates the schema from doc
 
 Gratos builds a GraphQL schema from the TypeScript you already write. You tag classes, types and
 functions with docblock tags, and the `gratos` CLI writes two files: the schema as SDL, and
-`schema.ts`, the executable schema with every resolver wired to your code. Resolvers may return
+`schema.ts`, the schema with every resolver wired to your code, as plain data. Resolvers may return
 an `Effect.Effect`, or a `Stream.Stream` for a subscription. `gratos-server` serves the schema
 over HTTP, and its Effect layer, `gratos-server/effect`, runs every resolver in its request's
 fiber context. Gratos is [Grats](https://grats.capt.dev) v0.0.36 on TypeScript 7, taught to read
@@ -275,12 +275,12 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import type { Server } from "gratos-server";
+import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 ```
 
-`createServer` takes the executable schema (the generated `schema.ts` exports it as
-`getSchema()`), a context factory and the plugins. With Effect resolvers, wrap the schema in
+`createServer` takes the schema the generated `schema.ts` exports as `getSchema()` (a
+`GratosSchema`, plain data; not a graphql-js `GraphQLSchema`), a context factory and the plugins. With Effect resolvers, wrap the schema in
 `effectSchema` first, with the app's failure mapper and a type guard for its failure type
 (`isFailure`):
 
@@ -353,9 +353,10 @@ To compare a typed failure that crossed a span, see "Testing" in `effect.md`.
 - The package, the binary and the config key are all `gratos`: depend on `gratos`, run `gratos`,
   and rename the tsconfig's `grats` key to `gratos` (a `grats` key is an error). Import `Int`,
   `Float`, `ID`, `GqlInfo` and `GqlScalar` with `import type` from `gratos`.
-- Directive annotations are in `extensions.gratos.directives`, not `extensions.grats.directives`:
-  code that still reads `extensions.grats` finds nothing, so a permission check written that way
-  leaves its field unguarded.
+- `getSchema()` returns plain data: `typeDefs`, and `fields` and `directives` keyed by coordinate
+  (`"Query.users"`). Directive annotations are in `schema.directives`, not in graphql-js
+  `extensions`: to act on them, loop over it and replace entries in `schema.fields` (a plain
+  property has no entry, so wrap `source[name]`).
 - `--watch`, `--fix`, `locate` and the editor plugin are gone. Use `gratos dev` for the loop and
   `gratos --check` in CI.
 - `differences.md` (above) has the full list.

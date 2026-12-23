@@ -32,43 +32,26 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull, GraphQLFloat, GraphQLInt } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                floatField: {
-                    name: "floatField",
-                    type: GraphQLString,
-                    args: {
-                        scale: {
-                            type: new GraphQLNonNull(GraphQLFloat),
-                            defaultValue: 10
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.floatField(args);
-                    }
-                },
-                intField: {
-                    name: "intField",
-                    type: GraphQLString,
-                    args: {
-                        count: {
-                            type: new GraphQLNonNull(GraphQLInt),
-                            defaultValue: 10
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.intField(args);
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  floatField(scale: Float! = 10): String
+  intField(count: Int! = 10): String
+}
+`,
+        fields: {
+            "SomeType.floatField": {
+                resolve(source, args) {
+                    return source.floatField(args);
                 }
-            };
+            },
+            "SomeType.intField": {
+                resolve(source, args) {
+                    return source.intField(args);
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

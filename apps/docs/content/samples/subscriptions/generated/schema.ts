@@ -3,43 +3,32 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLInt } from "graphql";
+import type { GratosSchema } from "gratos";
 import { ping as queryPingResolver, countdown as subscriptionCountdownResolver } from "./../countdown.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                ping: {
-                    name: "ping",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryPingResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  ping: String
+}
+
+type Subscription {
+  countdown: Int
+}
+`,
+        fields: {
+            "Query.ping": {
+                resolve() {
+                    return queryPingResolver();
                 }
-            };
-        }
-    });
-    const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Subscription",
-        fields() {
-            return {
-                countdown: {
-                    name: "countdown",
-                    type: GraphQLInt,
-                    subscribe() {
-                        return subscriptionCountdownResolver();
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
+            },
+            "Subscription.countdown": {
+                subscribe() {
+                    return subscriptionCountdownResolver();
+                },
+                resolve(payload) {
+                    return payload;
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        subscription: SubscriptionType,
-        types: [QueryType, SubscriptionType]
-    });
+    };
 }

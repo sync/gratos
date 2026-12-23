@@ -60,7 +60,7 @@ export const effectRouteLayer = (server: Server, options: EffectRouteLayerOption
 A drained server stays drained: it answers every later mutation with a 503. So build a server per layer, as this site does, inside `Layer.unwrap`:
 
 ```ts file=apps/docs/src/host/app.ts
-export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
+export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const services = yield* Effect.context<Services>();

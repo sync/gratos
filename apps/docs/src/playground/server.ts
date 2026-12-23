@@ -65,13 +65,12 @@ import {
   readOnly,
   reportErrors,
 } from "gratos-server";
-import type { Plugin, Server } from "gratos-server";
+import type { GratosSchema, Plugin, Server } from "gratos-server";
 import { effect, effectRoute, effectSchema } from "gratos-server/effect";
 import { Effect, Predicate } from "effect";
 import type { Context, Scope } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { GraphQLError } from "graphql";
-import type { GraphQLSchema } from "graphql";
 
 import { failure, isInputFailure } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
@@ -375,7 +374,7 @@ export interface PlaygroundServerOptions {
 
 /** The playground's server: the docs schema, any query as text, within PLAYGROUND_LIMITS. */
 export const makePlaygroundServer = (
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   services: Context.Context<Services>,
   options: PlaygroundServerOptions = {},
 ): Server => {

@@ -3,37 +3,28 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greet as queryGreetResolver } from "./../greet.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greet: {
-                    name: "greet",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "myDirective",
-                                    args: {}
-                                }]
-                        }
-                    },
-                    resolve() {
-                        return queryGreetResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `directive @myDirective on FIELD_DEFINITION
+
+type Query {
+  greet: String @myDirective
+}
+`,
+        fields: {
+            "Query.greet": {
+                resolve() {
+                    return queryGreetResolver();
                 }
-            };
+            }
+        },
+        directives: {
+            "Query.greet": [{
+                    name: "myDirective",
+                    args: {}
+                }]
         }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "myDirective",
-                locations: [DirectiveLocation.FIELD_DEFINITION]
-            })],
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

@@ -3,28 +3,19 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLNonNull, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                bestFriend: {
-                    name: "bestFriend",
-                    type: UserType,
-                    args: {
-                        order: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args, context) {
-                        return source.bestFriend(args.order, context);
-                    }
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  bestFriend(order: String!): User
+}
+`,
+        fields: {
+            "User.bestFriend": {
+                resolve(source, args, context) {
+                    return source.bestFriend(args.order, context);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }

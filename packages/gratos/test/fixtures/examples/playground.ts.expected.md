@@ -59,64 +59,44 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { getUser as someTypeGetUserResolver } from "./playground";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        description: "A user in our kick-ass system!",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        salutation: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.greeting(args);
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  getUser: User
+  me: User
+  viewer: User @deprecated(reason: "Please use \`me\` instead.")
+}
+
+"""A user in our kick-ass system!"""
+type User {
+  greeting(salutation: String!): String
+  name: String
+}
+`,
+        fields: {
+            "SomeType.getUser": {
+                resolve(source) {
+                    return someTypeGetUserResolver(source);
                 }
-            };
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                getUser: {
-                    name: "getUser",
-                    type: UserType,
-                    resolve(source) {
-                        return someTypeGetUserResolver(source);
-                    }
-                },
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return source.me();
-                    }
-                },
-                viewer: {
-                    deprecationReason: "Please use `me` instead.",
-                    name: "viewer",
-                    type: UserType,
-                    resolve(source) {
-                        return source.viewer();
-                    }
+            },
+            "SomeType.me": {
+                resolve(source) {
+                    return source.me();
                 }
-            };
+            },
+            "SomeType.viewer": {
+                resolve(source) {
+                    return source.viewer();
+                }
+            },
+            "User.greeting": {
+                resolve(source, args) {
+                    return source.greeting(args);
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType, UserType]
-    });
+    };
 }
 ```

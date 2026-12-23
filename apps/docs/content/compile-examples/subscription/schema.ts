@@ -3,49 +3,36 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLInt, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "gratos";
 import { ping as queryPingResolver, countdown as subscriptionCountdownResolver } from "./models";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                ping: {
-                    name: "ping",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryPingResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  ping: String
+}
+
+type Subscription {
+  """
+  Counts down from \`from\` to 0, one number a second: each number is one event, and the
+  subscription completes after 0.
+  """
+  countdown(from: Int!): Int
+}
+`,
+        fields: {
+            "Query.ping": {
+                resolve() {
+                    return queryPingResolver();
                 }
-            };
-        }
-    });
-    const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Subscription",
-        fields() {
-            return {
-                countdown: {
-                    description: "Counts down from `from` to 0, one number a second: each number is one event, and the\nsubscription completes after 0.",
-                    name: "countdown",
-                    type: GraphQLInt,
-                    args: {
-                        from: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        }
-                    },
-                    subscribe(_source, args) {
-                        return subscriptionCountdownResolver(args.from);
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
+            },
+            "Subscription.countdown": {
+                subscribe(_source, args) {
+                    return subscriptionCountdownResolver(args.from);
+                },
+                resolve(payload) {
+                    return payload;
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        subscription: SubscriptionType,
-        types: [QueryType, SubscriptionType]
-    });
+    };
 }

@@ -61,59 +61,33 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { connection as queryConnectionResolver } from "./skippedTypeParamPassesLiteral";
-export function getSchema(): GraphQLSchema {
-    const BType: GraphQLObjectType = new GraphQLObjectType({
-        name: "B",
-        fields() {
-            return {
-                b: {
-                    name: "b",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type A {
+  a: String
+}
+
+type B {
+  b: String
+}
+
+type BEdge {
+  node: B
+}
+
+type Query {
+  connection: BEdge
+}
+`,
+        fields: {
+            "Query.connection": {
+                resolve() {
+                    return queryConnectionResolver();
                 }
-            };
+            }
         }
-    });
-    const BEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "BEdge",
-        fields() {
-            return {
-                node: {
-                    name: "node",
-                    type: BType
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                connection: {
-                    name: "connection",
-                    type: BEdgeType,
-                    resolve() {
-                        return queryConnectionResolver();
-                    }
-                }
-            };
-        }
-    });
-    const AType: GraphQLObjectType = new GraphQLObjectType({
-        name: "A",
-        fields() {
-            return {
-                a: {
-                    name: "a",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [AType, BType, BEdgeType, QueryType]
-    });
+    };
 }
 ```

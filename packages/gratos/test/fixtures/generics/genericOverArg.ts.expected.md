@@ -46,56 +46,34 @@ type SomeInputSomeClass {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLInputObjectType, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { someField as querySomeFieldResolver } from "./genericOverArg";
-export function getSchema(): GraphQLSchema {
-    const SomeInputType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "SomeInput",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: new GraphQLNonNull(GraphQLString)
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input SomeInput {
+  someField: String!
+}
+
+type Query {
+  someField: SomeInputSomeClass
+}
+
+type SomeInputSomeClass {
+  someField(someArg: SomeInput): String
+}
+`,
+        fields: {
+            "Query.someField": {
+                resolve(source) {
+                    return querySomeFieldResolver(source);
                 }
-            };
-        }
-    });
-    const SomeInputSomeClassType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeInputSomeClass",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: GraphQLString,
-                    args: {
-                        someArg: {
-                            type: SomeInputType
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.someField(args);
-                    }
+            },
+            "SomeInputSomeClass.someField": {
+                resolve(source, args) {
+                    return source.someField(args);
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: SomeInputSomeClassType,
-                    resolve(source) {
-                        return querySomeFieldResolver(source);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [SomeInputType, QueryType, SomeInputSomeClassType]
-    });
+    };
 }
 ```

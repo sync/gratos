@@ -8,13 +8,13 @@
 import { readFileSync } from "node:fs";
 
 import { Effect, Predicate } from "effect";
-import { extendSchema, isObjectType, parse } from "graphql";
-import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
+import type { GratosSchema } from "gratos-server";
 import type { ConcreteRequest } from "relay-runtime";
 
 import { getSchema } from "../../src/generated/schema.ts";
 import { persistedDocuments } from "../../src/host/persisted.ts";
 import { fromGlobalId, toGlobalId } from "../../src/schema/Node.ts";
+import { withResolver } from "./schema.ts";
 
 /** The fixture types' SDL, which scripts/relay-schema.ts also reads. */
 export const FIXTURE_SDL = readFileSync(new URL("fixtures.graphql", import.meta.url), "utf8");
@@ -131,23 +131,6 @@ const pageBySlug = (slug: unknown, delays: Delays): FixturePage | null => {
   return row === undefined ? null : new FixturePage(row, delays);
 };
 
-type Resolver = GraphQLFieldResolver<unknown, unknown>;
-
-/** Sets the resolver of `typeName.fieldName`, which `wrap` builds from the current one. */
-const resolveWith = (
-  schema: GraphQLSchema,
-  typeName: string,
-  fieldName: string,
-  wrap: (current: Resolver | undefined) => Resolver,
-): void => {
-  const type = schema.getType(typeName);
-  const field = isObjectType(type) ? type.getFields()[fieldName] : undefined;
-  if (field === undefined) {
-    throw new Error(`The fixture schema has no ${typeName}.${fieldName}`);
-  }
-  field.resolve = wrap(field.resolve);
-};
-
 /** Whether `value` is a fixture object of `typename` (only the fixture classes carry theirs). */
 const isFixture = (value: unknown, typename: string): boolean =>
   Predicate.hasProperty(value, "__typename") && value.__typename === typename;
@@ -175,51 +158,40 @@ const asSection = (source: unknown): FixtureSection => {
  * `schema` extended with the fixture types, their resolvers (Effects where they are slow, as the
  * app's are), Query.fixturePage, and Query.node finding a fixture page by its global id.
  */
-export const withFixtures = (
-  schema: GraphQLSchema,
-  delays: Delays = TEST_DELAYS,
-): GraphQLSchema => {
-  const extended = extendSchema(schema, parse(FIXTURE_SDL));
-  resolveWith(
-    extended,
-    "Query",
-    "fixturePage",
-    () => (_source, args: { readonly slug?: unknown }) => pageBySlug(args.slug, delays),
-  );
-  resolveWith(
-    extended,
-    "Query",
-    "node",
+export const withFixtures = (schema: GratosSchema, delays: Delays = TEST_DELAYS): GratosSchema =>
+  withResolver(
+    {
+      ...schema,
+      typeDefs: `${schema.typeDefs}\n${FIXTURE_SDL}`,
+      fields: {
+        ...schema.fields,
+        "Query.fixturePage": {
+          resolve: (_source, args: { readonly slug?: unknown }) => pageBySlug(args.slug, delays),
+        },
+        "FixturePage.body": { resolve: (source) => asPage(source).body },
+        "FixturePage.slug": { resolve: (source) => asPage(source).slug },
+        "FixturePage.title": { resolve: (source) => asPage(source).title },
+        "FixturePage.sections": { resolve: (source) => asPage(source).sections() },
+        "FixturePage.readingTime": {
+          resolve: (source, args: { readonly delayMs?: unknown }) =>
+            asPage(source).readingTime(typeof args.delayMs === "number" ? args.delayMs : null),
+        },
+        "FixtureSection.heading": { resolve: (source) => asSection(source).heading },
+        "FixtureSection.text": { resolve: (source) => asSection(source).text() },
+        "FixtureSection.detail": { resolve: (source) => asSection(source).detail() },
+      },
+    },
+    "Query.node",
     (current) => (source, args: { readonly id?: unknown }, context, info) => {
       const parsed = fromGlobalId(String(args.id));
-      if (parsed?.type === "FixturePage") {
-        return pageBySlug(parsed.key, delays);
-      }
-      if (current === undefined) {
-        throw new Error("The docs schema has no resolver for Query.node");
-      }
-      return current(source, args, context, info);
+      return parsed?.type === "FixturePage"
+        ? pageBySlug(parsed.key, delays)
+        : current(source, args, context, info);
     },
   );
-  resolveWith(extended, "FixturePage", "body", () => (source) => asPage(source).body);
-  resolveWith(extended, "FixturePage", "slug", () => (source) => asPage(source).slug);
-  resolveWith(extended, "FixturePage", "title", () => (source) => asPage(source).title);
-  resolveWith(extended, "FixturePage", "sections", () => (source) => asPage(source).sections());
-  resolveWith(
-    extended,
-    "FixturePage",
-    "readingTime",
-    () => (source, args: { readonly delayMs?: unknown }) =>
-      asPage(source).readingTime(typeof args.delayMs === "number" ? args.delayMs : null),
-  );
-  resolveWith(extended, "FixtureSection", "heading", () => (source) => asSection(source).heading);
-  resolveWith(extended, "FixtureSection", "text", () => (source) => asSection(source).text());
-  resolveWith(extended, "FixtureSection", "detail", () => (source) => asSection(source).detail());
-  return extended;
-};
 
 /** A new docs schema with the fixture types. */
-export const fixtureSchema = (delays: Delays = TEST_DELAYS): GraphQLSchema =>
+export const fixtureSchema = (delays: Delays = TEST_DELAYS): GratosSchema =>
   withFixtures(getSchema(), delays);
 
 /** The id the test server trusts a test-only operation by. */

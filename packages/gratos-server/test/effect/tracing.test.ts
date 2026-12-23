@@ -3,7 +3,7 @@
 // idempotent end (body wrapper, null body), streamed responses, mutations that outlive their
 // client, and plugin order with serverTiming.
 import { Clock, Context, Duration, Effect, Logger, Stream, Tracer } from "effect";
-import type { ExecutionResult, GraphQLFieldResolver, GraphQLSchema } from "graphql";
+import type { ExecutionResult, GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
 import { createServer, gqlError, serverTiming } from "../../src/index.ts";
@@ -11,7 +11,7 @@ import type { Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema } from "../../src/effect/index.ts";
 import { closeRoute, registerRoute } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, URL_ } from "../support/http.ts";
-import { makeSchema } from "../support/schema.ts";
+import { asSubscriptions, makeSchema } from "../support/schema.ts";
 import { readSse, readUntil } from "../support/stream.ts";
 import {
   executors,
@@ -38,16 +38,6 @@ const failure = (): never => {
 
 /** No failure is a typed one in this suite. */
 const isFailure = (_error: unknown): _error is never => false;
-
-const asSubscriptions = (schema: GraphQLSchema): GraphQLSchema => {
-  for (const field of Object.values(schema.getSubscriptionType()?.getFields() ?? {})) {
-    if (field.resolve !== undefined) {
-      field.subscribe = field.resolve;
-      field.resolve = (payload: unknown) => payload;
-    }
-  }
-  return schema;
-};
 
 interface Built {
   readonly server: Server;

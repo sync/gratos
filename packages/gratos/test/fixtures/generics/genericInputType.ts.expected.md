@@ -43,51 +43,28 @@ type SomeClass {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLNonNull, GraphQLString, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const AnotherInputType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "AnotherInput",
-        fields() {
-            return {
-                anotherField: {
-                    name: "anotherField",
-                    type: new GraphQLNonNull(GraphQLString)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input AnotherInput {
+  anotherField: String!
+}
+
+input AnotherInputSomeInput {
+  someField: AnotherInput!
+}
+
+type SomeClass {
+  someField(someArg: AnotherInputSomeInput!): String
+}
+`,
+        fields: {
+            "SomeClass.someField": {
+                resolve(source, args) {
+                    return source.someField(args);
                 }
-            };
+            }
         }
-    });
-    const AnotherInputSomeInputType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "AnotherInputSomeInput",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: new GraphQLNonNull(AnotherInputType)
-                }
-            };
-        }
-    });
-    const SomeClassType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeClass",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: GraphQLString,
-                    args: {
-                        someArg: {
-                            type: new GraphQLNonNull(AnotherInputSomeInputType)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.someField(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [AnotherInputType, AnotherInputSomeInputType, SomeClassType]
-    });
+    };
 }
 ```
