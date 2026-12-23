@@ -3359,115 +3359,132 @@ Keep transit for dependency invalidation and $TURBO_ROOT$ inputs for shared conf
 
 <section id="gqqql">
 <h2>Replace graphql-js with gqqql, and delete graphql-jit (planned 2026-12-24)</h2>
-<p>You asked for Gratos to run on <a href="https://github.com/kitten/gqqql">gqqql</a> instead of <code>graphql</code>, and for graphql-jit to go. gqqql is a new GraphQL engine by kitten (MIT): a parser, schema, validator and executor in small packages. When it finishes, neither published package depends on <code>graphql</code> or <code>graphql-jit</code>, and the generated schema file imports no GraphQL engine at all.</p>
-<div class="note"><strong>For the council.</strong> Score the plan out of 10, where 9 means "approve, start G1". Every fact marked <em>measured</em> or <em>probed</em> was run on Node 26.15.1 against <code>@gqqql/*</code> 0.1.0. Please challenge three things first: the shape of the generated file (G2), the order of the milestones, and whether the gates of G4 would catch a wrong answer from a young engine.</div>
+<p>You asked for Gratos to run on <a href="https://github.com/kitten/gqqql">gqqql</a> instead of <code>graphql</code>, and for graphql-jit to go. gqqql is a new GraphQL engine by kitten (MIT): a parser, schema, validator and executor in small packages. When this is done, neither published package depends on <code>graphql</code> or <code>graphql-jit</code>, and the generated schema file imports no GraphQL engine.</p>
+<div class="note"><strong>For the council.</strong> Score the plan out of 10, where 9 means "approve, start G1". Facts marked <em>measured</em> or <em>probed</em> were run on Node 26.15.1 against <code>@gqqql/*</code> 0.1.0. This is the second version. The first review found the <code>@defer</code> gap, two safety gaps, the holes in the schema shape and the missing consumers; all are answered below.</div>
 
 <h3>What we found</h3>
 <div class="tw"><table>
 <tr><th>Fact</th><th>Evidence</th><th>What it means here</th></tr>
-<tr><td><strong>gqqql is days old on npm.</strong> The repo dates from 2026-11-28 and 0.1.0, the only release, from 2026-12-23. It has one author and 4 open issues. Its packages depend on each other at exactly 0.1.0</td><td>npm and GitHub, 2026-12-24</td><td>This is the main risk. Exact pins, one engine folder, a comparison against graphql-js and a way back (below)</td></tr>
-<tr><td><strong>Its graphql-js shim cannot carry Gratos.</strong> <code>@gqqql/graphql-js</code> lacks nine exports we use, and its schema errors have no locations. With missing exports stubbed, 373 of 839 compiler tests and 337 of 981 server tests failed</td><td><em>Measured</em>: our suites with <code>graphql</code> aliased to the shim. gqqql issues #16 to #19 are gaps of the same kind</td><td>Use the native packages. A swap by alias is not an option</td></tr>
-<tr><td><strong>The native API covers what the server needs:</strong> queries, mutations, <code>@defer</code> and <code>@stream</code> in graphql 17's payload format, subscriptions, abort, <code>@oneOf</code>, and custom validation rules (<code>additionalRules</code>)</td><td><em>Probed</em>, except <code>additionalRules</code>, which was read in <code>@gqqql/validation</code></td><td>No feature blocks the rewrite</td></tr>
-<tr><td><strong>It closes a subscription source that settles after the client left.</strong> graphql 17.1 does not, and <code>core/subscribe.ts</code> works around it</td><td><em>Probed</em></td><td>The workaround goes</td></tr>
-<tr><td><strong>Schema validation reports a stable code and a coordinate,</strong> such as <code>argInputType @Query.a(x:)</code>, not AST nodes</td><td><em>Probed</em>: 13 of 13 invalid schemas reported</td><td>The compiler maps the coordinate to its own TypeScript location (G5)</td></tr>
-<tr><td><strong>Leaf output is strict.</strong> A number in a <code>String</code> field, <code>"3"</code> in an <code>Int</code> or <code>1</code> in a <code>Boolean</code> is an error, where graphql-js converts it. <code>ID</code> takes integers</td><td><em>Probed</em></td><td>Breaking for a resolver whose value does not match its declared type. TypeScript already refuses most of them</td></tr>
-<tr><td><strong>Parser limits are not public.</strong> <code>parse(source)</code> takes none; the bounded parser is in <code>@gqqql/query-parser/internal</code></td><td><code>packages/query-parser/src/index.ts</code></td><td>The server needs <code>maxTokens</code>. First contribution upstream</td></tr>
-<tr><td><strong>gqqql has its own HTTP runner,</strong> without plugins, by design</td><td>gqqql's LLP 0016: "No plugin system and no hook orchestration"</td><td>Gratos keeps its server core, for its plugins, the Effect layer, Relay's payloads and the 2022 format</td></tr>
+<tr><td><strong>gqqql is days old on npm.</strong> 0.1.0, its only release, is from 2026-12-23. It has one author</td><td>npm and GitHub, 2026-12-24</td><td>The main risk. Exact pins, one engine folder, a comparison with graphql-js, a way back</td></tr>
+<tr><td><strong>Its graphql-js shim cannot carry Gratos.</strong> It lacks nine exports we use, and its schema errors have no locations</td><td><em>Measured</em>: with <code>graphql</code> aliased to it, 373 of 839 compiler tests and 337 of 981 server tests failed</td><td>Use the native packages</td></tr>
+<tr><td><strong><code>@defer</code> stops deferring when fields overlap.</strong> If a deferred fragment selects any field its parent, or an earlier deferred fragment, also selects, gqqql puts the whole selection in the first payload. The data is right, but the page waits for its slowest field</td><td><em>Probed</em>: <code>{ a { id ...F @defer } } fragment F on A { id slow }</code> gives a first payload at 0 ms on graphql 17 and at 61 ms on gqqql. Cause: <code>collectIncrementalFields</code>, <code>execution/src/plan.ts:1285</code>. The GraphQL spec allows it</td><td>Blocks G4. The first change we make in gqqql (G0)</td></tr>
+<tr><td><strong>Two safety nets are missing from the packages we would use.</strong> Deep introspection queries pass validation, and an <code>Error</code> returned (not thrown) for an object field is sent as data, so <code>maskErrors</code> never sees its message</td><td><em>Probed</em>: a 98-byte query gave a 163 KB answer on a four-type schema; graphql refuses it</td><td>The engine folder supplies both: a depth rule, and gqqql's internal <code>returnedErrors</code> option</td></tr>
+<tr><td><strong>The rest of the native API covers the server:</strong> queries, mutations, subscriptions, abort, <code>@oneOf</code>, custom rules, and graphql 17's payload format. It also closes a subscription source that arrives after the client left, which graphql 17.1 does not</td><td><em>Probed</em></td><td>The late-source workaround in <code>core/subscribe.ts</code> goes</td></tr>
+<tr><td><strong>Smaller differences the engine folder has to absorb:</strong> async lists fail unless incremental delivery is on; a scalar with a missing hook fails; a second <code>return()</code> on a subscription does not wait for the source's cleanup; function-valued properties get the engine's own context; documents carry no source text; rule errors take no <code>extensions</code>; <code>parse</code> takes no token limit</td><td><em>Probed</em>, except the last three, which are read from the source</td><td>Listed one by one in decision 5</td></tr>
+<tr><td><strong>Schema errors have a code and a coordinate, not nodes.</strong> The coordinate is sometimes only the container: a bad directive argument names the field, a bad union member names the union</td><td><em>Probed</em>: 13 of 13 invalid schemas reported</td><td>Gratos keeps its own located nodes and its own checks where a coordinate is not enough (G5)</td></tr>
 </table></div>
 
 <h3>Speed</h3>
-<p><em>Measured:</em> 200 orders of 7 fields, execute plus <code>JSON.stringify</code>, median milliseconds, with the outputs checked equal.</p>
+<p><em>Measured:</em> 200 orders of 7 fields, execute plus <code>JSON.stringify</code>, median milliseconds, outputs checked equal.</p>
 <div class="tw"><table>
 <tr><th>Resolvers</th><th>graphql 17.1</th><th>graphql-jit, warm</th><th>gqqql</th></tr>
-<tr><td>Plain</td><td>0.249</td><td>0.077</td><td>0.093</td></tr>
-<tr><td>Effect</td><td>1.288</td><td>1.108</td><td>1.091</td></tr>
-<tr><td>Semantic non-null, as generated today</td><td>0.692</td><td>0.254</td><td>0.306</td></tr>
-<tr><td>Semantic non-null, synchronous check</td><td>0.255</td><td>0.080</td><td>0.097</td></tr>
+<tr><td>Plain</td><td>0.25</td><td>0.08</td><td>0.10</td></tr>
+<tr><td>Effect, abort signal read only when the Effect does not finish at once</td><td>1.32</td><td>1.11 (no signal)</td><td>1.15</td></tr>
+<tr><td>Effect, abort signal read by every field</td><td>1.30</td><td>not supported</td><td>1.31</td></tr>
+<tr><td>Semantic non-null, as generated today</td><td>0.69</td><td>0.25</td><td>0.31</td></tr>
+<tr><td>Semantic non-null, synchronous check</td><td>0.26</td><td>0.08</td><td>0.10</td></tr>
 </table></div>
-<p>gqqql is about 2.7 times as fast as graphql-js on plain resolvers and 1.2 times with Effect. An app that uses <code>jit()</code> today gets about 20% slower on plain resolvers and stays level with Effect. The generated non-null check is the larger cost: it makes every field asynchronous. Making it synchronous helps on any engine, so it comes first (G1).</p>
+<p>So gqqql is about 2.5 times as fast on plain resolvers and 1.15 times with Effect, provided the signal is read lazily, as the Effect layer already does. An app that uses <code>jit()</code> today loses about 20% on plain resolvers. The generated non-null check costs more than any engine: it makes every field asynchronous. Making it synchronous (G2) helps on graphql-js too.</p>
 
 <h3>Decisions</h3>
 <ol>
-  <li><strong>Native packages, in one folder per package.</strong> In <code>gratos-server</code> only <code>src/engine/</code> imports <code>@gqqql/*</code>; in <code>gratos</code>, only <code>src/graphql/</code>. A lint rule enforces both. This is the rule that already contains the TypeScript API in <code>src/ts/</code>.</li>
-  <li><strong>The generated file is plain data.</strong> <code>getSchema()</code> returns a <code>GratosSchema</code>, and <code>gratos-server</code> builds the engine's schema from it once, at startup:
+  <li><strong>Native packages, in one folder per package:</strong> <code>gratos-server/src/engine/</code> and <code>gratos/src/graphql/</code>. A lint rule stops any other file from importing <code>@gqqql/*</code>.</li>
+  <li><strong>The generated file is plain data.</strong> <code>getSchema()</code> returns a <code>GratosSchema</code>, and <code>createServer</code> builds the engine's schema from it once:
 <pre>import type { GratosSchema } from "gratos";
 
 export function getSchema(): GratosSchema {
   return {
     typeDefs: `type Query { order(id: ID!): Order @semanticNonNull } …`,
     fields: {
-      "Query.order": {
-        resolve: (_source, args, context) =&gt; queryOrderResolver(context, args.id),
-        semanticNonNull: true,
-      },
-      "Order.id": { semanticNonNull: true },
+      "Query.order": { resolve: (_source, args, context) =&gt; queryOrderResolver(context, args.id) },
     },
-    // also: abstract types, scalars, enum values
+    // Only when the schema has them:
+    // resolveType: { Node: (value) =&gt; … },
+    // scalars: { Date: config.scalars.Date },
+    // directives: { "Query.order": [{ name: "assert", args: { is: "ADMIN" } }] },
   };
 }</pre>
-    A field entry has <code>resolve</code>, <code>subscribe</code>, <code>info: true</code> when the resolver takes a <code>GqlInfo</code>, <code>semanticNonNull</code> and <code>directives</code>. A plain property has no entry unless it needs one. The next engine change will not touch generated code.</li>
-  <li><strong>The server applies the non-null check,</strong> synchronously, and awaits only when the value is a promise. The generated <code>assertNonNull</code> helper goes.</li>
-  <li><strong>Gratos owns its public types.</strong> <code>GqlInfo</code>, <code>GqlError</code> and the document types stop being graphql's. <code>gqlError()</code> still returns an <code>Error</code> to throw. The errors in a result are plain records, and <code>errorCause(record)</code> gives the original error to <code>maskErrors</code> and <code>reportErrors</code>.</li>
-  <li><strong>The Effect layer gets its request scope from an internal context value.</strong> The engine's context becomes <code>{ context, scope }</code>, and the server's resolver wrapper passes the app only its own <code>context</code>. That replaces the lookup by <code>info.operation</code>, which gqqql's info does not have. It is safe for methods because the compiler already emits an explicit resolver for every method field; that rule stays, with a new reason.</li>
-  <li><strong>No executor claims.</strong> <code>onExecute</code> can still refuse an operation. Returning an executor, <code>next()</code> and <code>bindOperation</code> go: <code>jit()</code> and <code>incremental()</code> were their only users, and the core runs incremental delivery itself.</li>
-  <li><strong>The wire does not change.</strong> The HTTP matrix, the format negotiation and its defaults stay. The engine produces graphql 17's payloads, and the server converts them to the 2022 format and to Relay's.</li>
-  <li><strong>gqqql is an exact, regular dependency,</strong> not a peer. Apps never import it, and a new 0.x reaches users only when we upgrade. The <code>graphql</code> peer goes from both packages.</li>
-  <li><strong>No loaders or batching here.</strong> gqqql has both; they are a possible follow-up.</li>
+    <ul>
+      <li>A field entry has <code>resolve</code> and, for a subscription, <code>subscribe</code>. A plain property has none.</li>
+      <li><code>directives</code> is keyed by coordinate, so it covers all ten places a directive can be, as today.</li>
+      <li>With custom scalars the signature stays <code>getSchema(config: SchemaConfig)</code>, typed as now.</li>
+      <li>Enum values are not emitted: Gratos always uses the name as the value.</li>
+      <li>The type lives in <code>gratos</code>. <code>gratos-server</code> declares the same shape itself, so it needs no dependency on <code>gratos</code>, and a type test keeps the two equal.</li>
+      <li><code>createServer</code> given an old <code>GraphQLSchema</code> says to run <code>gratos</code> again.</li>
+      <li><code>EXPERIMENTAL__emitResolverMap</code> goes. The new file is a resolver map.</li>
+    </ul></li>
+  <li><strong>The server applies the non-null check,</strong> read from <code>@semanticNonNull</code> in <code>typeDefs</code>: synchronous, awaiting only a promise, and on a subscription's event, never its source. <code>assertNonNull</code> and the <code>semanticNonNull</code> marker go.</li>
+  <li><strong>App code never sees the engine's context.</strong> The engine runs with a private <code>{ context, request }</code>. Every way into app code passes on only <code>context</code>: field resolvers, <code>resolveType</code>, <code>subscribe</code>, and function-valued properties and root values through gqqql's <code>defaultMethod</code> hook. The <code>GqlInfo</code> the engine builds knows its request privately, so the Effect layer finds its scope from <code>info</code>, also through an app's own wrapper around a resolver. That replaces the <code>AsyncLocalStorage</code>, <code>info.operation</code> and <code>wrapExecution</code>, whose only user is the Effect layer.</li>
+  <li><strong>The engine folder absorbs gqqql's differences,</strong> each with a test: it collects an async list when the field is not streamed; fills in missing scalar hooks (identity for <code>serialize</code> and <code>parseValue</code>; literals go through <code>parseValue</code>); waits for a subscription source's cleanup, once, and reports its failure; keeps returned errors as errors; adds the introspection depth rule; caps validation errors at 100; keeps the query text beside the document; and applies <code>maxTokens</code>.</li>
+  <li><strong>No executor claims.</strong> <code>onExecute</code> can only refuse. Returning an executor, <code>next()</code> and <code>bindOperation</code> go: <code>jit()</code> and <code>incremental()</code> are their only users, and the core runs incremental delivery itself.</li>
+  <li><strong>What a plugin receives.</strong> <code>onExecute</code> gets <code>operation</code>, <code>document</code>, <code>query</code> (the validated text, which <code>apq()</code> and <code>trustedDocuments()</code> need), <code>variables</code> and <code>schema</code>. <code>onReady</code> gets <code>schema</code> and <code>validate(text)</code>. From G4, <code>schema</code>, <code>document</code> and rules are gqqql's, and a new <code>gratos-server/graphql</code> entry re-exports what a rule or a cost guard needs: <code>parse</code>, <code>visit</code>, the type lookups and their types.</li>
+  <li><strong>Two incremental formats, not three.</strong> graphql 17's format, which gqqql emits, and Relay's, converted from it as today. The 2022 format goes: graphql 17's legacy executor produces it, gqqql has none, and keeping it means writing a new converter. A client that asks for it, or for no format, gets the whole answer as JSON if it accepts JSON. <em>This is the one feature the plan removes that you did not ask to remove; see "Yours to decide".</em></li>
+  <li><strong>gqqql is an exact, regular dependency,</strong> not a peer. Apps never import it, and a new 0.x reaches users only when we upgrade.</li>
 </ol>
 
 <h3>When gqqql lacks something: fork, add, contribute back</h3>
 <ol>
-  <li>Work around it inside the engine folder if that takes a few lines, with a test that fails once upstream has the feature.</li>
-  <li>Otherwise add it in a fork, by gqqql's own rules (tests beside the module, the governing LLP updated, <code>pnpm run check</code> and <code>pnpm test</code>), and open the pull request upstream at once. You see the text before it is posted.</li>
-  <li>If a milestone cannot wait for upstream's release, publish the fork under a scope you own and depend on that exact version. A pnpm patch will not do: it does not reach the people who install Gratos. Publishing a fork needs your approval, and its PR names the upstream release that removes it.</li>
+  <li>Absorb it in the engine folder if that takes a few lines (decision 5).</li>
+  <li>Otherwise change it on a branch of your fork, <code>sync/gqqql</code>, by gqqql's own rules (tests beside the module, the governing LLP updated, <code>pnpm run check</code> and <code>pnpm test</code>), and open the pull request upstream. You see the text before it is posted.</li>
+  <li>If a milestone cannot wait for upstream's release, publish the fork under an npm scope you own. gqqql's packages pin each other exactly and share private state, so the fork publishes every package we use, renamed together, never one alone. This needs your approval. A pnpm patch will not do: it does not reach the people who install Gratos.</li>
 </ol>
-<p>First candidate: parser limits on the public <code>parse</code>. Until it lands, <code>src/engine/</code> uses <code>@gqqql/query-parser/internal</code>, which the exact pin makes safe.</p>
+<p>In order: <code>@defer</code> with overlapping fields (G0); then, as small separate pull requests that block nothing, a token limit on <code>parse</code>, <code>extensions</code> on rule errors, and public names for the internal options we use. Until those land, the exact pin makes the <code>/internal</code> entries safe.</p>
 
 <h3>Milestones</h3>
-<p>One PR each, in order, as full sends. Each updates its docs, <code>llm-docs</code> and skill, adds a changeset, and leaves <code>main</code> releasable, so a fix can ship at any point. G1 to G3 stay on graphql-js, so when G4 changes the engine, it changes nothing else.</p>
+<p>One Gratos PR at a time, as full sends. Each carries its own docs, <code>llm-docs</code>, skill, install test and changeset. G1 to G3 stay on graphql-js.</p>
 <div class="tw"><table>
 <tr><th></th><th>What it does</th><th>Done when</th></tr>
-<tr><td><strong>G1</strong></td><td><strong>Delete graphql-jit.</strong> Remove <code>jit()</code>, the <code>/jit</code> entry, the <code>jit: false</code> markers, the peer, its tests, docs, install test and canary entry. Remove executor claims (decision 6). Make the generated non-null check synchronous</td><td><code>jit</code> appears only in changelogs and this plan. The HTTP and Effect tests pass unchanged, except those about jit or custom executors. <code>bench:server</code> is recorded before and after, both without <code>jit()</code></td></tr>
-<tr><td><strong>G2</strong></td><td><strong>The compiler emits <code>GratosSchema</code>.</strong> <code>gratos-server</code> builds a <code>GraphQLSchema</code> from it with a temporary adapter</td><td>For every valid fixture, the adapter's schema prints the same SDL as today's generated one. All server, orders and docs tests pass. The generated file imports only the app's own code and types</td></tr>
-<tr><td><strong>G3</strong></td><td><strong>Gratos' own types and the engine boundary</strong> (decisions 1, 4 and 5), still on graphql-js</td><td>In <code>gratos-server</code> only <code>src/engine/</code> imports <code>graphql</code>, by lint. No public type names it</td></tr>
-<tr><td><strong>G4</strong></td><td><strong>Swap <code>src/engine/</code> to gqqql.</strong> Remove the <code>graphql</code> peer from <code>gratos-server</code>, the adapter and the late-source workaround</td><td>The gates below</td></tr>
-<tr><td><strong>G5</strong></td><td><strong>Move the compiler off <code>graphql</code>.</strong> Gratos' located nodes become its own types; gqqql parses, prints and validates the schema; a table maps each error code and coordinate to a TypeScript location and Gratos' wording. Remove the last <code>graphql</code> peer</td><td>Every invalid fixture still reports an error at the same location, on TypeScript 7 and 5.9.2. Changed messages are listed in the PR. The generated SDL is identical. <code>/compile</code> works in the browser. The install test finds no <code>graphql</code> in a fresh project</td></tr>
+<tr><td><strong>G0</strong><br>in gqqql</td><td><strong>Make overlapping <code>@defer</code> defer.</strong> A field the first payload has is left out of the deferred one, at any depth; a field two deferred fragments share is sent once. Runs beside G1 to G3. Ask upstream first, since it changes a documented choice</td><td>gqqql's own suites pass. Over the cases in G4's comparison, the first payload has the same fields as graphql 17's. Must be released, by upstream or by the fork, before G4</td></tr>
+<tr><td><strong>G1</strong></td><td><strong>Delete graphql-jit</strong> and executor claims (decision 6): <code>jit()</code>, <code>/jit</code>, the <code>jit: false</code> marker, the peer, tests, docs, bench, canary entry</td><td><code>jit</code> is only in changelogs and this plan. Tests that used a custom executor to reach drain, disconnect and wrapper behaviour are ported to resolvers, not deleted, and so are the upstream-fact tests in <code>jit.test.ts</code></td></tr>
+<tr><td><strong>G2</strong></td><td><strong>The compiler emits <code>GratosSchema</code></strong> (decisions 2 and 3). <code>src/engine/</code> starts here, building a <code>GraphQLSchema</code> from it</td><td>For every valid fixture, old and new output agree on printed SDL, which fields have a resolver, directives per element, coerced defaults and type resolution, checked once with both generators side by side. All other tests pass unchanged. The generated file imports only app code and types</td></tr>
+<tr><td><strong>G3</strong></td><td><strong>The engine boundary</strong> (decisions 4 and 7): <code>GqlInfo</code>, <code>gqlError</code>, result errors, hook inputs. Only what will not change again in G4</td><td>Only <code>src/engine/</code> imports <code>graphql</code>'s values. The types still graphql's are exactly the schema, document, rule and scalar-literal types, which users then migrate once, in G4. The scope tests pass without <code>AsyncLocalStorage</code></td></tr>
+<tr><td><strong>G4</strong></td><td><strong>Swap <code>src/engine/</code> to gqqql</strong> (decisions 5, 8 and 9). Port the playground's cost guard and rules, <code>Dockerfile</code> (its runtime stage links <code>graphql</code> by hand and installs no server dependencies), <code>scripts/install-test.ts</code>, and the bench's Effect-to-plain ratio, which fails when only plain gets faster</td><td>The gates below</td></tr>
+<tr><td><strong>G5</strong></td><td><strong>Move the compiler off <code>graphql</code>.</strong> Located nodes become Gratos' own types. gqqql parses and validates; Gratos keeps its own check for directive arguments, union members and duplicates, where it needs exact ranges. A schema without <code>Query</code>, which Gratos allows, gets a stand-in root for validation only</td><td>Every invalid fixture reports the same primary and related locations, on TypeScript 7 and 5.9.2. Changed wording and SDL formatting (12 of 234 fixtures differ in gqqql's printer) are listed and mean the same. <code>/compile</code> works in the browser. A fresh install has no <code>graphql</code></td></tr>
 </table></div>
 
 <h3>Gates for G4</h3>
 <ul>
-  <li><strong>Same answers.</strong> A comparison test runs both engines on the operations of the server, orders and docs tests, plus generated ones over the fixture schemas: variables, fragments, abstract types, lists, null propagation, <code>@oneOf</code>, <code>@defer</code>, <code>@stream</code>, thrown and rejected errors. <code>data</code> and error paths must be equal. Each difference allowed is on a list in the test, and that list is the changelog. <code>graphql</code> stays as a devDependency for this test only, until G5 removes it.</li>
-  <li><strong>Same wire.</strong> The HTTP, SSE, multipart and Relay tests pass without changed expectations, other than the listed differences.</li>
-  <li><strong>Hostile input.</strong> Deep nesting, many tokens, many aliases, fragment cycles and overlapping fields are refused or finish within a bound, with the default limits.</li>
-  <li><strong>Lifetimes.</strong> The cancellation, drain, span-order and late-source tests pass. No resolver starts after an abort.</li>
-  <li><strong>Speed.</strong> <code>bench:server</code> is at least 1.5 times G3's requests per second on plain resolvers and no slower with Effect. Startup, with the schema built from <code>typeDefs</code>, is no slower.</li>
-  <li><strong>Supply.</strong> The lockfile holds one version of each <code>@gqqql/*</code> package, its integrity and licence are checked, and the weekly canary runs against gqqql's newest release.</li>
+  <li><strong>Same answers.</strong> A comparison test runs graphql-js and gqqql on the same <code>GratosSchema</code>: every operation in the server, orders and docs tests, and generated ones covering variables and defaults (absent, null, wrong), <code>@skip</code>, <code>@include</code>, <code>@oneOf</code>, abstract types, null propagation, custom scalars, introspection, returned, thrown and rejected errors, mutation order, and invalid operations. It compares data, error paths and <code>extensions.code</code>, whether an operation is refused, and how often each resolver ran.</li>
+  <li><strong>Same timing.</strong> For each <code>@defer</code> and <code>@stream</code> case, including overlaps, the first payload has the same fields and arrives before the slow resolver settles. The merged result is equal.</li>
+  <li><strong>The allowed differences are a list in that test,</strong> and the list is the changelog. The test stays for good, with <code>graphql</code> as a private devDependency, and the weekly canary runs it against gqqql's newest release.</li>
+  <li><strong>Same framing.</strong> The HTTP, SSE, multipart and Relay tests pass, other than that list and decision 8.</li>
+  <li><strong>Hostile input.</strong> In a child process with 256 MB, at the default limits, each case is refused or answered within 1 second, and nothing graphql-js refuses is accepted: 10,000 tokens of nesting, aliases, repeated fields and directives; fragment cycles and chains; deep introspection; a source that hangs in <code>next()</code> or <code>return()</code> while the client leaves. An exponential tree of aliased fragments, which neither engine refuses, must cost no more than on graphql-js.</li>
+  <li><strong>Lifetimes.</strong> The cancellation, drain, span-order and cleanup tests pass. No resolver starts after an abort. A failed non-null field still interrupts its Effect siblings, inside a subscription event too.</li>
+  <li><strong>Speed.</strong> Five paired runs of <code>bench:server</code> against G3: the median is at least 1.3 times on plain resolvers and not below 0.97 with Effect. A new startup bench (<code>getSchema()</code> plus <code>createServer()</code>, orders and docs) is not above 1.05 times G3.</li>
+  <li><strong>Supply.</strong> One version of each <code>@gqqql/*</code> package in the lockfile, <code>npm audit signatures</code> passes, and the built container and all three install tests run.</li>
 </ul>
+
+<h3>Releasing, and the way back</h3>
+<p><code>main</code> is releasable after each of G1, G2 and G3. G4 deploys to gratos.dev and stays unreleased for a week. In that week the way back is to revert G4, and an urgent fix is released by reverting G4 first. G5 starts only after G4 is released. From then on the way back is forward, by a fix here or in the fork, because users will have moved to the new types.</p>
 
 <h3>What breaks for users</h3>
 <div class="tw"><table>
 <tr><th>Change</th><th>From</th><th>What to do</th></tr>
 <tr><td><code>jit()</code>, <code>gratos-server/jit</code> and executors returned from <code>onExecute</code> are gone</td><td>G1</td><td>Delete them</td></tr>
-<tr><td><code>getSchema()</code> returns data, not a <code>GraphQLSchema</code>, so it no longer plugs into Yoga or Apollo Server</td><td>G2</td><td>Use <code>gratos-server</code>, or give <code>typeDefs</code> and the resolvers to a tool such as <code>makeExecutableSchema</code></td></tr>
-<tr><td><code>GqlInfo</code>, errors and validation rules have Gratos' types. A custom rule sees gqqql's AST, where names are strings</td><td>G3, G4</td><td>Follow the migration table in <code>server.md</code></td></tr>
-<tr><td>A custom scalar's <code>parseLiteral</code> gets gqqql's node. Without one, literals go through <code>parseValue</code></td><td>G4</td><td>Delete <code>parseLiteral</code> in most cases</td></tr>
-<tr><td>Validation and execution errors have no <code>locations</code> and no "Did you mean". They carry <code>extensions.coordinate</code>. Syntax errors keep their location</td><td>G4</td><td>Read <code>path</code> or the coordinate</td></tr>
-<tr><td>Leaf values are strict, and a returned <code>Error</code> is a value</td><td>G4</td><td>Return the declared type; throw errors</td></tr>
+<tr><td><code>getSchema()</code> returns data, and <code>createServer</code> takes only that. It no longer plugs into Yoga or Apollo Server, nor merges with a graphql-js schema</td><td>G2</td><td>Regenerate. For another server, the docs show a short function that turns it into <code>makeExecutableSchema</code>'s input; the schema-merging page is rewritten on it</td></tr>
+<tr><td>Code that walks the schema to wrap resolvers, such as the docs' <code>applyRolePermissions</code></td><td>G2</td><td>Loop over <code>schema.directives</code> and replace entries in <code>schema.fields</code>. The sample gets shorter</td></tr>
+<tr><td><code>GqlInfo</code> is Gratos' type: field name, path, parent type, selection, variables and <code>signal</code>. <code>getAbortSignal()</code>, <code>operation</code> and <code>fieldNodes</code> go. <code>wrapExecution</code> goes</td><td>G3</td><td>The migration table in <code>server.md</code></td></tr>
+<tr><td>Custom rules, hook <code>schema</code> and <code>document</code>, and a scalar's <code>parseLiteral</code> use gqqql's types</td><td>G4</td><td><code>gratos-server/graphql</code>. Most scalars can delete <code>parseLiteral</code></td></tr>
+<tr><td>The 2022 incremental format is gone</td><td>G4</td><td>Ask for <code>incrementalSpec=v0.2</code> or <code>incrementalSpec=relay</code></td></tr>
+<tr><td>Validation and execution errors have no <code>locations</code> and no "Did you mean". They carry <code>extensions.coordinate</code></td><td>G4</td><td>Read <code>path</code> or the coordinate</td></tr>
+<tr><td>Leaf values are strict: a number in a <code>String</code> field or <code>"3"</code> in an <code>Int</code> is an error, not converted</td><td>G4</td><td>Return the declared type; TypeScript already refuses most of these</td></tr>
 </table></div>
 
 <h3>Risks</h3>
 <div class="tw"><table>
 <tr><th>Risk</th><th>Level</th><th>Mitigation</th></tr>
-<tr><td>gqqql stops being maintained, or 0.x breaks often</td><td><span class="pill risk">high</span></td><td>Exact pins, one folder, MIT and a fork policy. The way back before G5 is to revert G4 alone, since G1 to G3 stand on graphql-js</td></tr>
-<tr><td>A wrong answer or a security bug in a young engine</td><td><span class="pill risk">high</span></td><td>The comparison and hostile-input gates. gratos.dev runs G4 for at least a week before you release it</td></tr>
-<tr><td>Error locations get worse in the compiler</td><td><span class="pill risk">medium</span></td><td>G5's gate is every invalid fixture. An unmapped code fails the test. If a code cannot be mapped, G5 stops and G4 still stands: only the compiler, a dev tool, would keep <code>graphql</code></td></tr>
-<tr><td>Leaving <code>GraphQLSchema</code> cuts Gratos off from the ecosystem</td><td><span class="pill dev">accepted</span></td><td><code>schema.graphql</code> is still written, which is what Relay, codegen and editors read</td></tr>
+<tr><td>gqqql stops being maintained, or 0.x breaks often</td><td><span class="pill risk">high</span></td><td>Exact pins, one folder, MIT, your fork, and the comparison test on every upgrade</td></tr>
+<tr><td>A wrong answer or a security bug in a young engine</td><td><span class="pill risk">high</span></td><td>The comparison and hostile-input gates, and a week on gratos.dev</td></tr>
+<tr><td>G0 is harder than it looks, or upstream does not want it</td><td><span class="pill risk">medium</span></td><td>G1 to G3 are worth having without it. If G0 fails, you choose: publish the fork, accept the loss, or stop at G3</td></tr>
+<tr><td>G5 cannot keep a location</td><td><span class="pill dev">low</span></td><td>The gate is every invalid fixture. If it cannot pass, only the compiler, a dev tool, keeps <code>graphql</code></td></tr>
+<tr><td>Leaving <code>GraphQLSchema</code> cuts Gratos off from the ecosystem</td><td><span class="pill dev">accepted</span></td><td><code>schema.graphql</code> is still written, which Relay, codegen and editors read</td></tr>
 </table></div>
+<p>Not in this plan: gqqql's loaders and batching. They are a possible follow-up.</p>
 
 <h3>Yours to decide</h3>
 <ol>
   <li><strong>0.9.0 (#126), on hold.</strong> Proposed: release it before G1. It is the last version with <code>jit()</code>. If it waits, it goes out with G1's breaking changes in it.</li>
-  <li><strong>When to release G4.</strong> Proposed: after its week on gratos.dev.</li>
+  <li><strong>Drop the 2022 incremental format</strong> (decision 8). Proposed: yes. Apollo Client 3 asks for it, and would get whole answers instead of deferred ones. Keeping it adds a converter to G4 and nothing else changes.</li>
 </ol>
 </section>
 
