@@ -11,13 +11,13 @@ import type {
 /** What a resolver receives about the field it resolves. */
 export type GqlInfo = GraphQLResolveInfo;
 
-/** A custom scalar's functions. A missing one passes the value through. */
+/** A custom scalar's functions. Without `serialize` or `parseValue`, the value passes through. */
 export type GqlScalar<TInternal> = {
   /** Converts a resolver's value to what the client receives. */
   serialize?: GraphQLScalarSerializer<unknown>;
   /** Converts a variable's value, which is untrusted, to what a resolver receives. */
   parseValue?: GraphQLScalarValueParser<TInternal>;
-  /** Converts a literal in a document to what a resolver receives. */
+  /** Converts a literal in a document to what a resolver receives. Without it, `parseValue` does. */
   parseLiteral?: GraphQLScalarLiteralParser<TInternal>;
 };
 

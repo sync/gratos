@@ -184,21 +184,28 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
     typeDefs: `
       scalar Dollars
       input Range { from: Dollars = 100 to: Dollars }
-      type Query { cents(amount: Dollars = 500): String span(range: Range = { to: 300 }): String }`,
+      type Query {
+        cents(amount: Dollars = 500): String
+        span(range: Range = { to: 300 }): String
+        text(range: Range = { to: 300 }): String
+      }`,
     fields: {
       "Query.cents": { resolve: (_source, args: { amount: number }) => `${args.amount}` },
       "Query.span": { resolve: (_source, args: { range: unknown }) => JSON.stringify(args.range) },
+      // An ordinary object, with its prototype's methods.
+      "Query.text": { resolve: (_source, args: { range: object }) => args.range.toString() },
     },
     scalars: { Dollars: { parseValue: (value) => Number(value) * 100 } },
   };
   const sent = await gql(
     createServer({ schema }),
-    "{ cents sent: cents(amount: 5) span sentSpan: span(range: { to: 3 }) }",
+    "{ cents sent: cents(amount: 5) text span sentSpan: span(range: { to: 3 }) }",
   );
   expect(sent.body).toEqual({
     data: {
       cents: "500",
       sent: "500",
+      text: "[object Object]",
       span: '{"from":100,"to":300}',
       sentSpan: '{"from":100,"to":300}',
     },

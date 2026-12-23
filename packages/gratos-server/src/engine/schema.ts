@@ -82,7 +82,8 @@ const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): vo
  */
 const settleDefault = (input: GraphQLArgument | GraphQLInputField): void => {
   if (input.default?.literal !== undefined) {
-    input.defaultValue = coerceInputLiteral(input.default.literal, input.type);
+    // Cloned, for ordinary objects: graphql-js makes them without a prototype.
+    input.defaultValue = structuredClone(coerceInputLiteral(input.default.literal, input.type));
     input.default = undefined;
   }
 };
