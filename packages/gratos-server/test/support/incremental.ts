@@ -1,5 +1,9 @@
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import { GraphQLError } from "graphql";
+import type { ExecutionResult, GraphQLSchema } from "graphql";
 
+import type { MultipartFormat } from "../../src/core/http.ts";
+import { multipartResponse } from "../../src/core/stream.ts";
+import type { PayloadSource } from "../../src/core/stream.ts";
 import { createServer, incremental, reportErrors } from "../../src/index.ts";
 import type { Logger, Plugin } from "../../src/index.ts";
 import { gate, post } from "./http.ts";
@@ -104,3 +108,35 @@ export const recordingLogger = (): Logger & { readonly errors: Array<string> } =
     },
   };
 };
+
+/**
+ * The core's multipart response over a source of later payloads that graphql-js never gives (one
+ * that fails, ends early or never closes), with `process` as its result hook.
+ */
+export const respondFrom = (
+  initial: ExecutionResult,
+  rest: PayloadSource,
+  format: MultipartFormat,
+  {
+    controller = new AbortController(),
+    process = (payload) => payload,
+  }: {
+    readonly controller?: AbortController;
+    readonly process?: (payload: ExecutionResult) => ExecutionResult;
+  } = {},
+): Response =>
+  multipartResponse(
+    {
+      first: { result: initial, hasNext: true },
+      rest,
+      process,
+      failure: (error) => new GraphQLError(error instanceof Error ? error.message : String(error)),
+      controller,
+      enter: (run) => run(),
+      clientSignal: new AbortController().signal,
+      logger: recordingLogger(),
+      onEnd: () => undefined,
+      heartbeatMs: undefined,
+    },
+    format,
+  );

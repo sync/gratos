@@ -66,9 +66,6 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
 
   it("turns a null success of a generated Effect field into a field error", async () => {
     const { server } = build();
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await gql(server, "{ missingLabel }");
-    }
     const sent = await gql(server, "{ missingLabel }");
     expect(sent.body).toEqual({
       data: { missingLabel: null },
@@ -84,9 +81,6 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
 
   it("runs an Effect that reaches it inside a Promise (an async derived context)", async () => {
     const { server } = build();
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await gql(server, "{ greeting }");
-    }
     const sent = await gql(server, "{ greeting }");
     expect(sent.body).toEqual({ data: { greeting: "hello ada" } });
   });
@@ -106,12 +100,6 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
     const found = '{ order(id: "o-1") { id label } }';
     const missing = '{ order(id: "nope") { id } }';
     const refusedQuery = '{ order(id: "o-1") { id } }';
-    // Warmed with the default (authorized) session, so jit runs the measured requests.
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      for (const query of [found, missing, refusedQuery]) {
-        await gql(server, query);
-      }
-    }
     expect((await gql(server, found)).body).toEqual({
       data: { order: { id: "o-1", label: "o-1:open" } },
     });

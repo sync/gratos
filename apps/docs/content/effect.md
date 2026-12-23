@@ -14,8 +14,6 @@ What the compiler accepts:
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `A`, one event per item | a `Subscription` field                  |
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `[A]`, a list           | any other field                         |
 
-A list field that returns an `AsyncIterable` works on graphql-js, but not once the [`jit()`](/docs/server-plugins) plugin compiles its operation: graphql-jit reads lists only through `Symbol.iterator`, and fails the field with "Expected Iterable". With `jit()`, return an array there, or keep the field on graphql-js with `jit({ isSafe })`.
-
 An Effect resolver reads its services with `yield*`, and fails with a tagged error, also with `yield*`. Here is a query field over a service, and the schema Gratos writes from it: the error and the services are not in the schema, only `A`.
 
 ```ts file=apps/docs/content/samples/effect-resolver/Order.ts
@@ -139,7 +137,7 @@ resolve(_source, args) {
 }
 ```
 
-Gratos writes two markers in a field's `extensions.gratos`:
+Gratos writes one marker in a field's `extensions.gratos`:
 
 - **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. The generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
 
@@ -152,7 +150,6 @@ Gratos writes two markers in a field's `extensions.gratos`:
   ```
 
   A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null item is one event with an error, and the subscription carries on.
-- **`jit: false`** on a field whose resolver takes a `GqlInfo` parameter: the `jit()` plugin keeps every operation that selects it on graphql-js, because graphql-jit's `info` has no `getAbortSignal()`.
 
 ## Testing a resolver
 

@@ -77,7 +77,7 @@ const withRouteSignal = (
  * The Web Response as an HttpServerResponse. fromWeb keys cookies by name, so a Response with
  * several Set-Cookie fields (one cookie expired at one path, set at another) gets them back one
  * per field. A HEAD response's body is never read: it is cancelled here (its source's `cancel`
- * runs, the core's executor stops), and the answer has none.
+ * runs, the core stops the execution), and the answer has none.
  */
 const toServerResponse = (
   method: string,

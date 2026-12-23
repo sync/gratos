@@ -37,7 +37,7 @@ A failure's cause is handled one of three ways. A typed failure goes to `failure
 
 ## effect(), effectRoute and effectRouteLayer
 
-`effect({ context })` is the plugin. It opens the `graphql <operation>` span, with child spans for the parse, validate and jit phases, links each resolver to its request's scope, records the operation's type (so a guard knows a mutation), counts errors, and ends the span once the response body ends. `context` is the fork context of a request that did not come through a route, such as `server.handle(request)` in a test:
+`effect({ context })` is the plugin. It opens the `graphql <operation>` span, with child spans for the parse and validate phases, links each resolver to its request's scope, records the operation's type (so a guard knows a mutation), counts errors, and ends the span once the response body ends. `context` is the fork context of a request that did not come through a route, such as `server.handle(request)` in a test:
 
 ```ts file=apps/docs/src/graphql.ts
 // `context`: resolvers find the app's services also when the server is used without a
@@ -143,7 +143,7 @@ export interface Guard<E> {
 ## Contracts to know
 
 - **One Request, one `handle()` call.** Every per-request state is keyed by the Request object. Never pass a Request to `handle()` again while an earlier call on it is in flight, until its response body has ended. Replay a POST from a `request.clone()` taken before the first call.
-- **Hooks that must not throw.** A `wrapExecution(request, run)` wrapper calls `run` exactly once, synchronously, returns its result unchanged, and is reentrant. An executor must not throw after it has called `next()`: it reports a failure through its result, or a rejected Promise.
+- **Hooks that must not throw.** A `wrapExecution(request, run)` wrapper calls `run` exactly once, synchronously, returns its result unchanged, and is reentrant.
 - **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads and closes. They go out as GraphQL over SSE.
 - **graphql 17.1 drops a late subscription source.** A source resolver that settles after the client left is dropped without `return()`. A source that acquires something before it returns must watch `info.getAbortSignal()` and release it itself. A `guardStream` source is never late: it is a Stream, returned at once, whose setup runs on its first pull.
 - **No `@defer` or `@stream` on mutations.** `incremental()` rejects them as validation errors, so deferred work never outlives the shutdown drain.

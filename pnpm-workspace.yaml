@@ -25,7 +25,6 @@ catalog:
   babel-plugin-relay: 21.0.1
   effect: 4.2.1
   graphql: 17.1.0
-  graphql-jit: 0.10.1
   happy-dom: 21.0.4
   jsonc-parser: 3.3.1
   lighthouse: 13.7.0

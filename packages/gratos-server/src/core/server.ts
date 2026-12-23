@@ -35,7 +35,6 @@ import {
   errorResult,
   executedFormat,
   GRAPHQL_RESPONSE_JSON,
-  INCREMENTAL_SPEC_V02,
   isJsonContentType,
   jsonResponse,
   MULTIPART_MIXED,
@@ -54,7 +53,6 @@ import {
 } from "./incremental.ts";
 import {
   beginHandling,
-  bindOperation,
   endHandling,
   endStream,
   recordAnswer,
@@ -71,7 +69,6 @@ import type {
   ContextInput,
   DrainOptions,
   ExecuteInput,
-  Executor,
   ExecutorResult,
   IncrementalResults,
   Logger,
@@ -168,14 +165,6 @@ const unexpected = (originalError: unknown): GraphQLError =>
     extensions: { http: { status: 500 } },
   });
 
-/**
- * Whether an incremental result's initial payload has the shape of `format`: graphql 17's always
- * carries `pending` (the work still to come), the 2022 one never does. Only the first payload is
- * checked: the guard is against an executor written for the other format, not a hostile one.
- */
-const hasShapeOf = (initial: ExecutionResult, format: IncrementalFormat): boolean =>
-  ("pending" in initial && Array.isArray(initial.pending)) === (format === INCREMENTAL_SPEC_V02);
-
 /** graphql 17's initial payload, with the `pending` it has (ExecutionResult declares none). */
 type Announcing = ExecutionResult & {
   readonly pending?: InitialIncrementalExecutionResult["pending"];
@@ -194,16 +183,15 @@ const keepingPending = (given: Announcing, replacement: Announcing): Announcing 
     : replacement;
 
 /**
- * The executor that runs when no plugin claims the operation. Subscriptions always go through
- * graphql-js's subscription pipeline, with the core holding the source's iterator (see
- * subscribe.ts). Queries and mutations go through `execute()`, or, when the schema declares
- * @defer or @stream (`execute()` throws on such a schema, even for an operation that uses
- * neither), through the incremental executor of the negotiated format (incrementalExecutorOf).
+ * Runs the selected operation. Subscriptions go through graphql-js's subscription pipeline, with
+ * the core holding the source's iterator (see subscribe.ts). Queries and mutations go through
+ * `execute()`, or, when the schema declares @defer or @stream (`execute()` throws on such a
+ * schema, even for an operation that uses neither), through the incremental executor of the
+ * negotiated format (incrementalExecutorOf).
  */
-const defaultExecutor = (
+const executeOperation = (
   operation: OperationDefinitionNode,
   args: ExecutionArgs,
-  signal: AbortSignal | undefined,
   enter: Enter,
   logger: Logger,
   format: IncrementalFormat | undefined,
@@ -214,9 +202,9 @@ const defaultExecutor = (
       enterOrRun(enter, logger, "gratos-server: a wrapExecution wrapper failed on a close.", run),
     );
   }
-  // The signal of the entry it runs in (see startExecution): the core's, or a claim's next()'s.
-  const run = signal === args.abortSignal ? args : { ...args, abortSignal: signal };
-  return hasIncrementalDirectives(run.schema) ? incrementalExecutorOf(format)(run) : execute(run);
+  return hasIncrementalDirectives(args.schema)
+    ? incrementalExecutorOf(format)(args)
+    : execute(args);
 };
 
 /** A rejected pull (a failed subscription source) as the GraphQL error the client gets. */
@@ -314,8 +302,6 @@ interface TrackedMutation {
 
 const noop = (_status: number): void => {};
 
-const settled = (): void => {};
-
 const directEnter: Enter = (run) => run();
 
 const DEFAULT_ACCEPTED: Accepted = {
@@ -324,15 +310,9 @@ const DEFAULT_ACCEPTED: Accepted = {
   eventStream: false,
 };
 
-/** The abandoned executions of a request that dispatched nothing. */
-const noneAbandoned: ReadonlySet<Promise<void>> = new Set();
-
-/** The claims of an operation no plugin claims (and of every subscription). */
-const noClaims: ReadonlyArray<Executor> = [];
-
 /**
  * A controller that aborts when `incoming` (the Request's signal: the client left) does, with
- * `incoming`'s own reason (the client's, or the core's for a claim's signal linked to its caller's).
+ * `incoming`'s own reason.
  * With `enter`, that abort runs inside the request's execution wrappers: execution's listeners on
  * the controller's signal close sources (graphql-js closes the @stream sources from its own).
  */
@@ -374,7 +354,7 @@ const linkedController = (
   return controller;
 };
 
-/** What the executor call gave: its result (maybe a Promise), or what it threw. */
+/** What the execution gave: its result (maybe a Promise), or what it threw. */
 type Outcome =
   | { readonly ok: true; readonly result: PromiseOrValue<ExecutorResult> }
   | { readonly ok: false; readonly error: unknown };
@@ -384,17 +364,12 @@ interface Dispatched {
   readonly _tag: "dispatched";
   readonly outcome: Outcome;
   /**
-   * The executions a wrapper left running: each entry into the wrappers that ran an executor
-   * (the core's executor call, or the entry around a claim's `next()`) and then threw. Each is
-   * kept, from inside the entry before the wrapper can throw, as a promise that settles (never
-   * rejects) once the execution has settled and a stream it gave is closed (nobody else holds
-   * it), and leaves the set then. Once one is kept, so is every `next()` execution still running
-   * whose own wrapper did not throw (the claim that called it may be the abandoned one, which
-   * nobody waits for). An executor may call `next()` later, also while the request waits for
-   * them, so the set is read until it is empty (see settleAbandoned).
+   * The execution a wrapper left running: it ran the operation and then threw. It is kept, from
+   * inside the entry before the wrapper can throw, as a promise that settles (never rejects) once
+   * the execution has settled and a stream it gave is closed (nobody else holds it).
    */
-  readonly abandoned: ReadonlySet<Promise<void>>;
-  /** Whether a mutation's executor was called (false when it failed before dispatch). */
+  readonly abandoned: Promise<void> | undefined;
+  /** Whether a mutation's execution started (false when it failed before dispatch). */
   readonly mutationStarted: boolean;
   /**
    * Publishes a mutation's completion, with the status of the answer built from its result; a
@@ -486,7 +461,7 @@ const serve = <Ctx>(
 
   /**
    * A request's entry into its execution wrappers. Every entry enters them, also one made while
-   * they are running (an executor calling `next()` from the executor call): the code that makes
+   * they are running (a resolver that cancels its own response body, say): the code that makes
    * it may run in another context by then (a listener an EventEmitterAsyncResource calls in the
    * context it was created in, another request's, say), so only the wrappers know whether they
    * are in effect. A wrapper entered again with its own state in effect can run `run` directly.
@@ -909,24 +884,26 @@ const serve = <Ctx>(
   };
 
   /**
-   * The gate, executor choice and executor call, in one synchronous step: every onExecute hook
-   * runs (so a refusal anywhere in the list refuses), the first executor returned is chosen, the
-   * drain gate and the no-late-start check run, the mutation is published as started and
-   * registered in the tracked set, and the executor is called. Every mutation is therefore either
-   * tracked or never started. The caller publishes its completion (`finish`) once the result
-   * hooks have run.
+   * The gate and the execution, in one synchronous step: every onExecute hook runs (so a refusal
+   * anywhere in the list refuses), the drain gate and the no-late-start check run, the mutation is
+   * published as started and registered in the tracked set, and the operation is executed. Every
+   * mutation is therefore either tracked or never started. The caller publishes its completion
+   * (`finish`) once the result hooks have run.
    */
   const startExecution = (
     run: Run,
     input: ExecuteInput,
     args: ExecutionArgs,
+    format: IncrementalFormat | undefined,
   ): Answer | Dispatched => {
-    let claims: Array<Executor> | undefined;
     try {
       for (const hook of onExecute) {
-        const claimed = hook(input, args);
-        if (claimed !== undefined) {
-          (claims ??= []).push(claimed);
+        const returned: unknown = hook(input, args);
+        if (typeof returned === "function") {
+          // An executor, which Gratos 0.9 called instead of the operation (to deny it, say).
+          throw new TypeError(
+            "onExecute returned a function: it can only refuse an operation, by throwing.",
+          );
         }
       }
     } catch (error) {
@@ -940,106 +917,11 @@ const serve = <Ctx>(
       return {
         _tag: "dispatched",
         outcome: { ok: false, error },
-        abandoned: noneAbandoned,
+        abandoned: undefined,
         mutationStarted: false,
         finish: noop,
       };
     }
-    // The first claim runs. A subscription always runs through subscribe(): a claim cannot
-    // answer it (an executor such as legacyExecuteIncrementally would return a one-shot result),
-    // so its claims are ignored once every hook has had its say.
-    const { enter } = run;
-    const abandoned = new Set<Promise<void>>();
-    /** The `next()` executions still running whose entry succeeded, until one is abandoned. */
-    let running: Set<Promise<void>> | undefined = new Set();
-    const keep = (done: Promise<void>): void => {
-      abandoned.add(done);
-      void done.then(() => {
-        abandoned.delete(done);
-      });
-    };
-    /**
-     * Keeps an execution a wrapper left running until it settles (see Dispatched), observed at
-     * once: it may reject while an executor that caught the wrapper's error still works on its
-     * answer. Nobody reads its result, so a query's is stopped at once through its entry's own
-     * signal, inside the wrappers; the core's entry has none (the request fails, and
-     * settleAbandoned stops it with the core signal), and a mutation's is never stopped.
-     */
-    const abandon = (
-      result: PromiseOrValue<ExecutorResult>,
-      controller: AbortController | undefined,
-    ): void => {
-      keep(retire(run, result));
-      // A next() an abandoned claim made (or makes) may have succeeded: it is kept too.
-      for (const done of running ?? []) {
-        keep(done);
-      }
-      running = undefined;
-      if (controller !== undefined) {
-        enterOrRun(
-          enter,
-          logger,
-          "gratos-server: a wrapExecution wrapper failed on an abort.",
-          () => {
-            abortAs(controller, "abandoned");
-          },
-        );
-      }
-    };
-    const chosen = input.operation.operation === "subscription" ? noClaims : (claims ?? noClaims);
-    /**
-     * Enters the wrappers to run executor `index` (a claim, else the default), keeping what it
-     * returned from inside the entry: a wrapper that throws after running it leaves that
-     * execution running (see `abandoned`). A successful entry's result is returned as is. The
-     * core's entry (index 0) runs with the core signal; a claim's `next()` of a query runs with a
-     * signal of its own, linked to `signal`, the signal of the entry that called the claim: bound
-     * when the claim is called, so a `next()` it makes later (after an await, from a queue) is
-     * still stopped with it (see abandon).
-     */
-    const enterExecutor = (
-      index: number,
-      signal: AbortSignal | undefined,
-    ): PromiseOrValue<ExecutorResult> => {
-      const controller = index > 0 && signal !== undefined ? linkedController(signal) : undefined;
-      const own = controller?.signal ?? signal;
-      const claim = chosen[index];
-      let ran: { readonly result: PromiseOrValue<ExecutorResult> } | undefined;
-      let result: PromiseOrValue<ExecutorResult>;
-      try {
-        result = enter(() => {
-          // Its `next` is the executor that would have run without it (the next claim in list
-          // order, else the default), bound to the request: an executor may call it later, from
-          // outside the executor call (an event emitter's callback, a queue), and the work still
-          // runs in the wrappers.
-          const executed =
-            claim === undefined
-              ? defaultExecutor(input.operation, args, own, enter, logger, input.incrementalFormat)
-              : claim(() => enterExecutor(index + 1, own), own);
-          ran = { result: executed };
-          return executed;
-        });
-      } catch (error) {
-        // The wrapper's error stays the failure.
-        if (ran !== undefined) {
-          abandon(ran.result, controller);
-        }
-        throw error;
-      }
-      if (index > 0 && isPromiseLike(result)) {
-        // Kept until it settles (its result stays the caller's): see Dispatched.
-        const done = result.then(settled, settled);
-        if (running === undefined) {
-          keep(done);
-        } else {
-          const pending = running;
-          pending.add(done);
-          void done.then(() => {
-            pending.delete(done);
-          });
-        }
-      }
-      return result;
-    };
     const { mutation } = run;
     if (mutation !== undefined && draining) {
       return answer(respond(run, errorResult([serverDraining()])));
@@ -1072,13 +954,20 @@ const serve = <Ctx>(
       };
     }
     const mutationStarted = mutation !== undefined;
+    const { enter } = run;
+    let ran: { readonly result: PromiseOrValue<ExecutorResult> } | undefined;
     try {
+      // Inside the execution wrappers (`wrapExecution`), which carry request-local state into the
+      // resolvers.
+      const result = enter(() => {
+        const executed = executeOperation(input.operation, args, enter, logger, format);
+        ran = { result: executed };
+        return executed;
+      });
       return {
         _tag: "dispatched",
-        // Inside the execution wrappers (`wrapExecution`), which carry request-local state
-        // into the resolvers.
-        outcome: { ok: true, result: enterExecutor(0, args.abortSignal ?? undefined) },
-        abandoned,
+        outcome: { ok: true, result },
+        abandoned: undefined,
         mutationStarted,
         finish,
       };
@@ -1086,7 +975,8 @@ const serve = <Ctx>(
       return {
         _tag: "dispatched",
         outcome: { ok: false, error },
-        abandoned,
+        // Observed at once: nobody else reads its result, and it may reject.
+        abandoned: ran === undefined ? undefined : retire(run, ran.result),
         mutationStarted,
         finish,
       };
@@ -1143,32 +1033,25 @@ const serve = <Ctx>(
   };
 
   /**
-   * Waits for the executions a throwing wrapper left running (see Dispatched), until none is
-   * left: also the work one of them starts while the request waits (a later `next()`). A
-   * started mutation never gets the core signal: it stays tracked (the drain waits) until its
-   * work has settled. A query or subscription is stopped first: the core signal aborts (one
-   * waiting on it settles only then, while its client may stay connected), and the answer that
-   * follows gets a controller of its own (see closeUnsent), so a connected client's error answer
-   * is not taken for a disconnect.
+   * Waits for the execution a throwing wrapper left running (see Dispatched). A started mutation
+   * never gets the core signal: it stays tracked (the drain waits) until its work has settled. A
+   * query or subscription is stopped first: the core signal aborts (one waiting on it settles only
+   * then, while its client may stay connected), and the answer that follows gets a controller of
+   * its own (see closeUnsent), so a connected client's error answer is not taken for a disconnect.
    */
   const settleAbandoned = async (
     run: Run,
-    abandoned: ReadonlySet<Promise<void>>,
+    abandoned: Promise<void>,
     mutationStarted: boolean,
   ): Promise<void> => {
-    if (abandoned.size === 0) {
-      return;
-    }
     if (!mutationStarted) {
       abortInside(run, "abandoned");
       run.controller = linkedController(run.request.signal);
     }
-    while (abandoned.size > 0) {
-      await Promise.all(abandoned);
-    }
+    await abandoned;
   };
 
-  /** execute (await the executor) and encode: the result hooks, then the Response. */
+  /** execute (await the result) and encode: the result hooks, then the Response. */
   const encode = async (
     run: Run,
     dispatched: Dispatched,
@@ -1216,12 +1099,7 @@ const serve = <Ctx>(
       // its error event and `complete` into an empty 200.
       subscription.untrack();
     }
-    // What a throwing wrapper left running (see Dispatched): waited for when the request failed,
-    // and for a started mutation whatever its executor answered (one that caught the wrapper's
-    // error and answered anyway), so the mutation stays tracked until that work settles. A
-    // query's, whose executor answered anyway, was stopped on its own signal, and the answer
-    // does not wait for it.
-    if (failure !== undefined || mutationStarted) {
+    if (abandoned !== undefined) {
       await settleAbandoned(run, abandoned, mutationStarted);
     }
     if (failure !== undefined || result === undefined) {
@@ -1240,27 +1118,13 @@ const serve = <Ctx>(
       result = errorResult([unexpected(error)]);
     }
     const streamed = Symbol.asyncIterator in result || "initialResult" in result;
-    if (streamed && operation.operation === "mutation") {
-      // Only a custom executor streams a mutation's result (the default one never does:
-      // NoIncrementalMutationsRule). No encoder may pull it: its work would run after
-      // mutationOf(req).settled and drain() have resolved. It is closed here, before the
-      // mutation's completion is published, without the core signal (a started mutation never
-      // gets it), and the request fails.
-      logger.error("gratos-server: an executor streamed the result of a mutation.");
-      await closeStreamed(run, result);
-      if (run.controller.signal.aborted) {
-        return new Response(null, { status: CLIENT_CLOSED_REQUEST });
-      }
-      return respond(run, errorResult([unexpected(undefined)]), 500);
-    }
     if (!mutationStarted && run.controller.signal.aborted) {
       // The client left before the result was encoded: a cancellation, with nothing reported or
-      // sent, for a single result as for a stream. A query's executor that ignores the signal
-      // (graphql-jit) still settles with a result, which nobody reads. A subscription source
-      // that was still being set up comes back from subscribe() as an errors-only result
-      // (graphql's AbortError at the field); a stream that already exists is closed (the signal
-      // is aborted, so `return()` cannot wait on a pull). A started mutation is never cancelled:
-      // its writes happened, so its result is processed as usual.
+      // sent, for a single result as for a stream. A subscription source that was still being set
+      // up comes back from subscribe() as an errors-only result (graphql's AbortError at the
+      // field); a stream that already exists is closed (the signal is aborted, so `return()`
+      // cannot wait on a pull). A started mutation is never cancelled: its writes happened, so its
+      // result is processed as usual.
       if (streamed) {
         await closeUnsent(run, result);
       }
@@ -1291,25 +1155,6 @@ const serve = <Ctx>(
         );
       }
       const { initialResult, subsequentResults } = result;
-      if (!hasShapeOf(initialResult, executedFormat(format))) {
-        // An executor written for the other format (one that runs legacyExecuteIncrementally
-        // whatever was negotiated, say): nothing is sent in a format the client did not ask for.
-        // The result is closed as any unsent one, and the request fails with a 500 that is JSON
-        // for every client, as a transport error is: an SSE-only one would otherwise get a 200
-        // SSE error event (respond()).
-        try {
-          logger.error(
-            `gratos-server: an executor returned incremental results in another format than the negotiated ${format}.`,
-          );
-        } catch {
-          // A throwing logger never skips the close, nor changes the answer.
-        }
-        await closeUnsent(run, result);
-        recordAnswer(run.request, 500);
-        return jsonResponse(errorResult([unexpected(undefined)]), 500, run.mediaType, () => {
-          abortInside(run, "client");
-        });
-      }
       let first: StreamPayload;
       try {
         first = { result: processPayload(run, ctx, initialResult), hasNext: true };
@@ -1408,7 +1253,6 @@ const serve = <Ctx>(
     }
 
     // context
-    bindOperation(request, operation);
     const context = await contextOf(run, { operation, document, params });
     if (context._tag === "answer") {
       return context.response;
@@ -1438,16 +1282,13 @@ const serve = <Ctx>(
       operationName: params.operationName,
       operationKey: operationEntry(entry, operation),
       request,
-      incrementalFormat:
-        run.accepted.multipart === undefined ? undefined : executedFormat(run.accepted.multipart),
-      phase: (name, start, end) => {
-        reportPhase(request, name, start, end);
-      },
-      bindOperation: (bound) => {
-        bindOperation(request, bound);
-      },
     };
-    const dispatched = startExecution(run, input, args);
+    const dispatched = startExecution(
+      run,
+      input,
+      args,
+      run.accepted.multipart === undefined ? undefined : executedFormat(run.accepted.multipart),
+    );
     if (dispatched._tag === "answer") {
       return dispatched.response;
     }

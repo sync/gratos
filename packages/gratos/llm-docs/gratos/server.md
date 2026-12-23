@@ -85,17 +85,12 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | `onReady`       | Once at startup, once every `onServer` hook has settled, and on every later `replaceSchema`: gets a schema and the validation rules, and throws to refuse it                                        | yes  |
 | `onRequest`     | First, at `handle()` entry. Returning a Response answers the request                                                                                                                                | no   |
 | `onParams`      | After the body is read, before the "no query" check (so APQ hash-only requests get here). Returns replacement params, or nothing. A throw is a 400, or a 200 SSE error event for an SSE-only client | no   |
-| `onPhase`       | A finished phase: parse and validate on a cache miss; jit when it compiles, later (see below)                                                                                                       | yes  |
+| `onPhase`       | A finished phase: parse and validate, on a cache miss                                                                                                       | yes  |
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                                                                    | no   |
-| `onExecute`     | Every hook, in list order, before anything executes. Returns an executor to claim the operation, or throws to refuse it                                                                             | yes  |
-| `wrapExecution` | Around each synchronous entry into the execution (the executor call, each source pull, each event…). Calls `run` once                                                                               | yes  |
-| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of graphql 17's initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always the executor's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
+| `onExecute`     | In list order until one throws, before anything executes. Throws to refuse the operation; it returns nothing                                                                             | yes  |
+| `wrapExecution` | Around each synchronous entry into the execution (the call that starts it, each source pull, each event…). Calls `run` once                                                                               | yes  |
+| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of graphql 17's initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always graphql's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport (also a streamed one). Not a "stream ended" hook                                                                          | no   |
-
-`jit()` reports its `jit` phase from inside its executor, after the request has entered
-`wrapExecution`. With `after` above 1, the request that compiles finds its document cached, so
-that request reaches the hooks in this order: `onRequest`, `onParams`, `onContext`, `onExecute`,
-`wrapExecution`, `onPhase`, `onResult`, `onResponse`.
 
 Two more members are read once, at startup: `validationRules` (run with graphql's specified rules
 on every document the cache does not hold yet) and `hideSuggestions` (`maskErrors()` sets it).
@@ -117,11 +112,11 @@ schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and re
 
 Rules a plugin keeps:
 
-- **Refusals do not depend on order.** Every `onExecute` hook runs before any executor is called,
-  and a thrown `GraphQLError` refuses the operation whatever earlier hooks returned. The first
-  executor returned is the one called; its `next()` runs the next claim, else the default
-  executor. A subscription always runs through graphql-js (an executor returned for one is never
-  called).
+- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything
+  executes, until one throws. A thrown `GraphQLError` refuses the operation. A hook cannot answer
+  the operation: the core always runs it with graphql, and a hook that returns a function (an
+  executor, before 0.10) fails the request. To answer without executing, return a Response from
+  `onRequest`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `res.body`, reusing
   it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end)
   depend on it. `serverTiming()` is the reference:
@@ -134,7 +129,7 @@ Rules a plugin keeps:
       });
 ```
 
-- **`wrapExecution` and executors must not throw** (after `run` or `next()`); see "Plugin hooks
+- **`wrapExecution` must not throw**, before or after `run`; see "Plugin hooks
   that must not throw" in [effect.md](./effect.md).
 
 A whole plugin, `readOnly()`:
@@ -156,10 +151,9 @@ export const readOnly = (): Plugin => ({
 GraphQL over HTTP. The statuses below are what a JSON client gets. A client that accepts
 `text/event-stream` and no JSON type (an SSE-only client) gets every GraphQL request error (a
 parse, validation or variable error, an `onParams` throw, the drain, a refusal, a context or
-executor failure) as a 200 with one SSE `next` event holding the errors, then `complete`.
+execution failure) as a 200 with one SSE `next` event holding the errors, then `complete`.
 Transport errors stay JSON with their status for every client, an SSE-only one included: a 406, a
-415, a 413, and a 400 for the body or for a missing query. So does the 500 of an executor that
-returns the other incremental format. A 405 and a 499 have a null body.
+415, a 413, and a 400 for the body or for a missing query. A 405 and a 499 have a null body.
 
 | Request                                                                                              | Answer                                                                                   |
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -196,11 +190,10 @@ Beyond the matrix:
 | An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec` or `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
 | A subscription once `control.closeStreams()` has been called, or one whose source setup is still pending when it is called                                            | 503, `extensions.code: "SERVER_SHUTTING_DOWN"`, JSON for every client (an SSE-only one included, so it subscribes again); a new one's source setup never runs, and a pending setup's signal is aborted                                                                                                               |
-| The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation whose executor has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
+| The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation that has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
 | A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
 | A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) or `…; incrementalSpec=relay` (Relay's payloads) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual |
-| An executor returns incremental results in the other format than the negotiated one                                                                                  | 500, a masked "Unexpected error.", JSON for every client (an SSE-only one included); the result is closed unsent (the core signal aborts, then its `return()`), before any byte is sent                                                                                                                              |
 | `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
 | A subscription                                                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
 
@@ -229,7 +222,7 @@ client must accept depends on the operation:
 `multipart/mixed` carries incremental results in one of three formats, and the Accept header picks
 one, once, in the core:
 
-| Format                                                  | Accept that selects it                                                                                      | Executor                           |
+| Format                                                  | Accept that selects it                                                                                      | graphql function                   |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | The 2022 format (`deferSpec=20220824`), the default     | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or no Accept header  | `legacyExecuteIncrementally`       |
 | graphql 17's format (`incrementalSpec=v0.2`)            | `multipart/mixed; incrementalSpec=v0.2` (Apollo's incremental v0.2 media type, which that format follows)  | `experimentalExecuteIncrementally` |
@@ -288,15 +281,8 @@ one, once, in the core:
   `…; incrementalSpec=v0.2` or `…; incrementalSpec=relay`, also for a single result sent as one
   part to a client that accepts no JSON type (as `[{ …result, "hasNext": false }]` for Relay's
   payloads). The framing is the same in all three.
-- **Executors.** `ExecuteInput.incrementalFormat` is the format the executor produces: the
-  negotiated one (`"deferSpec=20220824"` or `"incrementalSpec=v0.2"`), `"incrementalSpec=v0.2"`
-  for Relay's payloads, or `undefined` when the client accepts no `multipart/mixed` type.
-  The default executor and `incremental()` run the matching graphql function, and the 2022 one
-  when it is `undefined`, so a query whose `@defer` does not apply still runs (one that does defer
-  gets the 406). An executor of your own that returns incremental results returns them in that
-  format: before it sends a byte, the core checks that the first payload has the negotiated shape
-  (graphql 17's initial payload always has `pending`, the 2022 one never does), and answers a 500
-  when it does not. A result with nothing deferred is the same in both formats and is not checked.
+- **No `multipart/mixed` in the Accept.** A query whose `@defer` does not apply still runs, and one
+  that does defer gets the 406.
 - **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a
   payload's own errors, each `incremental[].errors` and each `completed[].errors`, so
   `maskErrors()`, `reportErrors()` and the Effect layer's error count cover every format: the
@@ -312,15 +298,12 @@ off. `multipart/mixed` gets none.
 
 ## The shipped plugins, and their order
 
-Every plugin comes from `gratos-server`, except `jit()`, which is the
-`gratos-server/jit` entry: the main entry never loads `graphql-jit`, an optional peer
-that only an app using `jit()` installs.
+Every plugin comes from `gratos-server`.
 
 | Plugin                            | What it does                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation. Never claims an operation                      |
-| `incremental()`                   | Adds `@defer` and `@stream` to the schema and claims the queries that use them, in the negotiated format; rejects them on mutations     |
-| `jit({ after, isSafe })`          | graphql-jit from the `after`-th use (default 3). Declines subscriptions, `@defer`/`@stream`, `@oneOf` variables and `jit: false` fields |
+| `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation                                             |
+| `incremental()`                   | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations     |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
 | `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error."); turns on `hideSuggestions`                                     |
 | `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
@@ -328,16 +311,15 @@ that only an app using `jit()` installs.
 | `readOnly()`                      | Refuses every mutation (403, `READ_ONLY`)                                                                                               |
 | `trustedDocuments({ documents })` | Runs only the documents of a map of id to text (relay-compiler's persisted queries); refuses a text query and an unknown `documentId`   |
 
-The order: `apq()` first, so it sees the query before any executor (a server that takes trusted
-documents only has no use for `apq()`); `incremental()` before `jit()` (graphql-jit inlines
-`@defer`); `reportErrors()` before `maskErrors()`, so the report sees the unmasked errors. Plugins that only observe or refuse (`serverTiming()`, `maxDepth()`,
-`readOnly()`, the Effect layer's `effect()`) go anywhere. The example app's list:
+The order: `apq()` first, so the hooks after it see the query a hash stands for (a server that
+takes trusted documents only has no use for `apq()`); `reportErrors()` before `maskErrors()`, so the
+report sees the unmasked errors. Plugins that only observe or refuse (`serverTiming()`,
+`maxDepth()`, `readOnly()`, the Effect layer's `effect()`) go anywhere. The example app's list:
 
 ```ts file=examples/orders/src/graphql.ts
     plugins: [
       apq(),
       incremental(),
-      jit({ after: 3 }),
       // `context`: resolvers find the app's services also when the server is used without a
       // route (makeServer(...).handle(request) in a test); a route forks with its own context.
       effect({ context: services }),
@@ -363,7 +345,7 @@ writes (`persistConfig.file`):
 - A request whose `documentId` is not in the map gets a 400 GraphQL error with
   `extensions.code: "PERSISTED_DOCUMENT_NOT_FOUND"` (what a client built before a deploy sees). A
   request that sends its query as text (or no document at all) gets a 400 with
-  `PERSISTED_DOCUMENT_REQUIRED`. Both come from `onParams`: no executor runs. An SSE-only client
+  `PERSISTED_DOCUMENT_REQUIRED`. Both come from `onParams`: nothing executes. An SSE-only client
   gets them as a 200 SSE error event, as every `onParams` refusal.
 - Its `onExecute` also refuses any document that is not one of the map's texts, so a later
   `onParams` hook cannot swap one in, whatever the plugin order.

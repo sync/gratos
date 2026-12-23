@@ -1,11 +1,10 @@
-// incremental() (docs/plan.html M4b): @defer and @stream added at startup, the default executor
-// on such a schema, the multipart/mixed wire format, masking and reporting of deferred errors,
-// aborts, the mutation rule, and which operations it claims.
-import { AbortedGraphQLExecutionError, GraphQLError, parse } from "graphql";
+// incremental() (docs/plan.html M4b): @defer and @stream added at startup, the execution of a
+// query on such a schema, the multipart/mixed wire format, masking and reporting of deferred
+// errors, aborts and the mutation rule.
+import { GraphQLError } from "graphql";
 import type {
-  ExecutionArgs,
+  ExecutionResult,
   GraphQLResolveInfo,
-  LegacyExperimentalIncrementalExecutionResults,
   LegacySubsequentIncrementalExecutionResult,
 } from "graphql";
 import { describe, expect, it } from "vitest";
@@ -20,11 +19,9 @@ import {
   reportErrors,
   serverTiming,
   signalOf,
-  usesIncrementalDelivery,
   withIncrementalDirectives,
 } from "../src/index.ts";
-import type { ExecuteInput, Plugin } from "../src/index.ts";
-import { jit } from "../src/jit.ts";
+import type { Plugin } from "../src/index.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, sleep, waitFor } from "./support/http.ts";
 import {
@@ -32,6 +29,7 @@ import {
   incrementalRequest,
   observeResults,
   readInitial,
+  respondFrom,
   watchedList,
 } from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
@@ -56,15 +54,6 @@ const SDL = `
 `;
 
 const PREMATURE = "The incremental result ended before its last payload.";
-
-/** Subsequent incremental payloads, from a list. */
-async function* subsequent(
-  payloads: ReadonlyArray<LegacySubsequentIncrementalExecutionResult>,
-): AsyncGenerator<LegacySubsequentIncrementalExecutionResult, void, void> {
-  for (const payload of payloads) {
-    yield payload;
-  }
-}
 
 /** A schema with a counter of resolver calls, and hooks to hold the slow ones. */
 const fixture = () => {
@@ -418,76 +407,70 @@ describe("errors in incremental payloads", () => {
   });
 
   it("a source that fails after a payload: the core signal aborts before return(), so a cleanup waiting on it ends", async () => {
-    const { schema } = fixture();
     const closed = gate();
-    let pulls = 0;
-    const failing: Plugin = {
-      onExecute: (_input, args) => (): LegacyExperimentalIncrementalExecutionResults => ({
-        initialResult: { data: { hello: "world" }, hasNext: true },
-        subsequentResults: {
-          next: async () => {
-            pulls += 1;
-            if (pulls === 1) {
-              return {
-                done: false,
-                value: { incremental: [{ data: { later: "later" }, path: [] }], hasNext: true },
-              };
-            }
-            throw new Error("source failed");
-          },
-          // A source that releases what it holds once the executor's signal aborts.
-          return: async () => {
-            const signal = args.abortSignal;
-            if (signal !== undefined && signal !== null && !signal.aborted) {
-              await new Promise((resolve) => {
-                signal.addEventListener("abort", resolve, { once: true });
-              });
-            }
-            closed.resolve();
-            return { done: true, value: undefined };
-          },
-          throw: (error: unknown) => Promise.reject(error),
-          [Symbol.asyncIterator]() {
-            return this;
-          },
-          [Symbol.asyncDispose]: () => Promise.resolve(),
-        },
-      }),
+    const controller = new AbortController();
+    const later: LegacySubsequentIncrementalExecutionResult = {
+      incremental: [{ data: { later: "later" }, path: [] }],
+      hasNext: true,
     };
-    const server = createServer({ schema, plugins: [incremental(), failing] });
-    const request = post({ query: "{ hello }" }, { accept: APOLLO_ACCEPT });
-    const response = await server.handle(request);
+    let pulls = 0;
+    const response = respondFrom(
+      { data: { hello: "world" } },
+      {
+        next: async () => {
+          pulls += 1;
+          if (pulls === 1) {
+            return { done: false, value: { result: later, hasNext: true } };
+          }
+          throw new Error("source failed");
+        },
+        // A source that releases what it holds once the core signal aborts.
+        return: async () => {
+          const { signal } = controller;
+          if (!signal.aborted) {
+            await new Promise((resolve) => {
+              signal.addEventListener("abort", resolve, { once: true });
+            });
+          }
+          closed.resolve();
+        },
+      },
+      "deferSpec=20220824",
+      { controller },
+    );
     const { parts, closed: ended } = readApolloMultipart(await response.text());
     expect(ended).toBe(true);
     expect(parts.at(-1)).toEqual({ errors: [{ message: "source failed" }], hasNext: false });
     const timedOut = sleep(1000).then(() => "return() hangs");
     expect(await Promise.race([closed.promise.then(() => "closed"), timedOut])).toBe("closed");
-    expect(signalOf(request)?.aborted).toBe(true);
+    expect(controller.signal.aborted).toBe(true);
   });
 
   it("an incremental result that ends after a hasNext: true part gets a terminal error part", async () => {
-    const { schema } = fixture();
-    const reported: Array<string> = [];
-    const truncated: Plugin = {
-      // An executor whose subsequent results end without a hasNext: false payload.
-      onExecute: () => () => ({
-        initialResult: { data: { hello: "world" }, hasNext: true },
-        subsequentResults: subsequent([
-          { incremental: [{ data: { later: "later" }, path: [] }], hasNext: true },
-        ]),
-      }),
+    const seen: Array<ExecutionResult> = [];
+    const later: LegacySubsequentIncrementalExecutionResult = {
+      incremental: [{ data: { later: "later" }, path: [] }],
+      hasNext: true,
     };
-    const server = createServer({
-      schema,
-      plugins: [
-        incremental(),
-        truncated,
-        reportErrors((error) => {
-          reported.push(error.message);
-        }),
-      ],
-    });
-    const response = await server.handle(post({ query: "{ hello }" }, { accept: APOLLO_ACCEPT }));
+    const payloads = [{ result: later, hasNext: true }];
+    const response = respondFrom(
+      { data: { hello: "world" } },
+      {
+        // Ends without a hasNext: false payload.
+        next: async () => {
+          const value = payloads.shift();
+          return value === undefined ? { done: true, value: undefined } : { done: false, value };
+        },
+        return: () => Promise.resolve(),
+      },
+      "deferSpec=20220824",
+      {
+        process: (payload) => {
+          seen.push(payload);
+          return payload;
+        },
+      },
+    );
     const { parts, closed } = readApolloMultipart(await response.text());
     expect(closed).toBe(true);
     expect(parts).toEqual([
@@ -495,7 +478,8 @@ describe("errors in incremental payloads", () => {
       { incremental: [{ data: { later: "later" }, path: [] }], hasNext: true },
       { errors: [{ message: PREMATURE }], hasNext: false },
     ]);
-    expect(reported).toEqual([PREMATURE]);
+    // The result hooks see it too.
+    expect(seen.flatMap(payloadErrors).map((error) => error.message)).toEqual([PREMATURE]);
   });
 });
 
@@ -534,21 +518,9 @@ describe("aborts", () => {
     const { schema, hold } = fixture();
     const reported: Array<GraphQLError> = [];
     const responses: Array<number> = [];
-    const rejections: Array<unknown> = [];
     const server = createServer({
       schema,
       plugins: [
-        // Observes what the default executor (legacyExecuteIncrementally) rejects with.
-        {
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch (error) {
-              rejections.push(error);
-              throw error;
-            }
-          },
-        },
         incremental(),
         reportErrors((error) => {
           reported.push(error);
@@ -569,8 +541,6 @@ describe("aborts", () => {
     expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
     expect(responses).toEqual([CLIENT_CLOSED_REQUEST]);
     expect(reported).toEqual([]);
-    expect(rejections).toHaveLength(1);
-    expect(rejections[0]).toBeInstanceOf(AbortedGraphQLExecutionError);
   });
 
   it("a client that leaves while onResponse runs gets nothing: no initial result, no closing delimiter", async () => {
@@ -737,119 +707,25 @@ describe("regression: no @defer or @stream on mutations", () => {
   });
 });
 
-/** Whether incremental() claims the selected operation of `query`. */
-const claims = (query: string, operationName?: string) => {
-  const { schema } = fixture();
-  const document = parse(query);
-  const plugin = incremental();
-  const operation = document.definitions.find(
-    (definition) =>
-      definition.kind === "OperationDefinition" &&
-      (operationName === undefined || definition.name?.value === operationName),
-  );
-  if (operation === undefined || operation.kind !== "OperationDefinition") {
-    throw new Error("no operation");
-  }
-  const input: ExecuteInput = {
-    operation,
-    document,
-    operationName,
-    operationKey: {},
-    incrementalFormat: "deferSpec=20220824",
-    request: post({ query }),
-    phase: () => undefined,
-    bindOperation: () => {},
-  };
-  const args: ExecutionArgs = {
-    schema: withIncrementalDirectives(schema),
-    document,
-    operationName,
-  };
-  return plugin.onExecute?.(input, args) !== undefined;
-};
-
-describe("which operations incremental() claims", () => {
-  it("a query that defers, directly or through a fragment", () => {
-    expect(claims("{ hello ... @defer { list } }")).toBe(true);
-    expect(
-      claims("{ ...A } fragment A on Query { ...B } fragment B on Query { list @stream }"),
-    ).toBe(true);
-  });
-
-  it("not a query that does not, even when another operation of the document does", () => {
-    expect(claims("query Plain { hello } query Deferred { ... @defer { list } }", "Plain")).toBe(
-      false,
-    );
-    expect(
-      claims(
-        "query Plain { ...A } query Deferred { ...B } fragment A on Query { hello } fragment B on Query { ... @defer { list } }",
-        "Plain",
-      ),
-    ).toBe(false);
-  });
-
-  it("never a subscription", () => {
-    const document = parse("subscription S { tick ... @defer(if: false) { tick } }");
-    const operation = document.definitions[0];
-    if (operation?.kind !== "OperationDefinition") {
-      throw new Error("no operation");
-    }
-    expect(usesIncrementalDelivery(document, operation)).toBe(true);
-    const plugin = incremental();
-    const { schema } = fixture();
-    expect(
-      plugin.onExecute?.(
-        {
-          operation,
-          document,
-          operationName: "S",
-          operationKey: {},
-          incrementalFormat: "deferSpec=20220824",
-          request: post({}),
-          phase: () => undefined,
-          bindOperation: () => {},
-        },
-        { schema, document },
-      ),
-    ).toBeUndefined();
-  });
-});
-
-describe("incremental() and jit()", () => {
+describe("a query that defers nothing", () => {
   it.each([
-    ["incremental() before jit()", (): ReadonlyArray<Plugin> => [incremental(), jit({ after: 1 })]],
-    ["jit() before incremental()", (): ReadonlyArray<Plugin> => [jit({ after: 1 }), incremental()]],
-  ])("%s: a deferred query stays incremental past the jit threshold", async (_name, plugins) => {
-    const { schema } = fixture();
-    const server = createServer({ schema, plugins: plugins() });
-    for (let use = 0; use < 4; use += 1) {
-      const response = await server.handle(
-        post({ query: "{ hello ... @defer { list } }" }, { accept: APOLLO_ACCEPT }),
-      );
-      expect(response.headers.get("content-type")).toBe(MULTIPART);
-      expect(readMultipart(await response.text())).toHaveLength(2);
-    }
-  });
-
-  it("a plain query still warms up and runs on jit", async () => {
-    const { schema } = fixture();
-    const phases: Array<string> = [];
-    const server = createServer({
-      schema,
-      plugins: [
-        incremental(),
-        jit({ after: 2 }),
-        {
-          onPhase: ({ name }) => {
-            phases.push(name);
-            return undefined;
-          },
-        },
-      ],
-    });
-    for (let use = 0; use < 3; use += 1) {
-      expect((await gql(server, "{ hello }")).body).toEqual({ data: { hello: "world" } });
-    }
-    expect(phases.filter((name) => name === "jit")).toHaveLength(1);
-  });
+    ["in a document of its own", "{ hello }", undefined],
+    [
+      "beside another operation that does",
+      "query Plain { ...A } query Deferred { ...B } fragment A on Query { hello } fragment B on Query { ... @defer { list } }",
+      "Plain",
+    ],
+  ])(
+    "is one JSON result on a server with incremental(), %s",
+    async (_name, query, operationName) => {
+      const { schema } = fixture();
+      const server = createServer({ schema, plugins: [incremental()] });
+      const sent = await gql(server, query, {
+        accept: APOLLO_ACCEPT,
+        ...(operationName === undefined ? null : { operationName }),
+      });
+      expect(sent.headers.get("content-type")).toMatch(/^application\/graphql-response\+json/);
+      expect(sent.body).toEqual({ data: { hello: "world" } });
+    },
+  );
 });

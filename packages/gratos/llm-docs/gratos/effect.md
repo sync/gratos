@@ -23,8 +23,6 @@ What the compiler accepts in a model:
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `A`, one event per item | a `Subscription` field                  |
 | `AsyncIterable<A>` or `Promise<AsyncIterable<A>>` | `[A]`, a list           | any other field                         |
 
-A list field that returns an `AsyncIterable` works on graphql-js, but not once the `jit()` ([server.md](./server.md)) plugin compiles its operation: graphql-jit reads lists only through `Symbol.iterator`, and fails the field with "Expected Iterable". With `jit()`, return an array there, or keep the field on graphql-js with `jit({ isSafe })`.
-
 A `Subscription` field never returns an `Effect.Effect`, not even `Effect.Effect<AsyncIterable<A>>`
 or `Effect.Effect<Stream.Stream<A>>`: the compiler rejects it and asks for the `Stream.Stream`
 itself. A source that needs an Effect to set up is a Stream built from it (`Stream.unwrap`, or
@@ -74,8 +72,6 @@ Generated markers, in the field's `extensions.gratos`:
   null success becomes a field error ("Cannot return null for semantically non-nullable
   field."). A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null
   item is one event with an error and the subscription carries on.
-- `jit: false` on a field whose resolver declares a `GqlInfo` parameter: `jit()` keeps every
-  operation that selects it on graphql-js (graphql-jit's `info` has no `getAbortSignal()`).
 
 The generated `schema.ts` imports the schema's types (`GqlScalar`) from `gratos` (the
 `libraryImport` option). The CLI is `gratos` (`gratos --check` writes nothing and fails when the committed files
@@ -129,7 +125,7 @@ yieldable) and fails with itself.
 ### effect(), effectRoute and effectRouteLayer
 
 - `effect({ context })` is the plugin: it creates the `graphql <operation>` span (with child spans
-  for the parse, validate and jit phases, backdated to their real start), links each resolver to
+  for the parse and validate phases, backdated to their real start), links each resolver to
   its request's scope, records the operation type (so a guard knows a mutation), counts errors,
   and ends the span once the response body ends: the body's end is the trigger, and the span can
   stay open after it while the request's work settles (see below). `context` is the fork context
@@ -168,9 +164,8 @@ always ends after the resolver spans it parents: once the response body ends, th
 the tracked resolver work and the opened streams to settle, so a client can finish reading the
 response while the span is still open (a sibling still in its finalizer, say). A mutation's span
 still ends before the drain releases services, but a nested resolver left running by a sibling's
-non-null short-circuit may end after it. After a sibling's non-null short-circuit on graphql-js,
-the operation span now waits for the cancelled sibling's finalizers (on warmed `jit()`,
-graphql-jit itself waits for the sibling to finish), and an Effect that arrives after the
+non-null short-circuit may end after it. After a sibling's non-null short-circuit, the
+operation span waits for the cancelled sibling's finalizers, and an Effect that arrives after the
 response ended (a resolver's Promise that resolves to one later) is no longer run, side effects
 included. A mutation is never interrupted: a half-applied write is worse than a wasted one.
 Resolvers fork without the request's `Scope`; one that needs a scope uses `Effect.scoped`. Build
@@ -225,10 +220,9 @@ server (a unit test) defaults to `"query"`.
 
 ## Plugin order
 
-`apq()` first; `incremental()` before `jit()` (graphql-jit inlines `@defer`; `jit()` also
-declines any operation with `@defer` or `@stream`); `reportErrors()` before `maskErrors()`, so the
-report sees unmasked errors. Plugins that only observe or refuse (`effect()`, `serverTiming()`,
-`readOnly()`, `maxDepth()`) can go anywhere: every `onExecute` hook runs before any executor.
+`apq()` first; `reportErrors()` before `maskErrors()`, so the report sees unmasked errors. Plugins
+that only observe or refuse (`effect()`, `serverTiming()`, `readOnly()`, `maxDepth()`) can go
+anywhere: the `onExecute` hooks run before anything executes.
 
 ## Contracts to know
 
@@ -246,33 +240,28 @@ report sees unmasked errors. Plugins that only observe or refuse (`effect()`, `s
   exactly once, synchronously, and returns its result unchanged. It must be reentrant: the core
   may enter the wrappers again from inside `run` (nested calls, in another async context too);
   `effect()`'s wrapper runs `run` directly when its request's scope is in effect already. It must
-  not throw, before or after `run`. An executor must not throw after it has called `next()`
-  (report failure through its result or a rejected Promise). Breaking this is handled on a
-  best-effort basis only, and work started in that instant may not be stopped. What the client
-  gets depends on the response format and on when it throws. A JSON response gets an error result
-  whose status is the core's default for it, 500, but the result hooks still run on it and may
-  change it. `reportErrors()` gets the thrown value as the error's `originalError` when it is an
-  `Error`. Behind `maskErrors()`, as in the example, a thrown plain `Error` is replaced, and the
-  client gets a 200 for `application/json` and a 400 for `application/graphql-response+json`; a
-  thrown `GraphQLError` or non-`Error` value keeps the 500. A streamed response (SSE, `@defer`, `@stream`) has its
-  200 status already: a throw around the executor call, or on any pull of its body (the first one
-  included), ends the stream with an error as its last payload. The core's logger records none of
-  these. A throw while a stream closes or aborts is only logged.
+  not throw, before or after `run`. Breaking this is handled on a best-effort basis only, and work
+  started in that instant may not be stopped. What the client gets depends on the response format
+  and on when it throws. A JSON response gets an error result whose status is the core's default
+  for it, 500, but the result hooks still run on it and may change it. `reportErrors()` gets the
+  thrown value as the error's `originalError` when it is an `Error`. Behind `maskErrors()`, as in
+  the example, a thrown plain `Error` is replaced, and the client gets a 200 for
+  `application/json` and a 400 for `application/graphql-response+json`; a thrown `GraphQLError` or
+  non-`Error` value keeps the 500. A streamed response (SSE, `@defer`, `@stream`) has its 200
+  status already: a throw around the call that starts the execution, or on any pull of its body
+  (the first one included), ends the stream with an error as its last payload. The core's logger
+  records none of these. A throw while a stream closes or aborts is only logged.
 - **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then
   `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads
   and closes (graphql 17.1's `subscribe()` may read and close different iterators of a plain
   AsyncIterable). They go out as GraphQL over SSE (`event: next` …, then `event: complete`); a
-  source that fails sends one error event, then complete. `jit()` never claims a subscription.
+  source that fails sends one error event, then complete.
 - **graphql 17.1 drops a late subscription source.** A source resolver that settles after the
   client left is dropped by graphql without `return()`. A source whose setup acquires something
   before it returns (an async `subscribe`, an Effect that sets up and then returns a stream) must
   watch `info.getAbortSignal()` and release it itself. A `guardStream` source is never late: it
   is a Stream, returned at once, whose setup runs inside it, on the first pull, so its scope
   closes when the core calls `return()`.
-- **`jit()` and hand-written schemas.** graphql-jit reads a field without a resolver as a plain
-  property, where graphql-js calls a function-valued property. Gratos' generated schemas give
-  every method field its own resolver, so they are safe; a hand-written schema with
-  function-valued fields keeps them on graphql-js with `jit({ isSafe: (field, type) => … })`.
 - **No `@defer` or `@stream` on mutations**: `incremental()` rejects them as validation errors
   (for a JSON response a 400, or a 200 under `application/json`; an SSE-only client gets a
   200 SSE error event), so deferred work never outlives the shutdown drain.
@@ -317,7 +306,7 @@ service, the wiring) imports a new copy of the app in the same process, builds i
 switches the requests to it: about 60 to 100 ms from save to first good response (budget
 250 ms). The previous copy retires as a production shutdown does: a 100 ms grace, then its
 requests are interrupted (an open SSE subscription ends; a mutation's work is never interrupted),
-then its layer is released. So each reload resets the APQ and JIT caches, the services' state,
+then its layer is released. So each reload resets the APQ cache, the services' state,
 and open subscriptions, as a restart did.
 
 When the models, the app module or its layer do not build, every request, on any path, answers

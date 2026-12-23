@@ -5,7 +5,7 @@
 // format), and subscription events as GraphQL-over-SSE "distinct connections" (`event: next` per
 // payload, then `event: complete`).
 //
-// Both share one pull loop over the executor's payloads:
+// Both share one pull loop over the execution's payloads:
 // - each payload goes through the result hooks (`process`: onResult masking and reporting) before
 //   it is framed;
 // - a rejected pull (a source that failed) aborts the core signal, becomes a GraphQL error
@@ -47,7 +47,7 @@ import type { MultipartFormat } from "./http.ts";
 import { createRelayConverter } from "./relayPayloads.ts";
 import type { Logger } from "./types.ts";
 
-/** A payload on its way out, with the `hasNext` the executor gave it (multipart only). */
+/** A payload on its way out, with the `hasNext` the execution gave it (multipart only). */
 export interface StreamPayload {
   readonly result: ExecutionResult;
   readonly hasNext: boolean;
@@ -99,7 +99,7 @@ export const enterOrRun = <T>(enter: Enter, logger: Logger, message: string, run
 /** The payloads still to come, pulled one at a time. */
 export interface PayloadSource {
   readonly next: () => Promise<IteratorResult<StreamPayload, void>>;
-  /** Closes the executor's iterator (its source's `finally`, cleanup). */
+  /** Closes the execution's iterator (its source's `finally`, cleanup). */
   readonly return: () => Promise<void>;
 }
 
@@ -128,7 +128,7 @@ export interface StreamOptions {
   /** Called once the stream has ended normally: its closing frame is in the body. */
   readonly onEnd: () => void;
   /**
-   * Called when the stream releases its executor, however it ended (normally, failed, cancelled,
+   * Called when the stream releases its execution, however it ended (normally, failed, cancelled,
    * or the core signal aborted). May be called more than once.
    */
   readonly onRelease?: (() => void) | undefined;
@@ -339,7 +339,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
     });
   };
 
-  /** Closes the executor's iterator once; its own failure is not the client's concern. */
+  /** Closes the execution's iterator once; its own failure is not the client's concern. */
   const release = (): Promise<void> => {
     clearHeartbeat();
     listening.abort();
@@ -355,7 +355,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   };
 
   /**
-   * Stops an executor that is still running: the core signal first (cooperative sources stop, a
+   * Stops an execution that is still running: the core signal first (cooperative sources stop, a
    * pending pull rejects), with a reason of `kind`, then `return()`.
    */
   const stop = (kind: AbortKind): Promise<void> => {
@@ -370,7 +370,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
       start: (stream) => {
         // The client left (the core signal aborted) while nothing cancelled the body: the body
         // ends at once, so nothing still queued (the initial result, a closing delimiter) goes
-        // out, and the executor stops. The signal is aborted already, so `return()` comes after.
+        // out, and the execution stops. The signal is aborted already, so `return()` comes after.
         const leave = (): void => {
           if (finished) {
             return;
@@ -414,7 +414,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
         };
         /**
          * Fails the stream (a throwing result hook, a payload that cannot be serialized) and stops
-         * the executor, as a cancel would: the core signal first, then `return()`.
+         * the execution, as a cancel would: the core signal first, then `return()`.
          */
         const fail = async (message: string, error: unknown): Promise<void> => {
           finished = true;
@@ -499,7 +499,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
             if (finished) {
               return true;
             }
-            // The source failed. The executor is stopped as a cancel stops it: the core signal
+            // The source failed. The execution is stopped as a cancel stops it: the core signal
             // first (so a cleanup that waits on the signal ends), while the body still sends the
             // error; `return()` comes once the last payload is sent. The source's error is that
             // last payload, through the same result hooks. A client that leaves before the closing

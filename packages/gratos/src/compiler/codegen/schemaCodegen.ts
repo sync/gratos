@@ -630,12 +630,7 @@ class Codegen {
         nullThrows(field.astNode).directives,
         isInterface
           ? null
-          : gratosFieldMarkers(
-              field,
-              this.resolvers._resolvers.types[parentTypeName]?.[field.name]
-                ?.resolver,
-              parentTypeName === "Subscription",
-            ),
+          : gratosFieldMarkers(field, parentTypeName === "Subscription"),
       ),
     ];
 

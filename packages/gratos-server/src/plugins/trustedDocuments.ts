@@ -6,7 +6,7 @@
 //   that fails refuses the schema, so a stale map never reaches a request;
 // - in onParams, turns a known top-level `documentId` into its query, refuses an unknown one with
 //   PERSISTED_DOCUMENT_NOT_FOUND, and refuses a request that sends no `documentId` (a query as
-//   text) with PERSISTED_DOCUMENT_REQUIRED, both as a 400 GraphQL error, before any executor runs;
+//   text) with PERSISTED_DOCUMENT_REQUIRED, both as a 400 GraphQL error, before anything executes;
 // - in onExecute, refuses a document that is not one of the map's texts (a later onParams hook
 //   that replaced the query), so the guarantee does not depend on the plugin's place in the list.
 // It has no per-route exception: a route that takes text queries (a playground) is a second

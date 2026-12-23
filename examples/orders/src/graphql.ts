@@ -3,10 +3,10 @@
 // runInRequest (its span joins the request's trace) and builds the guard, and the plugins, served
 // by the Effect HTTP router (effectRouteLayer) with the app's services.
 //
-// Plugin order: apq() first (it must see the query before any executor); incremental() before
-// jit() (graphql-jit would inline @defer); reportErrors() before maskErrors() (the report sees the
-// unmasked errors). effect() and serverTiming() only observe, so their place is free. APQ and JIT
-// keep their caches in this process's memory only, so each dev restart starts them over.
+// Plugin order: apq() first (it turns a hash into the query the other hooks see); reportErrors()
+// before maskErrors() (the report sees the unmasked errors). incremental(), effect() and
+// serverTiming() can go anywhere. APQ keeps its cache in this process's memory only, so each dev
+// restart starts it over.
 //
 // The server imports this module dynamically, with the generated schema: in dev, inside the boot
 // step's error boundary, so a service that does not load answers GRATOS_ERROR like a broken model.
@@ -21,7 +21,6 @@ import {
 } from "gratos-server";
 import type { Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
-import { jit } from "gratos-server/jit";
 import { Effect, Layer, Match } from "effect";
 import type { Context } from "effect";
 import { HttpRouter } from "effect/http";
@@ -76,7 +75,6 @@ export const makeServer = (
     plugins: [
       apq(),
       incremental(),
-      jit({ after: 3 }),
       // `context`: resolvers find the app's services also when the server is used without a
       // route (makeServer(...).handle(request) in a test); a route forks with its own context.
       effect({ context: services }),

@@ -10,7 +10,7 @@
  * What made the core abort a signal:
  * - `client`: the client left, seen as a body cancel (a streamed body, or a JSON body cancelled
  *   unread). The client's own abort (`Request.signal`) keeps the reason it came with instead;
- * - `source`: a subscription source failed, and the stream stops its executor;
+ * - `source`: a subscription source failed, and the stream stops the execution;
  * - `stream`: a streamed response failed (a result hook threw, a payload could not be serialized);
  * - `unsent`: a streamed result is never sent (a refusal, a failing result hook);
  * - `abandoned`: a wrapper left an execution running;
@@ -53,8 +53,9 @@ export const onCoreAbort = (controller: AbortController, detach: () => void): vo
 
 /**
  * Whether `controller` still follows its incoming signal (only for a controller that `onCoreAbort`
- * registered): true until `abortAs` or `forwardAbort` starts aborting it. An incoming abort that arrives after that (re-entrantly, from the detach or
- * from a listener on the controller's signal) is ignored, as `{ once, signal }` ignored it.
+ * registered): true until `abortAs` or `forwardAbort` starts aborting it. An incoming abort that
+ * arrives after that (re-entrantly, from the detach or from a listener on the controller's signal)
+ * is ignored, as `{ once, signal }` ignored it.
  */
 export const isLinked = (controller: AbortController): boolean => onAborts.has(controller);
 
@@ -98,14 +99,14 @@ export const abortAs = (controller: AbortController, kind: AbortKind): void => {
 
 /**
  * Aborts `controller` because `incoming` aborted, with `incoming`'s own reason. Its origin is
- * `incoming`'s when the core aborted that one (a claim's signal linked to the core signal), else
- * `client`: the Request's signal, which the client aborted, with whatever reason it chose.
+ * `client`: `incoming` is the Request's signal, which the client aborted, with whatever reason it
+ * chose.
  */
 export const forwardAbort = (controller: AbortController, incoming: AbortSignal): void => {
   if (abortStarted(controller)) {
     return;
   }
-  origins.set(controller.signal, origins.get(incoming) ?? "client");
+  origins.set(controller.signal, "client");
   unlink(controller);
   controller.abort(incoming.reason);
 };

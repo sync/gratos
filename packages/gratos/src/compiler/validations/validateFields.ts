@@ -1,18 +1,17 @@
 import { Kind } from "graphql";
 import type { DefinitionNode, DocumentNode, FieldDefinitionNode, TypeNode } from "graphql";
-import type { DiagnosticWithLocation, Node } from "#typescript";
+import type { DiagnosticWithLocation } from "#typescript";
 
 import { subscriptionFieldNotAsyncIterable } from "../Errors.ts";
 import {
   effectOnSubscription,
   effectWithResolverMap,
-  infoWithResolverMap,
   streamInSubscriptionEvent,
   streamOutsideSubscription,
   streamWithResolverMap,
 } from "../fieldErrors.ts";
 import type { GratsConfig } from "../config/config.ts";
-import { gqlErr, tsErr } from "../utils/DiagnosticError.ts";
+import { gqlErr } from "../utils/DiagnosticError.ts";
 import type { DiagnosticsResult } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";
 
@@ -39,7 +38,6 @@ export function validateFields(
   // except for missing AsyncIterable sources, which are reported per occurrence.
   const streamNodes = new Set<TypeNode>();
   const resolverNodes = new Set<TypeNode>();
-  const infoNodes = new Set<Node>();
   let definitions: Array<DefinitionNode> | undefined;
 
   for (let index = 0; index < doc.definitions.length; index++) {
@@ -58,7 +56,7 @@ export function validateFields(
     const subscription = definition.name.value === "Subscription";
     const events: Array<FieldDefinitionNode> | undefined = subscription ? [] : undefined;
     for (const field of definition.fields) {
-      const { type, resolver, returnsEffect } = field;
+      const { type, returnsEffect } = field;
       const source = type.kind === Kind.NON_NULL_TYPE ? type.type : type;
       const event = subscription && source.kind === Kind.LIST_TYPE ? source.type : undefined;
       const invalid = subscription
@@ -83,16 +81,8 @@ export function validateFields(
         continue;
       }
 
-      // Resolver maps cannot carry the info marker or wrap Effect and Stream resolvers.
+      // Resolver maps cannot wrap Effect and Stream resolvers.
       if (config.EXPERIMENTAL__emitResolverMap) {
-        const info =
-          resolver && resolver.kind !== "property"
-            ? resolver.arguments?.find((arg) => arg.kind === "information")
-            : undefined;
-        if (info && !infoNodes.has(info.node)) {
-          infoNodes.add(info.node);
-          resolverMap.push(tsErr(info.node, infoWithResolverMap()));
-        }
         const node = returnsEffect
           ? type
           : source.kind === Kind.LIST_TYPE && source.isEffectStream

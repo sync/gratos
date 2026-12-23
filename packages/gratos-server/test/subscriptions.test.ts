@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 
 import { GraphQLError, parse } from "graphql";
-import type { GraphQLResolveInfo, LegacyExperimentalIncrementalExecutionResults } from "graphql";
+import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -20,7 +20,6 @@ import {
   signalOf,
 } from "../src/index.ts";
 import type { JsonObject, Plugin, Server } from "../src/index.ts";
-import { jit } from "../src/jit.ts";
 import { subscribeOnce } from "../src/core/subscribe.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep } from "./support/http.ts";
@@ -43,25 +42,6 @@ const aborted = (signal: AbortSignal | undefined): Promise<void> =>
       resolve();
     });
   });
-
-/** An executor whose incremental result closes with `close` (given the core's signal). */
-const closingWith = (
-  close: (signal: AbortSignal | undefined) => Promise<IteratorResult<never, undefined>>,
-): Plugin => ({
-  onExecute: (_input, args) => (): LegacyExperimentalIncrementalExecutionResults => ({
-    initialResult: { data: { hello: "world" }, hasNext: true },
-    subsequentResults: {
-      // A pull that never settles: only return() ends this result.
-      next: () => gate<never>().promise,
-      return: () => close(args.abortSignal ?? undefined),
-      throw: (error: unknown) => Promise.reject(error),
-      [Symbol.asyncIterator]() {
-        return this;
-      },
-      [Symbol.asyncDispose]: () => Promise.resolve(),
-    },
-  }),
-});
 
 /**
  * A subscription schema with probes: source arguments, cleanups and an emitter for idle sources.
@@ -520,27 +500,45 @@ describe("GraphQL-over-SSE", () => {
     ],
   ] as const)(
     "an SSE-only client gets the JSON 406 for an incremental response whose cleanup %s",
-    async (name, close) => {
-      const { schema } = fixture();
+    async (_name, close) => {
       const logged: Array<string> = [];
       // Settles once the cleanup has finished (for "waits", once the signal it awaits aborted).
       const cleaned = gate();
+      const schema = makeSchema("type Query { items: [Int] }", {
+        Query: {
+          items: (_source, _args, _ctx, info: GraphQLResolveInfo) => {
+            let pulls = 0;
+            return {
+              [Symbol.asyncIterator]: () => ({
+                next: () => {
+                  pulls += 1;
+                  // After its first item, a pull that never settles: only return() ends it.
+                  return pulls === 1
+                    ? Promise.resolve({ done: false, value: 1 })
+                    : gate<never>().promise;
+                },
+                return: async () => {
+                  try {
+                    return await close(info.getAbortSignal());
+                  } finally {
+                    cleaned.resolve();
+                  }
+                },
+              }),
+            };
+          },
+        },
+      });
       const server = createServer({
         schema,
-        plugins: [
-          incremental(),
-          closingWith(async (signal) => {
-            try {
-              return await close(signal);
-            } finally {
-              cleaned.resolve();
-            }
-          }),
-        ],
+        plugins: [incremental()],
         logger: { warn: () => undefined, error: (message) => logged.push(message) },
       });
       const sent = await Promise.race([
-        send(server, post({ query: "{ hello }" }, { accept: "text/event-stream" })),
+        send(
+          server,
+          post({ query: "{ items @stream(initialCount: 1) }" }, { accept: "text/event-stream" }),
+        ),
         sleep(1000).then(() => "hung" as const),
       ]);
       expect(sent).not.toBe("hung");
@@ -554,9 +552,7 @@ describe("GraphQL-over-SSE", () => {
       expect(sent.error?.message).toBe(
         "This operation uses @defer or @stream, which needs Accept: multipart/mixed.",
       );
-      expect(logged).toEqual(
-        name === "rejects" ? ["gratos-server: closing a streamed result failed."] : [],
-      );
+      expect(logged).toEqual([]);
       const timedOut = sleep(1000).then(() => "the cleanup hangs");
       expect(await Promise.race([cleaned.promise.then(() => "cleaned"), timedOut])).toBe("cleaned");
     },
@@ -1123,7 +1119,7 @@ describe("over real HTTP (node:http)", () => {
 describe("regression: a document holding a deferred query and a subscription", () => {
   it("with the subscription selected, streams events and is not answered once", async () => {
     const { schema } = fixture();
-    const server = createServer({ schema, plugins: [incremental(), jit({ after: 1 })] });
+    const server = createServer({ schema, plugins: [incremental()] });
     const query = `
       query Deferred { hello ... @defer { later } }
       subscription Ticks { tick(n: 3) }
@@ -1144,7 +1140,7 @@ describe("regression: a document holding a deferred query and a subscription", (
   });
 });
 
-describe("regression: subscription source arguments past the jit threshold", () => {
+describe("regression: subscription source arguments, on every use of a cached document", () => {
   it.each([
     ['changed(id: "o-1")', 'subscription { changed(id: "o-1") }', {}],
     [
@@ -1154,7 +1150,7 @@ describe("regression: subscription source arguments past the jit threshold", () 
     ],
   ])("the source resolver of %s receives { id }", async (_name, query, variables) => {
     const { schema, sourceArgs } = fixture();
-    const server = createServer({ schema, plugins: [incremental(), jit({ after: 2 })] });
+    const server = createServer({ schema, plugins: [incremental()] });
     for (let use = 0; use < 5; use += 1) {
       const response = await subscribe(server, query, { variables });
       expect(readSse(await response.text()).payloads).toEqual([{ data: { changed: "changed" } }]);
@@ -1164,34 +1160,25 @@ describe("regression: subscription source arguments past the jit threshold", () 
 });
 
 describe("onExecute and subscriptions", () => {
-  it("a claim cannot answer a subscription: it still streams through subscribe()", async () => {
+  it("runs before the source setup, and the subscription still streams", async () => {
     const { schema } = fixture();
     const hooks: Array<string> = [];
-    let claimed = 0;
-    const oneShot: Plugin = {
-      onExecute: ({ operation }) => {
-        hooks.push(operation.operation);
-        return () => {
-          claimed += 1;
-          return { data: { tick: null } };
-        };
-      },
-    };
-    const server = createServer({ schema, plugins: [oneShot] });
+    const server = createServer({
+      schema,
+      plugins: [{ onExecute: ({ operation }) => void hooks.push(operation.operation) }],
+    });
     const response = await subscribe(server, "subscription { tick(n: 2) }");
     const { names, payloads } = readSse(await response.text());
     expect(names).toEqual(["next", "next", "complete"]);
     expect(payloads.map((payload) => payload.data)).toEqual([{ tick: 1 }, { tick: 2 }]);
     expect(hooks).toEqual(["subscription"]);
-    expect(claimed).toBe(0);
   });
 
-  it("a refusal still refuses a subscription, after an earlier claim", async () => {
+  it("a refusal refuses a subscription", async () => {
     const { schema, started } = fixture();
     const server = createServer({
       schema,
       plugins: [
-        { onExecute: () => () => ({ data: null }) },
         {
           onExecute: () => {
             throw new GraphQLError("no subscriptions here", { extensions: { code: "REFUSED" } });
@@ -1214,7 +1201,7 @@ describe("onExecute and subscriptions", () => {
   });
 });
 
-describe("the default executor", () => {
+describe("the subscription pipeline", () => {
   it("runs a subscription on a schema in which another type refers to the Subscription type", async () => {
     const schema = makeSchema(
       `

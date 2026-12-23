@@ -511,9 +511,9 @@ describe("the orders app over HTTP, SSE subscriptions", () => {
 });
 
 describe("the orders app over HTTP, the plugins", () => {
-  it("caches the parsed document, and compiles it with graphql-jit on its third use", async () => {
+  it("parses and validates a document on its first use only", async () => {
     // A query text no other test sends, so its first use is a cache miss.
-    const query = '{ jitProbe: order(id: "o-3") { id total customer { id name } } }';
+    const query = '{ cacheProbe: order(id: "o-3") { id total customer { id name } } }';
     const send = async () => {
       const response = await post(query);
       /** The phase names serverTiming() reported, without `total`. */
@@ -527,20 +527,11 @@ describe("the orders app over HTTP, the plugins", () => {
 
     const first = await send();
     const second = await send();
-    const third = await send();
-    const fourth = await send();
 
-    expect([first.phases, second.phases, third.phases, fourth.phases]).toEqual([
-      ["parse", "validate"],
-      [],
-      ["jit"],
-      [],
-    ]);
-    // The compiled query answers as graphql-js did.
-    expect(third.body).toEqual(first.body);
-    expect(fourth.body).toEqual(first.body);
+    expect([first.phases, second.phases]).toEqual([["parse", "validate"], []]);
+    expect(second.body).toEqual(first.body);
     expect(first.body).toEqual({
-      data: { jitProbe: { id: "o-3", total: 7.25, customer: { id: "u-1", name: "Ada" } } },
+      data: { cacheProbe: { id: "o-3", total: 7.25, customer: { id: "u-1", name: "Ada" } } },
     });
   });
 });

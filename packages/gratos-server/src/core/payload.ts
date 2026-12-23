@@ -31,7 +31,7 @@ export const isIncrementalPayload = (payload: ExecutionResult): payload is Incre
   ("incremental" in payload && Array.isArray(payload.incremental)) ||
   ("completed" in payload && Array.isArray(payload.completed));
 
-/** True for a list (a payload from a custom executor may hold anything in its fields). */
+/** True for a list (a result hook's replacement may hold anything in its fields). */
 const isList = <T>(value: ReadonlyArray<T> | undefined): value is ReadonlyArray<T> =>
   Array.isArray(value);
 

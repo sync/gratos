@@ -7,8 +7,7 @@
 //   value, which may be shared between requests or not an object: the fork context (the route's context, or the
 //   plugin's `context`) with the operation span as Tracer.ParentSpan and the OperationType, plus
 //   the fibers a client abort interrupts (never a mutation's);
-// - buffers the phase spans the core reports before onContext and emits them then; later phases
-//   (jit compiles after onContext) are emitted at once;
+// - buffers the phase spans the core reports, all before onContext, and emits them then;
 // - on an early exit (no onContext: a parse or validation error, an onParams throw, an onRequest
 //   answer) creates a `graphql anonymous` span in onResponse, an error only for a status >= 400;
 // - counts errors in onResult, skipping cancelled() ones, and reads the status of the answer the
@@ -44,7 +43,6 @@ import { payloadErrors } from "../core/payload.ts";
 import {
   answerStatusOf,
   mutationOf,
-  operationsOf,
   signalOf,
   startOf,
   streamEnded,
@@ -193,7 +191,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     // A query's or subscription's response is over, however it ended: its scope takes no new
     // work (a later Effect never starts), and the fibers still running are interrupted, as the
     // client's when it left, else with the internal annotation (graphql-js has already
-    // interrupted a sibling left by a non-null short-circuit; on warmed jit nothing is left).
+    // interrupted a sibling left by a non-null short-circuit).
     scope?.stop(cancelled ? HttpServerError.ClientAbort.annotation : RequestEnded.annotation);
     if (
       scope !== undefined &&
@@ -224,7 +222,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     exit: Exit.Exit<unknown, unknown>,
   ): void => {
     // Never before a phase (on the anchored timeline: a coarse Clock read alone could end the
-    // operation before a jit compile reported after onContext) nor before a resolver span
+    // operation before its validate phase does) nor before a resolver span
     // (which ends on a Clock read: the anchor alone can be a little behind the Clock), whose
     // recorded end also bounds it (a Clock set back after the resolver ended reads earlier).
     let end = nanosOf(state, performance.now());
@@ -414,7 +412,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       span.attribute("graphql.mutation", true);
     }
     const scope: RequestScope = {
-      operations: operationsOf(request) ?? new Set([operation]),
+      operation,
       context: undefined,
       // Build a flat context (no overlay chain) lazily on the first Effect fork or Stream source
       // so requests without Effect resolvers never copy the service map, while Effect resolvers
@@ -499,7 +497,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
           }
           controller.enqueue(read.value);
         },
-        // The cancel always reaches the original body (the core stops its executor there).
+        // The cancel always reaches the original body (the core stops the execution there).
         cancel: async (reason) => {
           done = true;
           try {
@@ -516,12 +514,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
   return {
     name: "effect",
     onPhase: (phase, request) => {
-      const state = stateOf(request);
-      if (state.span === undefined) {
-        state.phases.push(phase);
-      } else {
-        emitPhase(state, state.span, phase);
-      }
+      stateOf(request).phases.push(phase);
       return undefined;
     },
     onContext,

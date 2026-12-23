@@ -13,11 +13,6 @@ export function getSchema(): GraphQLSchema {
                 greeting: {
                     name: "greeting",
                     type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            jit: false
-                        }
-                    },
                     resolve(_source, _args, _context, info) {
                         return queryGreetingResolver(info);
                     }

@@ -45,19 +45,19 @@ export const INCREMENTAL_SPEC_V02 = `incrementalSpec=${INCREMENTAL_SPEC}` as con
 export const RELAY_PAYLOADS = `incrementalSpec=${INCREMENTAL_SPEC_RELAY}` as const;
 
 /**
- * An incremental (`@defer`/`@stream`) format an executor produces, named by the media type
+ * An incremental (`@defer`/`@stream`) format graphql 17 produces, named by the media type
  * parameter that selects it: `deferSpec=20220824` (graphql 17's `legacyExecuteIncrementally`, the
  * default) or `incrementalSpec=v0.2` (`experimentalExecuteIncrementally`).
  */
 export type IncrementalFormat = typeof DEFER_SPEC_2022 | typeof INCREMENTAL_SPEC_V02;
 
 /**
- * A format the multipart encoder sends: an executor's own, or Relay's payloads, which the
- * executor produces in graphql 17's format (executedFormat).
+ * A format the multipart encoder sends: graphql 17's own two, or Relay's payloads, which are
+ * converted from graphql 17's newer format (executedFormat).
  */
 export type MultipartFormat = IncrementalFormat | typeof RELAY_PAYLOADS;
 
-/** The format an executor produces for the format the client negotiated. */
+/** The format an operation is executed in, for the format the client negotiated. */
 export const executedFormat = (format: MultipartFormat): IncrementalFormat =>
   format === RELAY_PAYLOADS ? INCREMENTAL_SPEC_V02 : format;
 

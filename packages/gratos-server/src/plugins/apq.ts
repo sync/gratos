@@ -2,8 +2,7 @@
 // `{ version: 1, sha256Hash }`. A hash-only request is answered from the store, or refused with
 // PERSISTED_QUERY_NOT_FOUND so the client resends the query. A query is stored under its hash
 // only once it has passed validation (apq's onExecute runs after the document cache), and only
-// when the validated document is that exact text. apq() goes first in the plugin list and never
-// claims an operation.
+// when the validated document is that exact text. apq() goes first in the plugin list.
 import { GraphQLError } from "graphql";
 
 import { isJsonObject } from "../core/http.ts";

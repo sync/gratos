@@ -110,7 +110,7 @@ jobs:
   # The packages as a registry would ship them (docs/plan.html F7): pnpm packs both, each
   # package's prepack building dist/, and scripts/install-test.ts installs those tarballs with npm
   # into a project outside the workspace and runs them there: at the catalog's pins, the minimum
-  # of every peer range, and with the server core alone (no effect, graphql-jit or typescript).
+  # of every peer range, and with the server core alone (no effect or typescript).
   # Required, through `ci`.
   pack-check:
     runs-on: ubuntu-latest

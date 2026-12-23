@@ -47,11 +47,6 @@ export function getSchema(): GraphQLSchema {
                 greeting: {
                     name: "greeting",
                     type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            jit: false
-                        }
-                    },
                     resolve(source, _args, _context, info) {
                         return queryGreetingResolver.greetz(source, info);
                     }

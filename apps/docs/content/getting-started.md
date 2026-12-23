@@ -18,13 +18,12 @@ The compiler's peers are the Effect and GraphQL versions it was built against:
 },
 ```
 
-`gratos-server` needs `graphql` 17. Its Effect layer, `gratos-server/effect`, needs `effect` 4, and `graphql-jit` is optional, for the `jit()` plugin only:
+`gratos-server` needs `graphql` 17. Its Effect layer, `gratos-server/effect`, needs `effect` 4:
 
 ```json file=packages/gratos-server/package.json
 "peerDependencies": {
   "effect": "^4.2.1",
-  "graphql": "^17.1.0",
-  "graphql-jit": "^0.10.1"
+  "graphql": "^17.1.0"
 },
 ```
 

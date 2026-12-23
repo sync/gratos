@@ -1,4 +1,4 @@
-// Helpers for the Effect layer's tests: an in-memory tracer, the three executors the M5 suite
+// Helpers for the Effect layer's tests: an in-memory tracer, the two executors the M5 suite
 // runs on, and a NodeHttpServer built from a layer with a scope the test closes.
 import { createServer as createHttpServer } from "node:http";
 
@@ -10,7 +10,6 @@ import { expect } from "vitest";
 
 import { incremental } from "../../src/index.ts";
 import type { Plugin } from "../../src/index.ts";
-import { jit } from "../../src/jit.ts";
 
 /** A span that counts its `end` calls (a span must end exactly once). */
 export class RecordedSpan extends Tracer.NativeSpan {
@@ -75,18 +74,17 @@ export type RecordingTracer = ReturnType<typeof recordingTracer>;
 
 /** The executors the M5 suite runs on (docs/plan.html M5 "Done when"). */
 export interface ExecutorCase {
-  readonly name: "default" | "jit" | "incremental";
+  readonly name: "default" | "incremental";
   /** Plugins that select the executor (listed before effect()). */
   readonly plugins: () => ReadonlyArray<Plugin>;
-  /** Requests per document before the measured one (jit compiles on the second use). */
-  readonly warmUp: number;
 }
 
-export const executors: ReadonlyArray<ExecutorCase> = [
-  { name: "default", plugins: () => [], warmUp: 0 },
-  { name: "jit", plugins: () => [jit({ after: 2 })], warmUp: 1 },
-  { name: "incremental", plugins: () => [incremental()], warmUp: 0 },
-];
+export const defaultExecutor: ExecutorCase = { name: "default", plugins: () => [] };
+export const incrementalExecutor: ExecutorCase = {
+  name: "incremental",
+  plugins: () => [incremental()],
+};
+export const executors: ReadonlyArray<ExecutorCase> = [defaultExecutor, incrementalExecutor];
 
 /** A served layer: its GraphQL URL and its scope (closing it shuts the server down). */
 export interface Served {

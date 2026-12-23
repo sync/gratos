@@ -27,7 +27,7 @@ As with every member of the body, `null` is the same as absent: `{ "documentId":
 
 ## The HTTP matrix
 
-The statuses below are what a JSON client gets. A client that accepts `text/event-stream` and no JSON type (an SSE-only client) gets every GraphQL request error (a parse, validation or variable error, an `onParams` throw, the drain, a refusal, a context or executor failure) as a 200 with one SSE `next` event holding the errors, then `complete`. Transport errors stay JSON with their status for every client: a 406, a 415, a 413, and a 400 for the body or a missing query. A 405 and a 499 have a null body.
+The statuses below are what a JSON client gets. A client that accepts `text/event-stream` and no JSON type (an SSE-only client) gets every GraphQL request error (a parse, validation or variable error, an `onParams` throw, the drain, a refusal, a context or execution failure) as a 200 with one SSE `next` event holding the errors, then `complete`. Transport errors stay JSON with their status for every client: a 406, a 415, a 413, and a 400 for the body or a missing query. A 405 and a 499 have a null body.
 
 | Request                                                                                              | Answer                                                                                   |
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -44,7 +44,7 @@ The statuses below are what a JSON client gets. A client that accepts `text/even
 | `gqlError(message, status)` on a result whose `data` is absent or null                               | That status (200 to 599, not 204, 205 or 304); with data, the status is left alone      |
 | A mutation once `control.drain()` has begun                                                          | 503, `SERVER_DRAINING`                                                                   |
 | A subscription once `control.closeStreams()` has been called, or its source setup still pending       | 503, `SERVER_SHUTTING_DOWN`, JSON for every client (SSE-only included)                   |
-| The client left while the operation was being processed                                              | 499, a null body; a mutation whose executor has started still finishes                   |
+| The client left while the operation was being processed                                              | 499, a null body; a mutation that has started still finishes                   |
 | A throw from `onRequest`, a failed async startup, or a non-GraphQL error from the context factory    | 500, a masked "Unexpected error."                                                        |
 | `@defer` or `@stream` on a mutation                                                                  | A validation error: 400, or 200 under `application/json`                                 |
 | A subscription                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                          |
@@ -62,7 +62,7 @@ The four types are `application/graphql-response+json`, `application/json`, `mul
 
 `multipart/mixed` carries incremental results in one of three formats, and the Accept header picks one, once, in the core:
 
-| Format                                              | Accept that selects it                                                                         | Executor                           |
+| Format                                              | Accept that selects it                                                                         | graphql function                   |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------- |
 | The 2022 format (`deferSpec=20220824`), the default | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or none | `legacyExecuteIncrementally`       |
 | graphql 17's format (`incrementalSpec=v0.2`)        | `multipart/mixed; incrementalSpec=v0.2`                                                        | `experimentalExecuteIncrementally` |
@@ -73,7 +73,7 @@ The four types are `application/graphql-response+json`, `application/json`, `mul
 - **Relay's payloads** are graphql 17's format, converted once the result hooks have seen each payload into the flat payloads Relay's network layer reads, an array per part, the response's last payload marked `hasNext: false`. Every `@defer` and `@stream` of the query needs a label: a query without one gets a request error before it runs (400 under `application/graphql-response+json`). This site asks for them (see [@defer and @stream with Relay](/docs/relay-converter)).
 - **Several listed.** Quality values decide, and at equal quality the 2022 format wins, then graphql 17's. `q=0` refuses one format only. Only a range that names `incrementalSpec=v0.2` or `incrementalSpec=relay` selects that format, and only those ranges give its quality. A range with an unknown `incrementalSpec` or `deferSpec` accepts none.
 - **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`, `…; incrementalSpec=v0.2` or `…; incrementalSpec=relay`. The framing is the same in all three.
-- **Executors.** `ExecuteInput.incrementalFormat` is the format the executor produces: the negotiated one, graphql 17's for Relay's payloads, or `undefined` when the client accepts no `multipart/mixed` type. An executor of your own returns its incremental results in that format: before it sends a byte, the core checks that the first payload has the negotiated shape, and answers a 500 when it does not.
+- **No `multipart/mixed` in the Accept.** A query whose `@defer` does not apply still runs, and one that does defer gets a 406.
 - **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a payload's own errors, each `incremental[].errors` and each `completed[].errors`, so `maskErrors()`, `reportErrors()` and the Effect layer cover every format.
 - **Not over SSE.** Incremental delivery is multipart only.
 

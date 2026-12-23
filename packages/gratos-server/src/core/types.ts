@@ -11,8 +11,6 @@ import type {
   ValidationRule,
 } from "graphql";
 
-import type { IncrementalFormat } from "./http.ts";
-
 /** A value or a Promise of it. */
 export type PromiseOrValue<T> = T | Promise<T>;
 
@@ -41,52 +39,24 @@ export interface Params {
 }
 
 /**
- * The incremental (`@defer`/`@stream`) results an executor can return, in the format it is asked
- * to produce (`ExecuteInput.incrementalFormat`): graphql 17's legacy one
- * (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824, or its own
- * (`experimentalExecuteIncrementally`: `pending`, `incremental` with `id`, `completed`), sent as
- * multipart/mixed; incrementalSpec=v0.2, or converted into Relay's own payloads for a client that
- * negotiated multipart/mixed; incrementalSpec=relay. The core checks the first payload's shape
- * against that format before it sends anything (graphql 17's initial payload always has
- * `pending`, the 2022 one never does), and answers a 500, the result closed unsent, when they
- * differ.
+ * The incremental (`@defer`/`@stream`) results graphql 17 produces for the negotiated format: its
+ * legacy one (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824, or its
+ * own (`experimentalExecuteIncrementally`: `pending`, `incremental` with `id`, `completed`), sent
+ * as multipart/mixed; incrementalSpec=v0.2, or converted into Relay's own payloads for a client
+ * that negotiated multipart/mixed; incrementalSpec=relay.
  */
 export type IncrementalResults =
   | LegacyExperimentalIncrementalExecutionResults
   | ExperimentalIncrementalExecutionResults;
 
-/** What an executor produces: one result, incremental results, or a subscription's events. */
+/** What an operation's execution produces: one result, incremental results, or a subscription's events. */
 export type ExecutorResult =
   | ExecutionResult
   | IncrementalResults
   | AsyncGenerator<ExecutionResult, void, void>;
 
-/** Runs the operation the way it would run without the current executor. */
-export type NextExecutor = () => PromiseOrValue<ExecutorResult>;
-
-/**
- * Runs the selected operation. `onExecute` hooks return one to claim the operation; the first
- * executor returned (in list order) wins, and the core's default runs when no hook claims it. A
- * subscription is never claimed: it always runs through graphql-js `subscribe()`.
- * The core calls it only once every onExecute hook has run without refusing and the gate (drain,
- * no late start) has passed. `next` runs the operation as it would run without this executor:
- * the next claim in list order, else the default. An executor that only sometimes takes over
- * (jit during warm-up) delegates to it, and keeps its own bookkeeping (counting, compiling) in
- * the executor, so an operation that is refused never touches it. A mutation's result must be
- * a single result: a streamed one is closed unread and the request fails with a 500, since its
- * work would outlive `mutationOf(req).settled` and `drain()`. `signal` is the abort signal of the
- * entry it runs in, for a query (a mutation gets none): the core signal for the executor the core
- * calls, a signal of its own, linked to the calling entry's, for one a `next()` runs. The core
- * aborts that one when a wrapper around the `next()` throws after running it, so an executor
- * that watches it (rather than `args.abortSignal`, the core signal) stops its abandoned work.
- * An executor reports failure through its result or a rejected Promise, never by throwing after
- * it has called `next()`: like a throwing `wrapExecution` wrapper, that breaks the contract and
- * is handled on a best-effort basis only (logged, a 500, the core signal aborted).
- */
-export type Executor = (next: NextExecutor, signal?: AbortSignal) => PromiseOrValue<ExecutorResult>;
-
-/** The phases the core reports to `onPhase`. Plugins may report their own (jit reports `jit`). */
-export type PhaseName = "parse" | "validate" | "jit" | (string & {});
+/** The phases the core reports to `onPhase`. */
+export type PhaseName = "parse" | "validate";
 
 /** One finished phase, in `performance.now()` milliseconds. */
 export interface Phase {
@@ -113,28 +83,6 @@ export interface ExecuteInput {
   readonly operationKey: object;
   /** The incoming Request (the same object every hook sees; the core never clones it). */
   readonly request: Request;
-  /**
-   * The incremental format the executor produces, from the one the client negotiated (its Accept
-   * header): `"deferSpec=20220824"` (graphql 17's `legacyExecuteIncrementally`, the default), or
-   * `"incrementalSpec=v0.2"` (`experimentalExecuteIncrementally`), also for a client that
-   * negotiated Relay's own payloads (`incrementalSpec=relay`), which the core converts from it.
-   * `undefined` when the client accepts no multipart/mixed type (JSON or SSE only): the operation
-   * then cannot be sent incrementally, and a result that defers anything gets a 406. An executor
-   * that returns incremental results returns them in this format (the built-in ones run the
-   * matching graphql function, and the 2022 one when it is `undefined`, so an operation whose
-   * @defer does not apply still runs); one in the other format is a 500.
-   */
-  readonly incrementalFormat: IncrementalFormat | undefined;
-  /** Reports a phase to every `onPhase` hook (jit uses it when it compiles). */
-  readonly phase: (name: PhaseName, start: number, end: number) => void;
-  /**
-   * Binds another operation node to the request's execution (the selected one always is): an
-   * executor that runs a document of its own (a rewritten or re-parsed one, through its own
-   * `execute()`) binds the operation it runs, before running it, so request-local state that
-   * recognizes the request's resolvers by `info.operation` (the Effect layer's request scope)
-   * covers that execution too.
-   */
-  readonly bindOperation: (operation: OperationDefinitionNode) => void;
 }
 
 /** What `onServer` receives, once, when the server is created. */
@@ -159,10 +107,9 @@ export interface ReadySchema {
  * no plugin defines costs nothing. `onPhase`, `onExecute` and `onResult` run in the hot loop and
  * must be synchronous; every other hook may return a Promise.
  *
- * Ordering: `apq()` first; plugins that only observe or refuse return nothing from `onExecute`;
- * among executors the first claim wins (`incremental()` before `jit()`); `reportErrors()` before
- * `maskErrors()`, so the report sees the unmasked errors. Refusals do not depend on order: every
- * onExecute hook runs before any executor is called.
+ * Ordering: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees the unmasked
+ * errors. Refusals do not depend on order: every
+ * onExecute hook runs before anything executes.
  *
  * Body rule: a plugin that replaces the Response in `onResponse` must keep `res.body`, either
  * reusing it (`new Response(res.body, …)`) or wrapping it in a pass-through stream. It must never
@@ -208,7 +155,7 @@ export interface Plugin<Ctx = unknown> {
     request: Request,
   ) => PromiseOrValue<Params | undefined | void>;
   /**
-   * A finished phase (parse and validate on a cache miss, jit when it compiles). Synchronous: it
+   * A finished phase (parse and validate, on a cache miss). Synchronous: it
    * returns `undefined` (not `void`), so an async hook, whose rejection nobody would handle, does
    * not typecheck.
    */
@@ -225,28 +172,27 @@ export interface Plugin<Ctx = unknown> {
     operation: OperationDefinitionNode,
   ) => PromiseOrValue<void>;
   /**
-   * Claims the operation by returning an executor, or returns nothing. Synchronous. Every
-   * onExecute hook runs, in list order, before anything executes; the first executor returned is
-   * called (see `Executor`). Subscriptions are the exception: they always run through graphql-js
-   * `subscribe()`, so an executor returned for one is never called (the hook still runs, and its
-   * refusal still refuses). A thrown GraphQLError refuses the operation with that error (status
-   * from `gqlError`, else 400), whatever executors earlier hooks returned: no executor runs. Two
-   * outcomes take precedence over the refusal, in this order: a mutation is refused with 503
-   * SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499.
-   * Because a later hook may still refuse, a hook keeps work that should happen only for an
-   * operation that runs inside the executor it returns.
+   * Refuses the operation by throwing, or lets it run. Synchronous. The onExecute hooks run in
+   * list order until one throws, before anything executes, a subscription's source setup included.
+   * A thrown GraphQLError refuses the operation with that error (status from `gqlError`, else
+   * 400). Two outcomes take precedence over the refusal, in this order: a mutation is refused with
+   * 503 SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499. A
+   * hook cannot run the operation itself: it returns nothing, and a function it returns (an
+   * executor, before Gratos 0.10) fails the request.
+   * `args` is what the core then executes with, to read only: a changed one would run an operation
+   * no other hook, nor the drain, has seen.
    */
-  readonly onExecute?: (input: ExecuteInput, args: ExecutionArgs) => Executor | undefined | void;
+  readonly onExecute?: (input: ExecuteInput, args: Readonly<ExecutionArgs>) => undefined | void;
   /**
-   * Every payload an executor produces: a single result, the initial result of an incremental
+   * Every payload the execution produces: a single result, the initial result of an incremental
    * response, a subsequent incremental payload, or a subscription event (including the error a
    * failing source ends with). A subsequent payload keeps its errors in `incremental[].errors`,
    * and, in the incrementalSpec=v0.2 format, those of a failed deferred fragment or stream in
    * `completed[].errors` (a payload may have `completed` and no `incremental`): read and rewrite
    * errors with `payloadErrors` and `mapPayloadErrors`. Returns a replacement
-   * payload, or nothing (`hasNext` stays the executor's). Synchronous. Payloads that arrive
+   * payload, or nothing (`hasNext` stays the execution's). Synchronous. Payloads that arrive
    * after the client has left are skipped (the request is a 499), a query's single result
-   * included, even from an executor that ignores the abort signal. A started mutation is the
+   * included. A started mutation is the
    * exception: one that finishes after a disconnect still runs the hooks on its result (its
    * writes happened).
    */
@@ -256,34 +202,29 @@ export interface Plugin<Ctx = unknown> {
     request: Request,
   ) => ExecutionResult | undefined | void;
   /**
-   * Wraps each synchronous entry into the operation's execution: the executor call (a query's or
+   * Wraps each synchronous entry into the operation's execution: its start (a query's or
    * mutation's root fields, a subscription's source setup), each call into a subscription's source
    * (its iterator, each pull, its `return()` or `throw()`), each subscription event's execution,
    * each pull of an incremental response's subsequent payloads (graphql-js runs deferred work
    * from there) and their close (which closes the @stream sources still open), the core's own
    * aborts of the core signal (`signalOf(req)`: the client leaving, a stopped stream, an unsent
-   * result; graphql-js closes the @stream sources from its listener on that signal), and a custom
-   * executor's call to `next()` made outside the executor call (from an event emitter's callback,
-   * say). An entry made while the wrappers are already running (a
-   * `next()` called from the executor call) enters them again, nested: the code making it may
-   * run in another async context by then (a listener an `EventEmitterAsyncResource` calls in the
-   * context it was created in), so a wrapper must be reentrant, and may run `run` directly when
-   * its own state is in effect already. It calls `run` once, synchronously, and returns what it
-   * returns, and it must not throw. A wrapper (or an executor) that throws breaks this contract,
-   * and the core handles it on a best-effort basis only: the error is logged, the request fails
-   * with a 500, the core signal is aborted, and the work it can see is waited for as described
-   * below; work started in the instant before the throw (a resolver, a source iterator, a
-   * subscription event's execution) is not guaranteed to be stopped, closed or tracked.
-   * A wrapper that throws after calling `run` around an executor (the executor call, a
-   * `next()`) leaves that execution running, with nobody to read its result. The core keeps every
-   * such execution until it settles (a stream it gives is then closed) and stops a query's or
-   * subscription's: the one a `next()` started at once, on that entry's own signal (each `next()`
-   * runs with a signal linked to the one of the entry that called its executor, also when it is
-   * called later), the executor call's with the core signal, as the request fails. A failed
-   * request answers, and a started mutation's completion (`mutationOf(req).settled`, the drain)
-   * is published, only once none is left, work one of them starts meanwhile included, and every
-   * `next()` execution still running then, also one whose own wrapper succeeded (the claim that
-   * called it may be the abandoned one); a mutation's is never stopped. A plugin
+   * result; graphql-js closes the @stream sources from its listener on that signal). An entry made
+   * while the wrappers are already running (a resolver that cancels its own response, say) enters
+   * them again, nested: the code making it may run in another async context by then (a listener an
+   * `EventEmitterAsyncResource` calls in the context it was created in), so a wrapper must be
+   * reentrant, and may run `run` directly when its own state is in effect already. It calls `run`
+   * once, synchronously, and returns what it returns, and it must not throw. A wrapper that throws
+   * breaks this contract, and the core handles it on a best-effort basis only. A throw around the
+   * start, or on a pull of a streamed body, becomes the operation's error, which the result hooks
+   * see (a JSON response's status is 500, unless a hook such as `maskErrors()` changes it); a throw
+   * while the core closes or aborts is only logged. Work started in the instant before the throw (a
+   * resolver, a source iterator, a subscription event's execution) is not guaranteed to be stopped,
+   * closed or tracked.
+   * A wrapper that throws after starting the execution leaves it running, with nobody to read its
+   * result. The core stops a query's or subscription's with the core signal, waits until it
+   * settles (a stream it gives is then closed), and only then answers the request; a mutation's is
+   * never stopped, and its completion (`mutationOf(req).settled`, the drain) is published once it
+   * has settled. A plugin
    * carries request-local state into the resolvers this way, which keep receiving the
    * application's own context value: the Effect layer enters an `AsyncLocalStorage`, whose store
    * the async continuations of that work inherit. Wrappers nest in list order (the first is the
@@ -446,8 +387,8 @@ export interface Server {
 /** The mutation state of a request, from `mutationOf(req)`. */
 export interface MutationState {
   /**
-   * Resolves `true` just before the executor is called, or `false` on every path that never
-   * calls it (refused while draining, client gone before the start, a failing context factory…).
+   * Resolves `true` just before the mutation executes, or `false` on every path that never
+   * executes it (refused while draining, client gone before the start, a failing context factory…).
    */
   readonly started: Promise<boolean>;
   /**

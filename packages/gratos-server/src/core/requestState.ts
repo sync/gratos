@@ -1,7 +1,5 @@
 // Per-request state that hooks read through core exports, backed by WeakMaps keyed by the
 // uncloned incoming Request (docs/plan.html M4a, "The core owns the abort signal").
-import type { OperationDefinitionNode } from "graphql";
-
 import type { MutationState } from "./types.ts";
 
 interface RequestEntry {
@@ -10,7 +8,6 @@ interface RequestEntry {
   start: number | undefined;
   mutation: MutationState | undefined;
   streamEnded: boolean;
-  operations: Set<OperationDefinitionNode> | undefined;
   answer: number | undefined;
   /** Detaches the core signal's listener that stops holding the Request (see `handling`). */
   detach: (() => void) | undefined;
@@ -25,7 +22,7 @@ const entries = new WeakMap<Request, RequestEntry>();
  * Request's own controller), and nothing else need hold it while execution waits: a client's
  * abort would otherwise be lost to a garbage collection, and a resolver waiting on
  * `info.getAbortSignal()` would wait forever. Once the core signal has aborted there is nothing
- * left to forward, so a call that never returns (an executor that ignores the signal) pins its
+ * left to forward, so a call that never returns (a resolver that ignores the signal) pins its
  * Request only while its client is still there.
  */
 const handling = new Set<Request>();
@@ -39,7 +36,6 @@ const entryOf = (request: Request): RequestEntry => {
       start: undefined,
       mutation: undefined,
       streamEnded: false,
-      operations: undefined,
       answer: undefined,
       detach: undefined,
     };
@@ -105,24 +101,6 @@ export const streamEnded = (request: Request): boolean =>
 /** Records that the core has ended the request's streamed response (see streamEnded). */
 export const endStream = (request: Request): void => {
   entryOf(request).streamEnded = true;
-};
-
-/**
- * The operation nodes the request's execution runs: the selected one, bound before the context
- * phase, and any an executor bound (`ExecuteInput.bindOperation`: one it runs from a rewritten or
- * re-parsed document). A resolver whose `info.operation` is one of them belongs to the request.
- */
-export const operationsOf = (request: Request): ReadonlySet<OperationDefinitionNode> | undefined =>
-  entries.get(request)?.operations;
-
-/** Binds an operation node to the request's execution (see operationsOf). */
-export const bindOperation = (request: Request, operation: OperationDefinitionNode): void => {
-  const entry = entryOf(request);
-  if (entry.operations === undefined) {
-    entry.operations = new Set([operation]);
-  } else {
-    entry.operations.add(operation);
-  }
 };
 
 /**

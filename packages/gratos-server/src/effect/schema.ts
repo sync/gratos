@@ -4,8 +4,8 @@
 // - a plain value is returned after one Effect.isEffect check;
 // - an Exit (Effect.succeed, Effect.fail, a guard refusal) is answered at once, with no fiber;
 // - an Effect is forked with runForkWith(the request's fork context, from the execution scope
-//   effect()'s wrapExecution enters, when the resolver's info.operation is one of the request's
-//   bound operations; never from the context value); when pollUnsafe already has its exit (a synchronous Effect),
+//   effect()'s wrapExecution enters, when the resolver's info.operation is the request's
+//   operation; never from the context value); when pollUnsafe already has its exit (a synchronous Effect),
 //   the value is returned with no Promise, else the fiber is tracked in the request scope until
 //   it completes (addObserver) and a Promise is returned.
 // A thenable (Gratos' async adapters for an async derived context) keeps its fast path, but its
@@ -54,7 +54,7 @@ type OperationKind = GraphQLResolveInfo["operation"]["operation"];
 const unboundScopeOf = (type: OperationKind): RequestScope => {
   const context = Context.make(OperationType, type);
   return {
-    operations: new Set(),
+    operation: undefined,
     context,
     buildContext: () => context,
     fibers: new Set(),
@@ -75,14 +75,14 @@ const unboundScopes: Readonly<Record<OperationKind, RequestScope>> = {
 
 /**
  * The fork context of a resolver with no request scope (a server without an effect() plugin,
- * an execution its executor did not bind to the request): no services and no fiber tracking,
+ * another execution than the request's): no services and no fiber tracking,
  * but the OperationType of the resolver's own operation, so an unbound mutation never gets
  * the query timeout.
  */
 const unboundScope = (info: GraphQLResolveInfo): RequestScope =>
   unboundScopes[info.operation.operation];
 
-const isUnbound = (scope: RequestScope): boolean => scope.operations.size === 0;
+const isUnbound = (scope: RequestScope): boolean => scope.operation === undefined;
 
 /** A Promise as graphql-js tells one: an object whose `then` is a function. */
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
@@ -97,15 +97,6 @@ const NO_STACK_TRACE = { captureStackTrace: false } as const;
 const isSemanticNonNull = (field: GraphQLField<unknown, unknown>): boolean => {
   const gratos: unknown = field.extensions["gratos"];
   return Predicate.hasProperty(gratos, "semanticNonNull") && gratos.semanticNonNull === true;
-};
-
-/**
- * The abort signal of the execution a resolver runs in. graphql-jit's info has no
- * `getAbortSignal` (its executions take no signal).
- */
-const signalOfExecution = (info: GraphQLResolveInfo): AbortSignal | undefined => {
-  const execution: { readonly getAbortSignal?: () => AbortSignal | undefined } = info;
-  return execution.getAbortSignal?.();
 };
 
 /**
@@ -198,7 +189,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string, nonNul
       );
       exit = fiber.pollUnsafe();
       if (exit === undefined) {
-        track(scope, fiber, signalOfExecution(info));
+        track(scope, fiber, info.getAbortSignal());
       }
     } finally {
       if (bound) {
