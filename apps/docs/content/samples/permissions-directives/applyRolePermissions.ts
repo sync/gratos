@@ -3,7 +3,8 @@ import type { GratosField, GratosSchema } from "gratos";
 import { requiresRole } from "./directives.ts";
 import type { Ctx, Role } from "./directives.ts";
 
-// Wraps the `resolve` function of every field annotated with `@assert`.
+// The schema with the `resolve` function of every field annotated with `@assert` wrapped. The given
+// schema is not changed: serve the one this returns.
 export function applyRolePermissions(schema: GratosSchema): GratosSchema {
   const fields: Record<string, GratosField> = { ...schema.fields };
   // Annotations are keyed by coordinate: "Query.getAllUsers" for a field.

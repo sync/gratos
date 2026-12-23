@@ -21,14 +21,14 @@ beforeAll(() => {
 describe("the permission directive sample", () => {
   const schema = applyRolePermissions(getSchema());
 
-  /** The answer `role` gets to QUERY. */
-  const ask = async (role: Role): Promise<ExecutionResult> => {
-    const server = createServer<Ctx>({ schema, context: () => ({ role }) });
+  /** The answer `role` gets to `query`, on the `served` schema. */
+  const ask = async (role: Role, served = schema, query = QUERY): Promise<ExecutionResult> => {
+    const server = createServer<Ctx>({ schema: served, context: () => ({ role }) });
     const response = await server.handle(
       new Request("http://localhost/graphql", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ query: QUERY }),
+        body: JSON.stringify({ query }),
       }),
     );
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server answers a GraphQL result.
@@ -45,6 +45,28 @@ describe("the permission directive sample", () => {
     expect(result.errors?.map((error) => error.message)).toEqual([
       "You do not have permission to access this field.",
     ]);
+  });
+
+  it("guards an annotation Gratos copied from an interface to the types that implement it", async () => {
+    // What Gratos generates for an `@assert` on a function field over an interface.
+    const assert = [{ name: "assert", args: { is: "ADMIN" } }];
+    const guarded = applyRolePermissions({
+      typeDefs: `
+        interface Person { secret: String }
+        type User implements Person { secret: String }
+        type Query { me: Person }`,
+      fields: {
+        "Query.me": { resolve: () => ({ __typename: "User" }) },
+        "User.secret": { resolve: () => "s3cret" },
+      },
+      directives: { "Person.secret": assert, "User.secret": assert },
+    });
+    expect(await ask("ADMIN", guarded, "{ me { secret } }")).toEqual({
+      data: { me: { secret: "s3cret" } },
+    });
+    expect((await ask("USER", guarded, "{ me { secret } }")).data).toEqual({
+      me: { secret: null },
+    });
   });
 
   it("reads the annotation where Gratos writes it", () => {

@@ -48,6 +48,7 @@ import type {
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
   ParameterDeclaration,
+  PrefixUnaryExpression,
   PropertyAccessExpression,
   PropertyAssignment,
   PropertyName,
@@ -98,6 +99,7 @@ import {
   createNumericLiteral as createNumericLiteral7,
   createObjectLiteralExpression as createObjectLiteralExpression7,
   createParameterDeclaration as createParameterDeclaration7,
+  createPrefixUnaryExpression,
   createPropertyAccessExpression as createPropertyAccessExpression7,
   createPropertyAssignment as createPropertyAssignment7,
   createPropertySignatureDeclaration,
@@ -339,7 +341,10 @@ export const factory = {
     type: TypeNode,
   ): TypeAliasDeclaration =>
     createTypeAliasDeclaration7(modifiers, identifierOf(name), typeParameters, type),
-  /** TypeScript 5 marks the access as part of an optional chain; the printer then parenthesizes calls on it. */
+  createPrefixUnaryExpression: (
+    operator: SyntaxKind.MinusToken,
+    operand: Expression,
+  ): PrefixUnaryExpression => createPrefixUnaryExpression(operator, operand),
   createNumericLiteral: (value: string | number, numericLiteralFlags?: number): NumericLiteral =>
     createNumericLiteral7(
       typeof value === "number" ? `${value}` : value,

@@ -44,7 +44,7 @@ Rules the compiler enforces:
 - The Effect is the outermost wrapper of the return type. `Effect.Effect<Promise<A>>`,
   `Promise<Effect.Effect<A>>`, `Array<Effect.Effect<A>>`, `Effect.Effect<A>[]` and an Effect
   around a Stream are errors. This is the compiler's rule, so that the field's type and its
-  markers come from one outer Effect: the runtime is more lenient (it also runs an Effect that a
+  nullability come from one outer Effect: the runtime is more lenient (it also runs an Effect that a
   Promise resolves to, see below), but it never runs an Effect inside a list.
 - A `Stream.Stream` is valid only on a subscription field; on a query or object field it is an
   error (it would compile to a list and fail at run time).

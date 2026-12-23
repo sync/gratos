@@ -20,6 +20,8 @@ type Query {
                 }
             }
         },
-        scalars: config.scalars
+        scalars: {
+            CustomScalar: config.scalars.CustomScalar
+        }
     };
 }

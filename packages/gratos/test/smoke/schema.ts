@@ -34,6 +34,8 @@ type User {
                 }
             }
         },
-        scalars: config.scalars
+        scalars: {
+            DateTime: config.scalars.DateTime
+        }
     };
 }

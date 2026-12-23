@@ -49,7 +49,9 @@ type SomeType {
 }
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            MyUrl: config.scalars.MyUrl
+        }
     };
 }
 ```

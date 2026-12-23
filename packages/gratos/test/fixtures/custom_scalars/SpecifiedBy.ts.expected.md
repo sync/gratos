@@ -33,7 +33,9 @@ export function getSchema(config: SchemaConfig): GratosSchema {
         typeDefs: `scalar UUID @specifiedBy(url: "https://tools.ietf.org/html/rfc4122")
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            UUID: config.scalars.UUID
+        }
     };
 }
 ```

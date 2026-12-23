@@ -121,7 +121,7 @@ A subscription never returns an `Effect.Effect`, not even `Effect.Effect<Stream.
 The compiler enforces these, each with its own error:
 
 - **Only the qualified names count**: `Effect.Effect` and `Stream.Stream`, from `import { Effect, Stream } from "effect"`. A bare `Effect<A>` gets an error that suggests `Effect.Effect<A>`. A type of your own named `Effect` stays a normal type. A renamed import (`import { Effect as Fx }`, or `import * as Fx from "effect/Effect"`) is not detected either: it gets an error that suggests importing `Effect` under its own name.
-- **The Effect is the outermost wrapper.** `Effect.Effect<Promise<A>>`, `Promise<Effect.Effect<A>>`, `Array<Effect.Effect<A>>` and an Effect around a Stream are errors, so the field's type and its markers come from one outer Effect.
+- **The Effect is the outermost wrapper.** `Effect.Effect<Promise<A>>`, `Promise<Effect.Effect<A>>`, `Array<Effect.Effect<A>>` and an Effect around a Stream are errors, so the field's type and its nullability come from one outer Effect.
 - **A Stream is a subscription.** On a query or object field, `Stream.Stream` is an error: it would compile to a list and fail at run time.
 - **Neither is an input.** An argument, an input field, or the return type of a `@gqlContext` function cannot be an Effect or a Stream.
 

@@ -184,7 +184,8 @@ import type { GratosField, GratosSchema } from "gratos";
 import { requiresRole } from "./directives.ts";
 import type { Ctx, Role } from "./directives.ts";
 
-// Wraps the `resolve` function of every field annotated with `@assert`.
+// The schema with the `resolve` function of every field annotated with `@assert` wrapped. The given
+// schema is not changed: serve the one this returns.
 export function applyRolePermissions(schema: GratosSchema): GratosSchema {
   const fields: Record<string, GratosField> = { ...schema.fields };
   // Annotations are keyed by coordinate: "Query.getAllUsers" for a field.
@@ -209,7 +210,13 @@ export function applyRolePermissions(schema: GratosSchema): GratosSchema {
 }
 ```
 
-Apply it to the schema before you pass it to your server, and before `effectSchema` if your resolvers return Effects.
+Serve the schema it returns, not the one you gave it, which stays unguarded: `createServer({ schema: applyRolePermissions(getSchema()) })`.
+
+If your resolvers return Effects, wrap the guarded schema: `effectSchema(applyRolePermissions(getSchema()), options)`.
+
+An annotation guards the field it is on. On an interface's field, it guards nothing: annotate the field on each type that implements the interface. A function field over an interface (`@gqlField` on a function whose first parameter is the interface) puts its annotations on those types' fields for you.
+
+> **Upgrading from Gratos 0.9 or earlier?** Rewrite the wrapper as above. One that reads `extensions.gratos.directives` from a graphql-js schema (in `onReady`, in a validation rule, or through a resolver's `info`) still runs, but finds no annotations, so it leaves every field **unguarded**, without an error. After the upgrade, check that a user without the role is refused.
 
 ## Permission tokens with derived contexts
 

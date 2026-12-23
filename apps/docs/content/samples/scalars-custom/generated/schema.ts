@@ -16,6 +16,8 @@ export function getSchema(config: SchemaConfig): GratosSchema {
 scalar MyCustomString
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            MyCustomString: config.scalars.MyCustomString
+        }
     };
 }

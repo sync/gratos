@@ -24,6 +24,8 @@ import type { GraphQLFieldResolver, GraphQLResolveInfo } from "graphql";
 import { cancelled } from "../core/errors.ts";
 import type { PromiseOrValue } from "../core/types.ts";
 import type { GratosField, GratosResolver, GratosSchema } from "../engine/gratosSchema.ts";
+import { isPromiseLike } from "../engine/promise.ts";
+import { assertGratosSchema } from "../engine/schema.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
 import type { FromCauseOptions } from "./errors.ts";
@@ -76,10 +78,6 @@ const unboundScope = (info: GraphQLResolveInfo): RequestScope =>
   unboundScopes[info.operation.operation];
 
 const isUnbound = (scope: RequestScope): boolean => scope.operation === undefined;
-
-/** A Promise as graphql-js tells one: an object whose `then` is a function. */
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  Predicate.hasProperty(value, "then") && Predicate.isFunction(value.then);
 
 /** Shared span option: avoids stack capture and per-field option object allocation. */
 const NO_STACK_TRACE = { captureStackTrace: false } as const;
@@ -203,7 +201,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
     if (Effect.isEffect(value)) {
       return run(value, info);
     }
-    if (isThenable(value)) {
+    if (isPromiseLike(value)) {
       return Promise.resolve(value).then((fulfilled) => resolveValue(fulfilled, info));
     }
     return value;
@@ -224,7 +222,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
         ? ran.then((source) => sourceValue(source, info))
         : sourceValue(ran, info);
     }
-    if (isThenable(value)) {
+    if (isPromiseLike(value)) {
       return Promise.resolve(value).then((fulfilled) => sourceValue(fulfilled, info));
     }
     return value;
@@ -358,24 +356,29 @@ const wrap = (
 export const effectSchema = <E>(
   schema: GratosSchema,
   options: EffectSchemaOptions<E>,
-): GratosSchema => ({
-  ...schema,
-  fields: Object.fromEntries(
-    Object.entries(schema.fields).map(([coordinate, { resolve, subscribe }]) => {
-      const field: GratosField = {
-        ...(resolve === undefined
-          ? null
-          : { resolve: wrap(resolve, makeRunner(options, `resolve ${coordinate}`).resolveValue) }),
-        ...(subscribe === undefined
-          ? null
-          : {
-              subscribe: wrap(
-                subscribe,
-                makeRunner(options, `subscribe ${coordinate}`).sourceValue,
-              ),
-            }),
-      };
-      return [coordinate, field];
-    }),
-  ),
-});
+): GratosSchema => {
+  assertGratosSchema(schema);
+  return {
+    ...schema,
+    fields: Object.fromEntries(
+      Object.entries(schema.fields).map(([coordinate, { resolve, subscribe }]) => {
+        const field: GratosField = {
+          ...(resolve === undefined
+            ? null
+            : {
+                resolve: wrap(resolve, makeRunner(options, `resolve ${coordinate}`).resolveValue),
+              }),
+          ...(subscribe === undefined
+            ? null
+            : {
+                subscribe: wrap(
+                  subscribe,
+                  makeRunner(options, `subscribe ${coordinate}`).sourceValue,
+                ),
+              }),
+        };
+        return [coordinate, field];
+      }),
+    ),
+  };
+};

@@ -70,7 +70,6 @@ export {
   isPropertyAccessExpression,
   isPropertyAssignment,
   isPropertyDeclaration,
-  isReturnStatement,
   isSourceFile,
   isStringLiteral,
   isTypeAliasDeclaration,

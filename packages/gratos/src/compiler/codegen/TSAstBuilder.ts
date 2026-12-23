@@ -40,15 +40,6 @@ export default class TSAstBuilder {
     this._statements.push(statement);
   }
 
-  createBlockWithScope(closure: () => void): ts.Block {
-    const initialStatements = this._statements;
-    this._statements = [];
-    closure();
-    const block = F.createBlock(this._statements, true);
-    this._statements = initialStatements;
-    return block;
-  }
-
   // Helper for the common case.
   method(
     name: string,
@@ -119,7 +110,12 @@ export default class TSAstBuilder {
       return F.createStringLiteral(value);
     }
     if (typeof value === "number") {
-      return F.createNumericLiteral(value);
+      return value < 0
+        ? F.createPrefixUnaryExpression(
+            ts.SyntaxKind.MinusToken,
+            F.createNumericLiteral(-value),
+          )
+        : F.createNumericLiteral(value);
     }
     if (typeof value === "boolean") {
       return value ? F.createTrue() : F.createFalse();

@@ -159,7 +159,7 @@ type Query {
 }
 ````
 
-For a field that returns an `Effect.Effect`, the generated check cannot see inside the Effect, so Gratos marks the field `semanticNonNull` instead, and the server's Effect layer checks the value the Effect succeeds with (see [What the compiler generates](/docs/effect#what-the-compiler-generates)).
+The server makes the check, from `@semanticNonNull` in the schema, on the value the field finally has: what its Promise resolves to, or what its Effect succeeds with. On a subscription, it checks each event.
 
 ## Further reading
 

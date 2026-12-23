@@ -4,7 +4,7 @@
 
 ## effectSchema
 
-`effectSchema(schema, options)` wraps every `resolve` and `subscribe` of the generated schema once, at startup, and returns the schema. This site's:
+`effectSchema(schema, options)` wraps every `resolve` and `subscribe` of the generated schema once, at startup, and returns the wrapped schema. It does not change the one you give it, so serve the one it returns. This site's:
 
 ```ts file=apps/docs/src/graphql.ts
 schema: effectSchema(schema, { failure, isFailure: isAppError }),

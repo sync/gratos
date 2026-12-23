@@ -31,7 +31,9 @@ export function getSchema(config: SchemaConfig): GratosSchema {
         typeDefs: `scalar MyScalar
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            MyScalar: config.scalars.MyScalar
+        }
     };
 }
 ```

@@ -52,7 +52,9 @@ type SomeType {
                 }
             }
         },
-        scalars: config.scalars
+        scalars: {
+            MyString: config.scalars.MyString
+        }
     };
 }
 ```

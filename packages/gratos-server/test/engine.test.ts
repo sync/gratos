@@ -5,7 +5,8 @@ import type { GqlInfo, GqlScalar, GratosField, GratosSchema } from "gratos";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
-import { createServer } from "../src/index.ts";
+import { effectSchema } from "../src/effect/index.ts";
+import { createServer, gqlError, withIncrementalDirectives } from "../src/index.ts";
 import type {
   GqlInfo as ServerInfo,
   GqlScalar as ServerScalar,
@@ -17,6 +18,10 @@ import { makeSchema } from "./support/schema.ts";
 import { readSse } from "./support/stream.ts";
 
 const NON_NULL = "directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION";
+const options = {
+  failure: () => gqlError("failed", 400),
+  isFailure: (_error: unknown): _error is never => false,
+};
 const NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
 describe("GratosSchema", () => {
@@ -27,10 +32,29 @@ describe("GratosSchema", () => {
     expectTypeOf<ServerScalar<Date>>().toEqualTypeOf<GqlScalar<Date>>();
   });
 
-  it("is refused, with what to do, when it is an older Gratos' GraphQLSchema", () => {
-    const schema = buildSchema("type Query { a: Int }");
-    // @ts-expect-error: what an older schema.ts exports.
-    expect(() => createServer({ schema })).toThrow(/not a GratosSchema\. Run `gratos` again/);
+  it.each([
+    ["createServer", (schema: GratosSchema) => createServer({ schema })],
+    ["effectSchema", (schema: GratosSchema) => effectSchema(schema, options)],
+    ["withIncrementalDirectives", withIncrementalDirectives],
+  ])("is refused by %s, with what to do, when an older Gratos generated it", (_name, use) => {
+    const older: unknown = buildSchema("type Query { a: Int }");
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what an older schema.ts exports.
+    expect(() => use(older as GratosSchema)).toThrow(/not a GratosSchema\. Run `gratos` again/);
+  });
+
+  it("may have an interface's field, which never runs", async () => {
+    const schema: GratosSchema = {
+      typeDefs: `
+        interface Node { id: ID }
+        type Order implements Node { id: ID }
+        type Query { node: Node }`,
+      fields: {
+        "Node.id": { resolve: () => "of the interface" },
+        "Query.node": { resolve: () => ({ __typename: "Order", id: "o-1" }) },
+      },
+    };
+    const sent = await gql(createServer({ schema }), "{ node { id } }");
+    expect(sent.body).toEqual({ data: { node: { id: "o-1" } } });
   });
 
   it.each([
@@ -151,6 +175,32 @@ it("uses the app's scalar functions and type resolvers", async () => {
       next: "2026-01-02T00:00:00.000Z",
       node: { __typename: "Order", id: "o-1" },
       raw: { a: [1] },
+    },
+  });
+});
+
+it("gives a resolver its argument's default as the SDL has it, and parses only what a client sends", async () => {
+  const schema: GratosSchema = {
+    typeDefs: `
+      scalar Dollars
+      input Range { from: Dollars = 100 to: Dollars }
+      type Query { cents(amount: Dollars = 500): String span(range: Range = { to: 300 }): String }`,
+    fields: {
+      "Query.cents": { resolve: (_source, args: { amount: number }) => `${args.amount}` },
+      "Query.span": { resolve: (_source, args: { range: unknown }) => JSON.stringify(args.range) },
+    },
+    scalars: { Dollars: { parseValue: (value) => Number(value) * 100 } },
+  };
+  const sent = await gql(
+    createServer({ schema }),
+    "{ cents sent: cents(amount: 5) span sentSpan: span(range: { to: 3 }) }",
+  );
+  expect(sent.body).toEqual({
+    data: {
+      cents: "500",
+      sent: "500",
+      span: '{"from":100,"to":300}',
+      sentSpan: '{"from":100,"to":300}',
     },
   });
 });

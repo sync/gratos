@@ -15,6 +15,8 @@ export function getSchema(config: SchemaConfig): GratosSchema {
         typeDefs: `scalar Date
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            Date: config.scalars.Date
+        }
     };
 }

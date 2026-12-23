@@ -83,11 +83,8 @@ class Codegen {
     this.ts.import(this._libraryImport, [
       { name: SCHEMA_TYPE_NAME, isTypeOnly: true },
     ]);
-    const scalars = Object.values(this._schema.getTypeMap())
-      .filter((type) => {
-        return type instanceof GraphQLScalarType;
-      })
-      .filter((type) => !BUILT_IN_SCALARS.has(type.name))
+    const scalars = this.types()
+      .filter((type) => type instanceof GraphQLScalarType)
       .map((type) => {
         this.ts.import(this._libraryImport, [
           { name: GQL_SCALAR_TYPE_NAME, isTypeOnly: true },
@@ -146,15 +143,11 @@ class Codegen {
       [F.createModifier(ts.SyntaxKind.ExportKeyword)],
       params,
       F.createTypeReferenceNode(SCHEMA_TYPE_NAME),
-      this.ts.createBlockWithScope(() => {
-        this.ts.addStatement(
-          F.createReturnStatement(this.schemaLiteral(scalars.length > 0)),
-        );
-      }),
+      F.createBlock([F.createReturnStatement(this.schemaLiteral())], true),
     );
   }
 
-  schemaLiteral(hasCustomScalars: boolean): ts.ObjectLiteralExpression {
+  schemaLiteral(): ts.ObjectLiteralExpression {
     return this.ts.objectLiteral([
       F.createPropertyAssignment(
         "typeDefs",
@@ -162,15 +155,7 @@ class Codegen {
       ),
       F.createPropertyAssignment("fields", this.fields()),
       this.resolveTypes(),
-      hasCustomScalars
-        ? F.createPropertyAssignment(
-            "scalars",
-            F.createPropertyAccessExpression(
-              F.createIdentifier("config"),
-              F.createIdentifier("scalars"),
-            ),
-          )
-        : null,
+      this.scalars(),
       this.directives(),
     ]);
   }
@@ -180,6 +165,25 @@ class Codegen {
     return Object.values(this._schema.getTypeMap()).filter(
       (type) => !type.name.startsWith("__") && !BUILT_IN_SCALARS.has(type.name),
     );
+  }
+
+  // Each custom scalar by name: `config.scalars` may hold others, or give one by a getter.
+  scalars(): ts.PropertyAssignment | null {
+    const config = F.createPropertyAccessExpression(
+      F.createIdentifier("config"),
+      F.createIdentifier("scalars"),
+    );
+    const entries = this.types()
+      .filter((type) => type instanceof GraphQLScalarType)
+      .map(({ name }) =>
+        F.createPropertyAssignment(
+          name,
+          F.createPropertyAccessExpression(config, F.createIdentifier(name)),
+        ),
+      );
+    return entries.length === 0
+      ? null
+      : F.createPropertyAssignment("scalars", this.ts.objectLiteral(entries));
   }
 
   // One entry for each field with a resolver, keyed by its coordinate. A plain property has none.

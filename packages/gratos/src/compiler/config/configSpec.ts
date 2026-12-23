@@ -89,7 +89,7 @@ export const options = {
     experimental: true,
   },
   libraryImport: {
-    description: "Module that exports Int, Float, ID, GqlInfo and GqlScalar.",
+    description: "Module that exports Int, Float, ID, GqlInfo, GqlScalar and GratosSchema.",
     kind: "string",
     nullable: false,
     default: "gratos",

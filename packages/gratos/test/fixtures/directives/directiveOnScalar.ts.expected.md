@@ -46,7 +46,9 @@ directive @max(foo: Int!) on SCALAR
 scalar MyScalar @max(foo: 10)
 `,
         fields: {},
-        scalars: config.scalars,
+        scalars: {
+            MyScalar: config.scalars.MyScalar
+        },
         directives: {
             MyScalar: [{
                     name: "max",

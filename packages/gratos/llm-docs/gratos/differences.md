@@ -46,7 +46,7 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
 
   ```ts file=packages/gratos/src/compiler/config/configSpec.ts
   libraryImport: {
-    description: "Module that exports Int, Float, ID, GqlInfo and GqlScalar.",
+    description: "Module that exports Int, Float, ID, GqlInfo, GqlScalar and GratosSchema.",
     kind: "string",
     nullable: false,
     default: "gratos",
@@ -67,8 +67,10 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
   (`"Query.users": [{ name: "assert", args: { is: "ADMIN" } }]`), where Grats writes
   `extensions.grats.directives` on each graphql-js object. Coming from Grats, or from a Gratos
   before 0.10.0 (`extensions.gratos.directives`), change the code that reads them: loop over
-  `schema.directives`, and replace entries in `schema.fields`; a plain property has no entry, so
-  wrap `source[name]`.
+  `schema.directives`, and replace entries in a copy of `schema.fields`; a plain property has no
+  entry, so wrap `source[name]`. Code left as it was still runs, in `onReady`, in a validation
+  rule or through a resolver's `info`, but finds no annotations: a permission check that reads
+  them there leaves its fields unguarded, without an error.
 
 ## The `gratos` CLI
 

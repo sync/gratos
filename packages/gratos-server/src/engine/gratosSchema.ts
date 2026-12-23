@@ -50,7 +50,10 @@ export type GratosDirective = {
 export type GratosSchema = {
   /** The schema in SDL, as in `schema.graphql`. */
   readonly typeDefs: string;
-  /** The fields with a resolver. Any other field is a plain property of its source. */
+  /**
+   * The fields with a resolver. Any other field is a plain property of its source. An interface's
+   * field never runs, so an entry for one does nothing: the types that implement it have their own.
+   */
   readonly fields: Readonly<Record<string, GratosField>>;
   /** The type name of an interface's or a union's value, where values lack a `__typename`. */
   readonly resolveType?: Readonly<Record<string, (value: unknown) => string>>;

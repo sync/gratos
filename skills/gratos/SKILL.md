@@ -355,8 +355,9 @@ To compare a typed failure that crossed a span, see "Testing" in `effect.md`.
   `Float`, `ID`, `GqlInfo` and `GqlScalar` with `import type` from `gratos`.
 - `getSchema()` returns plain data: `typeDefs`, and `fields` and `directives` keyed by coordinate
   (`"Query.users"`). Directive annotations are in `schema.directives`, not in graphql-js
-  `extensions`: to act on them, loop over it and replace entries in `schema.fields` (a plain
-  property has no entry, so wrap `source[name]`).
+  `extensions`, which are now empty: a permission check that still reads them guards nothing, and
+  gives no error. To act on them, loop over `schema.directives`, replace entries in a copy of
+  `schema.fields` (a plain property has no entry, so wrap `source[name]`), and serve that copy.
 - `--watch`, `--fix`, `locate` and the editor plugin are gone. Use `gratos dev` for the loop and
   `gratos --check` in CI.
 - `differences.md` (above) has the full list.

@@ -21,9 +21,11 @@ import {
 
 import type { Plugin } from "../core/types.ts";
 import type { GratosSchema } from "../engine/gratosSchema.ts";
+import { assertGratosSchema } from "../engine/schema.ts";
 
 /** The schema with @defer and @stream added (the same schema when it already has both). */
 export const withIncrementalDirectives = (schema: GratosSchema): GratosSchema => {
+  assertGratosSchema(schema);
   const declared = new Set(
     parse(schema.typeDefs, { noLocation: true }).definitions.map((definition) =>
       definition.kind === Kind.DIRECTIVE_DEFINITION ? definition.name.value : undefined,

@@ -10,7 +10,7 @@ Gratos leans heavily on this approach, and takes it further: a similar approach 
 
 Every feature, capability, edge case, regression and error message is covered by a unit test, in the form of a fixture file. Each fixture is a single `.ts` file with the minimal code that exercises exactly one permutation of one feature. Grouping many examples of a feature into one file might be more convenient, but it would make it harder to understand what is tested and what is expected. Related fixtures are grouped into subdirectories instead.
 
-During testing, Gratos runs on each fixture file and produces a sibling `.expected.md` file, which holds either the expected error message for that input, or the expected compiler output. An error is pretty-printed in full, so both the message and the source locations it references are visible. On success, the output holds both the generated `.graphql` schema and the generated `.ts` module that exports the `GraphQLSchema`.
+During testing, Gratos runs on each fixture file and produces a sibling `.expected.md` file, which holds either the expected error message for that input, or the expected compiler output. An error is pretty-printed in full, so both the message and the source locations it references are visible. On success, the output holds both the generated `.graphql` schema and the generated `.ts` module that exports `getSchema()`.
 
 A fixture file can start with a special comment that sets Gratos config options, so a fixture is still a single `.ts` file while testing different configurations.
 

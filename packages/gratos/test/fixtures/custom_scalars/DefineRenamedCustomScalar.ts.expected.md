@@ -44,7 +44,9 @@ type SomeType {
 }
 `,
         fields: {},
-        scalars: config.scalars
+        scalars: {
+            CustomName: config.scalars.CustomName
+        }
     };
 }
 ```
