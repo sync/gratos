@@ -4,21 +4,15 @@
 import { Cause, Context, Effect, Exit, Fiber, Predicate, Stream, Tracer } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import type {
-  GraphQLError,
-  GraphQLFieldResolver,
-  GraphQLResolveInfo,
-  GraphQLSchema,
-} from "graphql";
+import type { GraphQLError, GraphQLFieldResolver, GraphQLSchema } from "graphql";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { abortKindOf, abortReason } from "../../src/core/abortReason.ts";
 import { createServer, incremental, isCancelled, reportErrors, signalOf } from "../../src/index.ts";
 import type { Plugin, Server } from "../../src/index.ts";
-import { jit } from "../../src/jit.ts";
 import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
-import { flush, gate, gql, post, send } from "../support/http.ts";
+import { flush, gate, post, send } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
 import { initialOf, readMultipartJson, readSse, readUntil } from "../support/stream.ts";
 import { RecordedSpan } from "./support.ts";
@@ -70,8 +64,7 @@ interface Built {
   readonly operations: () => Array<LoggedSpan>;
   readonly named: (name: string) => Array<LoggedSpan>;
   /**
-   * Resolves with the latest operation span once onSpanEnd has run for that span: keyed to the
-   * request measured, not to a warm-up request before it.
+   * Resolves with the latest operation span once onSpanEnd has run for that span.
    */
   readonly spanEnded: () => Promise<LoggedSpan>;
   /** How many times onSpanEnd ran. */
@@ -461,68 +454,6 @@ describe("F5: a non-null field fails while a sibling runs", () => {
     expect(built.reported).toEqual(["failing field"]);
   });
 
-  it("lets the sibling run to its end on warmed jit, and ends the span after it (pinning)", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    let measured = false;
-    const failed = gate();
-    const sibling = held(log, "slow");
-    const built = build(log, [jit({ after: 2 })], {
-      Query: {
-        slow: () =>
-          measured
-            ? recording(
-                log,
-                "slow",
-                stops,
-                sibling.resource.pipe(
-                  Effect.andThen(Effect.promise(() => failed.promise)),
-                  Effect.as("slow"),
-                ),
-              )
-            : Effect.succeed("warm"),
-        failing: () =>
-          measured
-            ? Effect.promise(() => sibling.started.promise).pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    failed.resolve();
-                  }),
-                ),
-                Effect.andThen(Effect.die(new Error("failing field"))),
-              )
-            : Effect.succeed("warm"),
-      },
-    });
-    const query = "query Short { slow failing }";
-    await gql(built.server, query);
-    // The warm-up's span has ended before the measured request starts.
-    await built.spanEnded();
-    built.spans.length = 0;
-    log.length = 0;
-    measured = true;
-    let answered = false;
-    const pending = send(built.server, post({ query })).then((sent) => {
-      answered = true;
-      return sent;
-    });
-    await sibling.releasing.promise;
-    await flush();
-    // graphql-jit waits for the pending resolver: the response has not come yet.
-    expect(answered).toBe(false);
-    sibling.hold.resolve();
-    const sent = await pending;
-    expect(sent.body?.data).toBeNull();
-    const operation = await built.spanEnded();
-    const [resolver] = built.named("resolve Query.slow");
-    expect(at(log, "slow exit success")).toBeLessThan(at(log, "end graphql Short"));
-    endedNotBefore(operation, resolver);
-    expect(operation?.outcome).toBe("error");
-    expect(operation?.endCalls).toBe(1);
-    expect(stops).toEqual(["success"]);
-    expect(built.reported).toEqual(["failing field"]);
-  });
-
   it("never starts an Effect that arrives after the response ended (default executor)", async () => {
     const log: Array<string> = [];
     const late = gate<Effect.Effect<string>>();
@@ -549,87 +480,61 @@ describe("F5: a non-null field fails while a sibling runs", () => {
     expect(built.endCount()).toBe(1);
   });
 
-  it.each([
-    { name: "default", plugins: (): ReadonlyArray<Plugin> => [], warmUp: 0 },
-    { name: "jit", plugins: (): ReadonlyArray<Plugin> => [jit({ after: 2 })], warmUp: 1 },
-  ])(
-    "never interrupts the sibling under a mutation, and ends the span before drain() resolves ($name executor, pinning)",
-    async ({ name, plugins, warmUp }) => {
-      const log: Array<string> = [];
-      const stops: Array<Stop> = [];
-      let measured = false;
-      // Whether the measured resolver ran with info.getAbortSignal (graphql-js) or without (jit).
-      const signals: Array<boolean> = [];
-      const go = gate();
-      const started = gate();
-      const failed = gate();
-      const sibling = held(log, "slow");
-      const built = build(log, plugins(), {
-        Mutation: {
-          nested: () =>
-            measured
-              ? Effect.sync(() => {
-                  started.resolve();
-                }).pipe(Effect.andThen(Effect.promise(() => go.promise)), Effect.as({}))
-              : Effect.succeed({}),
-        },
-        Box: {
-          slow: (_source: unknown, _args: unknown, _context: unknown, info: GraphQLResolveInfo) => {
-            if (!measured) {
-              return Effect.succeed("warm");
-            }
-            signals.push("getAbortSignal" in info);
-            return recording(
-              log,
-              "slow",
-              stops,
-              sibling.resource.pipe(
-                Effect.andThen(Effect.promise(() => failed.promise)),
-                Effect.as("slow"),
-              ),
-            );
-          },
-          failing: () =>
-            measured
-              ? Effect.promise(() => sibling.started.promise).pipe(
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      failed.resolve();
-                    }),
-                  ),
-                  Effect.andThen(Effect.die(new Error("failing field"))),
-                )
-              : Effect.succeed("warm"),
-        },
-      });
-      const query = "mutation Nested { nested { slow failing } }";
-      for (let index = 0; index < warmUp; index += 1) {
-        await gql(built.server, query);
-      }
-      built.spans.length = 0;
-      log.length = 0;
-      measured = true;
-      const controller = new AbortController();
-      const pending = built.server.handle(post({ query }, { signal: controller.signal }));
-      // Its client leaves and the drain begins once the mutation has started.
-      await started.promise;
-      controller.abort();
-      const drained = built.server.control.drain();
-      go.resolve();
-      sibling.hold.resolve();
-      await drained;
-      log.push("drained");
-      const [operation] = built.operations();
-      expect(operation?.endCalls).toBe(1);
-      expect(at(log, "end graphql Nested")).toBeLessThan(at(log, "drained"));
-      await (await pending).body?.cancel();
-      await until(() => stops.length === 1);
-      expect(stops).toEqual(["success"]);
-      expect(operation?.endCalls).toBe(1);
-      // The measured request ran on the executor named: graphql-jit gives no execution signal.
-      expect(signals).toEqual([name !== "jit"]);
-    },
-  );
+  it("never interrupts the sibling under a mutation, and ends the span before drain() resolves (pinning)", async () => {
+    const log: Array<string> = [];
+    const stops: Array<Stop> = [];
+    const go = gate();
+    const started = gate();
+    const failed = gate();
+    const sibling = held(log, "slow");
+    const built = build(log, [], {
+      Mutation: {
+        nested: () =>
+          Effect.sync(() => {
+            started.resolve();
+          }).pipe(Effect.andThen(Effect.promise(() => go.promise)), Effect.as({})),
+      },
+      Box: {
+        slow: () =>
+          recording(
+            log,
+            "slow",
+            stops,
+            sibling.resource.pipe(
+              Effect.andThen(Effect.promise(() => failed.promise)),
+              Effect.as("slow"),
+            ),
+          ),
+        failing: () =>
+          Effect.promise(() => sibling.started.promise).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                failed.resolve();
+              }),
+            ),
+            Effect.andThen(Effect.die(new Error("failing field"))),
+          ),
+      },
+    });
+    const query = "mutation Nested { nested { slow failing } }";
+    const controller = new AbortController();
+    const pending = built.server.handle(post({ query }, { signal: controller.signal }));
+    // Its client leaves and the drain begins once the mutation has started.
+    await started.promise;
+    controller.abort();
+    const drained = built.server.control.drain();
+    go.resolve();
+    sibling.hold.resolve();
+    await drained;
+    log.push("drained");
+    const [operation] = built.operations();
+    expect(operation?.endCalls).toBe(1);
+    expect(at(log, "end graphql Nested")).toBeLessThan(at(log, "drained"));
+    await (await pending).body?.cancel();
+    await until(() => stops.length === 1);
+    expect(stops).toEqual(["success"]);
+    expect(operation?.endCalls).toBe(1);
+  });
 });
 
 describe("F5: a subscription source fails while a resolver still runs", () => {
@@ -792,148 +697,53 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
     expect(stops).toEqual(["internal"]);
   });
 
-  it("interrupts the fiber of an abandoned claim's next() with the internal annotation, its reason on the execution's own signal", async () => {
+  it("interrupts the fiber of an execution a wrapper left running with the internal annotation", async () => {
     const log: Array<string> = [];
     const stops: Array<Stop> = [];
     const sibling = held(log, "slow");
-    let execution: AbortSignal | undefined;
-    let entries = 0;
     const built = build(
       log,
-      [
-        {
-          // Catches the nested entry's error and answers with a fallback.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              return { data: { slow: "fallback" } };
-            }
-          },
-        },
-      ],
+      [],
       {
         Query: {
-          slow: (_source: never, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) => {
-            const own: { readonly getAbortSignal?: () => AbortSignal | undefined } = info;
-            execution = own.getAbortSignal?.();
-            return recording(
-              log,
-              "slow",
-              stops,
-              sibling.resource.pipe(Effect.andThen(Effect.never)),
-            );
-          },
+          slow: () =>
+            recording(log, "slow", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
         },
       },
       {
         after: [
           {
-            // The second entry is the one around the claim's next(): it runs the default
-            // executor (whose resolver forks the fiber), then fails.
             wrapExecution: (_request, run) => {
-              entries += 1;
-              const entry = entries;
-              const result = run();
-              if (entry === 2) {
-                throw new Error("wrapper failed");
-              }
-              return result;
+              run();
+              throw new Error("wrapper failed");
             },
           },
         ],
       },
     );
-    const sent = await send(built.server, post({ query: "query Abandoned { slow }" }));
-    expect(sent.body).toEqual({ data: { slow: "fallback" } });
+    const pending = send(built.server, post({ query: "query Abandoned { slow }" }));
     await sibling.releasing.promise;
-    expect(abortKindOf(execution?.reason)).toBe("abandoned");
-    sibling.hold.resolve();
-    await until(() => stops.length === 1);
-    expect(stops).toEqual(["internal"]);
-  });
-
-  it("reads the reason from the core signal on warmed jit, whose resolvers have no execution signal", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    let measured = false;
-    // Whether the measured resolver ran with info.getAbortSignal (graphql-js) or without (jit).
-    const signals: Array<boolean> = [];
-    const sibling = held(log, "slow");
-    const built = build(
-      log,
-      [jit({ after: 2 })],
-      {
-        Query: {
-          slow: (_source: unknown, _args: unknown, _context: unknown, info: GraphQLResolveInfo) => {
-            if (!measured) {
-              return Effect.succeed("warm");
-            }
-            signals.push("getAbortSignal" in info);
-            return recording(
-              log,
-              "slow",
-              stops,
-              sibling.resource.pipe(Effect.andThen(Effect.never)),
-            );
-          },
-        },
-      },
-      {
-        after: [
-          {
-            // Fails after running the core's entry (jit): the request fails, and the core stops
-            // the execution it left running through the core signal.
-            wrapExecution: (_request, run) => {
-              const result = run();
-              if (measured) {
-                throw new Error("wrapper failed");
-              }
-              return result;
-            },
-          },
-        ],
-      },
-    );
-    const query = "query Abandoned { slow }";
-    await gql(built.server, query);
-    built.spans.length = 0;
-    log.length = 0;
-    measured = true;
-    const pending = send(built.server, post({ query }));
-    await sibling.releasing.promise;
-    const [, request] = built.requests;
+    const [request] = built.requests;
     expect(abortKindOf(request === undefined ? undefined : signalOf(request)?.reason)).toBe(
       "abandoned",
     );
     sibling.hold.resolve();
     expect((await pending).status).toBe(500);
-    // The measured request ran on graphql-jit: its resolver had no execution signal.
-    expect(signals).toEqual([false]);
+    await until(() => stops.length === 1);
     expect(stops).toEqual(["internal"]);
   });
 
-  it.each([
-    { name: "default", plugins: (): ReadonlyArray<Plugin> => [], warmUp: 0 },
-    { name: "jit", plugins: (): ReadonlyArray<Plugin> => [jit({ after: 2 })], warmUp: 1 },
-  ])("keeps ClientAbort for a client that leaves ($name executor)", async ({ plugins, warmUp }) => {
+  it("keeps ClientAbort for a client that leaves", async () => {
     const log: Array<string> = [];
     const stops: Array<Stop> = [];
-    let measured = false;
     const sibling = held(log, "slow");
-    const built = build(log, plugins(), {
+    const built = build(log, [], {
       Query: {
         slow: () =>
-          measured
-            ? recording(log, "slow", stops, sibling.resource.pipe(Effect.andThen(Effect.never)))
-            : Effect.succeed("warm"),
+          recording(log, "slow", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
       },
     });
     const query = "query Left { slow }";
-    for (let index = 0; index < warmUp; index += 1) {
-      await gql(built.server, query);
-    }
-    measured = true;
     const controller = new AbortController();
     const pending = built.server.handle(post({ query }, { signal: controller.signal }));
     await sibling.started.promise;
@@ -1021,7 +831,7 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
   });
 });
 
-// Upstream facts (docs/plan.html F3's style, test/jit.test.ts): the raw library behaviour that
+// Upstream facts (docs/plan.html F3's style, test/upstreamFacts.test.ts): the raw library behaviour that
 // src/effect/streamIterable.ts copies. It fails when Effect changes the behaviour, and its message
 // names the copy to review then.
 describe("upstream facts", () => {

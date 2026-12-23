@@ -65,7 +65,7 @@ Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekl
    `@effect/tsgo` has its own versions: each release supports exact `typescript`, `oxlint` and `tsrs` versions (the table at the top of its README), so moving one of those may need a newer `@effect/tsgo` in the same PR.
 2. Run both parity runs with `pnpm --filter gratos test` (TypeScript 7 and 5.9.2, same snapshots), then `npx turbo run check --force`.
 3. Run the bench: `pnpm --filter gratos bench` and `pnpm --filter orders-example bench:compiler`. If the file count changes, `test/filesLoaded.test.ts` fails: record it with `bench --record`.
-4. Run the upstream-fact tests: `pnpm --filter gratos-server exec vitest run test/jit.test.ts -t "the premise|upstream facts"` and the late-source test in `test/subscriptions.test.ts` ("while the source is set up"). A changed fact means a workaround to review: the failure names it.
+4. Run the upstream-fact tests: `pnpm --filter gratos-server exec vitest run test/upstreamFacts.test.ts` and the late-source test in `test/subscriptions.test.ts` ("while the source is set up"). A changed fact means a workaround to review: the failure names it.
 
 ## Releasing
 

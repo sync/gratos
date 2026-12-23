@@ -1,6 +1,6 @@
-// Loads the package entry (and the jit entry) under plain Node and serves one successful query through every plugin.
+// Loads the package entry under plain Node and serves one successful query through every plugin.
 // The trace covers every module the entry imports statically, plus any module this one request
-// loads lazily; a module that only another path would load (an error, an APQ hit, a jit decline…)
+// loads lazily; a module that only another path would load (an error, an APQ hit…)
 // is not covered.
 import { buildSchema } from "graphql";
 
@@ -14,7 +14,6 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import { jit } from "gratos-server/jit";
 
 const schema = buildSchema("type Query { count: Int }");
 const server = createServer({
@@ -28,7 +27,6 @@ const server = createServer({
     maxDepth(5),
     readOnly(),
     incremental(),
-    jit({ after: 1 }),
   ],
 });
 const response = await server.handle(

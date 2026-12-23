@@ -185,10 +185,9 @@ request's trace), and the plugins.
     plugins: [
       apq(),
       incremental(),
-      jit({ after: 3 }),
 ```
 
-Plugin order: `apq()` first, `incremental()` before `jit()` (graphql-jit would inline `@defer`),
+Plugin order: `apq()` first (it turns a hash into the query the other hooks see),
 `reportErrors()` before `maskErrors()` (the report sees the unmasked errors). `appLayer` serves
 it with `effectRouteLayer` on the Effect HTTP router, provided with `FakeApi.layer`: on shutdown
 the route's finalizer waits for in-flight mutations before the services are released.

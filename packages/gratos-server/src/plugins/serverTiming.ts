@@ -1,4 +1,4 @@
-// serverTiming(): a Server-Timing header with each reported phase (parse, validate, jit…) and the
+// serverTiming(): a Server-Timing header with each reported phase (parse, validate) and the
 // total time since handle() received the request. The reference for the body rule: it replaces
 // the Response but reuses `res.body`, so body wrappers in other plugins keep working whatever the
 // plugin order.

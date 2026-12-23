@@ -55,12 +55,11 @@ export const closeRoute = (state: RouteState): void => {
  */
 export interface RequestScope {
   /**
-   * The operation nodes the request's execution runs (the core's `operationsOf(req)`: the
-   * selected one, and any its executor bound), which a resolver's `info.operation` is. A
-   * resolver of another execution that inherited the store (a nested server's, run from a timer
+   * The operation node the request's execution runs, which a resolver's `info.operation` is
+   * (`undefined` for a resolver with no request scope). A resolver of another execution that inherited the store (a nested server's, run from a timer
    * the request's resolver set) does not belong to this scope.
    */
-  readonly operations: ReadonlySet<OperationDefinitionNode>;
+  readonly operation: OperationDefinitionNode | undefined;
   /**
    * The request's fork context, built lazily on the first Effect fork or Stream source in a bound
    * scope (so requests with no Effect resolvers never copy the service map) and cached thereafter.
@@ -87,9 +86,9 @@ export interface RequestScope {
    */
   readonly interruptOnAbort: boolean;
   /**
-   * The core signal (`signalOf(req)`). A fiber whose execution has a signal of its own (one a
-   * claim's `next()` runs, which the core aborts once a wrapper left it running) is interrupted
-   * when that signal aborts too.
+   * The core signal (`signalOf(req)`). A fiber whose execution has a signal of its own
+   * (graphql-js's, which it aborts once the execution completed) is interrupted when that signal
+   * aborts too.
    */
   readonly signal: AbortSignal | undefined;
   /**
@@ -119,7 +118,7 @@ export const scopeOfRequest = (request: Request): RequestScope | undefined =>
 
 /**
  * The request scope of the execution running now. effect()'s `wrapExecution` enters it around
- * every synchronous entry into the request's execution (the executor call, each subscription
+ * every synchronous entry into the request's execution (its start, each subscription
  * event, each pull of deferred payloads), and the async continuations of that work (a resolver
  * called after an await, deferred work graphql-js schedules) inherit it. The context value plays
  * no part, so the app's resolvers receive it unchanged, shared between requests or not an object.
@@ -139,18 +138,18 @@ export const enterScope = <T>(request: Request, run: () => T): T => {
 
 /**
  * The request scope of the execution a resolver is called in, if any: the store, when the
- * resolver belongs to its execution (see RequestScope.operations). An AsyncLocalStorage store
+ * resolver belongs to its execution (see RequestScope.operation). An AsyncLocalStorage store
  * follows every async continuation, so another execution started from one (a nested bare server,
  * a direct `execute()`) inherits it; such a resolver has no request scope.
  *
  * Known limitation: the check is by operation node, not by execution instance. graphql 17.1
  * gives a resolver no per-execution identity the request can know in advance: info.variableValues,
  * info.fragments and the info.getAbortSignal/getAsyncHelpers closures are created inside each
- * `execute()` (each subscription event, for the closures), after the wrapper has entered, and
- * by graphql-jit for its own executions; info.rootValue and the context are the app's values (a
+ * `execute()` (each subscription event, for the closures), after the wrapper has entered;
+ * info.rootValue and the context are the app's values (a
  * subscription event's rootValue is the event). Claiming the first identity a resolver shows
  * would let a nested execution run from a plain resolver win. So a nested `execute()` that a
- * request's resolver starts on a document holding one of the request's own operation nodes
+ * request's resolver starts on a document holding the request's own operation node
  * (reusing info.operation, say) runs with the request's scope: its Effect resolvers get the
  * request's services, OperationType and span parent, and their fibers are the request's (a
  * client abort interrupts them). Any other execution, a parse of the same text included, has
@@ -158,7 +157,7 @@ export const enterScope = <T>(request: Request, run: () => T): T => {
  */
 export const currentScope = (info: GraphQLResolveInfo): RequestScope | undefined => {
   const scope = executionScope.getStore();
-  return scope?.operations.has(info.operation) === true ? scope : undefined;
+  return scope?.operation === info.operation ? scope : undefined;
 };
 
 /** Returns the scope's fork context, flattening and caching it on first Effect use. */
@@ -230,9 +229,8 @@ export const hasWork = (scope: RequestScope): boolean =>
  * graphql-js forwards that reason to an execution's signal only while the execution runs: once an
  * incremental result's initial payload is built, it aborts the signal of the deferred work with a
  * reason of its own, the client's leaving included. Otherwise the execution's signal is read, the
- * same way: the core's abort of a claim's `next()` (its recorded origin), or graphql-js's own
- * abort of an execution it
- * completed (a non-null field's short-circuit), which is not the client leaving. Else the scope's
+ * same way: graphql-js's own abort of an execution it completed (a non-null field's
+ * short-circuit) is not the client leaving. Else the scope's
  * stop, once there is one.
  */
 export const stopAnnotation = (

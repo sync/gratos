@@ -2,8 +2,8 @@
 import type { GqlInfo } from "../../../Types";
 
 /**
- * A resolver that takes `GqlInfo` needs the `gratos: { jit: false }` marker, which a resolver map
- * cannot carry: a function, a method and a static method are each reported.
+ * A resolver that takes `GqlInfo` works in a resolver map: a function, a method and a static
+ * method.
  */
 /** @gqlQueryField */
 export function path(info: GqlInfo): string {

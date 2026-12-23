@@ -1,6 +1,6 @@
 // maxDepth(limit): refuses an operation whose selection (following fragments) is nested deeper
 // than `limit` fields, with a 400 before anything runs. The depth is computed once per operation
-// (`operationKey`). It never claims an operation.
+// (`operationKey`).
 import { Kind } from "graphql";
 import type { DocumentNode, FragmentDefinitionNode, SelectionSetNode } from "graphql";
 

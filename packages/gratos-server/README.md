@@ -1,26 +1,23 @@
 # gratos-server
 
 A small GraphQL-over-HTTP server core: `createServer(options).handle(request)` takes a Web
-`Request` and returns a `Promise<Response>`, so it runs behind any fetch-style adapter. It has a plugin
-system and ships the plugins the example uses (`apq()`, `incremental()`, `jit()`,
-`reportErrors()`, `maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`), and
-`trustedDocuments()`, which runs only the persisted documents a compiler wrote (Relay's
-`persistConfig`), read from a top-level `documentId`. The core never
-imports `effect`; the Effect layer is the `gratos-server/effect` entry. `jit()` is the
-`gratos-server/jit` entry, so the core never loads `graphql-jit` unless the app imports
-it.
+`Request` and returns a `Promise<Response>`, so it runs behind any fetch-style adapter. It has a
+plugin system and ships the plugins the example uses (`apq()`, `incremental()`, `reportErrors()`,
+`maskErrors()`, `serverTiming()`, `maxDepth()`, `readOnly()`), and `trustedDocuments()`, which
+runs only the persisted documents a compiler wrote (Relay's `persistConfig`), read from a
+top-level `documentId`. The core never imports `effect`; the Effect layer is the
+`gratos-server/effect` entry.
 
 The documentation is at [gratos.dev](https://gratos.dev/docs/server).
 
 ```sh
 npm install gratos-server graphql
-npm install effect        # for the Effect layer (/effect)
-npm install graphql-jit   # for jit() (/jit)
+npm install effect   # for the Effect layer (/effect)
 ```
 
-`graphql` is a peer, so the app's own copy is the one the server uses. `effect` and
-`graphql-jit` are optional peers: install them only for the entry that needs them. The package
-is ESM only and needs Node 26.13 or later.
+`graphql` is a peer, so the app's own copy is the one the server uses. `effect` is an optional
+peer: install it only for `gratos-server/effect`. The package is ESM only and needs Node 26.13 or
+later.
 
 - [The server core](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/server.md):
   `createServer` and its options, the hooks in call order, the HTTP matrix, the plugins and their
@@ -30,7 +27,7 @@ is ESM only and needs Node 26.13 or later.
   and the contracts to know.
 - [How Gratos differs from Grats](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/differences.md).
 
-The three entries:
+The two entries:
 
 ```ts file=examples/orders/src/graphql.ts
 import {
@@ -44,7 +41,6 @@ import {
 } from "gratos-server";
 import type { Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
-import { jit } from "gratos-server/jit";
 ```
 
 What `createServer` takes beyond the schema, the context and the plugins (`maxBodyBytes`,

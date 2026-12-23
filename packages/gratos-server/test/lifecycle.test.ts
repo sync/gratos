@@ -1,15 +1,10 @@
 // Signals, mutations and the drain (docs/plan.html M4a, and the appendix's M4a notes): the core's
 // per-request AbortController, signalOf/startOf/mutationOf, the one synchronous gate step before
-// the executor, control.drain({ warnAfterMs }), 503 SERVER_DRAINING, and aborts.
+// the execution, control.drain({ warnAfterMs }), 503 SERVER_DRAINING, and aborts.
 import { getEventListeners } from "node:events";
 
-import { execute } from "graphql";
-import type {
-  ExecutionResult,
-  GraphQLResolveInfo,
-  LegacyExperimentalIncrementalExecutionResults,
-} from "graphql";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GraphQLResolveInfo } from "graphql";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { abortKindOfSignal } from "../src/core/abortReason.ts";
 import {
@@ -23,11 +18,10 @@ import {
   signalOf,
   startOf,
 } from "../src/index.ts";
-import type { ExecuteInput, ExecutorResult, Plugin } from "../src/index.ts";
+import type { ExecuteInput, Plugin } from "../src/index.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep, waitFor } from "./support/http.ts";
-import { basicSchema } from "./support/schema.ts";
-import { readMultipart } from "./support/stream.ts";
+import { basicSchema, makeSchema } from "./support/schema.ts";
 
 const silent = { warn: () => {}, error: () => {} };
 
@@ -137,7 +131,7 @@ describe("mutationOf", () => {
     expect(mutationOf(request)).toBeUndefined();
   });
 
-  it("is published once the operation is known, before context; started is true before the executor runs", async () => {
+  it("is published once the operation is known, before context; started is true before a resolver's work goes on", async () => {
     const events: Array<string> = [];
     let state: ReturnType<typeof mutationOf>;
     const server = createServer({
@@ -145,7 +139,10 @@ describe("mutationOf", () => {
         Mutation: {
           bump: () => {
             events.push("resolver");
-            return 1;
+            return Promise.resolve().then(() => {
+              events.push("resolved");
+              return 1;
+            });
           },
         },
       }),
@@ -155,27 +152,16 @@ describe("mutationOf", () => {
         void state?.settled.then(() => events.push("settled"));
         return {};
       },
-      plugins: [
-        {
-          onExecute: () => () => {
-            events.push("executor");
-            return Promise.resolve().then(() => {
-              events.push("resolved");
-              return { data: { bump: 1 } };
-            });
-          },
-        },
-      ],
     });
     const sent = await gql(server, "mutation { bump }");
     expect(sent.body).toEqual({ data: { bump: 1 } });
     expect(await state?.started).toBe(true);
     await state?.settled;
     await flush();
-    expect(events).toEqual(["executor", "started:true", "resolved", "settled"]);
+    expect(events).toEqual(["resolver", "started:true", "resolved", "settled"]);
   });
 
-  it("started resolves false on every path that never calls the executor", async () => {
+  it("started resolves false on every path that never executes the mutation", async () => {
     const outcomes: Array<boolean | undefined> = [];
     const record = async (request: Request, server: ReturnType<typeof createServer>) => {
       await server.handle(request);
@@ -261,13 +247,13 @@ describe("mutationOf(req).status", () => {
 describe("no late start", () => {
   it("a client that leaves during the context phase never starts the mutation (499, onResponse runs)", async () => {
     const hold = gate();
-    const executor = vi.fn(() => ({ data: { bump: 1 } }));
+    const bump = vi.fn(() => 1);
     const onResponse = vi.fn();
     const onResult = vi.fn();
     const server = createServer({
-      schema: basicSchema(),
+      schema: basicSchema({ Mutation: { bump } }),
       context: () => hold.promise.then(() => ({})),
-      plugins: [{ onExecute: () => executor, onResult, onResponse }],
+      plugins: [{ onResult, onResponse }],
     });
     const client = new AbortController();
     const request = post({ query: "mutation { bump }" }, { signal: client.signal });
@@ -278,7 +264,7 @@ describe("no late start", () => {
     const response = await pending;
     expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
     expect(response.body).toBeNull();
-    expect(executor).not.toHaveBeenCalled();
+    expect(bump).not.toHaveBeenCalled();
     expect(onResult).not.toHaveBeenCalled();
     expect(onResponse).toHaveBeenCalledTimes(1);
     expect(await mutationOf(request)?.started).toBe(false);
@@ -365,20 +351,19 @@ describe("aborted execution", () => {
   });
 
   it("a handle() call that never returns stops holding its Request once the client left", async () => {
-    // The core holds the Request only to forward the client's abort: once that has arrived, an
-    // executor that ignores the signal and never settles (handle() waits for its result) does
-    // not pin the Request for good.
+    // The core holds the Request only to forward the client's abort: once that has arrived, a
+    // mutation that never settles (it gets no signal, and handle() waits for its result) does not
+    // pin the Request for good.
     const started = gate();
     const server = createServer({
-      schema: basicSchema(),
-      plugins: [
-        {
-          onExecute: () => () => {
+      schema: basicSchema({
+        Mutation: {
+          bump: () => {
             started.resolve();
-            return new Promise<ExecutionResult>(() => {});
+            return new Promise(() => {});
           },
         },
-      ],
+      }),
     });
     const client = new AbortController();
     let collected = false;
@@ -387,7 +372,7 @@ describe("aborted execution", () => {
     });
     // Built in its own function, so this test keeps no reference to the Request.
     const send = (): void => {
-      const request = post({ query: "{ hello }" }, { signal: client.signal });
+      const request = post({ query: "mutation { bump }" }, { signal: client.signal });
       registry.register(request, undefined);
       void server.handle(request);
     };
@@ -438,28 +423,27 @@ describe("aborted execution", () => {
   });
 
   it("a query's single result that settles after the client left is a 499, unprocessed", async () => {
-    const late = gate<ExecutionResult>();
+    const late = gate<number>();
     const executed = gate();
     const onResult = vi.fn();
     const onResponse = vi.fn();
     const server = createServer({
-      schema: basicSchema(),
-      plugins: [
-        // An executor that ignores the abort signal (as graphql-jit does).
-        {
-          onExecute: () => () => {
+      schema: basicSchema({
+        Query: {
+          // Ignores the abort signal.
+          count: () => {
             executed.resolve();
             return late.promise;
           },
         },
-        { onResult, onResponse },
-      ],
+      }),
+      plugins: [{ onResult, onResponse }],
     });
     const client = new AbortController();
     const pending = server.handle(post({ query: "{ count }" }, { signal: client.signal }));
     await executed.promise;
     client.abort();
-    late.resolve({ data: { count: 1 } });
+    late.resolve(1);
     const response = await pending;
     expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
     expect(response.body).toBeNull();
@@ -503,17 +487,16 @@ describe("a started mutation that fails after the client left", () => {
     const hold = gate();
     const log = vi.fn();
     const server = createServer({
-      schema: basicSchema(),
-      logger: silent,
-      plugins: [
-        reportErrors(log),
-        {
-          onExecute: () => async () => {
+      schema: basicSchema({
+        Mutation: {
+          bump: async () => {
             await hold.promise;
             throw new Error("write failed");
           },
         },
-      ],
+      }),
+      logger: silent,
+      plugins: [reportErrors(log)],
     });
     const client = new AbortController();
     const request = post({ query: "mutation { bump }" }, { signal: client.signal });
@@ -523,9 +506,10 @@ describe("a started mutation that fails after the client left", () => {
     client.abort();
     hold.resolve();
     const response = await pending;
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ errors: [{ message: "write failed" }] });
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls[0]?.[0]).toMatchObject({ message: "Unexpected error." });
+    expect(log.mock.calls[0]?.[0]).toMatchObject({ message: "write failed" });
   });
 });
 
@@ -645,85 +629,6 @@ describe("an onExecute refusal after the client left", () => {
   });
 });
 
-/** An iterator whose pulls do a mutation's write: only a pull runs it, and return() is recorded. */
-const writingIterator = <T>(events: Array<string>, value: T): AsyncGenerator<T, void, void> => {
-  const iterator: AsyncGenerator<T, void, void> = {
-    next: async () => {
-      events.push("write");
-      return { done: false, value };
-    },
-    return: async () => {
-      events.push("closed");
-      return { done: true, value: undefined };
-    },
-    throw: (error: unknown) => Promise.reject(error),
-    [Symbol.asyncIterator]: () => iterator,
-    [Symbol.asyncDispose]: async () => undefined,
-  };
-  return iterator;
-};
-
-describe("a custom executor that streams a mutation's result", () => {
-  it.each([
-    [
-      "events",
-      "text/event-stream, application/json",
-      (events: Array<string>): ExecutorResult => writingIterator(events, { data: { bump: 1 } }),
-    ],
-    [
-      "an incremental result",
-      "multipart/mixed, application/json",
-      (events: Array<string>): ExecutorResult => ({
-        initialResult: { data: { bump: 1 }, hasNext: true },
-        subsequentResults: writingIterator(events, { hasNext: false }),
-      }),
-    ],
-  ])(
-    "(%s) is closed before drain() resolves, never pulled, and the request fails",
-    async (_name, accept, streamed) => {
-      const events: Array<string> = [];
-      const logged: Array<string> = [];
-      const server = createServer({
-        schema: basicSchema(),
-        logger: { warn: () => {}, error: (message) => logged.push(message) },
-        plugins: [{ onExecute: () => () => streamed(events) }],
-      });
-      const request = post({ query: "mutation { bump }" }, { accept });
-      const response = await server.handle(request);
-      expect(await mutationOf(request)?.started).toBe(true);
-      await server.control.drain();
-      expect(events).toEqual(["closed"]);
-      expect(response.status).toBe(500);
-      expect(await response.json()).toEqual({
-        errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
-      });
-      expect(events).toEqual(["closed"]);
-      expect(logged).toEqual(["gratos-server: an executor streamed the result of a mutation."]);
-    },
-  );
-
-  it("a streamed query is still served", async () => {
-    const events: Array<string> = [];
-    const server = createServer({
-      schema: basicSchema(),
-      plugins: [
-        {
-          onExecute: () => () => ({
-            initialResult: { data: { count: 1 }, hasNext: true },
-            subsequentResults: writingIterator(events, { hasNext: false }),
-          }),
-        },
-      ],
-    });
-    const response = await server.handle(
-      post({ query: "{ count }" }, { accept: "multipart/mixed, application/json" }),
-    );
-    expect(response.status).toBe(200);
-    await response.text();
-    expect(events).toEqual(["write", "closed"]);
-  });
-});
-
 describe("completion of a disconnected mutation", () => {
   it("settled and the drain wait until onResult has seen the result", async () => {
     const hold = gate();
@@ -769,14 +674,15 @@ const twoFieldServer = (
   const events: Array<string> = [];
   const first = gate();
   const second = gate();
-  /** Counts real executor calls (the plugin wraps the default executor). */
-  const executor = vi.fn();
   const firstStarted = gate();
+  /** Called when the mutation's first resolver runs. */
+  const started = vi.fn();
   const server = createServer({
     schema: basicSchema(
       {
         Mutation: {
           bump: async () => {
+            started();
             firstStarted.resolve();
             await first.promise;
             events.push("first committed");
@@ -796,39 +702,17 @@ const twoFieldServer = (
       await options.slowContext;
       return {};
     },
-    plugins: [
-      {
-        onExecute: (_input, args) => () => {
-          executor();
-          return execute(args);
-        },
-      },
-    ],
   });
-  return { server, events, first, second, firstStarted, executor };
+  return { server, events, first, second, firstStarted, started };
 };
 
-/** Entry one is the original execution, entry two is the first call to next(). */
-const firstNext = (entry: number) => entry === 2;
-
-/** Count before run() because a claim may enter the wrapper again before it returns. */
-const failAfterRun = (
-  matches: (entry: number, totalAfterRun: number) => boolean,
-  message = "wrapper failed",
-): Plugin => {
-  let entries = 0;
-  return {
-    wrapExecution: (_request, run) => {
-      entries += 1;
-      const entry = entries;
-      const result = run();
-      if (matches(entry, entries)) {
-        throw new Error(message);
-      }
-      return result;
-    },
-  };
-};
+/** A wrapper that throws after it has run the execution. */
+const failAfterRun = (): Plugin => ({
+  wrapExecution: (_request, run) => {
+    run();
+    throw new Error("wrapper failed");
+  },
+});
 
 const heldMutation = () => {
   const started = gate();
@@ -848,7 +732,7 @@ const heldMutation = () => {
 };
 
 /** The client stays connected. Only aborting the resolver's own signal releases it. */
-const heldQuery = (answer = "late") => {
+const heldQuery = () => {
   const started = gate();
   const probe = { aborted: false };
   const schema = basicSchema({
@@ -860,7 +744,7 @@ const heldQuery = (answer = "late") => {
             "abort",
             () => {
               probe.aborted = true;
-              resolve(answer);
+              resolve("late");
             },
             { once: true },
           );
@@ -870,69 +754,16 @@ const heldQuery = (answer = "late") => {
   return { schema, started, probe };
 };
 
-const queryFallback = (): Plugin => ({
-  onExecute: () => async (next) => {
-    try {
-      return await next();
-    } catch {
-      return { data: { hello: "fallback" } };
-    }
-  },
-});
-
-const checkAbandonedMutation = async (childWrapper: "throws" | "succeeds") => {
-  const { schema, events, started, hold } = heldMutation();
-  const answered = gate();
-  const delayed = gate();
-  const server = createServer({
-    schema,
-    logger: silent,
-    plugins: [
-      {
-        // The first claim answers at once, leaving the second claim running.
-        onExecute: () => async (next) => {
-          try {
-            return await next();
-          } catch {
-            answered.resolve();
-            return { data: { bump: 0 } };
-          }
-        },
-      },
-      {
-        onExecute: () => async (next) => {
-          await delayed.promise;
-          if (childWrapper === "succeeds") {
-            // The claim loses a race against a timeout before its child settles.
-            const child = Promise.resolve(next());
-            return Promise.race([child, Promise.resolve({ data: { bump: -1 } })]);
-          }
-          try {
-            return await next();
-          } catch {
-            return { data: { bump: -1 } };
-          }
-        },
-      },
-      failAfterRun(childWrapper === "throws" ? (entry) => entry > 1 : firstNext),
-    ],
+const recordUnhandledRejections = () => {
+  const unhandled: Array<unknown> = [];
+  const listener = (reason: unknown): void => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", listener);
+  onTestFinished(() => {
+    process.off("unhandledRejection", listener);
   });
-  const pending = gql(server, "mutation { bump }");
-  await answered.promise;
-  await flush();
-  const drained = server.control.drain().then(() => events.push("drained"));
-  // The request is already waiting for the abandoned claim when it starts the mutation.
-  delayed.resolve();
-  await started.promise;
-  await flush();
-  // The claim has answered, but its mutation is still held.
-  expect(events).toEqual([]);
-  hold.resolve();
-  await drained;
-  expect(events).toEqual(["committed", "drained"]);
-  const sent = await pending;
-  expect(sent.status).toBe(200);
-  expect(sent.body).toEqual({ data: { bump: 0 } });
+  return unhandled;
 };
 
 describe("control.drain", () => {
@@ -950,48 +781,26 @@ describe("control.drain", () => {
     expect((await pending).body).toEqual({ data: { bump: 1, bump2: 2 } });
   });
 
-  for (const { name, delegate } of [
-    {
-      name: "keeps a started mutation tracked until its work settles when a wrapper throws after it ran",
-      delegate: false,
-    },
-    {
-      name: "keeps a started mutation tracked when a wrapper around an executor's next() throws after it ran",
-      delegate: true,
-    },
-  ]) {
-    it(name, async () => {
-      const { schema, events, started, hold } = heldMutation();
-      const server = createServer({
-        schema,
-        logger: delegate ? silent : { warn: () => {}, error: vi.fn() },
-        plugins: delegate
-          ? [
-              // next() re-enters the wrapper inside run(). A third entry must prevent this failure.
-              { onExecute: () => (next) => next() },
-              failAfterRun((_entry, totalAfterRun) => totalAfterRun === 2),
-            ]
-          : [failAfterRun(() => true)],
-      });
-      const pending = gql(server, "mutation { bump }");
-      await started.promise;
-      const drained = server.control.drain().then(() => events.push("drained"));
-      await sleep(5);
-      expect(events).toEqual([]);
-      hold.resolve();
-      await drained;
-      expect(events).toEqual(["committed", "drained"]);
-      expect((await pending).status).toBe(500);
-    });
-  }
-
-  it("keeps a mutation tracked until the work an abandoned executor starts while the request waits for it has settled", () =>
-    checkAbandonedMutation("throws"));
+  it("keeps a started mutation tracked until its work settles when a wrapper throws after it ran", async () => {
+    const { schema, events, started, hold } = heldMutation();
+    const server = createServer({ schema, logger: silent, plugins: [failAfterRun()] });
+    const request = post({ query: "mutation { bump }" });
+    const pending = send(server, request);
+    await started.promise;
+    void mutationOf(request)?.settled.then(() => events.push("settled"));
+    const drained = server.control.drain().then(() => events.push("drained"));
+    await sleep(5);
+    expect(events).toEqual([]);
+    hold.resolve();
+    await drained;
+    expect(events).toEqual(["committed", "settled", "drained"]);
+    expect((await pending).status).toBe(500);
+  });
 
   it("aborts a query a wrapper started before it threw, and answers its 500", async () => {
     const { schema, started, probe } = heldQuery();
     const request = post({ query: "{ hello }" });
-    const server = createServer({ schema, logger: silent, plugins: [failAfterRun(() => true)] });
+    const server = createServer({ schema, logger: silent, plugins: [failAfterRun()] });
     const sent = send(server, request);
     await started.promise;
     const answered = await Promise.race([sent, sleep(1000).then(() => "hung" as const)]);
@@ -1001,267 +810,65 @@ describe("control.drain", () => {
     expect(signalOf(request)?.aborted).toBe(true);
   });
 
-  it("observes the rejection of an execution a wrapper around next() left running while the executor awaits a fallback", async () => {
-    const unhandled: Array<unknown> = [];
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on("unhandledRejection", listener);
-    const caught = gate();
-    const abandon = gate();
-    const fallback = gate();
-    try {
-      const server = createServer({
-        schema: basicSchema(),
-        logger: silent,
-        plugins: [
-          {
-            // Catches the nested entry's error and answers with a fallback it waits for.
-            onExecute: () => async (next) => {
-              try {
-                return await next();
-              } catch {
-                caught.resolve();
-                await fallback.promise;
-                return { data: { hello: "fallback" } };
-              }
-            },
-          },
-          // Its execution, which the throwing wrapper leaves running, fails once told to.
-          {
-            onExecute: () => async () => {
-              await abandon.promise;
-              throw new Error("abandoned");
-            },
-          },
-          failAfterRun(firstNext),
-        ],
-      });
-      const sent = gql(server, "{ hello }");
-      // The abandoned execution rejects while the fallback is still held, and Node gets a full
-      // event-loop turn to report the rejection before anything else can observe it.
-      await caught.promise;
-      abandon.resolve();
-      await flush();
-      expect(unhandled).toEqual([]);
-      fallback.resolve();
-      const response = await sent;
-      expect(response.error).toBeUndefined();
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ data: { hello: "fallback" } });
-    } finally {
-      fallback.resolve();
-      process.off("unhandledRejection", listener);
-    }
-  });
-
-  it("stops a query a wrapper around next() left running when the executor answers with a fallback", async () => {
-    const { schema, started, probe } = heldQuery();
-    const request = post({ query: "{ hello }" });
+  it("observes the rejection of an execution a wrapper left running", async () => {
+    const unhandled = recordUnhandledRejections();
     const server = createServer({
-      schema,
-      logger: silent,
-      plugins: [queryFallback(), failAfterRun(firstNext)],
-    });
-    const response = await send(server, request);
-    await started.promise;
-    expect(response.error).toBeUndefined();
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ data: { hello: "fallback" } });
-    expect(probe.aborted).toBe(true);
-    // Its own signal aborted: the core signal (the fallback's) is untouched.
-    expect(signalOf(request)?.aborted).toBe(false);
-  });
-
-  it("keeps a mutation tracked until a next() an abandoned executor makes has settled, also when that next()'s wrapper succeeds", () =>
-    checkAbandonedMutation("succeeds"));
-
-  it("stops the execution a claim's delayed next() starts once the wrapper around that claim failed and the executor answered with a fallback", async () => {
-    const delayed = gate();
-    let settled = false;
-    const request = post({ query: "{ hello }" });
-    const server = createServer({
+      // The execution fails as a whole: graphql-js rejects once the core signal aborts.
       schema: heldQuery().schema,
       logger: silent,
-      plugins: [
-        queryFallback(),
-        {
-          // Delegates only later (a queue, say), after the entry it was called in has failed.
-          onExecute: () => async (next) => {
-            await delayed.promise;
-            try {
-              return await next();
-            } finally {
-              settled = true;
-            }
-          },
-        },
-        failAfterRun(firstNext),
-      ],
+      plugins: [failAfterRun()],
     });
-    const response = await send(server, request);
-    expect(response.status).toBe(200);
-    expect(response.body).toEqual({ data: { hello: "fallback" } });
-    delayed.resolve();
-    // Its next() runs with the signal of the entry it was called in, which stopped with it.
-    await waitFor(() => settled, "the delayed next()'s execution settling");
-    expect(signalOf(request)?.aborted).toBe(false);
+    expect((await gql(server, "{ hello }")).status).toBe(500);
+    await flush();
+    expect(unhandled).toEqual([]);
   });
 
-  it("gives an executor a next() runs the signal of its own entry, aborted when the wrapper around that next() fails", async () => {
-    let stopped = false;
-    const request = post({ query: "{ hello }" });
-    const server = createServer({
-      schema: basicSchema(),
-      logger: silent,
-      plugins: [
-        queryFallback(),
-        {
-          // Settles only once its own signal aborts.
-          onExecute: () => (_next, signal) =>
-            new Promise<ExecutionResult>((resolve) => {
-              signal?.addEventListener(
-                "abort",
-                () => {
-                  stopped = true;
-                  resolve({ data: { hello: "late" } });
-                },
-                { once: true },
-              );
-            }),
-        },
-        failAfterRun(firstNext),
-      ],
-    });
-    const response = await send(server, request);
-    expect(response.body).toEqual({ data: { hello: "fallback" } });
-    await waitFor(() => stopped, "the abandoned executor's signal aborting");
-    // The fallback's signal (the core's) is not aborted.
-    expect(signalOf(request)?.aborted).toBe(false);
-  });
-
-  it("closes a stream a wrapper around next() left running, and sends the stream the executor answers with instead", async () => {
+  it("closes a stream a wrapper left running, and never leaves its failing close unhandled, even when the logger fails", async () => {
+    const unhandled = recordUnhandledRejections();
     let returns = 0;
-    let calls = 0;
-    /** An incremental result with one deferred payload, sent after `delay` ms. */
-    const incrementalOf = (
-      hello: string,
-      delay: number,
-    ): LegacyExperimentalIncrementalExecutionResults => ({
-      initialResult: { data: { hello }, hasNext: true },
-      subsequentResults: {
-        next: async () => {
-          await sleep(delay);
-          return {
-            done: false,
-            value: { incremental: [{ data: { count: 1 }, path: [] }], hasNext: false },
-          };
-        },
-        return: async () => {
-          if (hello === "abandoned") {
+    let entries = 0;
+    const schema = basicSchema({}, "type Subscription { tick: Int }");
+    Object.assign(schema.getSubscriptionType()?.getFields()["tick"] ?? {}, {
+      subscribe: () => ({
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.resolve({ done: false, value: 1 }),
+          return: () => {
             returns += 1;
-          }
-          return { done: true, value: undefined };
-        },
-        throw: (error: unknown) => Promise.reject(error),
-        [Symbol.asyncIterator]() {
-          return this;
-        },
-        [Symbol.asyncDispose]: () => Promise.resolve(),
-      },
+            return Promise.reject(new Error("close failed"));
+          },
+        }),
+      }),
     });
-    const request = post({ query: "{ hello }" }, { accept: "multipart/mixed" });
     const server = createServer({
-      schema: basicSchema(),
-      logger: silent,
+      schema,
+      logger: {
+        warn: () => {},
+        error: () => {
+          throw new Error("logger failed");
+        },
+      },
       plugins: [
         {
-          // Catches the nested entry's error and delegates again.
-          onExecute: () => (next) => {
-            try {
-              return next();
-            } catch {
-              return next();
+          // Only the execution's own entry fails: the source's setup and close go through.
+          wrapExecution: (_request, run) => {
+            entries += 1;
+            const entry = entries;
+            const result = run();
+            if (entry === 1) {
+              throw new Error("wrapper failed");
             }
+            return result;
           },
         },
-        {
-          onExecute: () => () => {
-            calls += 1;
-            return calls === 1 ? incrementalOf("abandoned", 0) : incrementalOf("sent", 10);
-          },
-        },
-        failAfterRun(firstNext),
       ],
     });
-    const response = await server.handle(request);
-    expect(response.status).toBe(200);
-    const parts = readMultipart(await response.text());
-    expect(parts).toEqual([
-      { data: { hello: "sent" }, hasNext: true },
-      { incremental: [{ data: { count: 1 }, path: [] }], hasNext: false },
-    ]);
+    const response = await server.handle(
+      post({ query: "subscription { tick }" }, { accept: "text/event-stream" }),
+    );
+    expect(await response.text()).toContain('"message":"Unexpected error."');
     await waitFor(() => returns > 0, "the abandoned stream's return() call");
-    expect(signalOf(request)?.aborted).toBe(false);
-  });
-
-  it("never leaves the cleanup of a stream a wrapper around next() left running unhandled, when its close and the logger both fail", async () => {
-    const unhandled: Array<unknown> = [];
-    const listener = (reason: unknown): void => {
-      unhandled.push(reason);
-    };
-    process.on("unhandledRejection", listener);
-    try {
-      let returns = 0;
-      const server = createServer({
-        schema: basicSchema(),
-        logger: {
-          warn: () => {},
-          error: () => {
-            throw new Error("logger failed");
-          },
-        },
-        plugins: [
-          {
-            // Catches the nested entry's error and answers with a fallback.
-            onExecute: () => (next) => {
-              try {
-                return next();
-              } catch {
-                return { data: { hello: "fallback" } };
-              }
-            },
-          },
-          {
-            // An incremental result whose close fails.
-            onExecute: () => (): LegacyExperimentalIncrementalExecutionResults => ({
-              initialResult: { data: { hello: "abandoned" }, hasNext: true },
-              subsequentResults: {
-                next: () => Promise.resolve({ done: true, value: undefined }),
-                return: () => {
-                  returns += 1;
-                  return Promise.reject(new Error("close failed"));
-                },
-                throw: (error: unknown) => Promise.reject(error),
-                [Symbol.asyncIterator]() {
-                  return this;
-                },
-                [Symbol.asyncDispose]: () => Promise.resolve(),
-              },
-            }),
-          },
-          failAfterRun(firstNext),
-        ],
-      });
-      const response = await gql(server, "{ hello }");
-      expect(response.status).toBe(200);
-      expect(response.body).toEqual({ data: { hello: "fallback" } });
-      await waitFor(() => returns > 0, "the abandoned stream's return() call");
-      await flush();
-      expect(unhandled).toEqual([]);
-    } finally {
-      process.off("unhandledRejection", listener);
-    }
+    await flush();
+    expect(unhandled).toEqual([]);
   });
 
   it("a continuation on mutationOf(req).settled runs before drain() resolves", async () => {
@@ -1279,10 +886,11 @@ describe("control.drain", () => {
   });
 
   it("refuses new mutations with 503 SERVER_DRAINING, and still serves queries", async () => {
-    const executor = vi.fn();
+    const onExecute = vi.fn();
+    const bump = vi.fn(() => 1);
     const server = createServer({
-      schema: basicSchema(),
-      plugins: [{ onExecute: () => void executor() }],
+      schema: basicSchema({ Mutation: { bump } }),
+      plugins: [{ onExecute }],
     });
     await server.control.drain();
     expect(server.control.draining()).toBe(true);
@@ -1298,7 +906,8 @@ describe("control.drain", () => {
         ],
       });
     }
-    expect(executor).not.toHaveBeenCalled();
+    expect(onExecute).not.toHaveBeenCalled();
+    expect(bump).not.toHaveBeenCalled();
     expect((await gql(server, "{ count }")).status).toBe(200);
   });
 
@@ -1335,9 +944,9 @@ describe("control.drain", () => {
   });
 
   describe("shutdown while a mutation is in a slow context factory (appendix, one gate step)", () => {
-    it("drain before the gate: zero executor calls, started false, 503", async () => {
+    it("drain before the gate: zero resolver calls, started false, 503", async () => {
       const context = gate();
-      const { server, executor, events } = twoFieldServer({ slowContext: context.promise });
+      const { server, started, events } = twoFieldServer({ slowContext: context.promise });
       const request = post({ query: "mutation { bump bump2 }" });
       const pending = send(server, request);
       await flush();
@@ -1351,7 +960,7 @@ describe("control.drain", () => {
       const sent = await pending;
       expect(sent.status).toBe(503);
       expect(sent.error?.extensions?.["code"]).toBe("SERVER_DRAINING");
-      expect(executor).not.toHaveBeenCalled();
+      expect(started).not.toHaveBeenCalled();
       expect(events).toEqual([]);
       expect(await mutationOf(request)?.started).toBe(false);
     });
@@ -1482,7 +1091,7 @@ describe("control.drain", () => {
 
     it("drain after the gate: both fields commit before the drain resolves", async () => {
       const context = gate();
-      const { server, executor, events, first, second, firstStarted } = twoFieldServer({
+      const { server, started, events, first, second, firstStarted } = twoFieldServer({
         slowContext: context.promise,
       });
       const request = post({ query: "mutation { bump bump2 }" });
@@ -1494,7 +1103,7 @@ describe("control.drain", () => {
       first.resolve();
       second.resolve();
       await drained;
-      expect(executor).toHaveBeenCalledTimes(1);
+      expect(started).toHaveBeenCalledTimes(1);
       expect(events).toEqual(["first committed", "second committed", "services released"]);
       expect((await pending).status).toBe(200);
     });
@@ -1695,28 +1304,20 @@ describe("abort-link lifetimes", () => {
     }
   });
 
-  it("a delegated claim's linked signal still follows client abort while @defer is streaming", async () => {
+  it("a deferred resolver's signal still follows client abort while @defer is streaming", async () => {
     const client = new AbortController();
     const deferred = gate();
-    let delegatedSignal: AbortSignal | undefined;
+    let execution: AbortSignal | undefined;
     const server = createServer({
       schema: basicSchema({
         Query: {
-          hello: () => deferred.promise.then(() => "late"),
-        },
-      }),
-      plugins: [
-        {
-          onExecute: () => (next) => next(),
-        },
-        {
-          onExecute: () => (next, signal) => {
-            delegatedSignal = signal;
-            return next();
+          hello: (_source, _args, _ctx, info: GraphQLResolveInfo) => {
+            execution = info.getAbortSignal();
+            return deferred.promise.then(() => "late");
           },
         },
-        incremental(),
-      ],
+      }),
+      plugins: [incremental()],
     });
     const request = post(
       { query: "{ count ... @defer { hello } }" },
@@ -1726,12 +1327,14 @@ describe("abort-link lifetimes", () => {
     const reader = response.body?.getReader();
     const first = await reader?.read();
     expect(first?.done).toBe(false);
-    expect(delegatedSignal).toBeDefined();
-    expect(delegatedSignal?.aborted).toBe(false);
+    // The deferred work starts on the next pull.
+    const rest = reader?.read();
+    await waitFor(() => execution !== undefined, "the deferred resolver's start");
+    expect(execution?.aborted).toBe(false);
     client.abort();
-    expect(delegatedSignal?.aborted).toBe(true);
+    expect(execution?.aborted).toBe(true);
     deferred.resolve();
-    await reader?.cancel();
+    expect((await rest)?.done).toBe(true);
   });
 
   it("a stream's return() waiting on signalOf(req) still sees client abort", async () => {
@@ -1739,45 +1342,33 @@ describe("abort-link lifetimes", () => {
     const closing = gate();
     let returnSawAbort = false;
     const request = post(
-      { query: "{ count }" },
+      { query: "{ items @stream(initialCount: 1) }" },
       { accept: "multipart/mixed", signal: client.signal },
     );
-    const server = createServer({
-      schema: basicSchema(),
-      plugins: [
-        {
-          onExecute: () => (): LegacyExperimentalIncrementalExecutionResults => ({
-            initialResult: { data: { count: 1 }, hasNext: true },
-            subsequentResults: {
-              next: () => Promise.resolve({ done: false, value: { hasNext: false } }),
-              return: () =>
-                new Promise((resolve) => {
-                  closing.resolve();
-                  const requestSignal = signalOf(request);
-                  if (requestSignal?.aborted === true) {
+    const items = [1, null];
+    const schema = makeSchema("type Query { items: [Int!] }", {
+      Query: {
+        // Its null item fails the stream, so graphql-js closes the source.
+        items: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: () => Promise.resolve({ done: false, value: items.shift() }),
+            return: () =>
+              new Promise((resolve) => {
+                closing.resolve();
+                signalOf(request)?.addEventListener(
+                  "abort",
+                  () => {
                     returnSawAbort = true;
                     resolve({ done: true, value: undefined });
-                    return;
-                  }
-                  requestSignal?.addEventListener(
-                    "abort",
-                    () => {
-                      returnSawAbort = true;
-                      resolve({ done: true, value: undefined });
-                    },
-                    { once: true },
-                  );
-                }),
-              throw: (error: unknown) => Promise.reject(error),
-              [Symbol.asyncIterator]() {
-                return this;
-              },
-              [Symbol.asyncDispose]: () => Promise.resolve(),
-            },
+                  },
+                  { once: true },
+                );
+              }),
           }),
-        },
-      ],
+        }),
+      },
     });
+    const server = createServer({ schema, plugins: [incremental()] });
     const response = await server.handle(request);
     const requestSignal = signalOf(request);
     const reading = response.text();
@@ -1808,82 +1399,4 @@ describe("abort-link lifetimes", () => {
       expect(signalOf(request)?.aborted).toBe(true);
     },
   );
-});
-
-describe("eager abandoned set for awaited next() calls", () => {
-  it("waits for a held mutation started by an awaited next() whose wrapper throws before resolving drain() and mutationOf(req).settled", async () => {
-    const { schema, started, hold, events } = heldMutation();
-    const answered = gate();
-    const server = createServer({
-      schema,
-      logger: silent,
-      plugins: [
-        {
-          // Awaits before calling next(): startExecution has already returned before next() runs
-          // and its wrapper throws after starting the mutation.
-          onExecute: () => async (next) => {
-            await Promise.resolve();
-            try {
-              return await next();
-            } catch {
-              answered.resolve();
-              return { data: { bump: 0 } };
-            }
-          },
-        },
-        failAfterRun(firstNext, "wrapper failed after starting mutation"),
-      ],
-    });
-    const request = post({ query: "mutation { bump }" });
-    const pending = send(server, request);
-    await answered.promise;
-    await started.promise;
-    let settled = false;
-    void mutationOf(request)?.settled.then(() => {
-      settled = true;
-      events.push("settled");
-    });
-    const drained = server.control.drain().then(() => {
-      events.push("drained");
-    });
-    await flush();
-    expect(settled).toBe(false);
-    expect(events).toEqual([]);
-    hold.resolve();
-    await drained;
-    const sent = await pending;
-    expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ data: { bump: 0 } });
-    expect(settled).toBe(true);
-    expect(events).toEqual(["committed", "settled", "drained"]);
-  });
-
-  it("stops a held query started by an awaited next() whose wrapper throws", async () => {
-    const { schema, started, probe } = heldQuery("stopped");
-    const server = createServer({
-      schema,
-      logger: silent,
-      plugins: [
-        {
-          // Awaits before calling next(): startExecution has already returned before next() runs.
-          onExecute: () => async (next) => {
-            await Promise.resolve();
-            try {
-              return await next();
-            } catch {
-              return { data: { hello: "fallback" } };
-            }
-          },
-        },
-        failAfterRun(firstNext, "wrapper failed after starting query"),
-      ],
-    });
-    const request = post({ query: "{ hello }" });
-    const sent = await send(server, request);
-    await started.promise;
-    expect(sent.status).toBe(200);
-    expect(sent.body).toEqual({ data: { hello: "fallback" } });
-    expect(probe.aborted).toBe(true);
-    expect(signalOf(request)?.aborted).toBe(false);
-  });
 });

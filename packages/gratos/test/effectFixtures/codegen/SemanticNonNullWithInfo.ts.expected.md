@@ -1,40 +1,35 @@
-# codegen/JitMarkerWithDirective.ts
+# codegen/SemanticNonNullWithInfo.ts
 
 ## Input
 
-```ts title="codegen/JitMarkerWithDirective.ts"
+```ts title="codegen/SemanticNonNullWithInfo.ts"
 // { "strictSemanticNullability": true }
 import { Effect } from "effect";
-import type { GqlInfo, Int } from "../../../Types";
-
-/**
- * @gqlDirective on FIELD_DEFINITION
- */
-export function cost(args: { weight: Int }) {}
+import type { GqlInfo } from "../../../Types";
 
 /** @gqlType */
 export class User {
-  /**
-   * Markers merge with the user directive into one `extensions` object.
-   * @gqlField
-   * @gqlAnnotate cost(weight: 2)
-   */
+  /** The marker, on a method that takes `GqlInfo`. */
+  /** @gqlField */
   name(info: GqlInfo): Effect.Effect<string> {
     return Effect.succeed(info.fieldName);
   }
 
-  /**
-   * The directive alone, unchanged.
-   * @gqlField
-   * @gqlAnnotate cost(weight: 1)
-   */
-  plain(): string {
-    return "plain";
+  /** `GqlInfo` alone: no marker. */
+  /** @gqlField */
+  path(info: GqlInfo): string {
+    return info.fieldName;
+  }
+
+  /** The marker, on a method with no parameter. */
+  /** @gqlField */
+  greeting(): Effect.Effect<string> {
+    return Effect.succeed("hi");
   }
 }
 
 /** @gqlQueryField */
-export function me(): User {
+export function me(info: GqlInfo): User {
   return new User();
 }
 ```
@@ -44,8 +39,6 @@ export function me(): User {
 ### SDL
 
 ```graphql
-directive @cost(weight: Int!) on FIELD_DEFINITION
-
 """
 Indicates that a position is semantically non null: it is only null if there is a matching error in the `errors` array.
 In all other cases, the position is non-null.
@@ -84,18 +77,17 @@ type Query {
 }
 
 type User {
-  """Markers merge with the user directive into one `extensions` object."""
-  name: String @cost(weight: 2) @semanticNonNull
-  """The directive alone, unchanged."""
-  plain: String @cost(weight: 1) @semanticNonNull
+  greeting: String @semanticNonNull
+  name: String @semanticNonNull
+  path: String @semanticNonNull
 }
 ```
 
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, GraphQLList, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
-import { me as queryMeResolver } from "./JitMarkerWithDirective";
+import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLList, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
+import { me as queryMeResolver } from "./SemanticNonNullWithInfo";
 async function assertNonNull<T>(value: T | Promise<T>): Promise<T> {
     const awaited = await value;
     if (awaited == null)
@@ -107,19 +99,23 @@ export function getSchema(): GraphQLSchema {
         name: "User",
         fields() {
             return {
+                greeting: {
+                    name: "greeting",
+                    type: GraphQLString,
+                    extensions: {
+                        gratos: {
+                            semanticNonNull: true
+                        }
+                    },
+                    resolve(source) {
+                        return source.greeting();
+                    }
+                },
                 name: {
-                    description: "Markers merge with the user directive into one `extensions` object.",
                     name: "name",
                     type: GraphQLString,
                     extensions: {
                         gratos: {
-                            directives: [{
-                                    name: "cost",
-                                    args: {
-                                        weight: 2
-                                    }
-                                }],
-                            jit: false,
                             semanticNonNull: true
                         }
                     },
@@ -127,22 +123,11 @@ export function getSchema(): GraphQLSchema {
                         return source.name(info);
                     }
                 },
-                plain: {
-                    description: "The directive alone, unchanged.",
-                    name: "plain",
+                path: {
+                    name: "path",
                     type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "cost",
-                                    args: {
-                                        weight: 1
-                                    }
-                                }]
-                        }
-                    },
-                    resolve(source) {
-                        return assertNonNull(source.plain());
+                    resolve(source, _args, _context, info) {
+                        return assertNonNull(source.path(info));
                     }
                 }
             };
@@ -155,8 +140,8 @@ export function getSchema(): GraphQLSchema {
                 me: {
                     name: "me",
                     type: UserType,
-                    resolve() {
-                        return assertNonNull(queryMeResolver());
+                    resolve(_source, _args, _context, info) {
+                        return assertNonNull(queryMeResolver(info));
                     }
                 }
             };
@@ -164,14 +149,6 @@ export function getSchema(): GraphQLSchema {
     });
     return new GraphQLSchema({
         directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "cost",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                args: {
-                    weight: {
-                        type: new GraphQLNonNull(GraphQLInt)
-                    }
-                }
-            }), new GraphQLDirective({
                 name: "semanticNonNull",
                 locations: [DirectiveLocation.FIELD_DEFINITION],
                 description: "Indicates that a position is semantically non null: it is only null if there is a matching error in the `errors` array.\nIn all other cases, the position is non-null.\n\nTools doing code generation may use this information to generate the position as non-null if field errors are handled out of band:\n\n```graphql\ntype User {\n    # email is semantically non-null and can be generated as non-null by error-handling clients.\n    email: String @semanticNonNull\n}\n```\n\nThe `levels` argument indicates what levels are semantically non null in case of lists:\n\n```graphql\ntype User {\n    # friends is semantically non null\n    friends: [User] @semanticNonNull # same as @semanticNonNull(levels: [0])\n\n    # every friends[k] is semantically non null\n    friends: [User] @semanticNonNull(levels: [1])\n\n    # friends as well as every friends[k] is semantically non null\n    friends: [User] @semanticNonNull(levels: [0, 1])\n}\n```\n\n`levels` are zero indexed.\nPassing a negative level or a level greater than the list dimension is an error.",

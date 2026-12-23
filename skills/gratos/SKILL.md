@@ -47,7 +47,6 @@ write Effect 4 APIs, not Effect 3's.
 ```sh
 npm install --save-dev gratos
 npm install gratos-server graphql effect @effect/platform-node
-npm install graphql-jit   # optional: only for the jit() plugin
 ```
 
 The compiler reads its options from the `gratos` key of a `tsconfig.json`: where to write the
@@ -264,8 +263,7 @@ Rules for every resolver:
 ## Serve the schema
 
 Each entry point exports its own part: the core and its plugins come from `gratos-server` (which
-never imports `effect`), the Effect layer from `gratos-server/effect`, and `jit()` from
-`gratos-server/jit` (it needs the optional `graphql-jit` peer):
+never imports `effect`), the Effect layer from `gratos-server/effect`:
 
 ```ts file=examples/orders/src/graphql.ts
 import {
@@ -279,7 +277,6 @@ import {
 } from "gratos-server";
 import type { Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
-import { jit } from "gratos-server/jit";
 ```
 
 `createServer` takes the executable schema (the generated `schema.ts` exports it as
@@ -307,7 +304,6 @@ return createServer<Ctx>({
   plugins: [
     apq(),
     incremental(),
-    jit({ after: 3 }),
     // `context`: resolvers find the app's services also when the server is used without a
     // route (makeServer(...).handle(request) in a test); a route forks with its own context.
     effect({ context: services }),
@@ -320,11 +316,11 @@ return createServer<Ctx>({
 });
 ```
 
-Plugin order matters: `apq()` first; `incremental()` before `jit()`; `reportErrors()` before
-`maskErrors()`, so the report sees the unmasked errors. On Effect's HTTP platform,
-`effectRouteLayer(server)` serves `/graphql` as a Layer whose finalizer drains in-flight
-mutations on shutdown; build one server per layer. Without Effect, `server.handle(request)` takes
-a Web `Request` and returns a `Promise<Response>`, so any fetch-style adapter can serve it.
+Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
+the unmasked errors. On Effect's HTTP platform, `effectRouteLayer(server)` serves `/graphql` as a
+Layer whose finalizer drains in-flight mutations on shutdown; build one server per layer. Without
+Effect, `server.handle(request)` takes a Web `Request` and returns a `Promise<Response>`, so any
+fetch-style adapter can serve it.
 
 One endpoint answers everything, over POST only (any other method gets a 405). A subscription
 needs no extra plugin or WebSocket server: it goes out as GraphQL over SSE to a client that sends
@@ -368,8 +364,6 @@ To compare a typed failure that crossed a span, see "Testing" in `effect.md`.
 
 - The generated files are stale after a model change until `gratos` runs: `gratos --check` fails
   in CI.
-- Under `jit()`, a list field that returns an `AsyncIterable` fails: return an array there, or
-  keep the field on graphql-js with `jit({ isSafe })`.
 - `@defer` and `@stream` are rejected on mutations.
 - Pass each `Request` object to `handle()` once. Every per-request state is keyed by it.
 - A layer that holds something exclusive (its own port, a file lock) fails on every second

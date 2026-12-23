@@ -24,7 +24,7 @@
 // --peers picks what the project installs beside the packages:
 //   min     both packages, and each peer at the catalog's pin, the minimum its range allows
 //   newest  both packages, and each peer at the newest version its range allows
-//   core    gratos-server and graphql only: no effect, no graphql-jit, no typescript
+//   core    gratos-server and graphql only: no effect, no typescript
 //
 // It first inspects the tarballs (their manifests, their contents, llm-docs/gratos), then
 // runs the CLI, tsc, the server and its entries, and the dev boot step in the project, recording
@@ -69,7 +69,7 @@ const PACKAGE_DIRS = new Map([
 ]);
 
 /** The peers the project installs in `min` and `newest`: every peer of either package. */
-const PEERS = ["effect", "@effect/platform-node", "graphql", "graphql-jit"] as const;
+const PEERS = ["effect", "@effect/platform-node", "graphql"] as const;
 
 const MODES = ["min", "newest", "core"] as const;
 type Mode = (typeof MODES)[number];
@@ -138,7 +138,7 @@ const CARET_RANGE = /^\^(\d+\.\d+\.\d+)$/;
 /** Each package's peers, and whether each one is optional. */
 const EXPECTED_PEERS = new Map([
   ["gratos", { effect: false, "@effect/platform-node": false, graphql: false }],
-  ["gratos-server", { graphql: false, effect: true, "graphql-jit": true }],
+  ["gratos-server", { graphql: false, effect: true }],
 ]);
 
 /** The catalog's exact pin of `name`, from pnpm-workspace.yaml. */
@@ -587,33 +587,6 @@ try {
 }
 `;
 
-/** jit() from its own entry, past its threshold: the jit phase shows that graphql-jit ran. */
-const JIT = `import { createServer } from "gratos-server";
-import { jit } from "gratos-server/jit";
-
-import { ask } from "./app.ts";
-import { getSchema } from "./generated/schema.ts";
-
-const phases: Array<string> = [];
-const server = createServer({
-  schema: getSchema(),
-  plugins: [
-    jit({ after: 2 }),
-    {
-      onPhase: (phase) => {
-        phases.push(phase.name);
-        return undefined;
-      },
-    },
-  ],
-});
-const answers = [];
-for (let use = 1; use <= 3; use += 1) {
-  answers.push(JSON.parse(await ask(server, "{ item { id count price } }")));
-}
-process.stdout.write(JSON.stringify({ answers, phases }));
-`;
-
 /** The core with none of the optional peers: a hand-written schema, every plugin of the entry. */
 const CORE = `import { buildSchema } from "graphql";
 import {
@@ -860,7 +833,7 @@ const main = (): void => {
   };
 
   if (mode === "core") {
-    for (const name of ["effect", "graphql-jit", "typescript", COMPILER]) {
+    for (const name of ["effect", "typescript", COMPILER]) {
       expect(installed(name) === undefined, `${name} is not installed`);
     }
     write("src/core.ts", CORE);
@@ -871,7 +844,6 @@ const main = (): void => {
       show(core.result),
     );
     expect(!loads(core.urls, "effect"), "the core loads no effect");
-    expect(!loads(core.urls, "graphql-jit"), "the core loads no graphql-jit");
     expect(copiesOf(core.urls, "graphql").size === 1, "the core loads one copy of graphql");
   } else {
     write("tsconfig.json", `${JSON.stringify(TSCONFIG, null, 2)}\n`);
@@ -880,7 +852,6 @@ const main = (): void => {
     write("src/server.ts", SERVER_START);
     write("src/importServer.ts", IMPORT_SERVER);
     write("src/dev.ts", DEV);
-    write("src/jit.ts", JIT);
     write("src/devEntry.ts", DEV_ENTRY);
     write("src/devBoot.ts", DEV_BOOT);
     write("src/devSmoke.ts", DEV_SMOKE);
@@ -959,7 +930,6 @@ const main = (): void => {
     // The core entry alone.
     const imported = traced("import", process.execPath, ["src/importServer.ts"]);
     expect(imported.result.stdout === "function", `${SERVER} imports`, show(imported.result));
-    expect(!loads(imported.urls, "graphql-jit"), `importing ${SERVER} loads no graphql-jit`);
     expect(!loads(imported.urls, "effect"), `importing ${SERVER} loads no effect`);
 
     // A production start of the server, with the Effect layer.
@@ -973,37 +943,6 @@ const main = (): void => {
     expect(!loads(started.urls, COMPILER), `a production start never loads ${COMPILER}`);
     expect(copiesOf(started.urls, "effect").size === 1, "the server loads one copy of effect");
     expect(copiesOf(started.urls, "graphql").size === 1, "the server loads one copy of graphql");
-
-    // jit() from /jit, past its threshold.
-    const jitted = traced("jit", process.execPath, ["src/jit.ts"]);
-    const outputOf = (result: Run) => {
-      try {
-        const value = parseJson(result.stdout);
-        return isRecord(value) ? value : {};
-      } catch {
-        return {};
-      }
-    };
-    const { answers, phases } = outputOf(jitted.result);
-    const item = { data: { item: EXPECTED_ANSWER.data.item } };
-    expect(
-      jitted.result.status === 0 &&
-        Array.isArray(answers) &&
-        answers.length === 3 &&
-        answers.every((answer) => JSON.stringify(answer) === JSON.stringify(item)),
-      `jit() from /jit answers three times`,
-      show(jitted.result),
-    );
-    expect(
-      Array.isArray(phases) && phases.includes("jit"),
-      `jit() compiled the query past its threshold (phases ${JSON.stringify(phases)})`,
-    );
-    expect(
-      [...copiesOf(jitted.urls, "graphql-jit")].every((copy) =>
-        copy.startsWith(pathToFileURL(project).href),
-      ) && loads(jitted.urls, "graphql-jit"),
-      "jit() runs the project's graphql-jit",
-    );
 
     // The dev boot step, from scratch: it regenerates the schema the CLI wrote.
     const cliSchema = ts;
@@ -1037,6 +976,14 @@ const main = (): void => {
       GRATOS_BIN: typeof bin === "string" ? join(compilerDir, bin) : "",
     });
     // What devSmoke.ts printed: a JSON object, or nothing it could print.
+    const outputOf = (result: Run) => {
+      try {
+        const value = parseJson(result.stdout);
+        return isRecord(value) ? value : {};
+      } catch {
+        return {};
+      }
+    };
     const saw = outputOf(smoke);
     expect(
       smoke.status === 0 && saw["served"] === true,

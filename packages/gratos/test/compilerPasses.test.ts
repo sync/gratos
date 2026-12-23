@@ -2,13 +2,10 @@ import { Kind, parse, print, visit } from "graphql";
 import type { DocumentNode } from "graphql";
 import { describe, expect, it } from "vitest";
 
-import { createSourceFile, ScriptTarget } from "#typescript";
-
 import { subscriptionFieldNotAsyncIterable } from "../src/compiler/Errors.ts";
 import {
   effectOnSubscription,
   effectWithResolverMap,
-  infoWithResolverMap,
   streamOutsideSubscription,
   streamWithResolverMap,
 } from "../src/compiler/fieldErrors.ts";
@@ -99,9 +96,7 @@ describe("validateFields", () => {
     ).toEqual([streamOutsideSubscription(), effectOnSubscription()]);
   });
 
-  it("reports info then Effect once per shared node, then Stream, before source errors", () => {
-    const source = createSourceFile("info.ts", "info", ScriptTarget.Latest);
-    const info = { getStart: () => 0, getEnd: () => 4, getSourceFile: () => source };
+  it("reports Effect once per shared node, then Stream, before source errors", () => {
     const doc = visit(
       parse(`
       type Subscription { invalid: String }
@@ -111,22 +106,10 @@ describe("validateFields", () => {
       {
         ListType: (node) => ({ ...node, isEffectStream: true, isAsyncIterable: true }),
         FieldDefinition: (node) =>
-          node.name.value === "effect"
-            ? {
-                ...node,
-                returnsEffect: true,
-                resolver: {
-                  kind: "method",
-                  node: info,
-                  name: null,
-                  arguments: [{ kind: "information", node: info }],
-                },
-              }
-            : undefined,
+          node.name.value === "effect" ? { ...node, returnsEffect: true } : undefined,
       },
     );
     expect(messages({ ...doc, definitions: [...doc.definitions, doc.definitions[1]] })).toEqual([
-      infoWithResolverMap(),
       effectWithResolverMap(),
       streamWithResolverMap(),
     ]);

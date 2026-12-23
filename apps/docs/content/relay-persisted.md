@@ -34,7 +34,7 @@ The server loads the map at startup and gives it to `trustedDocuments()`. In `on
 trustedDocuments({ documents: options.documents }),
 ```
 
-A known `documentId` runs its document, over JSON, `multipart/mixed` and SSE alike. An unknown one gets a 400 with `PERSISTED_DOCUMENT_NOT_FOUND`, which is what a page built before a deploy sees; a query sent as text gets `PERSISTED_DOCUMENT_REQUIRED`. Neither runs an executor. A route that must take text queries, such as a playground, is a second `createServer` without the plugin (see [Plugins](/docs/server-plugins#trusted-documents)).
+A known `documentId` runs its document, over JSON, `multipart/mixed` and SSE alike. An unknown one gets a 400 with `PERSISTED_DOCUMENT_NOT_FOUND`, which is what a page built before a deploy sees; a query sent as text gets `PERSISTED_DOCUMENT_REQUIRED`. Neither executes anything. A route that must take text queries, such as a playground, is a second `createServer` without the plugin (see [Plugins](/docs/server-plugins#trusted-documents)).
 
 ## Rebuilding the map from scratch
 

@@ -1,5 +1,5 @@
 // graphql 17's incremental format beside the 2022 one (docs/plan.html D2): the Accept header picks
-// the format once, in the core; the built-in executors run the matching graphql function; the core
+// the format once, in the core; the core runs the matching graphql function; the core
 // refuses (500) an incremental result whose first payload has the other format's shape; the error
 // helpers read `completed[].errors`; and a field selected both deferred and not runs once. The
 // wire shapes are checked against graphql 17.1's own output, run in the test on the same schema.
@@ -9,12 +9,7 @@ import {
   legacyExecuteIncrementally,
   parse,
 } from "graphql";
-import type {
-  ExecutionArgs,
-  ExecutionResult,
-  GraphQLSchema,
-  SubsequentIncrementalExecutionResult,
-} from "graphql";
+import type { ExecutionResult, GraphQLSchema, SubsequentIncrementalExecutionResult } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { abortKindOf } from "../src/core/abortReason.ts";
@@ -28,7 +23,7 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
-import type { ExecutorResult, IncrementalFormat, Plugin } from "../src/index.ts";
+import type { IncrementalFormat } from "../src/index.ts";
 import { flush, gql, post } from "./support/http.ts";
 import {
   heldQuery,
@@ -258,180 +253,6 @@ describe("negotiating the incremental format", () => {
       expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: false }]);
     },
   );
-});
-
-/**
- * An executor that always answers in one format, whatever was negotiated, recording each close
- * of its incremental results.
- */
-const fixedFormat = (
-  run: typeof legacyExecuteIncrementally | typeof experimentalExecuteIncrementally,
-  closes: { count: number },
-): Plugin => ({
-  onExecute: (_input, args: ExecutionArgs) => async (): Promise<ExecutorResult> => {
-    const result = await run(args);
-    if (!("initialResult" in result)) {
-      return result;
-    }
-    const { subsequentResults } = result;
-    const close = subsequentResults.return.bind(subsequentResults);
-    // The core closes an unsent result through return(): counted, then passed on.
-    Object.assign(subsequentResults, {
-      return: () => {
-        closes.count += 1;
-        return close();
-      },
-    });
-    return result;
-  },
-});
-
-describe("an executor written for one format", () => {
-  it.each([
-    ["deferSpec=20220824", LEGACY, LEGACY_TYPE],
-    ["multipart/mixed (the 2022 default)", "multipart/mixed", LEGACY_TYPE],
-  ])("returning the 2022 shape is served under %s", async (_name, accept, type) => {
-    const { schema } = fixture();
-    const closes = { count: 0 };
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
-    });
-    const response = await server.handle(
-      post({ query: "{ hello ... @defer { list } }" }, { accept }),
-    );
-    expect(response.headers.get("content-type")).toBe(type);
-    expect(readMultipart(await response.text())).toEqual(
-      await ownOutput(
-        legacyExecuteIncrementally,
-        server.control.schema(),
-        "{ hello ... @defer { list } }",
-      ),
-    );
-  });
-
-  it("returning the 2022 shape under incrementalSpec=v0.2 is a 500, with its sources closed", async () => {
-    const { schema, watched, hold } = fixture();
-    const closes = { count: 0 };
-    const logger = recordingLogger();
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
-      logger,
-    });
-    const request = post(
-      { query: "{ hello watched @stream(initialCount: 1) ... @defer { slow } }" },
-      { accept: V02_ACCEPT },
-    );
-    const sent = await server.handle(request);
-    expect(sent.status).toBe(500);
-    expect(sent.headers.get("content-type")).toBe(
-      "application/graphql-response+json; charset=utf-8",
-    );
-    expect(await sent.json()).toEqual({
-      errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
-    });
-    // Closed as an unsent result: the core signal aborted first, then return(), which closed the
-    // @stream source.
-    expect(closes.count).toBe(1);
-    expect(watched.returns).toBe(1);
-    expect(abortKindOf(signalOf(request)?.reason)).toBe("unsent");
-    expect(logger.errors).toEqual([
-      "gratos-server: an executor returned incremental results in another format than the negotiated incrementalSpec=v0.2.",
-    ]);
-    hold.resolve();
-  });
-
-  it("returning the 2022 shape to a client that accepts the new format and SSE, no JSON, is a 500 too, as JSON", async () => {
-    const { schema } = fixture();
-    const closes = { count: 0 };
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
-      logger: recordingLogger(),
-    });
-    const request = post(
-      { query: "{ hello ... @defer { list } }" },
-      { accept: `${V02}, text/event-stream` },
-    );
-    const sent = await server.handle(request);
-    // Not a 200 SSE error event: like a transport error, the 500 is JSON for every client.
-    expect(sent.status).toBe(500);
-    expect(sent.headers.get("content-type")).toBe(
-      "application/graphql-response+json; charset=utf-8",
-    );
-    expect(await sent.json()).toEqual({
-      errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
-    });
-    expect(closes.count).toBe(1);
-    expect(abortKindOf(signalOf(request)?.reason)).toBe("unsent");
-  });
-
-  it("returning the other shape to a server whose logger throws still closes the result and answers the JSON 500", async () => {
-    const { schema, watched } = fixture();
-    const closes = { count: 0 };
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
-      logger: {
-        warn: () => undefined,
-        error: () => {
-          throw new Error("logger failed");
-        },
-      },
-    });
-    const sent = await server.handle(
-      post({ query: "{ hello watched @stream(initialCount: 1) }" }, { accept: V02_ACCEPT }),
-    );
-    expect(sent.status).toBe(500);
-    expect(await sent.json()).toEqual({
-      errors: [{ message: "Unexpected error.", extensions: { http: { status: 500 } } }],
-    });
-    expect(closes.count).toBe(1);
-    expect(watched.returns).toBe(1);
-  });
-
-  it("returning graphql 17's shape under deferSpec=20220824 is a 500 too", async () => {
-    const { schema } = fixture();
-    const closes = { count: 0 };
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(experimentalExecuteIncrementally, closes), incremental()],
-      logger: recordingLogger(),
-    });
-    const sent = await gql(server, "{ hello ... @defer { list } }", { accept: LEGACY });
-    expect(sent.status).toBe(500);
-    expect(closes.count).toBe(1);
-  });
-
-  it.each([
-    [V02_ACCEPT, "application/graphql-response+json; charset=utf-8"],
-    [LEGACY, LEGACY_TYPE],
-    [V02, V02_TYPE],
-  ])("answering a query with nothing deferred is served under %s", async (accept, type) => {
-    const { schema } = fixture();
-    const closes = { count: 0 };
-    const server = createServer({
-      schema,
-      // First: the first claim wins.
-      plugins: [fixedFormat(legacyExecuteIncrementally, closes), incremental()],
-    });
-    // Nothing deferred at run time: the 2022 executor answers with one result, the same in both
-    // formats, which is not checked.
-    const response = await server.handle(
-      post({ query: "{ hello ... @defer(if: false) { list } }" }, { accept }),
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe(type);
-    const text = await response.text();
-    const result = type.startsWith("multipart") ? readMultipart(text)[0] : JSON.parse(text);
-    expect(result).toMatchObject({ data: { hello: "world", list: [1, 2, 3] } });
-  });
 });
 
 describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {

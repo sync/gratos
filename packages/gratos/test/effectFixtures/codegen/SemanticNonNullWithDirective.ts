@@ -10,7 +10,7 @@ export function cost(args: { weight: Int }) {}
 /** @gqlType */
 export class User {
   /**
-   * Markers merge with the user directive into one `extensions` object.
+   * The marker merges with the user directive into one `extensions` object.
    * @gqlField
    * @gqlAnnotate cost(weight: 2)
    */

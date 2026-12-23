@@ -1,7 +1,7 @@
 // effect()'s tracing on standalone handle(Request), once per executor (docs/plan.html M5 "Done
 // when", Tracing): phase spans inside the operation span, cache hits, the early-exit span, the one
 // idempotent end (body wrapper, null body), streamed responses, mutations that outlive their
-// client, the jit phase, and plugin order with serverTiming.
+// client, and plugin order with serverTiming.
 import { Clock, Context, Duration, Effect, Logger, Stream, Tracer } from "effect";
 import type { ExecutionResult, GraphQLFieldResolver, GraphQLSchema } from "graphql";
 import { describe, expect, it, vi } from "vitest";
@@ -9,12 +9,17 @@ import { describe, expect, it, vi } from "vitest";
 import { createServer, gqlError, serverTiming } from "../../src/index.ts";
 import type { Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema } from "../../src/effect/index.ts";
-import { jit } from "../../src/jit.ts";
 import { closeRoute, registerRoute } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, URL_ } from "../support/http.ts";
 import { makeSchema } from "../support/schema.ts";
 import { readSse, readUntil } from "../support/stream.ts";
-import { executors, expectChildOf, recordingTracer, until } from "./support.ts";
+import {
+  executors,
+  expectChildOf,
+  incrementalExecutor,
+  recordingTracer,
+  until,
+} from "./support.ts";
 import type { RecordedSpan, RecordingTracer } from "./support.ts";
 
 type Resolver = GraphQLFieldResolver<never, unknown>;
@@ -139,12 +144,6 @@ const readToComplete = async (response: Response) => {
 };
 
 describe.each(executors)("effect() tracing ($name executor)", (executor) => {
-  const warm = async (server: Server, query: string) => {
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await gql(server, query);
-    }
-  };
-
   it("starts phase spans at or after the operation span, inside it, on one trace", async () => {
     const built = build(executor.plugins());
     const sent = await gql(built.server, "query Named { value }");
@@ -207,21 +206,14 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
 
   it("ends a 499 from a standalone abort exactly once, with cancel, and leaves no span open", async () => {
     const started = gate();
-    let hang = false;
     const built = build(executor.plugins(), {
       Query: {
         slow: () =>
-          hang
-            ? Effect.sync(() => {
-                started.resolve();
-              }).pipe(Effect.andThen(Effect.never))
-            : Effect.succeed("warm"),
+          Effect.sync(() => {
+            started.resolve();
+          }).pipe(Effect.andThen(Effect.never)),
       },
     });
-    await warm(built.server, "{ slow }");
-    built.tracer.clear();
-    built.ended.length = 0;
-    hang = true;
     const controller = new AbortController();
     const pending = built.server.handle(post({ query: "{ slow }" }, { signal: controller.signal }));
     await started.promise;
@@ -229,7 +221,6 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
     const response = await pending;
     await response.text();
     const [operation] = operations(built.tracer);
-    // jit ignores the abort signal, but the core cancels its late result too.
     expect(response.status).toBe(499);
     expect(operation?.outcome).toBe("cancel");
     expect(operation?.endCalls).toBe(1);
@@ -241,41 +232,32 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
     const started = gate();
     const releasing = gate();
     const hold = gate();
-    let hang = false;
     const built = build(executor.plugins(), {
       Query: {
         slow: () =>
-          hang
-            ? Effect.acquireRelease(
-                Effect.sync(() => {
-                  started.resolve();
-                }),
-                () =>
-                  Effect.sync(() => {
-                    releasing.resolve();
-                  }).pipe(Effect.andThen(Effect.promise(() => hold.promise))),
-              ).pipe(Effect.andThen(Effect.never), Effect.scoped)
-            : Effect.succeed("warm"),
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              started.resolve();
+            }),
+            () =>
+              Effect.sync(() => {
+                releasing.resolve();
+              }).pipe(Effect.andThen(Effect.promise(() => hold.promise))),
+          ).pipe(Effect.andThen(Effect.never), Effect.scoped),
       },
     });
-    await warm(built.server, "{ slow }");
-    built.tracer.clear();
-    built.ended.length = 0;
-    hang = true;
     const controller = new AbortController();
     const pending = built.server.handle(post({ query: "{ slow }" }, { signal: controller.signal }));
     await started.promise;
     controller.abort();
-    // jit ignores the abort signal: the core answers its 499 once its result came, after the
-    // finalizer. The other executors answer at once.
-    const early = executor.name === "jit" ? undefined : await pending;
+    // The core answers at once, before the finalizer has run.
+    const response = await pending;
     await releasing.promise;
     await flush();
     const [operation] = operations(built.tracer);
     // The interrupted resolver's fiber is still in its finalizer.
     expect(operation?.ended).toBe(false);
     hold.resolve();
-    const response = early ?? (await pending);
     await response.text();
     expect(response.status).toBe(499);
     await until(() => built.tracer.open().length === 0);
@@ -292,36 +274,28 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
     const releasing = gate();
     const hold = gate();
     const controller = new AbortController();
-    let hang = false;
     const built = build(executor.plugins(), {
       Query: {
         slow: () =>
-          hang
-            ? Effect.acquireRelease(
-                Effect.sync(() => {
-                  // The client leaves while the fiber's synchronous part runs.
-                  controller.abort();
-                }),
-                () =>
-                  Effect.sync(() => {
-                    releasing.resolve();
-                  }).pipe(Effect.andThen(Effect.promise(() => hold.promise))),
-              ).pipe(Effect.andThen(Effect.never), Effect.scoped)
-            : Effect.succeed("warm"),
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              // The client leaves while the fiber's synchronous part runs.
+              controller.abort();
+            }),
+            () =>
+              Effect.sync(() => {
+                releasing.resolve();
+              }).pipe(Effect.andThen(Effect.promise(() => hold.promise))),
+          ).pipe(Effect.andThen(Effect.never), Effect.scoped),
       },
     });
-    await warm(built.server, "{ slow }");
-    built.tracer.clear();
-    built.ended.length = 0;
-    hang = true;
     const pending = built.server.handle(post({ query: "{ slow }" }, { signal: controller.signal }));
-    const early = executor.name === "jit" ? undefined : await pending;
+    const response = await pending;
     await releasing.promise;
     await flush();
     const [operation] = operations(built.tracer);
     expect(operation?.ended).toBe(false);
     hold.resolve();
-    const response = early ?? (await pending);
     await response.text();
     expect(response.status).toBe(499);
     await until(() => built.tracer.open().length === 0);
@@ -537,24 +511,17 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
   it("ends a mutation whose client left after its first resolver started after its last resolver, ok", async () => {
     const hold = gate();
     const started = gate();
-    let holding = false;
     const built = build(executor.plugins(), {
       Mutation: {
         first: () =>
           Effect.gen(function* () {
-            if (holding) {
-              started.resolve();
-              yield* Effect.promise(() => hold.promise);
-            }
+            started.resolve();
+            yield* Effect.promise(() => hold.promise);
             return "one";
           }),
         second: () => Effect.succeed("two").pipe(Effect.delay("1 millis")),
       },
     });
-    await warm(built.server, "mutation Write { first second }");
-    built.tracer.clear();
-    built.ended.length = 0;
-    holding = true;
     const controller = new AbortController();
     const pending = built.server.handle(
       post({ query: "mutation Write { first second }" }, { signal: controller.signal }),
@@ -583,22 +550,16 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
   it("ends a started standalone mutation's span before drain() resolves, its client gone and its body unread", async () => {
     const hold = gate();
     const started = gate();
-    let holding = false;
     const built = build(executor.plugins(), {
       Mutation: {
         first: () =>
           Effect.gen(function* () {
-            if (holding) {
-              started.resolve();
-              yield* Effect.promise(() => hold.promise);
-            }
+            started.resolve();
+            yield* Effect.promise(() => hold.promise);
             return "one";
           }),
       },
     });
-    await warm(built.server, "mutation Write { first }");
-    built.tracer.clear();
-    holding = true;
     const controller = new AbortController();
     const pending = built.server.handle(
       post({ query: "mutation Write { first }" }, { signal: controller.signal }),
@@ -622,17 +583,14 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
   ])("ends a mutation whose result hook throws (a 500) with error (%s)", async (_name, leave) => {
     const hold = gate();
     const started = gate();
-    let holding = false;
     const built = build(
       executor.plugins(),
       {
         Mutation: {
           first: () =>
             Effect.gen(function* () {
-              if (holding) {
-                started.resolve();
-                yield* Effect.promise(() => hold.promise);
-              }
+              started.resolve();
+              yield* Effect.promise(() => hold.promise);
               return "one";
             }),
         },
@@ -648,9 +606,6 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
         quiet: true,
       },
     );
-    await warm(built.server, "mutation Write { first }");
-    built.tracer.clear();
-    holding = true;
     const controller = new AbortController();
     const pending = built.server.handle(
       post({ query: "mutation Write { first }" }, { signal: controller.signal }),
@@ -669,12 +624,11 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
   });
 
   it("ends a mutation whose response body fails with error", async () => {
-    let failing = false;
     // Wraps the original body (the plugin rule: reuse it, never discard it), and fails the read
     // after its first chunk, cancelling the original reader.
     const failingBody: Plugin = {
       onResponse: (response) => {
-        if (!failing || response.body === null) {
+        if (response.body === null) {
           return undefined;
         }
         const reader = response.body.getReader();
@@ -702,9 +656,6 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
     const built = build([...executor.plugins(), failingBody], {
       Mutation: { first: () => Effect.succeed("one") },
     });
-    await warm(built.server, "mutation Write { first }");
-    built.tracer.clear();
-    failing = true;
     const response = await built.server.handle(post({ query: "mutation Write { first }" }));
     await expect(response.text()).rejects.toThrow("body failed");
     const [operation] = operations(built.tracer);
@@ -756,7 +707,7 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
   });
 });
 
-describe("effect() tracing of incremental delivery and jit", () => {
+describe("effect() tracing of incremental delivery", () => {
   it.each([
     { format: "deferSpec=20220824", accept: "multipart/mixed" },
     { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
@@ -764,7 +715,7 @@ describe("effect() tracing of incremental delivery and jit", () => {
   ])(
     "counts a failed deferred fragment's error once ($format; incrementalSpec=v0.2 sends it in completed[].errors)",
     async ({ accept }) => {
-      const built = build(executors[2]?.plugins() ?? [], {
+      const built = build(incrementalExecutor.plugins(), {
         Item: { required: () => Effect.die(new Error("required failed")) },
       });
       const response = await built.server.handle(
@@ -787,7 +738,7 @@ describe("effect() tracing of incremental delivery and jit", () => {
   );
 
   it("ends a @defer response's span once, at or after its last payload", async () => {
-    const built = build(executors[2]?.plugins() ?? []);
+    const built = build(incrementalExecutor.plugins());
     const response = await built.server.handle(
       post(
         { query: "query Deferred { item { value ... @defer { later } } }" },
@@ -822,7 +773,7 @@ describe("effect() tracing of incremental delivery and jit", () => {
   it.each(["reads EOF", "cancels"] as const)(
     "keeps the ok outcome of a @defer response once its closing delimiter is sent, though its client leaves before EOF and %s",
     async (then) => {
-      const built = build(executors[2]?.plugins() ?? []);
+      const built = build(incrementalExecutor.plugins());
       const controller = new AbortController();
       const response = await built.server.handle(
         post(
@@ -854,20 +805,6 @@ describe("effect() tracing of incremental delivery and jit", () => {
       expect(operation?.endCalls).toBe(1);
     },
   );
-
-  it("emits a jit child span on the third request for a document", async () => {
-    const built = build([jit({ after: 3 })]);
-    const jitSpans: Array<number> = [];
-    for (let request = 1; request <= 4; request += 1) {
-      built.tracer.clear();
-      await gql(built.server, "{ value }");
-      const [operation] = operations(built.tracer);
-      if (childrenOf(built.tracer, operation).some((span) => span.name === "jit")) {
-        jitSpans.push(request);
-      }
-    }
-    expect(jitSpans).toEqual([3]);
-  });
 });
 
 /** A Clock reading `nanos`, sleeping on real timers. */
@@ -893,29 +830,25 @@ describe("effect() tracing with a Clock that is not performance.now()", () => {
   /** A Clock that never moves: the coarsest one, as a millisecond Clock is within a millisecond. */
   const clock = makeClock(() => 1_000_000_000n);
 
-  it("ends the operation span after a phase reported after onContext (a jit compile)", async () => {
+  it("ends the operation span after its phases", async () => {
     const tracer = recordingTracer();
     const server = createServer({
       schema: effectSchema(
         makeSchema("type Query { value: String }", {
-          Query: { value: () => Effect.succeed("v").pipe(Effect.delay("2 millis")) },
+          Query: { value: () => Effect.succeed("v") },
         }),
         { failure, isFailure },
       ),
-      plugins: [
-        jit({ after: 2 }),
-        effect({ context: Context.add(tracer.context, Clock.Clock, clock) }),
-      ],
+      plugins: [effect({ context: Context.add(tracer.context, Clock.Clock, clock) })],
     });
-    await gql(server, "{ value }");
-    tracer.clear();
-    // The second use compiles, after onContext: its jit phase is emitted at once.
     expect((await gql(server, "{ value }")).body).toEqual({ data: { value: "v" } });
     const [operation] = operations(tracer);
-    const [compile] = tracer.named("jit");
-    expectChildOf(compile, operation);
-    expect((compile?.startTime ?? -1n) >= (operation?.startTime ?? 0n)).toBe(true);
-    expect((compile?.endTime ?? 0n) <= (operation?.endTime ?? -1n)).toBe(true);
+    for (const name of ["parse", "validate"]) {
+      const [phase] = tracer.named(name);
+      expectChildOf(phase, operation);
+      expect((phase?.startTime ?? -1n) >= (operation?.startTime ?? 0n)).toBe(true);
+      expect((phase?.endTime ?? 0n) <= (operation?.endTime ?? -1n)).toBe(true);
+    }
   });
 
   it("ends the operation span after its resolver spans, on a Clock that runs ahead", async () => {
@@ -1103,7 +1036,7 @@ describe("effect() tracing of a streamed response that fails", () => {
   it("ends the span of a @defer response whose result hook throws after a held sibling's release, once", async () => {
     const { acquired, releasing, hold, resource } = held();
     const built = build(
-      executors[2]?.plugins() ?? [],
+      incrementalExecutor.plugins(),
       {
         Item: {
           // Sent once the held sibling holds its resource; its payload makes the hook throw.

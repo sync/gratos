@@ -24,5 +24,3 @@ type Query {
 
 > **TIP:**
 > Unlike `graphql-js`, Gratos does not require the info object to be a specific positional argument of the resolver. Put it anywhere among the field's own parameters, as long as its type is `GqlInfo`. The one fixed position is the parent: a function or static method that defines a field on a type other than `Query`, `Mutation` or `Subscription` takes the parent object first, so its info comes after it.
-
-With `gratos-server`'s `jit()` plugin, an operation that selects a field whose resolver takes a `GqlInfo` parameter runs on graphql-js, not graphql-jit: graphql-jit's info object has no `getAbortSignal()`, so Gratos marks such a field `jit: false` (see [Effect resolvers](/docs/effect#what-the-compiler-generates)).

@@ -1,12 +1,11 @@
 // Relay's own payloads (docs/plan.html R1, `multipart/mixed; incrementalSpec=relay`): the Accept
-// header selects them; the executors run graphql 17's format, which the core converts after the
+// header selects them; the operation runs in graphql 17's format, which the core converts after the
 // result hooks into the payloads Relay's network layer reads; a @defer or @stream without a label
 // is refused before execution; the encoder keeps pulling past a part that becomes no payload; and
 // the converter keeps only what a pending fragment can replay. The payloads themselves are checked
 // against the docs app's converter in apps/docs/test/relayPayloads.test.ts.
 import { experimentalExecuteIncrementally, GraphQLError, parse } from "graphql";
 import type {
-  ExecutionArgs,
   ExecutionResult,
   GraphQLSchema,
   InitialIncrementalExecutionResult,
@@ -16,7 +15,6 @@ import { describe, expect, it } from "vitest";
 
 import { negotiate } from "../src/core/http.ts";
 import { createRelayConverter } from "../src/core/relayPayloads.ts";
-import { multipartResponse } from "../src/core/stream.ts";
 import type { PayloadSource, StreamPayload } from "../src/core/stream.ts";
 import {
   apq,
@@ -28,9 +26,9 @@ import {
   sha256Hex,
   trustedDocuments,
 } from "../src/index.ts";
-import type { ExecutorResult, IncrementalFormat, JsonObject, Plugin } from "../src/index.ts";
+import type { JsonObject, Plugin } from "../src/index.ts";
 import { flush, gate, gql, post, send } from "./support/http.ts";
-import { incrementalRequest, recordingLogger } from "./support/incremental.ts";
+import { incrementalRequest, recordingLogger, respondFrom } from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
 import { readMultipartJson, readSse, readUntil } from "./support/stream.ts";
 
@@ -119,18 +117,6 @@ const sendRelay = async (query: string, plugins?: ReadonlyArray<Plugin>, accept 
   return { response, calls, parts: readMultipartJson(text) };
 };
 
-/** An executor that sends graphql 17's initial payload, then ends as `rest` does. */
-const ending = (rest: () => AsyncGenerator<never, void>): Plugin => ({
-  onExecute: (_input, args: ExecutionArgs) => async (): Promise<ExecutorResult> => {
-    const result = await experimentalExecuteIncrementally(args);
-    if (!("initialResult" in result)) {
-      return result;
-    }
-    await result.subsequentResults.return();
-    return { initialResult: result.initialResult, subsequentResults: rest() };
-  },
-});
-
 /** A result hook that adds `extensions` to every later payload. */
 const tagging = (extensions: JsonObject): Plugin => {
   let seen = 0;
@@ -176,24 +162,35 @@ const initialPart: InitialIncrementalExecutionResult = {
 };
 
 const respond = (rest: PayloadSource): Response =>
-  multipartResponse(
+  respondFrom(initialPart, rest, "incrementalSpec=relay");
+
+/**
+ * The parts of a response whose first payload announces a deferred fragment `D`, and whose source
+ * then fails with `failure`, or ends, before its last payload. `hook` is its result hook.
+ */
+const endedEarly = async (
+  failure?: Error,
+  hook?: (payload: ExecutionResult) => ExecutionResult,
+): Promise<ReadonlyArray<unknown>> => {
+  const initial: InitialIncrementalExecutionResult = {
+    data: { hello: "world" },
+    pending: [{ id: "0", path: [], label: "D" }],
+    hasNext: true,
+  };
+  const response = respondFrom(
+    initial,
     {
-      first: {
-        result: initialPart,
-        hasNext: true,
-      },
-      rest,
-      process: (result) => result,
-      failure: (error) => new GraphQLError(String(error)),
-      controller: new AbortController(),
-      enter: (run) => run(),
-      clientSignal: new AbortController().signal,
-      logger: recordingLogger(),
-      onEnd: () => undefined,
-      heartbeatMs: undefined,
+      next: () =>
+        failure === undefined
+          ? Promise.resolve({ done: true, value: undefined })
+          : Promise.reject(failure),
+      return: () => Promise.resolve(),
     },
     "incrementalSpec=relay",
+    hook === undefined ? {} : { process: hook },
   );
+  return readMultipartJson(await response.text());
+};
 
 /** A later payload of graphql 17's format. */
 const later = (
@@ -226,6 +223,23 @@ const keptWhile = async (
     }
   }
   return { most, last: converter.retained(), payloads };
+};
+
+/** An `errors` getter that answers once: the payload must be built from that one read. */
+const once = (payload: ExecutionResult): ExecutionResult => {
+  const { errors } = payload;
+  if (errors === undefined) {
+    return payload;
+  }
+  let read = false;
+  return {
+    extensions: { tag: "t" },
+    get errors() {
+      const first = !read;
+      read = true;
+      return first ? errors : [];
+    },
+  };
 };
 
 describe("negotiating Relay's payloads", () => {
@@ -281,20 +295,9 @@ describe("negotiating Relay's payloads", () => {
     expect(INCREMENTAL_SPEC_RELAY).toBe("relay");
   });
 
-  it("names it in the Content-Type, and runs the executors on graphql 17's format", async () => {
-    const seen: Array<IncrementalFormat | undefined> = [];
-    const recorder: Plugin = {
-      onExecute: ({ incrementalFormat }) => {
-        seen.push(incrementalFormat);
-        return undefined;
-      },
-    };
-    const { response, parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
-      recorder,
-      incremental(),
-    ]);
+  it("names it in the Content-Type", async () => {
+    const { response, parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }');
     expect(response.headers.get("content-type")).toBe(RELAY_TYPE);
-    expect(seen).toEqual(["incrementalSpec=v0.2"]);
     expect(parts).toEqual([
       [{ data: { hello: "world" } }],
       [{ data: { hello: "world", slow: "slow" }, label: "D", path: [], hasNext: false }],
@@ -305,40 +308,6 @@ describe("negotiating Relay's payloads", () => {
     const { response, parts } = await sendRelay("{ hello }");
     expect(response.headers.get("content-type")).toBe(RELAY_TYPE);
     expect(parts).toEqual([[{ data: { hello: "world" }, hasNext: false }]]);
-  });
-
-  it("answers an executor that returns the 2022 shape with the JSON 500, its sources closed", async () => {
-    const { schema } = fixture();
-    const closes = { count: 0 };
-    const legacy: Plugin = {
-      onExecute: (_input, args: ExecutionArgs) => async (): Promise<ExecutorResult> => {
-        const { legacyExecuteIncrementally } = await import("graphql");
-        const result = await legacyExecuteIncrementally(args);
-        if (!("initialResult" in result)) {
-          return result;
-        }
-        const { subsequentResults } = result;
-        const close = subsequentResults.return.bind(subsequentResults);
-        Object.assign(subsequentResults, {
-          return: () => {
-            closes.count += 1;
-            return close();
-          },
-        });
-        return result;
-      },
-    };
-    const server = createServer({
-      schema,
-      plugins: [legacy, incremental()],
-      logger: recordingLogger(),
-    });
-    const sent = await gql(server, '{ hello ... @defer(label: "D") { slow } }', {
-      accept: `${RELAY}, application/json`,
-    });
-    expect(sent.status).toBe(500);
-    expect(sent.headers.get("content-type")).toBe("application/json; charset=utf-8");
-    expect(closes.count).toBe(1);
   });
 });
 
@@ -614,15 +583,7 @@ describe("Relay's payloads on the wire", () => {
   });
 
   it("ends a response whose source failed on its errors payload, with hasNext: false", async () => {
-    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
-      ending(async function* () {
-        await Promise.resolve();
-        // Nothing comes before the failure.
-        yield* [];
-        throw new Error("the source failed");
-      }),
-      incremental(),
-    ]);
+    const parts = await endedEarly(new Error("the source failed"));
     expect(parts).toEqual([
       [{ data: { hello: "world" } }],
       [{ errors: [expect.objectContaining({ message: expect.any(String) })], hasNext: false }],
@@ -630,12 +591,7 @@ describe("Relay's payloads on the wire", () => {
   });
 
   it("ends a response that stopped before its last payload on the server's errors payload", async () => {
-    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
-      ending(async function* () {
-        // Nothing more: the core sends the premature end.
-      }),
-      incremental(),
-    ]);
+    const parts = await endedEarly();
     expect(parts.at(-1)).toEqual([
       {
         errors: [{ message: "The incremental result ended before its last payload." }],
@@ -659,15 +615,9 @@ describe("Relay's payloads on the wire", () => {
   });
 
   it("puts a hook's extensions on the server's own errors payload when the part has no data", async () => {
-    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
-      ending(async function* () {
-        await Promise.resolve();
-        yield* [];
-        throw new Error("the source failed");
-      }),
-      incremental(),
-      tagging({ tag: "t" }),
-    ]);
+    const parts = await endedEarly(new Error("the source failed"), (payload) =>
+      "pending" in payload ? payload : { ...payload, extensions: { tag: "t" } },
+    );
     expect(parts.at(-1)).toEqual([
       {
         errors: [expect.objectContaining({ message: expect.any(String) })],
@@ -695,33 +645,7 @@ describe("Relay's payloads on the wire", () => {
   });
 
   it("reads a hook's errors getter once, on the server's own last payload", async () => {
-    // A getter that answers once: the payload must be built from that one read.
-    const once: Plugin = {
-      onResult: (payload) => {
-        const { errors } = payload;
-        if (errors === undefined) {
-          return undefined;
-        }
-        let read = false;
-        return {
-          extensions: { tag: "t" },
-          get errors() {
-            const first = !read;
-            read = true;
-            return first ? errors : [];
-          },
-        };
-      },
-    };
-    const { parts } = await sendRelay('{ hello ... @defer(label: "D") { slow } }', [
-      ending(async function* () {
-        await Promise.resolve();
-        yield* [];
-        throw new Error("the source failed");
-      }),
-      incremental(),
-      once,
-    ]);
+    const parts = await endedEarly(new Error("the source failed"), once);
     expect(parts.at(-1)).toEqual([
       {
         errors: [expect.objectContaining({ message: expect.any(String) })],

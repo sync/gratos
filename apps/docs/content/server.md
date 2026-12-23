@@ -58,10 +58,10 @@ A plugin is an object of optional hooks. The hook lists are built once, at start
 | `onReady`       | Once at startup, after every `onServer` hook has settled, and on every later `replaceSchema`: gets a schema and the validation rules, and throws to refuse it | yes  |
 | `onRequest`     | First, when `handle()` is called. Returning a Response answers the request                                                                                   | no   |
 | `onParams`      | After the body is read, before the "no query" check. Returns replacement params, or nothing. A throw is a 400                                                | no   |
-| `onPhase`       | A finished phase: parse and validate on a cache miss, jit when it compiles                                                                                   | yes  |
+| `onPhase`       | A finished phase: parse and validate, on a cache miss                                                                                   | yes  |
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                             | no   |
-| `onExecute`     | Every hook, in list order, before anything executes. Returns an executor to claim the operation, or throws to refuse it                                      | yes  |
-| `wrapExecution` | Around each synchronous entry into the execution: the executor call, each source pull, each event. Calls `run` once                                          | yes  |
+| `onExecute`     | Every hook, in list order, before anything executes. Throws to refuse the operation; it returns nothing                                      | yes  |
+| `wrapExecution` | Around each synchronous entry into the execution: the call that starts it, each source pull, each event. Calls `run` once                                          | yes  |
 | `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing                                                | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport, a streamed one too. Not a "stream ended" hook                                     | no   |
 
@@ -87,7 +87,7 @@ export const readOnly = (): Plugin => ({
 
 The rules a plugin keeps:
 
-- **Refusals do not depend on order.** Every `onExecute` hook runs before any executor is called, and a thrown `GraphQLError` refuses the operation whatever earlier hooks returned. The first executor returned is the one called; its `next()` runs the next claim, or the default executor. A subscription always runs through graphql-js.
+- **`onExecute` can only refuse.** Every `onExecute` hook runs before anything executes, and a thrown `GraphQLError` refuses the operation, whatever the order. It cannot answer the operation: the core always runs it with graphql, so what a hook returns is ignored. To answer without executing, return a Response from `onRequest`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `response.body`, reusing it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end) depend on it. `serverTiming()` is the reference:
 
   ```ts file=packages/gratos-server/src/plugins/serverTiming.ts
@@ -98,6 +98,6 @@ The rules a plugin keeps:
   });
   ```
 
-- **`wrapExecution` and executors must not throw**, after `run` or after `next()`. A throw is handled on a best-effort basis only, and work started in that instant may not be stopped.
+- **`wrapExecution` must not throw**, before or after `run`. A throw is handled on a best-effort basis only, and work started in that instant may not be stopped.
 
 The answers the core gives, status by status, are in [GraphQL over HTTP](/docs/server-http); the plugins that ship with it are in [Plugins](/docs/server-plugins).

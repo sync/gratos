@@ -40,9 +40,6 @@ jobs:
           - name: graphql@latest
             tag: latest
             packages: graphql
-          - name: graphql-jit@latest
-            tag: latest
-            packages: graphql-jit
     env:
       CANARY_TAG: ${{ matrix.tag }}
       CANARY_PACKAGES: ${{ matrix.packages }}

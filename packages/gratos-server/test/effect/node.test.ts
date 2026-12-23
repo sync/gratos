@@ -14,7 +14,14 @@ import { appLayer } from "../app/src/server.ts";
 import { makeJournal } from "../app/src/services.ts";
 import type { Journal } from "../app/src/services.ts";
 import { readMultipartJson, readUntil } from "../support/stream.ts";
-import { buildServed, executors, expectChildOf, recordingTracer, until } from "./support.ts";
+import {
+  buildServed,
+  executors,
+  expectChildOf,
+  incrementalExecutor,
+  recordingTracer,
+  until,
+} from "./support.ts";
 import type { ExecutorCase, RecordingTracer, Served } from "./support.ts";
 
 interface Running {
@@ -91,9 +98,6 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
   it("keeps one trace id per request: HTTP, operation, phases, resolvers, RPC, session read", async () => {
     const { served, tracer } = await start(executor);
     const query = 'query Trace { order(id: "o-1") { id label } }';
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await (await graphql(served.url, query)).text();
-    }
     tracer.clear();
     const response = await graphql(served.url, query);
     expect(await response.json()).toEqual({
@@ -251,15 +255,8 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
     expect(reported).toEqual([]);
   });
 
-  it("never runs a mutation whose client leaves during a slow context: zero executor calls, one cancel", async () => {
-    let executorCalls = 0;
-    const counting: Plugin<Ctx> = {
-      onExecute: () => (next) => {
-        executorCalls += 1;
-        return next();
-      },
-    };
-    const { served, tracer, journal } = await start(executor, [counting]);
+  it("never runs a mutation whose client leaves during a slow context: nothing committed, one cancel", async () => {
+    const { served, tracer, journal } = await start(executor);
     const controller = new AbortController();
     const pending = graphql(
       served.url,
@@ -271,7 +268,6 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
     await expect(pending).rejects.toThrow();
     await until(() => tracer.open().length === 0);
     const [operation] = operationSpans(tracer);
-    expect(executorCalls).toBe(0);
     expect(operation?.endCalls).toBe(1);
     expect(operation?.outcome).toBe("cancel");
     expect(journal.entries.filter((entry) => entry.startsWith("commit"))).toEqual([]);
@@ -292,11 +288,7 @@ describe("over NodeHttpServer, incremental delivery", () => {
   it.each(INCREMENTAL_ACCEPTS)(
     "interrupts the deferred resolver of a client that disconnects after the first payload ($format)",
     async ({ accept }) => {
-      const executor = executors[2];
-      if (executor === undefined) {
-        throw new Error("no incremental executor");
-      }
-      const { served, tracer, journal, reported } = await start(executor);
+      const { served, tracer, journal, reported } = await start(incrementalExecutor);
       const controller = new AbortController();
       const response = await graphql(
         served.url,
@@ -324,11 +316,7 @@ describe("over NodeHttpServer, incremental delivery", () => {
   it.each(INCREMENTAL_ACCEPTS)(
     "ends the span of a client that leaves mid-multipart once its interrupted resolver's held finalizer ran ($format)",
     async ({ accept }) => {
-      const executor = executors[2];
-      if (executor === undefined) {
-        throw new Error("no incremental executor");
-      }
-      const { served, tracer, journal, reported } = await start(executor);
+      const { served, tracer, journal, reported } = await start(incrementalExecutor);
       const hold = Promise.withResolvers<void>();
       journal.holds.set("note o-1", hold.promise);
       releases.push(hold.resolve);
@@ -387,7 +375,7 @@ describe("over NodeHttpServer, effectRoute's conversions", () => {
   }
 
   it("answers a method no Web Request can carry (TRACE) with the core's 405", async () => {
-    const { served } = await start(executor);
+    const { served } = await start(incrementalExecutor);
     expect(await rawRequest(served.url, "TRACE")).toEqual({ status: 405, allow: "POST" });
   });
 
@@ -406,7 +394,7 @@ describe("over NodeHttpServer, effectRoute's conversions", () => {
             )
           : undefined,
     };
-    const { served } = await start(executor, [streaming]);
+    const { served } = await start(incrementalExecutor, [streaming]);
     const response = await fetch(served.url, { method: "HEAD" });
     expect(response.status).toBe(200);
     await until(() => cancelled);
@@ -421,7 +409,7 @@ describe("over NodeHttpServer, effectRoute's conversions", () => {
         return new Response(response.body, { status: response.status, headers });
       },
     };
-    const { served } = await start(executor, [cookies]);
+    const { served } = await start(incrementalExecutor, [cookies]);
     const response = await graphql(served.url, "{ greeting }");
     expect(await response.json()).toEqual({ data: { greeting: "hello ada" } });
     const fields = response.headers.getSetCookie();

@@ -223,7 +223,7 @@ const responseStream = (
  * Runs a subscription as graphql-js subscribe() does, returning its response stream, or the
  * errors-only result of a subscription that could not start. Each call into the source (its
  * iterator, each pull, its `return()` or `throw()`) and each event's execution run inside `enter`
- * (the request's execution wrappers, `wrapExecution`), as the executor call itself does; its
+ * (the request's execution wrappers, `wrapExecution`), as the start of an execution does; its
  * `return()` or `throw()` inside `enterClose`, an entry that must run whatever the wrappers do
  * (the core's `enterOrRun`: a wrapper that throws never skips the source's cleanup).
  */

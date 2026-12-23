@@ -77,9 +77,6 @@ const indexOf = (entries: ReadonlyArray<string>, entry: string): number => {
 describe.each(executors)("shutdown ($name executor)", (executor) => {
   it("commits both serial fields of a mutation in flight before any service is released", async () => {
     const { journal, served, warnings } = await start(executor.plugins());
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await (await post(served.url, MUTATION)).text();
-    }
     journal.entries.length = 0;
     const hold = gate();
     journal.holds.set("o-1", hold.promise);
@@ -109,7 +106,6 @@ describe.each(executors)("shutdown ($name executor)", (executor) => {
     // drain that waits for the whole mutation (control.drain) holds the layers here.
     const reached = gate();
     const hold = gate();
-    let holding = false;
     const requests: Array<Request> = [];
     const recorder: Plugin<Ctx> = {
       onContext: (_ctx, request) => {
@@ -118,23 +114,19 @@ describe.each(executors)("shutdown ($name executor)", (executor) => {
     };
     const { journal, served, warnings, tracer } = await start([recorder, ...executor.plugins()], {
       confirmationHold: (id) => {
-        if (!holding || id !== "o-1") {
+        if (id !== "o-1") {
           return Promise.resolve();
         }
         reached.resolve();
         return hold.promise;
       },
     });
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await (await post(served.url, HELD_MUTATION)).text();
-    }
     journal.entries.length = 0;
     tracer.clear();
     onTestFinished(async () => {
       hold.resolve();
       await served.close();
     });
-    holding = true;
     const client = new AbortController();
     const response = post(served.url, HELD_MUTATION, client.signal).catch(() => undefined);
     await reached.promise;

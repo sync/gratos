@@ -1,7 +1,6 @@
 // gratos-server: the GraphQL server core and its plugins (docs/plan.html M4a, M4b). The core
 // never imports `effect`; the Effect layer is the separate `gratos-server/effect` entry
-// (M5, src/effect/index.ts). The jit() plugin is the `gratos-server/jit` entry (src/jit.ts),
-// so this entry never loads graphql-jit, an optional peer.
+// (M5, src/effect/index.ts).
 export { CLIENT_CLOSED_REQUEST, createServer } from "./core/server.ts";
 export { mutationOf, signalOf, startOf } from "./core/requestState.ts";
 export { cancelled, gqlError, httpStatusOf, isCancelled } from "./core/errors.ts";
@@ -25,14 +24,10 @@ export type {
   DrainOptions,
   ExecuteInput,
   ExecutionWrapper,
-  Executor,
-  ExecutorResult,
-  IncrementalResults,
   JsonObject,
   JsonValue,
   Logger,
   MutationState,
-  NextExecutor,
   NoContextServerOptions,
   Params,
   Phase,
@@ -48,11 +43,7 @@ export type {
 
 export { apq, sha256Hex } from "./plugins/apq.ts";
 export { NoIncrementalMutationsRule } from "./core/incremental.ts";
-export {
-  incremental,
-  usesIncrementalDelivery,
-  withIncrementalDirectives,
-} from "./plugins/incremental.ts";
+export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";
 export type { ApqOptions, ApqStore } from "./plugins/apq.ts";
 export { isUnexpectedError, maskErrors } from "./plugins/maskErrors.ts";
 export type { MaskErrorsOptions } from "./plugins/maskErrors.ts";

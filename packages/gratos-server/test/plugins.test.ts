@@ -23,9 +23,7 @@ import {
   signalOf,
 } from "../src/index.ts";
 import type { Plugin } from "../src/index.ts";
-import { jit } from "../src/jit.ts";
 import { gate, gql, post, send } from "./support/http.ts";
-import { watchedJit } from "./support/jit.ts";
 import { basicSchema } from "./support/schema.ts";
 
 const persisted = (sha256Hash: string, version = 1) => ({
@@ -235,15 +233,9 @@ const paintSchema = () =>
   );
 
 describe("maskErrors()", () => {
-  it.each([
-    ["graphql-js", 99, ["next", "next"]],
-    ["graphql-jit", 1, ["jit", "jit"]],
-  ])("masks unexpected errors and keeps deliberate ones (%s)", async (_name, after, executors) => {
-    const watched = watchedJit({ after });
-    const server = createServer({ schema: maskSchema(), plugins: [watched.plugin, maskErrors()] });
-    await gql(server, "{ count fails hello }");
+  it("masks unexpected errors and keeps deliberate ones", async () => {
+    const server = createServer({ schema: maskSchema(), plugins: [maskErrors()] });
     const sent = await gql(server, "{ count fails hello }");
-    expect(watched.ran).toEqual(executors);
     expect(sent.body?.data).toEqual({ count: 1, fails: null, hello: null });
     const byPath = Object.fromEntries(
       (sent.body?.errors ?? []).map((error) => [String(error.path), error]),
@@ -343,15 +335,6 @@ describe("serverTiming()", () => {
     expect(await miss.json()).toEqual({ data: { count: 1 } });
     const hit = await server.handle(post({ query: "{ count }" }));
     expect(hit.headers.get("server-timing")).toMatch(/^total;dur=[\d.]+$/);
-  });
-
-  it("reports the jit compilation", async () => {
-    const server = createServer({
-      schema: basicSchema(),
-      plugins: [jit({ after: 1 }), serverTiming()],
-    });
-    const response = await server.handle(post({ query: "{ count }" }));
-    expect(response.headers.get("server-timing")).toMatch(/jit;dur=/);
   });
 
   it.each([

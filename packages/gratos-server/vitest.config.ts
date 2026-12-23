@@ -1,7 +1,1 @@
-import { mergeConfig } from "vitest/config";
-
-import shared from "../../vitest.shared.ts";
-
-export default mergeConfig(shared, {
-  test: { server: { deps: { inline: ["graphql-jit"] } } },
-});
+export { default } from "../../vitest.shared.ts";

@@ -1,13 +1,11 @@
 // The document cache (docs/plan.html M4a): an LRU keyed by (schema generation, query text) of
 // validated documents only, parsed with maxTokens, with per-operation plugin state; onPhase for
-// parse/validate on a miss only and for jit when a compilation happens; replaceSchema starts a new
-// generation while in-flight requests finish on the one they pinned.
+// parse/validate on a miss only; replaceSchema starts a new generation while in-flight requests finish on the one they pinned.
 import { GraphQLSchema } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { createServer } from "../src/index.ts";
 import type { Plugin } from "../src/index.ts";
-import { jit } from "../src/jit.ts";
 import { gate, gql, sleep } from "./support/http.ts";
 import { basicSchema, makeSchema } from "./support/schema.ts";
 
@@ -92,18 +90,6 @@ describe("document cache", () => {
     expect(b![0]).toBe("B");
     expect(a1![1]).toBe(a2![1]);
     expect(a1![1]).not.toBe(b![1]);
-  });
-
-  it("the third use fires the jit phase, even for a document already cached", async () => {
-    const phases = phaseRecorder();
-    const server = createServer({ schema: basicSchema(), plugins: [jit(), phases.plugin] });
-    await gql(server, "{ count }");
-    await gql(server, "{ count }");
-    expect(phases.names).toEqual(["parse", "validate"]);
-    expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
-    expect(phases.names).toEqual(["parse", "validate", "jit"]);
-    await gql(server, "{ count }");
-    expect(phases.names).toEqual(["parse", "validate", "jit"]);
   });
 });
 

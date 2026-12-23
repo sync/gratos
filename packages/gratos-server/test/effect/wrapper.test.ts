@@ -1,7 +1,6 @@
 // effectSchema, fromCause, wrapSubscribe and the guard, on standalone handle(Request), once per
 // executor (docs/plan.html M5 "Done when": semantic non-null, return paths, error mapping,
 // aborts, fibers, timeouts, guard).
-import { EventEmitter, EventEmitterAsyncResource } from "node:events";
 
 import { Cause, Context, Data, Effect, Match, Predicate, Stream } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -9,9 +8,7 @@ import {
   createSourceEventStream,
   graphql,
   execute,
-  getOperationAST,
   parse,
-  print,
   validateSubscriptionArgs,
 } from "graphql";
 import type {
@@ -192,14 +189,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     return { server, schema, tracer, requests };
   };
 
-  /** Sends the warm-up requests (jit compiles on the second use), then the measured one. */
-  const run = async (built: Built, query: string) => {
-    for (let index = 0; index < executor.warmUp; index += 1) {
-      await gql(built.server, query);
-    }
-    return gql(built.server, query);
-  };
-
   describe("semantic non-null", () => {
     it("turns a null success of a marked Effect field into a field error", async () => {
       const built = build(
@@ -211,7 +200,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         },
         { extensions: { Query: { marked: NON_NULL } } },
       );
-      const sent = await run(built, "{ marked unmarked }");
+      const sent = await gql(built.server, "{ marked unmarked }");
       expect(sent.body).toEqual({
         data: { marked: null, unmarked: null },
         errors: [
@@ -229,7 +218,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { Query: { marked: () => Effect.succeed(null).pipe(Effect.delay("1 millis")) } },
         { extensions: { Query: { marked: NON_NULL } } },
       );
-      const sent = await run(built, "{ marked }");
+      const sent = await gql(built.server, "{ marked }");
       expect(sent.error?.message).toBe("Cannot return null for semantically non-nullable field.");
     });
   });
@@ -238,7 +227,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     it("answers an Exit with no fiber", async () => {
       const built = build({ Query: { value: () => Effect.succeed("exit") } });
       const fork = vi.spyOn(internals, "runForkWith");
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.body).toEqual({ data: { value: "exit" } });
       expect(fork).not.toHaveBeenCalled();
       expect(built.tracer.named("resolve Query.value")).toEqual([]);
@@ -271,7 +260,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         },
       });
       const fork = vi.spyOn(internals, "runForkWith");
-      const sent = await run(built, "{ guarded }");
+      const sent = await gql(built.server, "{ guarded }");
       expect(sent.error).toMatchObject({ message: "Forbidden", extensions: { code: "FORBIDDEN" } });
       expect(fork).not.toHaveBeenCalled();
       expect(resolve).not.toHaveBeenCalled();
@@ -282,7 +271,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const built = build({
         Query: { slow: () => Effect.succeed("late").pipe(Effect.delay("1 millis")) },
       });
-      const sent = await run(built, "query Slow { slow }");
+      const sent = await gql(built.server, "query Slow { slow }");
       expect(sent.body).toEqual({ data: { slow: "late" } });
       const [operation] = built.tracer.named("graphql Slow").slice(-1);
       const [resolver] = built.tracer.named("resolve Query.slow").slice(-1);
@@ -293,7 +282,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const built = build({
         Query: { value: () => Promise.resolve(Effect.succeed("from a promise")) },
       });
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.body).toEqual({ data: { value: "from a promise" } });
     });
   });
@@ -355,7 +344,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
   describe("error mapping", () => {
     it("maps a typed failure with the app's matcher", async () => {
       const built = build({ Query: { value: () => Effect.fail(new NotFound({ id: "o-9" })) } });
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error).toMatchObject({
         message: "o-9 not found",
         path: ["value"],
@@ -385,7 +374,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           ],
         },
       );
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error?.message).toBe("Unexpected error.");
       expect(mapper).not.toHaveBeenCalled();
       expect(reported.at(-1)?.originalError).toBeInstanceOf(ResolverDefect);
@@ -393,7 +382,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 
     it("counts a tagged error returned as data as an Effect", async () => {
       const built = build({ Query: { value: () => new NotFound({ id: "data" }) } });
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error).toMatchObject({ message: "data not found" });
     });
 
@@ -414,7 +403,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           ],
         },
       );
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error).toEqual({
         message: "Unexpected error.",
         locations: [{ line: 1, column: 3 }],
@@ -446,9 +435,9 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           },
         },
       );
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error).toMatchObject({ message: "both not found" });
-      expect(defects.length).toBe(1 + executor.warmUp);
+      expect(defects.length).toBe(1);
       expect(defects[0]?.defect).toEqual(new Error("also"));
     });
 
@@ -457,7 +446,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { Query: { value: () => Effect.interrupt.pipe(Effect.delay("1 millis")) } },
         { plugins: [maskErrors()] },
       );
-      const sent = await run(built, "{ value }");
+      const sent = await gql(built.server, "{ value }");
       expect(sent.error?.message).toBe("Unexpected error.");
     });
 
@@ -496,24 +485,21 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     it("interrupts a query's fibers when the client leaves, and reports nothing", async () => {
       const reported: Array<GraphQLError> = [];
       let interrupted = 0;
-      let hang = false;
       const started = gate();
       const built = build(
         {
           Query: {
             slow: () =>
-              hang
-                ? Effect.sync(() => {
-                    started.resolve();
-                  }).pipe(
-                    Effect.andThen(Effect.never),
-                    Effect.onInterrupt(() =>
-                      Effect.sync(() => {
-                        interrupted += 1;
-                      }),
-                    ),
-                  )
-                : Effect.succeed("warm").pipe(Effect.delay("1 millis")),
+              Effect.sync(() => {
+                started.resolve();
+              }).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() =>
+                  Effect.sync(() => {
+                    interrupted += 1;
+                  }),
+                ),
+              ),
           },
         },
         {
@@ -524,10 +510,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           ],
         },
       );
-      for (let index = 0; index < executor.warmUp; index += 1) {
-        await gql(built.server, "{ slow }");
-      }
-      hang = true;
       const controller = new AbortController();
       const pending = send(
         built.server,
@@ -537,8 +519,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       controller.abort();
       const sent = await pending;
       expect(interrupted).toBe(1);
-      // graphql-js answers the abort with a 499; jit ignores the signal, and the core cancels
-      // its late result.
       expect(sent.status).toBe(499);
       expect(reported).toEqual([]);
       expect(built.tracer.open()).toEqual([]);
@@ -548,27 +528,20 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const called = gate();
       const late = gate();
       let ran = 0;
-      let holding = false;
       const built = build({
         Query: {
           slow: () =>
-            holding
-              ? (() => {
-                  called.resolve();
-                  return late.promise.then(() =>
-                    Effect.sync(() => {
-                      ran += 1;
-                      return "late";
-                    }),
-                  );
-                })()
-              : Effect.succeed("warm"),
+            (() => {
+              called.resolve();
+              return late.promise.then(() =>
+                Effect.sync(() => {
+                  ran += 1;
+                  return "late";
+                }),
+              );
+            })(),
         },
       });
-      for (let index = 0; index < executor.warmUp; index += 1) {
-        await gql(built.server, "{ slow }");
-      }
-      holding = true;
       const controller = new AbortController();
       const pending = send(
         built.server,
@@ -586,25 +559,18 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const writes: Array<string> = [];
       const hold = gate();
       const started = gate();
-      let holding = false;
       const built = build({
         Mutation: {
           write: () =>
             Effect.gen(function* () {
-              if (holding) {
-                started.resolve();
-                yield* Effect.promise(() => hold.promise);
-              }
+              started.resolve();
+              yield* Effect.promise(() => hold.promise);
               writes.push("write");
               return "done";
             }),
         },
       });
-      for (let index = 0; index < executor.warmUp; index += 1) {
-        await gql(built.server, "mutation { write }");
-      }
       writes.length = 0;
-      holding = true;
       const controller = new AbortController();
       const pending = built.server.handle(
         post({ query: "mutation { write }" }, { signal: controller.signal }),
@@ -623,7 +589,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const shared = {};
       const hold = gate();
       const started = gate();
-      let holding = false;
       const guard = makeGuard<AppError>({
         authorize: () => true,
         refuse: () => new Forbidden({ scopes: [] }),
@@ -635,10 +600,8 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           Mutation: {
             write: () =>
               Effect.gen(function* () {
-                if (holding) {
-                  started.resolve();
-                  yield* Effect.promise(() => hold.promise);
-                }
+                started.resolve();
+                yield* Effect.promise(() => hold.promise);
                 return "one";
               }),
             // Past the query timeout: only a mutation's scope (no timeout) lets it commit.
@@ -649,12 +612,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { context: () => shared },
       );
       const MUTATION = "mutation M { first: write second: writeTwo }";
-      for (let index = 0; index < executor.warmUp; index += 1) {
-        await gql(built.server, MUTATION);
-        await gql(built.server, "query Q { slow }");
-      }
       built.tracer.clear();
-      holding = true;
       const mutation = gql(built.server, MUTATION);
       onTestFinished(async () => {
         hold.resolve();
@@ -680,7 +638,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { Query: { slow: () => Effect.succeed("late").pipe(Effect.delay("1 millis")) } },
         { context },
       );
-      const sent = await run(built, "query P { slow }");
+      const sent = await gql(built.server, "query P { slow }");
       expect(sent.body).toEqual({ data: { slow: "late" } });
       const [operation] = built.tracer.named("graphql P").slice(-1);
       const [resolver] = built.tracer.named("resolve Query.slow").slice(-1);
@@ -698,66 +656,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         );
         expect(await response.text()).toContain('"slow":"late"');
         const [operation] = built.tracer.named("graphql D");
-        const [resolver] = built.tracer.named("resolve Query.slow");
-        expectChildOf(resolver, operation);
-      },
-    );
-
-    it.runIf(executor.name === "default")(
-      "finds the scope when a custom executor calls next() from an event emitter",
-      async () => {
-        const emitter = new EventEmitter();
-        const listening = gate();
-        const deferred: Plugin = {
-          onExecute: () => (next) =>
-            new Promise((resolve) => {
-              emitter.once("go", () => {
-                resolve(next());
-              });
-              listening.resolve();
-            }),
-        };
-        const built = build(
-          { Query: { slow: () => Effect.succeed("late").pipe(Effect.delay("1 millis")) } },
-          { plugins: [deferred] },
-        );
-        const sending = gql(built.server, "query E { slow }");
-        await listening.promise;
-        emitter.emit("go");
-        expect((await sending).body).toEqual({ data: { slow: "late" } });
-        const [operation] = built.tracer.named("graphql E");
-        const [resolver] = built.tracer.named("resolve Query.slow");
-        expectChildOf(resolver, operation);
-      },
-    );
-
-    it.runIf(executor.name === "default")(
-      "finds the scope when next() re-enters from another async context during the executor call",
-      async () => {
-        // Created outside the request: it calls its listeners in the async context it was
-        // created in, not the request's, while the executor call is still running.
-        const emitter = new EventEmitterAsyncResource({ name: "outside the request" });
-        onTestFinished(() => {
-          emitter.emitDestroy();
-        });
-        const reentrant: Plugin = {
-          onExecute: () => (next) => {
-            let result: ReturnType<typeof next> | undefined;
-            emitter.once("go", () => {
-              result = next();
-            });
-            emitter.emit("go");
-            return result ?? { errors: [gqlError("no result", 500)] };
-          },
-        };
-        const built = build(
-          { Query: { slow: () => Effect.succeed("late").pipe(Effect.delay("1 millis")) } },
-          { plugins: [reentrant] },
-        );
-        expect((await gql(built.server, "query R { slow }")).body).toEqual({
-          data: { slow: "late" },
-        });
-        const [operation] = built.tracer.named("graphql R");
         const [resolver] = built.tracer.named("resolve Query.slow");
         expectChildOf(resolver, operation);
       },
@@ -797,7 +695,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
             ),
         },
       });
-      const sent = await run(built, "mutation W { write }");
+      const sent = await gql(built.server, "mutation W { write }");
       expect(sent.body).toEqual({ data: { write: "written" } });
       // The query guard applies: the inner request is a query, not the outer mutation.
       expect(await nested).toMatchObject({
@@ -821,9 +719,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         schema,
         plugins: [...executor.plugins(), effect({ context: tracer.context })],
       });
-      for (let index = 0; index <= executor.warmUp; index += 1) {
-        expect((await gql(server, "query P { slow }")).body).toEqual({ data: { slow: "late" } });
-      }
+      expect((await gql(server, "query P { slow }")).body).toEqual({ data: { slow: "late" } });
       const [operation] = tracer.named("graphql P").slice(-1);
       const [resolver] = tracer.named("resolve Query.slow").slice(-1);
       expectChildOf(resolver, operation);
@@ -878,7 +774,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { Query: { slow: () => guard.guard({ effect: Effect.never }) } },
         { mapper },
       );
-      const sent = await run(built, "{ slow }");
+      const sent = await gql(built.server, "{ slow }");
       expect(sent.error).toMatchObject({
         message: "Request timeout",
         path: ["slow"],
@@ -894,7 +790,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
             guard.guard({ effect: Effect.succeed("committed").pipe(Effect.delay("60 millis")) }),
         },
       });
-      const sent = await run(built, "mutation { write }");
+      const sent = await gql(built.server, "mutation { write }");
       expect(sent.body).toEqual({ data: { write: "committed" } });
     });
 
@@ -1058,58 +954,6 @@ describe("effectSchema", () => {
   });
 });
 
-/**
- * A server whose executor runs a document of its own (the request's, re-parsed) through
- * graphql-js, binding the operation it runs to the request or not.
- */
-const rewriting = (bind: boolean) => {
-  const tracer = recordingTracer();
-  const server = createServer({
-    schema: effectSchema(
-      makeSchema("type Query { value: String }", {
-        Query: { value: () => Effect.succeed("v").pipe(Effect.delay("1 millis")) },
-      }),
-      { failure, isFailure: isAppError },
-    ),
-    plugins: [
-      {
-        onExecute: (input, args) => () => {
-          const document = parse(print(args.document));
-          const operation = getOperationAST(document, args.operationName);
-          if (bind && operation !== null && operation !== undefined) {
-            input.bindOperation(operation);
-          }
-          return execute({ ...args, document });
-        },
-      },
-      effect({ context: tracer.context }),
-    ],
-  });
-  return { server, tracer };
-};
-
-describe("an executor that runs a document of its own", () => {
-  it("gives its resolvers the request scope once it binds the operation it runs", async () => {
-    const { server, tracer } = rewriting(true);
-    expect((await gql(server, "query Rewritten { value }")).body).toEqual({
-      data: { value: "v" },
-    });
-    const [operation] = tracer.named("graphql Rewritten");
-    const [resolver] = tracer.named("resolve Query.value");
-    expectChildOf(resolver, operation);
-  });
-
-  it("gives them no request scope when it does not bind it", async () => {
-    const { server, tracer } = rewriting(false);
-    expect((await gql(server, "query Rewritten { value }")).body).toEqual({
-      data: { value: "v" },
-    });
-    // The resolver ran with no request scope: not on the request's tracer.
-    expect(tracer.named("graphql Rewritten")).toHaveLength(1);
-    expect(tracer.named("resolve Query.value")).toEqual([]);
-  });
-});
-
 describe("a resolver with no request scope", () => {
   it("runs under its own operation's type: an unbound mutation gets no query timeout", async () => {
     const guard = makeGuard<AppError>({
@@ -1117,28 +961,35 @@ describe("a resolver with no request scope", () => {
       refuse: () => new Forbidden({ scopes: [] }),
       timeout: "10 millis",
     });
-    const server = createServer({
-      schema: effectSchema(
-        makeSchema("type Query { value: String } type Mutation { write: String }", {
-          Mutation: {
-            write: () =>
-              guard.guard({ effect: Effect.succeed("written").pipe(Effect.delay("40 millis")) }),
-          },
-        }),
-        { failure, isFailure: isAppError },
-      ),
-      plugins: [
-        {
-          // Runs a re-parsed document without binding its operation: no request scope.
-          onExecute: (_input, args) => () =>
-            execute({ ...args, document: parse(print(args.document)) }),
+    // Another execution than the request's, started by one of its resolvers: it parses its own
+    // document, so its resolvers have no request scope.
+    const inner = effectSchema(
+      makeSchema("type Query { value: String } type Mutation { write: String }", {
+        Mutation: {
+          write: () =>
+            guard.guard({ effect: Effect.succeed("written").pipe(Effect.delay("40 millis")) }),
         },
-        effect(),
-      ],
+      }),
+      { failure, isFailure: isAppError },
+    );
+    const tracer = recordingTracer();
+    const server = createServer({
+      schema: makeSchema("type Query { nested: String }", {
+        Query: {
+          nested: async () => {
+            const result = await graphql({ schema: inner, source: "mutation { write }" });
+            return JSON.stringify(result);
+          },
+        },
+      }),
+      plugins: [effect({ context: tracer.context })],
     });
-    expect((await gql(server, "mutation { write }")).body).toEqual({
-      data: { write: "written" },
+    expect((await gql(server, "query Outer { nested }")).body).toEqual({
+      data: { nested: '{"data":{"write":"written"}}' },
     });
+    expect(tracer.named("graphql Outer")).toHaveLength(1);
+    // The nested resolver ran outside the request's scope: not on its tracer.
+    expect(tracer.named("resolve Mutation.write")).toEqual([]);
   });
 });
 
@@ -1414,9 +1265,8 @@ describe("the guard without a server", () => {
 });
 
 describe("an execution a wrapper left running", () => {
-  it("interrupts the fibers of a claim's next() once the wrapper around it fails, not the fallback's", async () => {
+  it("interrupts its fibers, then answers the 500", async () => {
     let interrupted = 0;
-    let entries = 0;
     const started = gate();
     const request = post({ query: "{ slow }" });
     const server = createServer({
@@ -1440,37 +1290,19 @@ describe("an execution a wrapper left running", () => {
       ),
       logger: { warn: () => {}, error: () => {} },
       plugins: [
-        {
-          // Catches the nested entry's error and answers with a fallback.
-          onExecute: () => async (next) => {
-            try {
-              return await next();
-            } catch {
-              return { data: { slow: "fallback" } };
-            }
-          },
-        },
         effect(),
         {
-          // The second entry is the one around the claim's next(): it runs the default
-          // executor (whose resolver forks the fiber), then fails.
           wrapExecution: (_request, run) => {
-            entries += 1;
-            const entry = entries;
-            const result = run();
-            if (entry === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
+            run();
+            throw new Error("wrapper failed");
           },
         },
       ],
     });
     const sent = await send(server, request);
-    expect(sent.body).toEqual({ data: { slow: "fallback" } });
+    expect(sent.status).toBe(500);
     await started.promise;
-    await waitFor(() => interrupted === 1, "the abandoned fiber's interruption");
-    // The core signal (the fallback's) is still live.
-    expect(signalOf(request)?.aborted).toBe(false);
+    expect(interrupted).toBe(1);
+    expect(signalOf(request)?.aborted).toBe(true);
   });
 });
