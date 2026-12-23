@@ -1,6 +1,6 @@
 // The engine's schema, built from what Gratos generates (src/engine/schema.ts).
 import { Predicate } from "effect";
-import { buildSchema, execute, parse } from "graphql";
+import { assertEnumType, assertInputObjectType, buildSchema, execute, parse } from "graphql";
 import type { GqlInfo, GqlScalar, GratosField, GratosSchema } from "gratos";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
@@ -42,6 +42,43 @@ describe("GratosSchema", () => {
     expect(() => use(older as GratosSchema)).toThrow(/not a GratosSchema\. Run `gratos` again/);
   });
 
+  it("refuses a reader of its annotations in graphql-js extensions, where Gratos 0.9 had them", () => {
+    const annotations = [{ name: "assert", args: {} }];
+    const coordinates = [
+      "Query",
+      "Query.a",
+      "Query.a(b:)",
+      "Status.OPEN",
+      "Filter.c",
+      "@assert(is:)",
+    ];
+    const schema = buildEngineSchema({
+      ...makeSchema(`
+        directive @assert(is: Int) on OBJECT | FIELD_DEFINITION
+        enum Status { OPEN CLOSED }
+        input Filter { c: Int }
+        type Query { a(b: Filter): Status plain: Int }`),
+      directives: Object.fromEntries(coordinates.map((at) => [at, annotations])),
+    });
+    const query = schema.getQueryType();
+    const { a, plain } = query?.getFields() ?? {};
+    const elements = [
+      query,
+      a,
+      a?.args[0],
+      assertEnumType(schema.getType("Status")).getValue("OPEN"),
+      assertInputObjectType(schema.getType("Filter")).getFields()["c"],
+      schema.getDirective("assert")?.args[0],
+    ];
+    for (const element of elements) {
+      // JSON.stringify reads every property, as an app's own code reads this one.
+      expect(() => JSON.stringify(element?.extensions)).toThrow(
+        /no longer in graphql-js extensions/,
+      );
+    }
+    expect(plain?.extensions).toEqual({});
+  });
+
   it("may have an interface's field, which never runs", async () => {
     const schema: GratosSchema = {
       typeDefs: `
@@ -61,6 +98,7 @@ describe("GratosSchema", () => {
     ["fields", { fields: { "Query.b": { resolve: () => 1 } } }, "Query.b"],
     ["resolveType", { resolveType: { Query: () => "Query" } }, "Query"],
     ["scalars", { scalars: { Date: {} } }, "Date"],
+    ["directives", { directives: { "Query.b": [{ name: "assert", args: {} }] } }, "Query.b"],
   ])(
     "is refused when its %s name something else in its typeDefs, or nothing",
     (part, extra, key) => {

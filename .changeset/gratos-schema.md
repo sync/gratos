@@ -14,7 +14,7 @@
 
 **Upgrade `gratos` and `gratos-server` together, then run `gratos`** to regenerate `schema.ts`. A schema from an older Gratos is refused with that advice.
 
-**If you act on directive annotations, for permissions above all, rewrite that code.** The graphql-js schema that `onReady`, validation rules and a resolver's `info` see no longer has them in its `extensions`. Code that reads them there still runs, but finds nothing, so it leaves its fields **unguarded** without an error. After the upgrade, check that a user without the role is refused. [Permissions](https://gratos.dev/docs/permissions) has the new wrapper.
+**If you act on directive annotations, for permissions above all, rewrite that code.** The graphql-js schema that `onReady`, validation rules and a resolver's `info` see no longer has them in its `extensions`: reading `extensions.gratos.directives` of an annotated element now throws, so that a check cannot pass by finding nothing. After the upgrade, check that a user without the role is refused. [Permissions](https://gratos.dev/docs/permissions) has the new wrapper.
 
 **Breaking, `gratos`:**
 

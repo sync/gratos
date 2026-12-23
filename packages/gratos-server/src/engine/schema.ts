@@ -16,6 +16,7 @@ import {
   isObjectType,
   isScalarType,
   isSpecifiedScalarType,
+  resolveSchemaCoordinate,
   valueFromASTUntyped,
 } from "graphql";
 import type {
@@ -24,6 +25,7 @@ import type {
   GraphQLFieldResolver,
   GraphQLInputField,
   GraphQLSchema,
+  ResolvedSchemaElement,
 } from "graphql";
 
 import type { GqlScalar, GratosSchema } from "./gratosSchema.ts";
@@ -85,6 +87,39 @@ const settleDefault = (input: GraphQLArgument | GraphQLInputField): void => {
     // Cloned, for ordinary objects: graphql-js makes them without a prototype.
     input.defaultValue = structuredClone(coerceInputLiteral(input.default.literal, input.type));
     input.default = undefined;
+  }
+};
+
+/**
+ * What Gratos 0.9 kept the annotations in, on each graphql-js object. Code that still reads them
+ * there would find none, and a permission check would let everyone in: it gets an error instead.
+ */
+const MOVED_DIRECTIVES = {
+  gratos: {
+    get directives(): never {
+      throw new Error(
+        "gratos-server: directive annotations are no longer in graphql-js extensions. Read them from the `directives` of the GratosSchema that getSchema() returns.",
+      );
+    },
+  },
+};
+
+const elementOf = (resolved: ResolvedSchemaElement) => {
+  switch (resolved.kind) {
+    case "NamedType":
+      return resolved.type;
+    case "Field":
+      return resolved.field;
+    case "InputField":
+      return resolved.inputField;
+    case "EnumValue":
+      return resolved.enumValue;
+    case "FieldArgument":
+      return resolved.fieldArgument;
+    case "Directive":
+      return resolved.directive;
+    case "DirectiveArgument":
+      return resolved.directiveArgument;
   }
 };
 
@@ -153,6 +188,13 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
       throw unknownKey("scalars", name, "a custom scalar");
     }
     setScalar(type, functions);
+  }
+  for (const coordinate of Object.keys(schema.directives ?? {})) {
+    const resolved = resolveSchemaCoordinate(built, coordinate);
+    if (resolved === undefined) {
+      throw unknownKey("directives", coordinate, "an element");
+    }
+    elementOf(resolved).extensions = MOVED_DIRECTIVES;
   }
   return built;
 };
