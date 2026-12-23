@@ -15,10 +15,9 @@ import {
 } from "#typescript";
 
 import { decodeGratsConfig } from "../../src/compiler/config/config.ts";
-import { codegen } from "../../src/compiler/codegen/schemaCodegen.ts";
 import type { ParsedCommandLineGrats } from "../../src/compiler/config/config.ts";
 import { buildSchemaAndDocResultWithHost } from "../../src/compiler/lib.ts";
-import { applySDLHeader, applyTypeScriptHeader } from "../../src/compiler/printSchema.ts";
+import { applySDLHeader, printExecutableSchema } from "../../src/compiler/printSchema.ts";
 import { ReportableDiagnostics } from "../../src/compiler/utils/DiagnosticError.ts";
 import { withUnchangedFiles } from "../../src/ts/session.ts";
 
@@ -133,9 +132,11 @@ export const schemaFixtureTransformer =
     const { schema, doc, resolvers } = schemaResult.value;
 
     // Run codegen here to make sure it doesn't throw.
-    const executableSchema = applyTypeScriptHeader(
+    const executableSchema = printExecutableSchema(
+      schema,
+      resolvers,
       parsedOptions.raw.grats,
-      codegen(schema, resolvers, parsedOptions.raw.grats, join(dir, fileName)),
+      join(dir, fileName),
     );
 
     const docSansDirectives = {

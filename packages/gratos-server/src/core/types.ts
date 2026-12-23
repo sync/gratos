@@ -178,8 +178,10 @@ export interface Plugin<Ctx = unknown> {
    * outcomes take precedence over the refusal, in this order: a mutation is refused with 503
    * SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499. A
    * hook cannot run the operation itself: what it returns is ignored, and the types allow nothing.
+   * `args` is what the core then executes with, to read only: a changed one would run an operation
+   * no other hook, nor the drain, has seen.
    */
-  readonly onExecute?: (input: ExecuteInput, args: ExecutionArgs) => undefined | void;
+  readonly onExecute?: (input: ExecuteInput, args: Readonly<ExecutionArgs>) => undefined | void;
   /**
    * Every payload the execution produces: a single result, the initial result of an incremental
    * response, a subsequent incremental payload, or a subscription event (including the error a
@@ -211,11 +213,12 @@ export interface Plugin<Ctx = unknown> {
    * `EventEmitterAsyncResource` calls in the context it was created in), so a wrapper must be
    * reentrant, and may run `run` directly when its own state is in effect already. It calls `run`
    * once, synchronously, and returns what it returns, and it must not throw. A wrapper that throws
-   * breaks this contract, and the core handles it on a best-effort basis only: the error is
-   * logged, the request fails with a 500, the core signal is aborted, and the work it can see is
-   * waited for as described below; work started in the instant before the throw (a resolver, a
-   * source iterator, a subscription event's execution) is not guaranteed to be stopped, closed or
-   * tracked.
+   * breaks this contract, and the core handles it on a best-effort basis only. A throw around the
+   * start, or on a pull of a streamed body, becomes the operation's error, which the result hooks
+   * see (a JSON response's status is 500, unless a hook such as `maskErrors()` changes it); a throw
+   * while the core closes or aborts is only logged. Work started in the instant before the throw (a
+   * resolver, a source iterator, a subscription event's execution) is not guaranteed to be stopped,
+   * closed or tracked.
    * A wrapper that throws after starting the execution leaves it running, with nobody to read its
    * result. The core stops a query's or subscription's with the core signal, waits until it
    * settles (a stream it gives is then closed), and only then answers the request; a mutation's is

@@ -16,6 +16,7 @@ import type { Journal } from "../app/src/services.ts";
 import { readMultipartJson, readUntil } from "../support/stream.ts";
 import {
   buildServed,
+  defaultExecutor,
   executors,
   expectChildOf,
   incrementalExecutor,
@@ -369,13 +370,8 @@ const rawRequest = (url: string, method: string) =>
   );
 
 describe("over NodeHttpServer, effectRoute's conversions", () => {
-  const executor = executors[0];
-  if (executor === undefined) {
-    throw new Error("no default executor");
-  }
-
   it("answers a method no Web Request can carry (TRACE) with the core's 405", async () => {
-    const { served } = await start(incrementalExecutor);
+    const { served } = await start(defaultExecutor);
     expect(await rawRequest(served.url, "TRACE")).toEqual({ status: 405, allow: "POST" });
   });
 
@@ -394,7 +390,7 @@ describe("over NodeHttpServer, effectRoute's conversions", () => {
             )
           : undefined,
     };
-    const { served } = await start(incrementalExecutor, [streaming]);
+    const { served } = await start(defaultExecutor, [streaming]);
     const response = await fetch(served.url, { method: "HEAD" });
     expect(response.status).toBe(200);
     await until(() => cancelled);
@@ -409,7 +405,7 @@ describe("over NodeHttpServer, effectRoute's conversions", () => {
         return new Response(response.body, { status: response.status, headers });
       },
     };
-    const { served } = await start(incrementalExecutor, [cookies]);
+    const { served } = await start(defaultExecutor, [cookies]);
     const response = await graphql(served.url, "{ greeting }");
     expect(await response.json()).toEqual({ data: { greeting: "hello ada" } });
     const fields = response.headers.getSetCookie();

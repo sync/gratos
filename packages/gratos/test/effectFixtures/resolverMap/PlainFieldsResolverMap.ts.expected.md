@@ -34,44 +34,20 @@ type Subscription {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { IResolvers } from "@graphql-tools/utils";
 import { greeting as queryGreetingResolver, ticks as subscriptionTicksResolver } from "./PlainFieldsResolverMap";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryGreetingResolver();
-                    }
-                }
-            };
+export function getResolverMap(): IResolvers {
+    return {
+        Query: {
+            greeting() {
+                return queryGreetingResolver();
+            }
+        },
+        Subscription: {
+            ticks() {
+                return subscriptionTicksResolver();
+            }
         }
-    });
-    const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Subscription",
-        fields() {
-            return {
-                ticks: {
-                    name: "ticks",
-                    type: GraphQLString,
-                    subscribe() {
-                        return subscriptionTicksResolver();
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        subscription: SubscriptionType,
-        types: [QueryType, SubscriptionType]
-    });
+    };
 }
 ```

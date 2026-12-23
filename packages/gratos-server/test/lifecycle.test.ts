@@ -422,29 +422,29 @@ describe("aborted execution", () => {
     expect(kept[0]?.aborted).toBe(false);
   });
 
-  it("a query's single result that settles after the client left is a 499, unprocessed", async () => {
-    const late = gate<number>();
-    const executed = gate();
+  it("a query's single result is a 499, unprocessed, when the client left before it was encoded", async () => {
     const onResult = vi.fn();
     const onResponse = vi.fn();
+    const client = new AbortController();
+    const executed: Array<unknown> = [];
     const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // Ignores the abort signal.
-          count: () => {
-            executed.resolve();
-            return late.promise;
+      schema: basicSchema(),
+      plugins: [
+        { onResult, onResponse },
+        {
+          // The operation has succeeded, synchronously, when the client leaves.
+          wrapExecution: (_request, run) => {
+            const result = run();
+            if (executed.push(result) === 1) {
+              client.abort();
+            }
+            return result;
           },
         },
-      }),
-      plugins: [{ onResult, onResponse }],
+      ],
     });
-    const client = new AbortController();
-    const pending = server.handle(post({ query: "{ count }" }, { signal: client.signal }));
-    await executed.promise;
-    client.abort();
-    late.resolve(1);
-    const response = await pending;
+    const response = await server.handle(post({ query: "{ count }" }, { signal: client.signal }));
+    expect(executed[0]).toEqual({ data: { count: 1 } });
     expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
     expect(response.body).toBeNull();
     expect(onResult).not.toHaveBeenCalled();

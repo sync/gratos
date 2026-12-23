@@ -53,8 +53,9 @@ export const onCoreAbort = (controller: AbortController, detach: () => void): vo
 
 /**
  * Whether `controller` still follows its incoming signal (only for a controller that `onCoreAbort`
- * registered): true until `abortAs` or `forwardAbort` starts aborting it. An incoming abort that arrives after that (re-entrantly, from the detach or
- * from a listener on the controller's signal) is ignored, as `{ once, signal }` ignored it.
+ * registered): true until `abortAs` or `forwardAbort` starts aborting it. An incoming abort that
+ * arrives after that (re-entrantly, from the detach or from a listener on the controller's signal)
+ * is ignored, as `{ once, signal }` ignored it.
  */
 export const isLinked = (controller: AbortController): boolean => onAborts.has(controller);
 

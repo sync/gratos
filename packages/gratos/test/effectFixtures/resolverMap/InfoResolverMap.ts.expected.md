@@ -47,47 +47,23 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { IResolvers } from "@graphql-tools/utils";
 import { User as queryMeResolver, path as queryPathResolver } from "./InfoResolverMap";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString,
-                    resolve(source, _args, _context, info) {
-                        return source.name(info);
-                    }
-                }
-            };
+export function getResolverMap(): IResolvers {
+    return {
+        Query: {
+            me(_source, _args, _context, info) {
+                return queryMeResolver.me(info);
+            },
+            path(_source, _args, _context, info) {
+                return queryPathResolver(info);
+            }
+        },
+        User: {
+            name(source, _args, _context, info) {
+                return source.name(info);
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(_source, _args, _context, info) {
-                        return queryMeResolver.me(info);
-                    }
-                },
-                path: {
-                    name: "path",
-                    type: GraphQLString,
-                    resolve(_source, _args, _context, info) {
-                        return queryPathResolver(info);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }
 ```

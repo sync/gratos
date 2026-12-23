@@ -183,10 +183,11 @@ const keepingPending = (given: Announcing, replacement: Announcing): Announcing 
     : replacement;
 
 /**
- * Runs the selected operation. Subscriptions go through graphql-js's subscription pipeline, with the core holding the source's iterator (see
- * subscribe.ts). Queries and mutations go through `execute()`, or, when the schema declares
- * @defer or @stream (`execute()` throws on such a schema, even for an operation that uses
- * neither), through the incremental executor of the negotiated format (incrementalExecutorOf).
+ * Runs the selected operation. Subscriptions go through graphql-js's subscription pipeline, with
+ * the core holding the source's iterator (see subscribe.ts). Queries and mutations go through
+ * `execute()`, or, when the schema declares @defer or @stream (`execute()` throws on such a
+ * schema, even for an operation that uses neither), through the incremental executor of the
+ * negotiated format (incrementalExecutorOf).
  */
 const executeOperation = (
   operation: OperationDefinitionNode,
@@ -1113,11 +1114,11 @@ const serve = <Ctx>(
     const streamed = Symbol.asyncIterator in result || "initialResult" in result;
     if (!mutationStarted && run.controller.signal.aborted) {
       // The client left before the result was encoded: a cancellation, with nothing reported or
-      // sent, for a single result as for a stream. A subscription source
-      // that was still being set up comes back from subscribe() as an errors-only result
-      // (graphql's AbortError at the field); a stream that already exists is closed (the signal
-      // is aborted, so `return()` cannot wait on a pull). A started mutation is never cancelled:
-      // its writes happened, so its result is processed as usual.
+      // sent, for a single result as for a stream. A subscription source that was still being set
+      // up comes back from subscribe() as an errors-only result (graphql's AbortError at the
+      // field); a stream that already exists is closed (the signal is aborted, so `return()`
+      // cannot wait on a pull). A started mutation is never cancelled: its writes happened, so its
+      // result is processed as usual.
       if (streamed) {
         await closeUnsent(run, result);
       }
