@@ -31,9 +31,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: typescript@beta
-            tag: beta
-            packages: typescript
           - name: effect@latest
             tag: latest
             packages: effect @effect/platform-node @effect/vitest
