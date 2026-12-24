@@ -346,11 +346,37 @@ interface Merged {
   readonly failed: ReadonlyArray<string>;
   /** The fragments that both failed and arrived: see "a fragment deferred twice" below. */
   readonly both: ReadonlyArray<string>;
+  /** The data without what the fragments of `both` brought. */
+  readonly rest: unknown;
   /** Every error's path, in the data or not. */
   readonly paths: ReadonlyArray<Path>;
   /** The errors that failed the fragments of `failed`. */
   readonly reasons: ReadonlyArray<SentError>;
 }
+
+/** A later payload's entry, with its whole path and the fragment or stream it is of. */
+interface Entry {
+  readonly path: Path;
+  readonly line: string;
+  readonly data?: unknown;
+  readonly items?: unknown;
+}
+
+/** The initial data with every entry put in it. */
+const withEntries = (initial: unknown, entries: ReadonlyArray<Entry>): unknown => {
+  const data: unknown = structuredClone(initial);
+  for (const { path, items, data: patch } of entries) {
+    const target = path.reduce<unknown>((at, key) => (isRecord(at) ? at[key] : undefined), data);
+    if (Array.isArray(target) && Array.isArray(items)) {
+      target.push(...structuredClone(items));
+    } else if (isRecord(target) && isRecord(patch)) {
+      mergeInto(target, structuredClone(patch));
+    } else {
+      throw new Error(`nothing to add an entry to at ${JSON.stringify(path)}`);
+    }
+  }
+  return data;
+};
 
 /** An incremental result as one: every later payload's entries put in the initial data. */
 const merge = async (result: IncrementalOutcome): Promise<Merged> => {
@@ -366,12 +392,13 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
       errors: placed(errors ?? [], data),
       failed: [],
       both: [],
+      rest: data,
       paths: [],
       reasons: [],
     };
   }
   const { initialResult, subsequentResults } = result;
-  const data: unknown = structuredClone(initialResult.data);
+  const entries: Array<Entry> = [];
   const errors: Array<SentError> = [...(initialResult.errors ?? [])];
   const reasons: Array<SentError> = [];
   const failed = new Set<string>();
@@ -383,15 +410,12 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
       pending.set(entry.id, entry);
     }
     for (const entry of payload.incremental ?? []) {
-      const path = [...(pending.get(entry.id ?? "")?.path ?? []), ...(entry.subPath ?? [])];
-      const target = path.reduce<unknown>((at, key) => (isRecord(at) ? at[key] : undefined), data);
-      if (Array.isArray(target) && Array.isArray(entry.items)) {
-        target.push(...structuredClone(entry.items));
-      } else if (isRecord(target) && isRecord(entry.data)) {
-        mergeInto(target, structuredClone(entry.data));
-      } else {
-        throw new Error(`nothing to add an entry to at ${JSON.stringify(path)}`);
-      }
+      const { path = [], label } = pending.get(entry.id ?? "") ?? {};
+      entries.push({
+        ...entry,
+        path: [...path, ...(entry.subPath ?? [])],
+        line: `${JSON.stringify(path)} ${label}`,
+      });
       errors.push(...(entry.errors ?? []));
     }
     for (const completed of payload.completed ?? []) {
@@ -406,11 +430,17 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
     next = await subsequentResults.next();
   }
   expect([...pending.keys()]).toEqual([]);
+  const data = withEntries(initialResult.data, entries);
+  const both = failed.intersection(arrived);
   return {
     data,
     errors: placed(errors, data),
     failed: [...failed].toSorted(),
-    both: [...failed.intersection(arrived)],
+    both: [...both],
+    rest: withEntries(
+      initialResult.data,
+      entries.filter(({ line }) => !both.has(line)),
+    ),
     paths: errors.map(({ path }) => path ?? []),
     reasons,
   };
@@ -478,25 +508,27 @@ const has = (data: unknown, path: Path): boolean => {
 };
 
 /**
- * Where our data differs from graphql-js's. Allowed are a null for one of the errors that failed
- * graphql-js's own fragment, and, when ours failed it too, what the fragment has.
+ * Where our data differs from graphql-js's. Only what the fragments of `both` brought may: a null
+ * for one of the errors that failed them there, and nothing when ours failed them too.
  */
-const differences = (ours: unknown, js: unknown, allowed: Allowed, at: Path = []): Array<Path> => {
-  if (isRecord(ours) && isRecord(js)) {
-    return [...new Set([...Object.keys(ours), ...Object.keys(js)])].flatMap((key) =>
-      allowed.isMissing && !Object.hasOwn(ours, key)
-        ? []
-        : differences(ours[key], js[key], allowed, [...at, key]),
-    );
-  }
-  const isNulled = ours === null && allowed.nulls.some((path) => isBelow(path, at));
-  return ours === js || isNulled ? [] : [at];
+const differences = (ours: Merged, js: Merged): Array<Path> => {
+  const isMissing = ours.failed.some((line) => js.both.includes(line));
+  const nulls = js.reasons.map(({ path }) => path ?? []);
+  const compare = (ourPart: unknown, part: unknown, rest: unknown, at: Path): Array<Path> => {
+    if (isRecord(ourPart) && isRecord(part)) {
+      const others = isRecord(rest) ? rest : {};
+      return [...new Set([...Object.keys(ourPart), ...Object.keys(part)])].flatMap((key) =>
+        isMissing && !Object.hasOwn(ourPart, key) && !Object.hasOwn(others, key)
+          ? []
+          : compare(ourPart[key], part[key], others[key], [...at, key]),
+      );
+    }
+    const isNulled =
+      ourPart === null && rest === undefined && nulls.some((path) => isBelow(path, at));
+    return ourPart === part || isNulled ? [] : [at];
+  };
+  return compare(ours.data, js.data, js.rest, []);
 };
-
-interface Allowed {
-  readonly nulls: ReadonlyArray<Path>;
-  readonly isMissing: boolean;
-}
 
 /** Ours beside a result in which graphql-js says of some fragments both that they failed and arrived. */
 const expectOneOfBoth = (ours: Merged, js: Merged, message: string): void => {
@@ -504,8 +536,7 @@ const expectOneOfBoth = (ours: Merged, js: Merged, message: string): void => {
     failed.filter((line) => !js.both.includes(line));
   expect(others(ours), message).toEqual(others(js));
   const nulls = js.reasons.map(({ path }) => path ?? []);
-  const isMissing = ours.failed.some((line) => js.both.includes(line));
-  expect(differences(ours.data, js.data, { nulls, isMissing }), message).toEqual([]);
+  expect(differences(ours, js), message).toEqual([]);
   // One that arrived has the error that failed graphql-js's.
   const known = new Set(nulls.map((path) => JSON.stringify(path)));
   if (js.both.some((line) => !ours.failed.includes(line))) {
@@ -632,23 +663,30 @@ describe("incremental delivery that differs", () => {
 
   it("a fragment deferred twice arrives when what failed in it can be null", async () => {
     const { js, ours } = await both(
-      `{ ...F @defer(label: "outer") ...F }
+      `{ healthy: a ...F @defer(label: "outer") ...F }
        fragment F on Query { ... @defer(label: "inner") { items { later ...G } } }
        fragment G on Item { must }`,
-      { Query: { items: () => [{ id: "1" }] }, Item: { must: () => null, later: () => "late" } },
+      {
+        Query: { a: () => 1, items: () => [{ id: "1" }] },
+        Item: { must: () => null, later: () => "late" },
+      },
     );
     expect(js).toMatchObject({ both: ["[] inner"], data: { items: [{ later: "late" }] } });
-    expect(ours).toMatchObject({ both: [], failed: [], data: { items: null } });
+    expect(ours).toMatchObject({ both: [], failed: [], data: { healthy: 1, items: null } });
     expect(ours.paths).toEqual([["items", 0, "must"]]);
     expectOneOfBoth(ours, js, "as compared above");
     // Nothing else may differ with it.
     const unlike: ReadonlyArray<Partial<Merged>> = [
-      { data: { items: null, a: null }, paths: [...ours.paths, ["a"]] },
-      { data: {} },
+      { data: { healthy: null, items: null }, paths: [...ours.paths, ["healthy"]] },
+      { data: { items: null } },
+      { data: null },
+      { data: { healthy: 1 } },
       { data: js.data, paths: [] },
-      { errors: ['["a"] undefined'] },
+      { data: { items: null }, failed: js.both },
+      { errors: ['["healthy"] undefined'] },
       { failed: ["[] outer"] },
     ];
+    expectOneOfBoth({ ...ours, data: { healthy: 1 }, failed: js.both }, js, "failed, as in js");
     for (const part of unlike) {
       expect(() => {
         expectOneOfBoth({ ...ours, ...part }, js, "unlike");
