@@ -412,9 +412,12 @@ describe("what the engine folder adds to gqqql", () => {
       ],
     ])("%s", async (_name, query, variables, message) => {
       written.length = 0;
-      const { body } = await gql(server, query, { variables });
+      const { status, body } = await gql(server, query, { variables });
       expect(body).toMatchObject({ errors: [{ message }] });
-      expect(body?.data ?? null).toBeNull();
+      // Validation refuses the first ones. A null condition fails the fields beside it instead.
+      const isRefused = message.startsWith("Variable");
+      expect(status).toBe(isRefused ? 400 : 200);
+      expect(body?.data).toBe(isRefused ? undefined : null);
       expect(written).toEqual([]);
     });
 

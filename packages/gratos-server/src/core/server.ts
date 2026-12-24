@@ -577,12 +577,13 @@ const serve = <Ctx>(
    * hook). The core signal aborts first (the engine closes @stream sources from its listener on it),
    * so a cleanup that waits on it, or on a pending pull, ends. The answer that follows (a 406, a
    * failing hook's 500) gets a controller of its own, aborted only when the client leaves: the core
-   * signal no longer says whether it is there.
+   * signal no longer says whether it is there. It never waits for the cleanup, which may take for
+   * ever.
    */
-  const closeUnsent = async (run: Run, result: Executed): Promise<void> => {
+  const closeUnsent = (run: Run, result: Executed): void => {
     abortAs(run.controller, "unsent");
     run.controller = linkedController(run.request.signal);
-    await closeStreamed(result);
+    void closeStreamed(result);
   };
 
   /** Whether the request is a mutation (not started yet) and the drain has begun. */
@@ -915,7 +916,7 @@ const serve = <Ctx>(
       // goes out at once. The source closes in the background, so a held `return()` never
       // delays the answer (a failing close is logged by closeStreamed).
       if (result !== undefined && "events" in result) {
-        closeUnsent(run, result).catch(() => undefined);
+        closeUnsent(run, result);
       }
       return shuttingDown(run);
     }
@@ -941,18 +942,18 @@ const serve = <Ctx>(
     if (!mutationStarted && run.controller.signal.aborted) {
       // The client left before the result was encoded: a cancellation, with nothing reported or
       // sent, for a single result as for a stream. A subscription source that was still being set
-      // up comes back from subscribe() as an errors-only result; a stream that already exists is closed (the signal is aborted, so `return()`
-      // cannot wait on a pull). A started mutation is never cancelled: its writes happened, so its
+      // up comes back from subscribe() as an errors-only result; a stream that already exists is
+      // closed. A started mutation is never cancelled: its writes happened, so its
       // result is processed as usual.
       if (streamed) {
-        await closeUnsent(run, result);
+        closeUnsent(run, result);
       }
       return new Response(null, { status: CLIENT_CLOSED_REQUEST });
     }
     if ("events" in result) {
       // A subscription (process() refused one whose client does not accept text/event-stream).
       if (!run.accepted.eventStream) {
-        await closeUnsent(run, result);
+        closeUnsent(run, result);
         return transportError(run, `A subscription needs Accept: ${TEXT_EVENT_STREAM}.`, 406);
       }
       const options = streamOptions(run, ctx, undefined, subscriptionSource(result));
@@ -966,7 +967,7 @@ const serve = <Ctx>(
     if ("initialResult" in result) {
       const format = run.accepted.multipart;
       if (format === undefined) {
-        await closeUnsent(run, result);
+        closeUnsent(run, result);
         return transportError(
           run,
           `This operation uses @defer or @stream, which needs Accept: ${MULTIPART_MIXED}.`,
@@ -979,7 +980,7 @@ const serve = <Ctx>(
         first = { result: processPayload(run, ctx, initialResult), hasNext: true };
       } catch (error) {
         // A failing result hook: stop the deferred work before the request fails.
-        await closeUnsent(run, result);
+        closeUnsent(run, result);
         throw error;
       }
       return multipartResponse(
