@@ -8,7 +8,7 @@ import {
   assertValidSchema,
   buildSchema,
   coerceInputLiteral,
-  defaultFieldResolver,
+  GraphQLError,
   GraphQLScalarType,
   isAbstractType,
   isInputObjectType,
@@ -16,6 +16,7 @@ import {
   isObjectType,
   isScalarType,
   isSpecifiedScalarType,
+  Kind,
   resolveSchemaCoordinate,
   valueFromASTUntyped,
 } from "graphql";
@@ -24,18 +25,46 @@ import type {
   GraphQLField,
   GraphQLFieldResolver,
   GraphQLInputField,
+  GraphQLScalarLiteralParser,
   GraphQLSchema,
   ResolvedSchemaElement,
+  ValueNode,
 } from "graphql";
 
-import type { GqlScalar, GratosSchema } from "./gratosSchema.ts";
+import { GqlError } from "./errors.ts";
+import type { GqlScalar, GratosResolver, GratosSchema } from "./gratosSchema.ts";
+import { fieldInfo } from "./info.ts";
+import type { Frame } from "./info.ts";
 import { isPromiseLike } from "./promise.ts";
 
 const SEMANTIC_NON_NULL = "semanticNonNull";
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-type Resolver = GraphQLFieldResolver<unknown, unknown>;
-type Field = GraphQLField<unknown, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, Frame>;
+type Field = GraphQLField<unknown, Frame>;
+
+/** The app's resolver as the engine calls it: it receives its own context, and Gratos' info. */
+const resolverOf =
+  (resolve: GratosResolver): Resolver =>
+  (source, args, frame, info) =>
+    resolve(source, args, frame.context, fieldInfo(info, frame.execution));
+
+/**
+ * A field without a resolver: its source's property of that name, called when it is a function.
+ * The engine's own default would pass that function the Frame.
+ */
+export const readProperty: Resolver = (source, args, frame, info) => {
+  if ((typeof source !== "object" || source === null) && typeof source !== "function") {
+    return undefined;
+  }
+  // oxlint-disable-next-line quality/no-reflect-get -- a source is any object of the app's.
+  const property: unknown = Reflect.get(source, info.fieldName);
+  if (typeof property !== "function") {
+    return property;
+  }
+  // oxlint-disable-next-line quality/no-reflect-apply -- its `this` is the source.
+  return Reflect.apply(property, source, [args, frame.context, fieldInfo(info, frame.execution)]);
+};
 
 const assertNonNull = <T>(value: T): T => {
   if (value === null || value === undefined) {
@@ -61,15 +90,132 @@ const isSemanticNonNull = (field: Field): boolean => {
   );
 };
 
-/** Gives a scalar built from SDL, whose functions pass values through, the app's functions. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own.
+type Variables = Readonly<Record<string, unknown>> | null | undefined;
+
+/**
+ * A literal as the value a client would have sent in a variable. A variable in it that has no value
+ * is left out of an object, and null in a list. `integer` reads an integer's digits.
+ */
+const plainValue = (
+  node: ValueNode,
+  variables: Variables,
+  integer: (digits: string) => number | bigint,
+  // oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
+): unknown => {
+  switch (node.kind) {
+    case Kind.INT:
+      return integer(node.value);
+    case Kind.FLOAT:
+      return Number(node.value);
+    case Kind.STRING:
+    case Kind.BOOLEAN:
+    case Kind.ENUM:
+      return node.value;
+    case Kind.NULL:
+      return null;
+    case Kind.VARIABLE:
+      return variables?.[node.name.value];
+    case Kind.LIST:
+      return node.values.map((item) => plainValue(item, variables, integer) ?? null);
+    case Kind.OBJECT:
+      return Object.fromEntries(
+        node.fields
+          .map(({ name, value }) => [name.value, plainValue(value, variables, integer)] as const)
+          .filter(([, value]) => value !== undefined),
+      );
+  }
+};
+
+/** An integer with all its digits: a bigint outside JavaScript's safe range. */
+const exactInteger = (digits: string): number | bigint => {
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : BigInt(digits);
+};
+
+const holdsVariable = (node: ValueNode): boolean => {
+  switch (node.kind) {
+    case Kind.VARIABLE:
+      return true;
+    case Kind.LIST:
+      return node.values.some(holdsVariable);
+    case Kind.OBJECT:
+      return node.fields.some(({ value }) => holdsVariable(value));
+    default:
+      return false;
+  }
+};
+
+/**
+ * A scalar's `parseLiteral`. The engine calls it without variables to validate a document, when a
+ * literal that holds one cannot be parsed yet: it is accepted then, and parsed when it is used. The
+ * engine calls it that way again, at once, for the reason a literal it has just used was refused.
+ */
+const literalParser = (
+  parse: NonNullable<GqlScalar<unknown>["parseValue"]>,
+  integer: (digits: string) => number | bigint,
+): GraphQLScalarLiteralParser<unknown> => {
+  /** What was thrown for a literal, or nothing when its value was `undefined`. */
+  const refused = new WeakMap<ValueNode, { readonly thrown?: unknown }>();
+  return (node, variables) => {
+    if (!holdsVariable(node)) {
+      return parse(plainValue(node, variables, integer));
+    }
+    if (variables === undefined || variables === null) {
+      const refusal = refused.get(node);
+      refused.delete(node);
+      if (refusal !== undefined && "thrown" in refusal) {
+        throw refusal.thrown;
+      }
+      return refusal === undefined ? null : undefined;
+    }
+    try {
+      const parsed = parse(plainValue(node, variables, integer));
+      if (parsed === undefined) {
+        refused.set(node, {});
+      }
+      return parsed;
+    } catch (error) {
+      refused.set(node, { thrown: error });
+      throw error;
+    }
+  };
+};
+
+/**
+ * A scalar's `parseValue` as the engine calls it. A GqlError becomes the engine's own error, which
+ * it reports as it is: any other error's report quotes the value, which may be a secret.
+ */
+const refusing =
+  (parse: NonNullable<GqlScalar<unknown>["parseValue"]>): typeof parse =>
+  (value) => {
+    try {
+      return parse(value);
+    } catch (error) {
+      throw error instanceof GqlError
+        ? new GraphQLError(error.message, { originalError: error, extensions: error.extensions })
+        : error;
+    }
+  };
+
+/** Gives a scalar built from SDL the app's functions. Without one, its values pass through. */
 const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): void => {
-  const { serialize, parseValue, parseLiteral } = functions;
-  // graphql-js derives the functions the app leaves out from the ones it gives.
+  if ("parseLiteral" in functions && functions.parseLiteral !== undefined) {
+    throw new TypeError(
+      `gratos-server: the scalar ${scalar.name} has a parseLiteral, which no longer exists. Its parseValue receives literals too, as plain values.`,
+    );
+  }
+  const { serialize } = functions;
+  const parseValue = refusing(functions.parseValue ?? ((value) => value));
   const configured = new GraphQLScalarType({
     name: scalar.name,
     ...(serialize === undefined ? null : { serialize }),
-    ...(parseValue === undefined ? null : { parseValue }),
-    ...(parseLiteral === undefined ? null : { parseLiteral }),
+    parseValue,
+    parseLiteral: literalParser(
+      parseValue,
+      // A value that passes through may be sent as it is, and JSON has no form for a bigint.
+      functions.parseValue === undefined ? Number : exactInteger,
+    ),
   });
   scalar.serialize = configured.serialize;
   scalar.parseValue = configured.parseValue;
@@ -146,7 +292,13 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
   assertValidSchema(built);
 
   const pending = new Set(Object.keys(schema.fields));
-  for (const type of Object.values(built.getTypeMap())) {
+  const types = Object.values(built.getTypeMap());
+  // First, since the defaults below are made with them.
+  types
+    .filter((type) => isScalarType(type))
+    .filter((type) => !isSpecifiedScalarType(type))
+    .forEach((type) => setScalar(type, {}));
+  for (const type of types) {
     if (isInputObjectType(type)) {
       Object.values(type.getFields()).forEach(settleDefault);
     }
@@ -163,12 +315,12 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
       }
       const { resolve, subscribe } = schema.fields[coordinate] ?? {};
       if (isSemanticNonNull(field)) {
-        field.resolve = nonNull(resolve ?? defaultFieldResolver);
+        field.resolve = nonNull(resolve === undefined ? readProperty : resolverOf(resolve));
       } else if (resolve !== undefined) {
-        field.resolve = resolve;
+        field.resolve = resolverOf(resolve);
       }
       if (subscribe !== undefined) {
-        field.subscribe = subscribe;
+        field.subscribe = resolverOf(subscribe);
       }
     }
   }

@@ -1,16 +1,14 @@
 // Subscriptions (docs/plan.html M4b): always graphql-js subscribe(), encoded as GraphQL-over-SSE
 // "distinct connections"; errors from a failing source; disconnects over a standalone
 // handle(Request) and over real HTTP (node:http); and the plan's regression tests.
-import { AsyncLocalStorage } from "node:async_hooks";
 import { on, once } from "node:events";
 import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 
-import { GraphQLError, parse } from "graphql";
-import type { GraphQLResolveInfo, GraphQLSchema } from "graphql";
+import { GraphQLError } from "graphql";
+
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildEngineSchema } from "../src/engine/schema.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   createServer,
@@ -20,8 +18,8 @@ import {
   serverTiming,
   signalOf,
 } from "../src/index.ts";
-import type { JsonObject, Plugin, Server } from "../src/index.ts";
-import { subscribeOnce } from "../src/core/subscribe.ts";
+import type { GqlInfo, GqlResultError, JsonObject, Plugin, Server } from "../src/index.ts";
+import { run } from "./support/engine.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep } from "./support/http.ts";
 import { fieldOf, makeSchema } from "./support/schema.ts";
@@ -112,11 +110,11 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
   });
   // Waits on an event that never comes (node:events `on`, with the request's abort signal).
   Object.assign(field("idle"), {
-    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
+    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GqlInfo) {
       started.push("idle");
       idleStarted.resolve();
       try {
-        for await (const [value] of on(emitter, "idle", { signal: info.getAbortSignal() })) {
+        for await (const [value] of on(emitter, "idle", { signal: info.signal })) {
           yield value;
         }
       } finally {
@@ -124,12 +122,12 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
       }
     },
   });
-  // Waits directly on info.getAbortSignal(), with nothing to yield.
+  // Waits directly on info.signal, with nothing to yield.
   Object.assign(field("waits"), {
-    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
+    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GqlInfo) {
       started.push("waits");
       try {
-        await aborted(info.getAbortSignal());
+        await aborted(info.signal);
         yield 0;
       } finally {
         cleanups.push("waits");
@@ -179,14 +177,9 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
     resolve: (payload: number) => payload,
   });
   // The same slow setup, written the way docs/plan.html M4b asks of a source on graphql 17.1: it
-  // watches info.getAbortSignal() and closes what it set up when the client has left meanwhile.
+  // watches info.signal and closes what it set up when the client has left meanwhile.
   Object.assign(field("selfCleaningSetup"), {
-    subscribe: async (
-      _source: unknown,
-      _args: unknown,
-      _context: unknown,
-      info: GraphQLResolveInfo,
-    ) => {
+    subscribe: async (_source: unknown, _args: unknown, _context: unknown, info: GqlInfo) => {
       setupStarted.resolve();
       await setup.promise;
       const iterable = {
@@ -201,7 +194,7 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
           },
         }),
       };
-      if (info.getAbortSignal()?.aborted === true) {
+      if (info.signal.aborted === true) {
         await iterable[Symbol.asyncIterator]().return();
       }
       return iterable;
@@ -501,7 +494,7 @@ describe("GraphQL-over-SSE", () => {
       const cleaned = gate();
       const schema = makeSchema("type Query { items: [Int] }", {
         Query: {
-          items: (_source, _args, _ctx, info: GraphQLResolveInfo) => {
+          items: (_source, _args, _ctx, info: GqlInfo) => {
             let pulls = 0;
             return {
               [Symbol.asyncIterator]: () => ({
@@ -514,7 +507,7 @@ describe("GraphQL-over-SSE", () => {
                 },
                 return: async () => {
                   try {
-                    return await close(info.getAbortSignal());
+                    return await close(info.signal);
                   } finally {
                     cleaned.resolve();
                   }
@@ -567,7 +560,7 @@ describe("GraphQL-over-SSE", () => {
 });
 
 describe("a standalone handle(Request): cancelling the body", () => {
-  it("aborts the core signal while the source waits on info.getAbortSignal(), and its cleanup runs", async () => {
+  it("aborts the core signal while the source waits on info.signal, and its cleanup runs", async () => {
     const { schema, cleanups, started } = fixture();
     const server = createServer({ schema });
     const request = post({ query: "subscription { waits }" }, { accept: "text/event-stream" });
@@ -615,7 +608,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
 
   it("stops a source that is mid-stream: its finally runs, nothing is reported", async () => {
     const { schema, cleanups } = fixture();
-    const reported: Array<GraphQLError> = [];
+    const reported: Array<GqlResultError> = [];
     const server = createServer({
       schema,
       plugins: [
@@ -642,7 +635,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
 
   // graphql 17.1 drops a source whose setup (a Promise from the source resolver) finishes after
   // the client left, without calling its return(): the core never receives it. A source that
-  // must release what it set up watches info.getAbortSignal() (selfCleaningSetup). graphql-js fixed
+  // must release what it set up watches info.signal (selfCleaningSetup). graphql-js fixed
   // it after 17.1.0 (https://github.com/graphql/graphql-js/pull/5042), in no release yet: this
   // test fails on the first release that has the fix. The core does not patch graphql.
   it.each(
@@ -658,7 +651,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
     async (_name, referenced, field, returns) => {
       const { schema, setup, setupStarted, setupPulls, setupReturns } = fixture({ referenced });
       const responses: Array<number> = [];
-      const reported: Array<GraphQLError> = [];
+      const reported: Array<GqlResultError> = [];
       const server = createServer({
         schema,
         plugins: [
@@ -733,14 +726,9 @@ describe("a standalone handle(Request): cancelling the body", () => {
       { Subscription: { failing: (payload: number) => payload } },
     );
     Object.assign(fieldOf(schema, "Subscription.failing"), {
-      async *subscribe(
-        _source: unknown,
-        _args: unknown,
-        _context: unknown,
-        info: GraphQLResolveInfo,
-      ) {
+      async *subscribe(_source: unknown, _args: unknown, _context: unknown, info: GqlInfo) {
         // The source's own abort listener makes the client leave as the core stops it.
-        info.getAbortSignal()?.addEventListener("abort", () => {
+        info.signal.addEventListener("abort", () => {
           client.abort();
         });
         yield 1;
@@ -800,17 +788,19 @@ describe("a standalone handle(Request): cancelling the body", () => {
       logger: { warn: () => undefined, error: (_message, details) => errors.push(details) },
       plugins: [
         {
-          // A bigint in the extensions of the second event: JSON.stringify throws on it.
+          // A cycle in the extensions of the second event: JSON.stringify throws on it.
           onResult: (payload) => {
             events += 1;
-            return events === 2 ? { ...payload, extensions: { big: 1n } } : undefined;
+            const cycle: { self?: object } = {};
+            cycle.self = cycle;
+            return events === 2 ? { ...payload, extensions: cycle } : undefined;
           },
         },
       ],
     });
     const request = post({ query: "subscription { forever }" }, { accept: "text/event-stream" });
     const response = await server.handle(request);
-    await expect(response.text()).rejects.toThrow(/BigInt/);
+    await expect(response.text()).rejects.toThrow(/circular/);
     expect(signalOf(request)?.aborted).toBe(true);
     expect(errors).toHaveLength(1);
     await eventually(() => cleanups.includes("forever"));
@@ -1074,7 +1064,7 @@ describe("over real HTTP (node:http)", () => {
     "a client that disconnects %s triggers the source's finally",
     async (_name, field, cleanup) => {
       const { schema, cleanups, started } = fixture();
-      const reported: Array<GraphQLError> = [];
+      const reported: Array<GqlResultError> = [];
       const url = await serve(
         createServer({
           schema,
@@ -1247,28 +1237,17 @@ describe("the subscription pipeline", () => {
 
   it("runs on the pinned schema itself: a resolver changed before replaceSchema(same schema) runs", async () => {
     const { schema } = fixture();
-    let served: GraphQLSchema | undefined;
-    const server = createServer({
-      schema,
-      plugins: [
-        {
-          onReady: (ready) => {
-            served = ready.schema;
-            return undefined;
-          },
-        },
-      ],
-    });
+    const server = createServer({ schema });
     const first = await subscribe(server, "subscription { tick(n: 1) }");
     expect(readSse(await first.text()).payloads).toEqual([{ data: { tick: 1 } }]);
     const tick = fieldOf(schema, "Subscription.tick");
-    const seen: Array<GraphQLResolveInfo> = [];
+    const seen: Array<GqlInfo> = [];
     Object.assign(tick, {
-      async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
+      async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GqlInfo) {
         seen.push(info);
         yield 42;
       },
-      resolve: (payload: number, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) => {
+      resolve: (payload: number, _args: unknown, _ctx: unknown, info: GqlInfo) => {
         seen.push(info);
         return payload;
       },
@@ -1278,8 +1257,8 @@ describe("the subscription pipeline", () => {
     expect(readSse(await second.text()).payloads).toEqual([{ data: { tick: 42 } }]);
     expect(seen).toHaveLength(2);
     for (const info of seen) {
-      expect(info.schema).toBe(served);
-      expect(info.parentType).toBe(served?.getSubscriptionType());
+      expect(info).toMatchObject({ parentType: "Subscription", operationType: "subscription" });
+      expect(info.path).toEqual(["tick"]);
     }
   });
 
@@ -1328,10 +1307,7 @@ const counted = (n: number) => {
 
 const streamOf = async (n: number) => {
   const { schema, probe } = counted(n);
-  const result = await subscribeOnce({
-    schema: buildEngineSchema(schema),
-    document: parse("subscription { counted }"),
-  });
+  const result = await run(schema, "subscription { counted }");
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1344,8 +1320,7 @@ interface StreamHolder {
 }
 
 describe("the response stream of a subscription", () => {
-  it("calls the source's throw() and return() inside enter", async () => {
-    const storage = new AsyncLocalStorage<string>();
+  it("closes a source that catches the error thrown into it with return()", async () => {
     const seen: Array<string> = [];
     const schema = makeSchema(
       `
@@ -1358,67 +1333,23 @@ describe("the response stream of a subscription", () => {
       subscribe: () => ({
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: false, value: 1 }),
-          // A source that catches the error and goes on: it is closed with return() after.
           throw: () => {
-            seen.push(`throw ${storage.getStore() ?? "outside"}`);
+            seen.push("throw");
             return Promise.resolve({ done: false, value: 2 });
           },
           return: () => {
-            seen.push(`return ${storage.getStore() ?? "outside"}`);
+            seen.push("return");
             return Promise.resolve({ done: true, value: undefined });
           },
         }),
       }),
     });
-    const result = await subscribeOnce(
-      { schema: buildEngineSchema(schema), document: parse("subscription { entered }") },
-      (run) => storage.run("request", run),
-    );
+    const result = await run(schema, "subscription { entered }");
     if (!(Symbol.asyncIterator in result)) {
       throw new Error("no stream");
     }
     await expect(result.throw(new Error("stop"))).rejects.toThrow("stop");
-    expect(seen).toEqual(["throw request", "return request"]);
-  });
-
-  it("reads the source's throw() inside enter too", async () => {
-    const storage = new AsyncLocalStorage<string>();
-    const seen: Array<string> = [];
-    const schema = makeSchema(
-      `
-        type Query { hello: String }
-        type Subscription { entered: Int }
-      `,
-      { Subscription: { entered: (payload: number) => payload } },
-    );
-    Object.assign(fieldOf(schema, "Subscription.entered"), {
-      subscribe: () => ({
-        [Symbol.asyncIterator]: () => ({
-          next: () => Promise.resolve({ done: false, value: 1 }),
-          // An accessor that needs the request's store: it has no throw() to offer outside it.
-          get throw() {
-            seen.push(`read throw ${storage.getStore() ?? "outside"}`);
-            if (storage.getStore() === undefined) {
-              throw new Error("outside the request");
-            }
-            return undefined;
-          },
-          return: () => {
-            seen.push(`return ${storage.getStore() ?? "outside"}`);
-            return Promise.resolve({ done: true, value: undefined });
-          },
-        }),
-      }),
-    });
-    const result = await subscribeOnce(
-      { schema: buildEngineSchema(schema), document: parse("subscription { entered }") },
-      (run) => storage.run("request", run),
-    );
-    if (!(Symbol.asyncIterator in result)) {
-      throw new Error("no stream");
-    }
-    await expect(result.throw(new Error("stop"))).rejects.toThrow("stop");
-    expect(seen).toEqual(["read throw request", "return request"]);
+    expect(seen).toEqual(["throw", "return"]);
   });
 
   it("return() before the first pull closes the source, once", async () => {
@@ -1453,10 +1384,7 @@ describe("the response stream of a subscription", () => {
         }),
       }),
     });
-    const result = await subscribeOnce({
-      schema: buildEngineSchema(schema),
-      document: parse("subscription { reentrant }"),
-    });
+    const result = await run(schema, "subscription { reentrant }");
     if (!(Symbol.asyncIterator in result)) {
       throw new Error("no stream");
     }
@@ -1517,10 +1445,7 @@ const probedStream = async (
   options: { stuck?: boolean; throws?: boolean; catches?: boolean } = {},
 ) => {
   const { schema, probe } = probed(options);
-  const result = await subscribeOnce({
-    schema: buildEngineSchema(schema),
-    document: parse("subscription { probed }"),
-  });
+  const result = await run(schema, "subscription { probed }");
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1552,10 +1477,7 @@ const gatedPullStream = async () => {
       }),
     }),
   });
-  const result = await subscribeOnce({
-    schema: buildEngineSchema(schema),
-    document: parse("subscription { held }"),
-  });
+  const result = await run(schema, "subscription { held }");
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1649,10 +1571,7 @@ const gatedEventStream = async () => {
       }),
     }),
   });
-  const result = await subscribeOnce({
-    schema: buildEngineSchema(schema),
-    document: parse("subscription { gated }"),
-  });
+  const result = await run(schema, "subscription { gated }");
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }

@@ -9,7 +9,10 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { Plugin } from "../../src/index.ts";
-import { scopeOfRequest } from "../../src/effect/state.ts";
+import { ON_EXECUTION } from "../../src/core/contextHooks.ts";
+import type { ExecutionPlugin } from "../../src/core/contextHooks.ts";
+import { scopeOf } from "../../src/effect/state.ts";
+import type { Execution } from "../../src/engine/info.ts";
 import type { Ctx } from "../app/src/context.ts";
 import { appLayer } from "../app/src/server.ts";
 import type { AppOptions } from "../app/src/server.ts";
@@ -106,10 +109,10 @@ describe.each(executors)("shutdown ($name executor)", (executor) => {
     // drain that waits for the whole mutation (control.drain) holds the layers here.
     const reached = gate();
     const hold = gate();
-    const requests: Array<Request> = [];
-    const recorder: Plugin<Ctx> = {
-      onContext: (_ctx, request) => {
-        requests.push(request);
+    const executions: Array<Execution> = [];
+    const recorder: Plugin<Ctx> & ExecutionPlugin<Ctx> = {
+      [ON_EXECUTION]: (_ctx, _request, _operation, execution) => {
+        executions.push(execution);
       },
     };
     const { journal, served, warnings, tracer } = await start([recorder, ...executor.plugins()], {
@@ -132,8 +135,8 @@ describe.each(executors)("shutdown ($name executor)", (executor) => {
     await reached.promise;
     // Between the two writes: the first committed, the second not started, no fiber running.
     expect(journal.entries).toEqual(["commit o-1=packed"]);
-    const request = requests.at(-1);
-    expect(request === undefined ? undefined : scopeOfRequest(request)?.fibers.size).toBe(0);
+    const execution = executions.at(-1);
+    expect(execution === undefined ? undefined : scopeOf(execution)?.fibers.size).toBe(0);
     const closing = served.close();
     // The client leaves too: the transport stops waiting for it, and the drain runs.
     client.abort();

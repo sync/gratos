@@ -24,8 +24,7 @@ import {
 } from "effect/http";
 import type { HttpServerError } from "effect/http";
 import { effectRouteLayer } from "gratos-server/effect";
-import type { GratosSchema, Server } from "gratos-server";
-import type { GraphQLError } from "graphql";
+import type { GqlResultError, GratosSchema, Server } from "gratos-server";
 
 import { makeServer } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
@@ -54,7 +53,7 @@ export interface HostOptions {
    */
   readonly probe?: boolean | undefined;
   /** Receives every GraphQL error, unmasked. Default: the Effect logger. */
-  readonly report?: ((error: GraphQLError) => void) | undefined;
+  readonly report?: ((error: GqlResultError) => void) | undefined;
   /**
    * The documents /graphql runs, id to text. Default: relay-compiler's persisted map
    * (src/host/persisted.ts).

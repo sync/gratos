@@ -65,12 +65,11 @@ import {
   readOnly,
   reportErrors,
 } from "gratos-server";
-import type { GratosSchema, Plugin, Server } from "gratos-server";
+import type { GqlResultError, GratosSchema, Plugin, Server } from "gratos-server";
 import { effect, effectRoute, effectSchema } from "gratos-server/effect";
 import { Effect, Predicate } from "effect";
 import type { Context, Scope } from "effect";
 import { HttpServerError, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { GraphQLError } from "graphql";
 
 import { failure, isInputFailure } from "../graphql.ts";
 import type { Services } from "../graphql.ts";
@@ -111,8 +110,8 @@ export const maxAliasLength = (): Plugin => ({
  */
 export const maxCost = (limit: number): Plugin => ({
   name: "maxCost",
-  onExecute: ({ operation, document }, { schema, variableValues }) => {
-    const cost = operationCost(schema, document, operation, variableValues);
+  onExecute: ({ schema, document, operation, variables }) => {
+    const cost = operationCost(schema, document, operation, variables);
     if (cost > limit) {
       throw gqlError(
         `The operation's estimated cost is ${cost.toLocaleString("en")}; the limit is ${limit.toLocaleString("en")}.`,
@@ -235,22 +234,9 @@ export const maxResponseBytes = (limit: number): Plugin => ({
 });
 
 /** `error` with its message cut at `limit` characters (`echoed`), its path, locations and code kept. */
-const boundError = (error: GraphQLError, limit: number): GraphQLError => {
+const boundError = (error: GqlResultError, limit: number): GqlResultError => {
   const message = echoed(error.message, limit);
-  if (message === error.message) {
-    return error;
-  }
-  const bounded = new GraphQLError(message, {
-    nodes: error.nodes,
-    source: error.source,
-    positions: error.positions,
-    path: error.path,
-    originalError: error.originalError,
-    extensions: error.extensions,
-  });
-  return bounded.locations === undefined && error.locations !== undefined
-    ? Object.assign(bounded, { locations: error.locations })
-    : bounded;
+  return message === error.message ? error : { ...error, message };
 };
 
 /** A JSON answer (`text`) with each of its errors' messages cut at `limit` characters. */
@@ -362,12 +348,12 @@ export const boundErrors = (limit: number): Plugin => {
  * content). Never a request error (syntax, validation, a variable that does not coerce, an unknown
  * operation, a limit), nor an invalid id or cursor: answers to the caller's input.
  */
-export const isReported = (error: GraphQLError): boolean =>
+export const isReported = (error: GqlResultError): boolean =>
   isUnexpectedError(error) || (error.path !== undefined && !isInputFailure(error));
 
 export interface PlaygroundServerOptions {
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
-  readonly report?: ((error: GraphQLError) => void) | undefined;
+  readonly report?: ((error: GqlResultError) => void) | undefined;
   /** The response cap, in bytes. Default PLAYGROUND_LIMITS.maxResponseBytes (a test raises it). */
   readonly maxResponseBytes?: number | undefined;
 }
@@ -380,7 +366,7 @@ export const makePlaygroundServer = (
 ): Server => {
   const report =
     options.report ??
-    ((error: GraphQLError) => {
+    ((error: GqlResultError) => {
       Effect.runForkWith(services)(Effect.logError("graphql error (playground)", error));
     });
   return createServer({

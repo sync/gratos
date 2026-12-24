@@ -2,12 +2,12 @@
 // wiring (graphql.ts's appLayer: effectRouteLayer, effect(), runInRequest, makeGuard), built in a
 // Scope the caller closes, over a FakeApi backend the test can publish events on. A test's tracer
 // goes where src/server.ts puts the OTLP one: appLayer's `tracing`.
+import type { GqlResultError } from "gratos-server";
 import { createServer as createHttpServer } from "node:http";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpServer } from "effect/http";
-import type { GraphQLError } from "graphql";
 
 import { getSchema } from "../../src/generated/schema.ts";
 import { appLayer } from "../../src/graphql.ts";
@@ -18,7 +18,7 @@ import { FakeApi } from "../../src/services/FakeApi.ts";
 export interface Served {
   readonly url: string;
   /** Every error reportErrors() saw, unmasked. */
-  readonly reported: Array<GraphQLError>;
+  readonly reported: Array<GqlResultError>;
   /** Publishes `row` on the app's own Bus, as a backend change no mutation makes. */
   readonly publish: (topic: string, row: OrderRow) => void;
   readonly close: () => Promise<void>;
@@ -30,7 +30,7 @@ export interface ServeOptions {
 }
 
 export const serve = async (options: ServeOptions = {}): Promise<Served> => {
-  const reported: Array<GraphQLError> = [];
+  const reported: Array<GqlResultError> = [];
   const scope = Scope.makeUnsafe();
   // Built first, in the same scope: released after the app (whose drain runs first).
   const services = await Effect.runPromise(Layer.buildWithScope(FakeApi.layer, scope));

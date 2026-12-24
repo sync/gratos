@@ -398,7 +398,7 @@ export function item(): Item {
 
 /** @gqlQueryField */
 export function operation(info: GqlInfo): string {
-  return info.operation.operation;
+  return info.operationType;
 }
 
 /** @gqlQueryField */
@@ -408,8 +408,7 @@ export function greeting(): Effect.Effect<string> {
 `;
 
 /** The app's server: the generated schema, wrapped for its Effect resolver. */
-const APP = `import { GraphQLError } from "graphql";
-import { createServer } from "gratos-server";
+const APP = `import { createServer, GqlError } from "gratos-server";
 import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
 
@@ -418,7 +417,7 @@ export const QUERY = "{ item { id count price } operation greeting }";
 export const makeServer = (schema: GratosSchema): Server =>
   createServer({
     schema: effectSchema(schema, {
-      failure: (error: never) => new GraphQLError(String(error)),
+      failure: (error: never) => new GqlError(String(error)),
       isFailure: (_error: unknown): _error is never => false,
     }),
     plugins: [effect()],

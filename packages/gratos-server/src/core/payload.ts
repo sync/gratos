@@ -7,27 +7,18 @@
 // `incremental`. A plugin that reads or rewrites errors goes through these helpers rather than
 // `payload.errors` alone.
 import type {
-  ExecutionResult,
-  GraphQLError,
-  IncrementalResult,
-  LegacyIncrementalResult,
-  SubsequentIncrementalExecutionResult,
-} from "graphql";
-
-/** One entry of `completed`: a deferred fragment or stream that finished, with its errors if it failed. */
-type CompletedEntry = NonNullable<SubsequentIncrementalExecutionResult["completed"]>[number];
-
-/** A subsequent incremental payload, as `onResult` receives it. */
-export type IncrementalPayload = ExecutionResult & {
-  readonly incremental?: ReadonlyArray<LegacyIncrementalResult | IncrementalResult>;
-  readonly completed?: ReadonlyArray<CompletedEntry>;
-};
+  CompletedEntry,
+  GqlResult,
+  GqlResultError,
+  IncrementalEntry,
+  IncrementalPayload,
+} from "../engine/result.ts";
 
 /**
  * True for a subsequent incremental payload: it has an `incremental` list, or, in graphql 17's
  * format, a `completed` one (a payload that only reports what finished, or failed).
  */
-export const isIncrementalPayload = (payload: ExecutionResult): payload is IncrementalPayload =>
+export const isIncrementalPayload = (payload: GqlResult): payload is IncrementalPayload =>
   ("incremental" in payload && Array.isArray(payload.incremental)) ||
   ("completed" in payload && Array.isArray(payload.completed));
 
@@ -36,9 +27,7 @@ const isList = <T>(value: ReadonlyArray<T> | undefined): value is ReadonlyArray<
   Array.isArray(value);
 
 /** The payload's incremental entries, or none when it has no such list. */
-const incrementalOf = (
-  payload: IncrementalPayload,
-): ReadonlyArray<LegacyIncrementalResult | IncrementalResult> =>
+const incrementalOf = (payload: IncrementalPayload): ReadonlyArray<IncrementalEntry> =>
   isList(payload.incremental) ? payload.incremental : [];
 
 /** The payload's completed entries, or none when it has no such list. */
@@ -49,7 +38,7 @@ const completedOf = (payload: IncrementalPayload): ReadonlyArray<CompletedEntry>
  * Every error of a payload: its own, then those of each incremental entry, then those of each
  * completed entry (a deferred fragment or stream that failed).
  */
-export const payloadErrors = (payload: ExecutionResult): ReadonlyArray<GraphQLError> => {
+export const payloadErrors = (payload: GqlResult): ReadonlyArray<GqlResultError> => {
   const own = payload.errors ?? [];
   if (!isIncrementalPayload(payload)) {
     return own;
@@ -65,9 +54,9 @@ export const payloadErrors = (payload: ExecutionResult): ReadonlyArray<GraphQLEr
 };
 
 const mapErrors = (
-  errors: ReadonlyArray<GraphQLError> | undefined,
-  map: (error: GraphQLError) => GraphQLError,
-): ReadonlyArray<GraphQLError> | undefined => {
+  errors: ReadonlyArray<GqlResultError> | undefined,
+  map: (error: GqlResultError) => GqlResultError,
+): ReadonlyArray<GqlResultError> | undefined => {
   if (errors === undefined) {
     return undefined;
   }
@@ -84,9 +73,9 @@ const mapErrors = (
  * The entries with every error mapped, or `undefined` when `map` changed none (so the payload's
  * own list is kept).
  */
-const mapEntries = <E extends { readonly errors?: ReadonlyArray<GraphQLError> | undefined }>(
+const mapEntries = <E extends { readonly errors?: ReadonlyArray<GqlResultError> | undefined }>(
   entries: ReadonlyArray<E>,
-  map: (error: GraphQLError) => GraphQLError,
+  map: (error: GqlResultError) => GqlResultError,
 ): ReadonlyArray<E> | undefined => {
   let changed = false;
   const mapped = entries.map((entry) => {
@@ -100,44 +89,17 @@ const mapEntries = <E extends { readonly errors?: ReadonlyArray<GraphQLError> | 
   return changed ? mapped : undefined;
 };
 
-/** An error list whose errors may be any GraphQLError (a mapped error is no longer a subclass). */
-type WidenedErrors<E> = E extends ReadonlyArray<GraphQLError> ? ReadonlyArray<GraphQLError> : E;
-
-/** An entry of `incremental` or `completed` with its errors widened, every other field kept. */
-type WidenedEntry<E> = {
-  readonly [K in keyof E]: K extends "errors" ? WidenedErrors<E[K]> : E[K];
-};
-
-type WidenedEntries<I> = I extends ReadonlyArray<infer E> ? ReadonlyArray<WidenedEntry<E>> : I;
-
-/**
- * What `mapPayloadErrors` returns for a payload `P`: every field of `P`, with its errors (its own,
- * each incremental entry's and each completed entry's) widened to GraphQLError, since `map` may
- * replace an error of a subclass with a plain GraphQLError.
- */
-export type MappedPayload<P extends ExecutionResult> = {
-  readonly [K in keyof P]: K extends "errors"
-    ? WidenedErrors<P[K]>
-    : K extends "incremental" | "completed"
-      ? WidenedEntries<P[K]>
-      : P[K];
-};
-
 /**
  * The payload with every error (its own, each incremental entry's and each completed entry's)
  * replaced by `map(error)`. Returns the same payload when `map` changed nothing, else a copy that
  * keeps every other field.
  */
-export function mapPayloadErrors<P extends ExecutionResult>(
-  payload: P,
-  map: (error: GraphQLError) => GraphQLError,
-): MappedPayload<P>;
-export function mapPayloadErrors(
-  payload: ExecutionResult,
-  map: (error: GraphQLError) => GraphQLError,
-): ExecutionResult {
+export const mapPayloadErrors = (
+  payload: IncrementalPayload,
+  map: (error: GqlResultError) => GqlResultError,
+): IncrementalPayload => {
   const errors = mapErrors(payload.errors, map);
-  let result: ExecutionResult | IncrementalPayload =
+  let result: IncrementalPayload =
     errors === undefined || errors === payload.errors ? payload : { ...payload, errors };
   if (isIncrementalPayload(payload)) {
     const incremental = mapEntries(incrementalOf(payload), map);
@@ -150,4 +112,4 @@ export function mapPayloadErrors(
     }
   }
   return result;
-}
+};

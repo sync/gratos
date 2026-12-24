@@ -8,7 +8,7 @@ import {
   legacyExecuteIncrementally,
   parse,
 } from "graphql";
-import type { ExecutionResult, SubsequentIncrementalExecutionResult } from "graphql";
+import type { SubsequentIncrementalExecutionResult } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
@@ -24,7 +24,8 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
-import type { GratosSchema } from "../src/index.ts";
+import type { GqlResult, GqlResultError, GratosSchema } from "../src/index.ts";
+import { FRAME } from "./support/engine.ts";
 import { flush, gql, post } from "./support/http.ts";
 import {
   heldQuery,
@@ -81,7 +82,7 @@ const fixture = () => {
 };
 
 /** A payload as it travels on the wire: serialized (GraphQLError's toJSON included), then parsed. */
-const wire = (payload: ExecutionResult | SubsequentIncrementalExecutionResult): WirePayload =>
+const wire = (payload: GqlResult | SubsequentIncrementalExecutionResult): WirePayload =>
   parsePayload(JSON.stringify(payload));
 
 /** Every payload graphql itself produces for `query` on `schema`, as JSON (what goes on the wire). */
@@ -90,8 +91,12 @@ const ownOutput = async (
   schema: GratosSchema,
   query: string,
 ): Promise<Array<WirePayload>> => {
-  const result = await run({ schema: buildEngineSchema(schema), document: parse(query) });
-  const payloads: Array<ExecutionResult | SubsequentIncrementalExecutionResult> = [];
+  const result = await run({
+    schema: buildEngineSchema(schema),
+    document: parse(query),
+    contextValue: FRAME,
+  });
+  const payloads: Array<GqlResult | SubsequentIncrementalExecutionResult> = [];
   if ("initialResult" in result) {
     payloads.push(result.initialResult);
     for await (const payload of result.subsequentResults) {
@@ -308,16 +313,12 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
               return undefined;
             }
             first = false;
-            const rebuilt: ExecutionResult = {
+            const { data, errors } = payload;
+            return {
               extensions: { ...payload.extensions, rebuilt: true },
+              ...(data === undefined ? null : { data }),
+              ...(errors === undefined ? null : { errors }),
             };
-            if (payload.data !== undefined) {
-              rebuilt.data = payload.data;
-            }
-            if (payload.errors !== undefined) {
-              rebuilt.errors = payload.errors;
-            }
-            return rebuilt;
           },
         },
       ]);
@@ -351,7 +352,7 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
   });
 
   it("masks a failed deferred fragment's error in completed[].errors, and reports it once, unmasked", async () => {
-    const reported: Array<GraphQLError> = [];
+    const reported: Array<GqlResultError> = [];
     const query =
       '{ hello ... @defer(label: "fails") { failsNonNull } ... @defer(label: "ok") { list } }';
     const { text, schema } = await sendDeferred(query, V02, [
@@ -386,7 +387,7 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
   const inIncremental = new GraphQLError("in incremental");
   const inCompleted = new GraphQLError("in completed");
   const own = new GraphQLError("own");
-  const payload: ExecutionResult = Object.assign(
+  const payload: GqlResult = Object.assign(
     { errors: [own] },
     {
       incremental: [{ id: "0", data: { a: null }, errors: [inIncremental] }],
@@ -395,7 +396,7 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
     },
   );
   // A payload in graphql 17's format that only reports a failure (its type shares only
-  // `extensions` with ExecutionResult, which is what onResult receives).
+  // `extensions` with GqlResult, which is what onResult receives).
   const completedOnly: SubsequentIncrementalExecutionResult = {
     completed: [{ id: "1", errors: [inCompleted] }],
     hasNext: false,

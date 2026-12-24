@@ -5,14 +5,13 @@
 // errors (work stopped because the client left, such as an Effect resolver interrupted on the
 // abort, wherever such an error still reaches a result). List it before
 // maskErrors() so it sees the unmasked errors.
-import type { GraphQLError } from "graphql";
-
 import { isCancelled } from "../core/errors.ts";
 import { payloadErrors } from "../core/payload.ts";
 import type { Plugin } from "../core/types.ts";
+import type { GqlResultError } from "../engine/result.ts";
 
 export const reportErrors = <Ctx = unknown>(
-  log: (error: GraphQLError, ctx: Ctx, request: Request) => void,
+  log: (error: GqlResultError, ctx: Ctx, request: Request) => void,
 ): Plugin<Ctx> => ({
   name: "reportErrors",
   onResult: (payload, ctx, request) => {

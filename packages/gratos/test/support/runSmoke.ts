@@ -4,9 +4,8 @@
 import { pathToFileURL } from "node:url";
 
 import { Predicate } from "effect";
-import { graphql } from "graphql";
 
-import { buildEngineSchema } from "../../../gratos-server/src/engine/schema.ts";
+import { run } from "../../../gratos-server/test/support/engine.ts";
 import type { GratosSchema } from "../../src/compiler/Types.ts";
 
 const isSmoke = (value: unknown): value is { readonly schema: GratosSchema } =>
@@ -16,8 +15,5 @@ const smoke: unknown = await import(pathToFileURL(process.argv[2] ?? "").href);
 if (!isSmoke(smoke)) {
   throw new Error("query.ts exports no schema");
 }
-const result = await graphql({
-  schema: buildEngineSchema(smoke.schema),
-  source: "{ orders { id quantity customer { id name joinedAt } } }",
-});
+const result = await run(smoke.schema, "{ orders { id quantity customer { id name joinedAt } } }");
 process.stdout.write(JSON.stringify(result));

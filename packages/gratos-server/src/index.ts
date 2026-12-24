@@ -14,7 +14,6 @@ export {
   TEXT_EVENT_STREAM,
 } from "./core/http.ts";
 export { isIncrementalPayload, mapPayloadErrors, payloadErrors } from "./core/payload.ts";
-export type { IncrementalPayload, MappedPayload } from "./core/payload.ts";
 export type {
   BaseServerOptions,
   ContextFactory,
@@ -22,7 +21,6 @@ export type {
   ContextServerOptions,
   DrainOptions,
   ExecuteInput,
-  ExecutionWrapper,
   JsonObject,
   JsonValue,
   Logger,
@@ -43,18 +41,23 @@ export type {
 export type {
   GqlInfo,
   GqlScalar,
+  GqlSelection,
   GratosDirective,
   GratosField,
   GratosResolver,
   GratosSchema,
 } from "./engine/gratosSchema.ts";
+export { GqlError } from "./engine/errors.ts";
+export type { GqlErrorOptions } from "./engine/errors.ts";
+export type { GqlResult, GqlResultError, IncrementalPayload } from "./engine/result.ts";
 export { apq, sha256Hex } from "./plugins/apq.ts";
-export { NoIncrementalMutationsRule } from "./core/incremental.ts";
+export { NoIncrementalMutationsRule } from "./engine/incremental.ts";
 export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";
 export type { ApqOptions, ApqStore } from "./plugins/apq.ts";
 export { isUnexpectedError, maskErrors } from "./plugins/maskErrors.ts";
 export type { MaskErrorsOptions } from "./plugins/maskErrors.ts";
-export { maxDepth, selectionDepth } from "./plugins/maxDepth.ts";
+export { selectionDepth } from "./engine/depth.ts";
+export { maxDepth } from "./plugins/maxDepth.ts";
 export { readOnly } from "./plugins/readOnly.ts";
 export { reportErrors } from "./plugins/reportErrors.ts";
 export { serverTiming } from "./plugins/serverTiming.ts";

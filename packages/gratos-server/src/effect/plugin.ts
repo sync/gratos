@@ -2,11 +2,10 @@
 // - creates the operation span `graphql <op>` in onContext, once the operation is known and before
 //   any resolver forks, through the Tracer service's own span() (the only way to backdate a span),
 //   as a child of the HTTP span, starting at t0 (the route's entry, else the core's startOf);
-// - binds the request scope to the request, and enters it around the request's execution
-//   (wrapExecution, an AsyncLocalStorage the resolver wrapper reads), never through the context
-//   value, which may be shared between requests or not an object: the fork context (the route's context, or the
-//   plugin's `context`) with the operation span as Tracer.ParentSpan and the OperationType, plus
-//   the fibers a client abort interrupts (never a mutation's);
+// - binds the request scope to the execution, which every resolver's `info` knows (never to the
+//   context value, which may be shared between requests or not an object): the fork context (the
+//   route's context, or the plugin's `context`) with the operation span as Tracer.ParentSpan and
+//   the OperationType, plus the fibers a client abort interrupts (never a mutation's);
 // - buffers the phase spans the core reports, all before onContext, and emits them then;
 // - on an early exit (no onContext: a parse or validation error, an onParams throw, an onRequest
 //   answer) creates a `graphql anonymous` span in onResponse, an error only for a status >= 400;
@@ -34,10 +33,12 @@
 // pair captured once, when the span is created: nanos = clockNanos + (perf − perfMs) × 10⁶.
 import { Clock, Context, Effect, Exit, Option, Tracer } from "effect";
 import { HttpServerError } from "effect/http";
-import type { ExecutionResult, OperationDefinitionNode } from "graphql";
+import type { OperationDefinitionNode } from "graphql";
 
 import { RequestEnded } from "./errors.ts";
 
+import { ON_EXECUTION } from "../core/contextHooks.ts";
+import type { ExecutionPlugin } from "../core/contextHooks.ts";
 import { isCancelled } from "../core/errors.ts";
 import { payloadErrors } from "../core/payload.ts";
 import {
@@ -48,16 +49,9 @@ import {
   streamEnded,
 } from "../core/requestState.ts";
 import type { Phase, Plugin } from "../core/types.ts";
+import type { Execution } from "../engine/info.ts";
 import { OperationType } from "./guard.ts";
-import {
-  bindScope,
-  enterScope,
-  hasWork,
-  routeOf,
-  settled,
-  Starts,
-  stopAnnotation,
-} from "./state.ts";
+import { bindScope, hasWork, routeOf, settled, Starts, stopAnnotation } from "./state.ts";
 import type { RequestScope } from "./state.ts";
 
 export interface EffectPluginOptions {
@@ -361,7 +355,12 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     return span;
   };
 
-  const onContext = (_ctx: unknown, request: Request, operation: OperationDefinitionNode): void => {
+  const onExecution = (
+    _ctx: unknown,
+    request: Request,
+    operation: OperationDefinitionNode,
+    execution: Execution,
+  ): void => {
     const state = stateOf(request);
     if (state.span !== undefined) {
       return;
@@ -412,7 +411,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       span.attribute("graphql.mutation", true);
     }
     const scope: RequestScope = {
-      operation,
+      bound: true,
       context: undefined,
       // Build a flat context (no overlay chain) lazily on the first Effect fork or Stream source
       // so requests without Effect resolvers never copy the service map, while Effect resolvers
@@ -433,7 +432,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
         childEnded(state, endTime);
       },
     };
-    bindScope(request, scope);
+    bindScope(execution, scope);
     /** The first stop wins: its annotation is the one later starts get. */
     const stop = (annotation: Context.Context<never>): void => {
       if (!scope.interruptOnAbort || scope.stopped !== undefined) {
@@ -511,15 +510,14 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     );
   };
 
-  return {
+  const plugin: Plugin & ExecutionPlugin<unknown> = {
     name: "effect",
     onPhase: (phase, request) => {
       stateOf(request).phases.push(phase);
       return undefined;
     },
-    onContext,
-    wrapExecution: enterScope,
-    onResult: (payload: ExecutionResult, _ctx, request) => {
+    [ON_EXECUTION]: onExecution,
+    onResult: (payload, _ctx, request) => {
       const state = stateOf(request);
       for (const error of payloadErrors(payload)) {
         if (!isCancelled(error)) {
@@ -549,4 +547,5 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
       });
     },
   };
+  return plugin;
 };

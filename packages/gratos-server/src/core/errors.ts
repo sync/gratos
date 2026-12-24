@@ -1,16 +1,17 @@
-import { GraphQLError } from "graphql";
-import type { GraphQLErrorExtensions } from "graphql";
+import { GqlError, isGqlError, unexpectedError } from "../engine/errors.ts";
+import type { GqlErrorOptions } from "../engine/errors.ts";
+import type { GqlResultError } from "../engine/result.ts";
 
 /**
- * A GraphQL error that carries an HTTP status in `extensions.http.status`. The status changes the
+ * A GqlError that carries an HTTP status in `extensions.http.status`. The status changes the
  * response's HTTP status only when the result has no data (`data` absent or null). A status outside
  * 200–599, or one that cannot carry the JSON body (204, 205, 304), is ignored.
  */
 export const gqlError = (
   message: string,
   status: number,
-  extensions: GraphQLErrorExtensions = {},
-): GraphQLError => new GraphQLError(message, { extensions: { ...extensions, http: { status } } });
+  extensions: GqlErrorOptions["extensions"] = {},
+): GqlError => new GqlError(message, { extensions: { ...extensions, http: { status } } });
 
 /** Statuses whose Response cannot carry a body (the Response constructor throws for one). */
 const BODILESS = new Set([204, 205, 304]);
@@ -49,14 +50,12 @@ export const statusFromErrors = (
   return undefined;
 };
 
-/** A thrown value as a GraphQLError: GraphQLErrors as they are, anything else under `message`. */
-export const asGraphQLError = (error: unknown, message: string): GraphQLError =>
-  error instanceof GraphQLError
-    ? error
-    : new GraphQLError(message, { originalError: error instanceof Error ? error : undefined });
+/** A thrown value as an error of a result: a GqlError as it is, anything else under `message`. */
+export const asResultError = (error: unknown, message: string): GqlResultError =>
+  isGqlError(error) ? error : unexpectedError(message, error);
 
 /** The draining refusal of a mutation (docs/plan.html appendix, M4a). */
-export const serverDraining = (): GraphQLError =>
+export const serverDraining = (): GqlError =>
   gqlError("The server is shutting down and accepts no new mutations.", 503, {
     code: "SERVER_DRAINING",
   });
@@ -65,7 +64,7 @@ export const serverDraining = (): GraphQLError =>
  * The refusal of a subscription once `control.closeStreams()` has been called: a 503 the client
  * takes as "subscribe again", which reaches another instance once this one has stopped.
  */
-export const serverShuttingDown = (): GraphQLError =>
+export const serverShuttingDown = (): GqlError =>
   gqlError("The server is shutting down; subscribe again.", 503, {
     code: "SERVER_SHUTTING_DOWN",
   });
@@ -79,15 +78,15 @@ const cancellations = new WeakSet<object>();
  * Effect layer's error counter skip it, wherever graphql-js puts it (as the error itself, or as
  * the `originalError` of the located error it builds).
  */
-export const cancelled = (): GraphQLError => {
-  const error = new GraphQLError("The client closed the request.", {
+export const cancelled = (): GqlError => {
+  const error = new GqlError("The client closed the request.", {
     extensions: { code: "CLIENT_CLOSED_REQUEST" },
   });
   cancellations.add(error);
   return error;
 };
 
-/** True for a `cancelled()` error, or a GraphQL error located from one. */
+/** True for a `cancelled()` error, or an error of a result made from one. */
 export const isCancelled = (error: unknown): boolean =>
   typeof error === "object" &&
   error !== null &&

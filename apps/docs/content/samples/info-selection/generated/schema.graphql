@@ -1,0 +1,12 @@
+type Customer {
+  name: String
+}
+
+type Order {
+  customer: Customer
+  number: String
+}
+
+type Query {
+  orders: [Order!]
+}

@@ -28,7 +28,7 @@
 // its path so far and the field errors under it, and drops them when it completes. A stream keeps
 // a count (its next index), so its items are kept only by a pending fragment that encloses them
 // or lies inside one. Entries are found by path through a trie, so a part costs what it touches.
-import type { ExecutionResult } from "graphql";
+import type { GqlResult } from "../engine/result.ts";
 
 import type { JsonObject, JsonValue } from "./types.ts";
 
@@ -36,7 +36,7 @@ type Key = string | number;
 type Path = ReadonlyArray<Key>;
 type List = ReadonlyArray<JsonValue>;
 
-/** A field error as it goes out: GraphQLError's JSON form. */
+/** A field error as it goes out: the engine's JSON form. */
 interface WireError {
   message: string;
   path?: Path;
@@ -198,7 +198,7 @@ const hasToJSON = (value: unknown): value is { toJSON: () => JsonValue } =>
   "toJSON" in value &&
   typeof value.toJSON === "function";
 
-/** An error in its JSON form (a GraphQLError's `toJSON()`, so its message is kept). */
+/** An error in its JSON form (its `toJSON()`, so its message is kept). */
 const formatted = (error: unknown): WireError => {
   const json: unknown = hasToJSON(error) ? error.toJSON() : error;
   const message = memberOf(json, "message");
@@ -356,7 +356,7 @@ export interface RelayConverter {
    * They share lists the converter keeps and changes on later parts: serialize them before the
    * next call (the multipart encoder does, at once).
    */
-  readonly convert: (part: ExecutionResult, hasNext: boolean) => Array<RelayPayload>;
+  readonly convert: (part: GqlResult, hasNext: boolean) => Array<RelayPayload>;
   /**
    * How many values and errors the converter keeps. A subtree two pending fragments share counts
    * for each, so it errs high.
@@ -662,7 +662,7 @@ export const createRelayConverter = (): RelayConverter => {
     return payloads;
   };
 
-  const initial = (part: ExecutionResult): Array<RelayPayload> => {
+  const initial = (part: GqlResult): Array<RelayPayload> => {
     // The data, errors and extensions as the hooks left them; Relay reads neither `pending` nor
     // `hasNext` (the end is marked on the response's last payload).
     const data = memberOf(part, "data");
@@ -688,7 +688,7 @@ export const createRelayConverter = (): RelayConverter => {
     return [payload];
   };
 
-  const subsequent = (part: ExecutionResult): Array<RelayPayload> => {
+  const subsequent = (part: GqlResult): Array<RelayPayload> => {
     announce(memberOf(part, "pending"));
     const patches: Array<RelayPayload> = [];
     const failed: Array<RelayPayload> = [];

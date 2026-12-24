@@ -9,8 +9,7 @@ import { createServer as createHttpServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import type { GratosSchema } from "gratos-server";
-import type { GraphQLError } from "graphql";
+import type { GqlResultError, GratosSchema } from "gratos-server";
 import type { ServerBuild } from "react-router";
 
 import { getSchema } from "../../src/generated/schema.ts";
@@ -33,7 +32,7 @@ export interface Served {
   /** The search's gate: SearchIndex.gated holds its second stage while it is closed. */
   readonly gate: SearchGate["Service"];
   /** Every error reportErrors() saw, unmasked. */
-  readonly reported: Array<GraphQLError>;
+  readonly reported: Array<GqlResultError>;
   readonly close: () => Promise<void>;
 }
 
@@ -66,7 +65,7 @@ const loadBuild = () => {
 };
 
 export const serve = async (options: ServeOptions = {}): Promise<Served> => {
-  const reported: Array<GraphQLError> = [];
+  const reported: Array<GqlResultError> = [];
   const scope = Scope.makeUnsafe();
   const services = await Effect.runPromise(
     Layer.buildWithScope(

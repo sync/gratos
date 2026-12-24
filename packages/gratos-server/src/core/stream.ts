@@ -22,10 +22,8 @@
 //   still queued, and a rejected pull is a cancellation (graphql's AbortError, or a cancelled()
 //   sentinel): it skips the hooks and nothing more is sent;
 // - closing the stream early (a body cancel, or the core signal aborting) aborts the core signal
-//   first, so cooperative sources stop (one waiting on `info.getAbortSignal()`), and only then
+//   first, so cooperative sources stop (one waiting on `info.signal`), and only then
 //   awaits the iterator's `return()`: a `return()` alone can wait forever on a pending pull.
-//   The core signal aborts inside the request's execution wrappers (`enter`): graphql-js closes
-//   the @stream sources from its own listener on that signal, so the abort is part of closing them.
 // - each abort of the core signal the stream makes carries an internal reason (abortReason.ts):
 //   `client` for a body cancel, `source` for a failed source, `stream` for a failed stream.
 // - GraphQL-over-SSE sends a heartbeat (a `:` comment line) once `heartbeatMs` pass with no
@@ -37,64 +35,21 @@
 //   `next()` has one continuation, attached once, which also takes its rejection: a heartbeat
 //   adds no handler, and a source that fails during a pause raises no unhandled rejection (its
 //   error is the next pull's payload). The timer is cleared on every way the stream ends.
-import { GraphQLError } from "graphql";
-import type { ExecutionResult } from "graphql";
 
 import { abortAs } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
 import { MULTIPART_BOUNDARY, MULTIPART_MIXED, RELAY_PAYLOADS, TEXT_EVENT_STREAM } from "./http.ts";
 import type { MultipartFormat } from "./http.ts";
 import { createRelayConverter } from "./relayPayloads.ts";
+import { errorResult, GqlError } from "../engine/errors.ts";
+import type { GqlResult, GqlResultError } from "../engine/result.ts";
 import type { Logger } from "./types.ts";
 
 /** A payload on its way out, with the `hasNext` the execution gave it (multipart only). */
 export interface StreamPayload {
-  readonly result: ExecutionResult;
+  readonly result: GqlResult;
   readonly hasNext: boolean;
 }
-
-/** Runs a synchronous entry into execution inside the request's execution wrappers. */
-export type Enter = <T>(run: () => T) => T;
-
-/**
- * Runs one of the core's own entries that must happen whatever the wrappers do (an abort of the
- * core signal, the close of a source) inside the request's execution wrappers. A wrapper that
- * throws is logged with `message` (a logger that throws as well is ignored), and `run` runs
- * directly when it had not run yet (its result is kept when it had). A throw from `run` itself
- * propagates.
- */
-export const enterOrRun = <T>(enter: Enter, logger: Logger, message: string, run: () => T): T => {
-  let ran: { readonly value: T } | undefined;
-  let threw: { readonly error: unknown } | undefined;
-  try {
-    return enter(() => {
-      try {
-        const value = run();
-        ran = { value };
-        return value;
-      } catch (error) {
-        threw = { error };
-        throw error;
-      }
-    });
-  } catch (error) {
-    if (threw !== undefined && threw.error === error) {
-      throw error;
-    }
-    try {
-      logger.error(message, error);
-    } catch {
-      // A logger that throws too never skips the fallback, nor changes what `run` gave.
-    }
-    if (ran !== undefined) {
-      return ran.value;
-    }
-    if (threw !== undefined) {
-      throw threw.error;
-    }
-    return run();
-  }
-};
 
 /** The payloads still to come, pulled one at a time. */
 export interface PayloadSource {
@@ -109,16 +64,11 @@ export interface StreamOptions {
   readonly first: StreamPayload | undefined;
   readonly rest: PayloadSource | undefined;
   /** The result hooks (onResult), run on every later payload. */
-  readonly process: (result: ExecutionResult) => ExecutionResult;
+  readonly process: (result: GqlResult) => GqlResult;
   /** Turns a rejected pull into the GraphQL error the client gets (before `process`). */
-  readonly failure: (error: unknown) => GraphQLError;
-  /**
-   * The core's request signal, and the controller that aborts it. The stream aborts it inside
-   * `enter`: execution's listeners on it close sources (graphql-js closes @stream sources).
-   */
+  readonly failure: (error: unknown) => GqlResultError;
+  /** The core's request signal, and the controller that aborts it. */
   readonly controller: AbortController;
-  /** Enters the request's execution wrappers (`wrapExecution`). */
-  readonly enter: Enter;
   /**
    * The incoming request's own signal: the client leaving. Watched until the closing frame is
    * queued, also after the core signal was aborted to stop a failed source.
@@ -168,9 +118,8 @@ class FramingError extends Error {
 }
 
 /** The terminal payload of an incremental result that ended after a `hasNext: true` payload. */
-const prematureEnd = (): ExecutionResult => ({
-  errors: [new GraphQLError("The incremental result ended before its last payload.")],
-});
+const prematureEnd = (): GqlResult =>
+  errorResult([new GqlError("The incremental result ended before its last payload.")]);
 
 /**
  * multipart/mixed with boundary "-". Every chunk ends with a delimiter (`\r\n---`): a client
@@ -229,7 +178,7 @@ type Pulled =
 type Woken = Pulled | "heartbeat";
 
 const streamResponse = (framing: Framing, options: StreamOptions): Response => {
-  const { first, rest, process, failure, controller, enter, clientSignal, logger, onEnd } = options;
+  const { first, rest, process, failure, controller, clientSignal, logger, onEnd } = options;
   const { signal } = controller;
   const heartbeatMs = framing.heartbeat === undefined ? undefined : options.heartbeatMs;
   /** Set once the stream has ended or was cancelled: nothing more may touch its controller. */
@@ -328,17 +277,6 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
     });
   };
 
-  /**
-   * Aborts the core signal inside the request's execution wrappers, with a reason of `kind`. A
-   * throwing wrapper is logged and the signal aborted anyway, so a stop still reaches the sources
-   * and releases them.
-   */
-  const abortCore = (kind: AbortKind): void => {
-    enterOrRun(enter, logger, "gratos-server: a wrapExecution wrapper failed on an abort.", () => {
-      abortAs(controller, kind);
-    });
-  };
-
   /** Closes the execution's iterator once; its own failure is not the client's concern. */
   const release = (): Promise<void> => {
     clearHeartbeat();
@@ -361,7 +299,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
   const stop = (kind: AbortKind): Promise<void> => {
     clearHeartbeat();
     listening.abort();
-    abortCore(kind);
+    abortAs(controller, kind);
     return release();
   };
 
@@ -424,7 +362,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
           await stop("stream");
         };
         /** Runs the result hooks on a payload, or fails the stream when one throws. */
-        const processed = async (result: ExecutionResult): Promise<ExecutionResult | undefined> => {
+        const processed = async (result: GqlResult): Promise<GqlResult | undefined> => {
           try {
             return process(result);
           } catch (hookError) {
@@ -505,13 +443,13 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
             // last payload, through the same result hooks. A client that leaves before the closing
             // frame is queued still ends the body (its own signal is still watched).
             stoppingSource = true;
-            abortCore("source");
+            abortAs(controller, "source");
             // A listener on the core signal may have made the client leave right away (the body
             // has ended): nothing is reported then, as for any rejected pull once it has left.
             if (finished) {
               return true;
             }
-            const result = await processed({ errors: [failure(error)] });
+            const result = await processed(errorResult([failure(error)]));
             if (result !== undefined) {
               await sendPayload({ result, hasNext: false });
             }

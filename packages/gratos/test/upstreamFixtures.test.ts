@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { dirname, join } from "node:path";
 
 import { Predicate, Result, Schema } from "effect";
-import { buildASTSchema, graphql, GraphQLSchema, printSchema } from "graphql";
+import { buildASTSchema, GraphQLSchema, printSchema } from "graphql";
 import { createCompilerHost } from "#typescript";
 import { afterAll } from "vitest";
 
@@ -20,6 +20,7 @@ import { ReportableDiagnostics } from "../src/compiler/utils/DiagnosticError.ts"
 import { withUpstreamWording } from "../src/compiler/wording.ts";
 
 import { buildEngineSchema } from "../../gratos-server/src/engine/schema.ts";
+import { run } from "../../gratos-server/test/support/engine.ts";
 
 import { defineFixtureSuite } from "./support/fixtureRunner.ts";
 import { Markdown } from "./support/Markdown.ts";
@@ -169,17 +170,13 @@ defineFixtureSuite({
       throw new Error(`Expected \`${schemaPath}\` to export getSchema()`);
     }
     // The server's engine: what an app runs the generated schema on.
-    const actualSchema = buildEngineSchema(schemaModule.getSchema(server.schemaConfig));
-    const schemaDiff = compareSchemas(actualSchema, buildASTSchema(doc));
+    const actualSchema = schemaModule.getSchema(server.schemaConfig);
+    const schemaDiff = compareSchemas(buildEngineSchema(actualSchema), buildASTSchema(doc));
     if (schemaDiff !== null) {
       throw new Error(`The codegen schema does not match the SDL schema.\n${schemaDiff}`);
     }
 
-    const data = await graphql({
-      schema: actualSchema,
-      source: server.query,
-      variableValues: server.variables,
-    });
+    const data = await run(actualSchema, server.query, { variables: server.variables });
     const markdown = new Markdown();
     markdown.addHeader(3, "Query Result");
     markdown.addCodeBlock(JSON.stringify(data, null, 2), "json");

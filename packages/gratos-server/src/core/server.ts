@@ -3,35 +3,16 @@
 // context, execute, encode) around the plugin hooks, plus `control` (replaceSchema, drain). The
 // encode phase sends a single result as JSON, incremental results as multipart/mixed in the
 // negotiated format (M4b, D2) and subscription events as GraphQL-over-SSE (M4b).
-import {
-  AbortedGraphQLExecutionError,
-  execute,
-  getOperationAST,
-  GraphQLError,
-  parse,
-  specifiedRules,
-  validate,
-} from "graphql";
-import type {
-  DirectiveNode,
-  DocumentNode,
-  ExecutionArgs,
-  ExecutionResult,
-  GraphQLSchema,
-  InitialIncrementalExecutionResult,
-  OperationDefinitionNode,
-  ValidationRule,
-} from "graphql";
+import type { DocumentNode, GraphQLSchema, OperationDefinitionNode } from "graphql";
 
 import { abortAs, forwardAbort, isLinked, onCoreAbort } from "./abortReason.ts";
-import type { AbortKind } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
-import { asGraphQLError, serverDraining, serverShuttingDown } from "./errors.ts";
+import { contextHooksOf } from "./contextHooks.ts";
+import { asResultError, serverDraining, serverShuttingDown } from "./errors.ts";
 import {
   APPLICATION_JSON,
   DEFER_SPEC_2022,
-  errorResult,
   executedFormat,
   GRAPHQL_RESPONSE_JSON,
   isJsonContentType,
@@ -43,14 +24,8 @@ import {
   statusOf,
   TEXT_EVENT_STREAM,
 } from "./http.ts";
-import type { Accepted, IncrementalFormat, MediaType } from "./http.ts";
-import {
-  hasIncrementalDirectives,
-  incrementalExecutorOf,
-  NoIncrementalMutationsRule,
-  unlabelledDirectives,
-} from "./incremental.ts";
-import { isPromiseLike } from "../engine/promise.ts";
+import type { Accepted, MediaType } from "./http.ts";
+import { mapPayloadErrors } from "./payload.ts";
 import {
   beginHandling,
   endHandling,
@@ -60,28 +35,41 @@ import {
   registerRequest,
 } from "./requestState.ts";
 import type { MutationTracker } from "./requestState.ts";
-import { buildEngineSchema } from "../engine/schema.ts";
-import { enterOrRun, multipartResponse, sseResponse } from "./stream.ts";
-import { subscribeOnce } from "./subscribe.ts";
-import type { Enter, PayloadSource, StreamOptions, StreamPayload } from "./stream.ts";
+import { multipartResponse, sseResponse } from "./stream.ts";
+import type { PayloadSource, StreamOptions, StreamPayload } from "./stream.ts";
 import type {
   BaseServerOptions,
   ContextFactory,
   ContextInput,
   DrainOptions,
   ExecuteInput,
-  ExecutorResult,
-  IncrementalResults,
   Logger,
   Params,
   Phase,
   PhaseName,
   Plugin,
-  PromiseOrValue,
+  ReadySchema,
   Server,
   ServerControl,
   ServerOptions,
 } from "./types.ts";
+import { makeValidate, parseDocument, selectOperation } from "../engine/documents.ts";
+import {
+  errorResult,
+  GqlError,
+  hookError,
+  isAborted,
+  isGqlError,
+  sentError,
+  unexpectedError,
+} from "../engine/errors.ts";
+import { executeOperation } from "../engine/execute.ts";
+import { unlabelledErrors } from "../engine/incremental.ts";
+import type { Execution } from "../engine/info.ts";
+import { isPromiseLike } from "../engine/promise.ts";
+import type { PromiseOrValue } from "../engine/promise.ts";
+import type { Executed, GqlResult, GqlResultError, IncrementalResults } from "../engine/result.ts";
+import { buildEngineSchema } from "../engine/schema.ts";
 
 const DEFAULT_DOCUMENT_CACHE_SIZE = 1000;
 const DEFAULT_MAX_TOKENS = 10_000;
@@ -138,6 +126,45 @@ export const CLIENT_CLOSED_REQUEST = 499;
 const settle = async <T>(value: PromiseOrValue<T>): Promise<T> =>
   isPromiseLike(value) ? await value : value;
 
+/** Throws for a plugin of Gratos 0.9 whose `wrapExecution` would no longer run. */
+const assertCurrentPlugin = (plugin: Plugin<never>): void => {
+  if ("wrapExecution" in plugin && plugin.wrapExecution !== undefined) {
+    throw new TypeError(
+      `gratos-server: the plugin ${plugin.name ?? "(without a name)"} has a wrapExecution hook, which no longer exists. Put the request's state on the context value.`,
+    );
+  }
+};
+
+/**
+ * What `onExecute` gets where Gratos 0.9 gave it graphql-js' arguments: reading one throws. A check
+ * on the context there, in JavaScript or a plugin built before, would let every request through.
+ */
+const REMOVED_ARGS = Object.defineProperties(
+  {},
+  Object.fromEntries(
+    [
+      "schema",
+      "document",
+      "rootValue",
+      "contextValue",
+      "variableValues",
+      "operationName",
+      "hideSuggestions",
+      "abortSignal",
+    ].map((name) => [
+      name,
+      {
+        enumerable: true,
+        get: () => {
+          throw new TypeError(
+            `gratos-server: onExecute has no second argument any more, and read its ${name}. The first one has the schema and the variables; the context is onContext's.`,
+          );
+        },
+      },
+    ]),
+  ),
+);
+
 /** A hook with its plugin, so it is called with the plugin as `this`-free closure. */
 const hooksOf = <Ctx, K extends keyof Plugin<Ctx>>(
   plugins: ReadonlyArray<Plugin<Ctx>>,
@@ -153,68 +180,37 @@ const hooksOf = <Ctx, K extends keyof Plugin<Ctx>>(
   return hooks;
 };
 
-const unexpected = (originalError: unknown): GraphQLError =>
-  new GraphQLError("Unexpected error.", {
-    originalError: originalError instanceof Error ? originalError : undefined,
-    extensions: { http: { status: 500 } },
-  });
+const unexpected = (error: unknown): GqlResultError =>
+  unexpectedError("Unexpected error.", error, { http: { status: 500 } });
 
-/** graphql 17's initial payload, with the `pending` it has (ExecutionResult declares none). */
-type Announcing = ExecutionResult & {
-  readonly pending?: InitialIncrementalExecutionResult["pending"];
-};
+/** A payload that may announce the work to come. */
+type Announcing = IncrementalResults["initialResult"];
 
 /**
  * A result hook's `replacement` of `given`, keeping graphql 17's `pending` when `given` has it and
  * the replacement leaves it out: `pending` only announces the work to come (ids, paths, labels),
  * so a hook that rebuilds the initial payload from its data, errors and extensions never makes
  * the response refer to ids it never announced. Every other member is the hook's: one that leaves
- * out `incremental` or `completed` (to redact them, say) sends the payload without them.
+ * out `incremental` or `completed` (to redact them, say) sends the payload without them. It is a
+ * copy, which reads each member once: a getter may answer only once.
  */
-const keepingPending = (given: Announcing, replacement: Announcing): Announcing =>
-  replacement.pending === undefined && given.pending !== undefined
-    ? { ...replacement, pending: given.pending }
-    : replacement;
-
-/**
- * Runs the selected operation. Subscriptions go through graphql-js's subscription pipeline, with
- * the core holding the source's iterator (see subscribe.ts). Queries and mutations go through
- * `execute()`, or, when the schema declares @defer or @stream (`execute()` throws on such a
- * schema, even for an operation that uses neither), through the incremental executor of the
- * negotiated format (incrementalExecutorOf).
- */
-const executeOperation = (
-  operation: OperationDefinitionNode,
-  args: ExecutionArgs,
-  enter: Enter,
-  logger: Logger,
-  format: IncrementalFormat | undefined,
-): PromiseOrValue<ExecutorResult> => {
-  if (operation.operation === "subscription") {
-    // A throwing wrapper still closes the source (directly).
-    return subscribeOnce(args, enter, (run) =>
-      enterOrRun(enter, logger, "gratos-server: a wrapExecution wrapper failed on a close.", run),
-    );
-  }
-  return hasIncrementalDirectives(args.schema)
-    ? incrementalExecutorOf(format)(args)
-    : execute(args);
+const keepingPending = (given: Announcing, replacement: Announcing): Announcing => {
+  const copy = { ...replacement };
+  return copy.pending === undefined && given.pending !== undefined
+    ? { ...copy, pending: given.pending }
+    : copy;
 };
 
 /** A rejected pull (a failed subscription source) as the GraphQL error the client gets. */
-const sourceFailure = (error: unknown): GraphQLError => {
-  if (error instanceof GraphQLError) {
-    return error;
-  }
-  return error instanceof Error
-    ? new GraphQLError(error.message, { originalError: error })
-    : unexpected(error);
-};
+const sourceFailure = (error: unknown): GqlResultError =>
+  isGqlError(error)
+    ? error
+    : error instanceof Error
+      ? unexpectedError(error.message, error)
+      : unexpected(error);
 
 /** A subscription's events as stream payloads. */
-const subscriptionSource = (
-  events: AsyncGenerator<ExecutionResult, void, void>,
-): PayloadSource => ({
+const subscriptionSource = (events: AsyncGenerator<GqlResult, void, void>): PayloadSource => ({
   next: async () => {
     const pulled = await events.next();
     return pulled.done === true
@@ -226,45 +222,16 @@ const subscriptionSource = (
   },
 });
 
-/**
- * The subsequent payloads of an incremental result as stream payloads. Each pull and the close
- * run inside the request's execution wrappers (`wrapExecution`): graphql-js runs deferred work
- * from a pull, and closes the @stream sources (their `return()`, a generator's `finally`) from
- * the close.
- */
-const incrementalSource = (
-  results: IncrementalResults["subsequentResults"],
-  enter: Enter,
-  logger: Logger,
-): PayloadSource => ({
+/** The subsequent payloads of an incremental result as stream payloads. */
+const incrementalSource = (results: IncrementalResults["subsequentResults"]): PayloadSource => ({
   next: async () => {
-    let pull: ReturnType<typeof results.next> | undefined;
-    let entered: ReturnType<typeof results.next>;
-    try {
-      entered = enter(() => {
-        pull = results.next();
-        return pull;
-      });
-    } catch (error) {
-      // A wrapper that threw after starting the pull leaves it pending until the stream stops
-      // the source: its rejection then (an abort) is observed here, never unhandled, and the
-      // wrapper's error stays the failure.
-      void pull?.catch(() => {});
-      throw error;
-    }
-    const pulled = await entered;
+    const pulled = await results.next();
     return pulled.done === true
       ? pulled
       : { done: false, value: { result: pulled.value, hasNext: pulled.value.hasNext } };
   },
-  // A throwing wrapper still closes the results (directly).
   return: async () => {
-    await enterOrRun(
-      enter,
-      logger,
-      "gratos-server: a wrapExecution wrapper failed on a close.",
-      () => results.return(),
-    );
+    await results.return();
   },
 });
 
@@ -296,8 +263,6 @@ interface TrackedMutation {
 
 const noop = (_status: number): void => {};
 
-const directEnter: Enter = (run) => run();
-
 const DEFAULT_ACCEPTED: Accepted = {
   json: GRAPHQL_RESPONSE_JSON,
   multipart: undefined,
@@ -307,38 +272,17 @@ const DEFAULT_ACCEPTED: Accepted = {
 /**
  * A controller that aborts when `incoming` (the Request's signal: the client left) does, with
  * `incoming`'s own reason.
- * With `enter`, that abort runs inside the request's execution wrappers: execution's listeners on
- * the controller's signal close sources (graphql-js closes the @stream sources from its own).
  */
-const linkedController = (
-  incoming: AbortSignal,
-  enter?: Enter,
-  logger?: Logger,
-): AbortController => {
+const linkedController = (incoming: AbortSignal): AbortController => {
   const controller = new AbortController();
-  const abort = (): void => {
-    forwardAbort(controller, incoming);
-  };
   if (incoming.aborted) {
-    abort();
+    forwardAbort(controller, incoming);
     return controller;
   }
   const onAbort = (): void => {
-    if (!isLinked(controller)) {
-      return;
+    if (isLinked(controller)) {
+      forwardAbort(controller, incoming);
     }
-    if (enter === undefined || logger === undefined) {
-      abort();
-      return;
-    }
-    // Inside an EventTarget listener a throwing wrapper would be an uncaught exception and
-    // leave the core signal unaborted (sources never told to stop): log it and abort anyway.
-    enterOrRun(
-      enter,
-      logger,
-      "gratos-server: a wrapExecution wrapper failed on a client abort.",
-      abort,
-    );
   };
   // Linked before the listener is added, so an abort that fires while it is being added is followed.
   onCoreAbort(controller, () => {
@@ -350,19 +294,13 @@ const linkedController = (
 
 /** What the execution gave: its result (maybe a Promise), or what it threw. */
 type Outcome =
-  | { readonly ok: true; readonly result: PromiseOrValue<ExecutorResult> }
+  | { readonly ok: true; readonly result: PromiseOrValue<Executed> }
   | { readonly ok: false; readonly error: unknown };
 
 /** An execution that went past the gate (or failed before it), with its completion. */
 interface Dispatched {
   readonly _tag: "dispatched";
   readonly outcome: Outcome;
-  /**
-   * The execution a wrapper left running: it ran the operation and then threw. It is kept, from
-   * inside the entry before the wrapper can throw, as a promise that settles (never rejects) once
-   * the execution has settled and a stream it gave is closed (nobody else holds it).
-   */
-  readonly abandoned: Promise<void> | undefined;
   /** Whether a mutation's execution started (false when it failed before dispatch). */
   readonly mutationStarted: boolean;
   /**
@@ -397,6 +335,7 @@ const serve = <Ctx>(
   contextFactory: ContextFactory<Ctx>,
   plugins: ReadonlyArray<Plugin<Ctx>>,
 ): Server => {
+  plugins.forEach(assertCurrentPlugin);
   let schema = options.schema;
   /** What `schema` executes and validates with. */
   let engineSchema = buildEngineSchema(schema);
@@ -404,30 +343,15 @@ const serve = <Ctx>(
   const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
   const cache = new DocumentCache(options.documentCacheSize ?? DEFAULT_DOCUMENT_CACHE_SIZE);
-  /** Each selected operation's @defer and @stream directives without a label (docs/plan.html R1). */
-  const unlabelledOf = new WeakMap<object, ReadonlyArray<DirectiveNode>>();
+  /** Each selected operation's errors for the @defer and @stream without a label (R1). */
+  const unlabelledOf = new WeakMap<object, ReadonlyArray<GqlResultError>>();
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const logger: Logger = options.logger ?? console;
   const hideSuggestions = plugins.some((plugin) => plugin.hideSuggestions === true);
-  // graphql's specified rules, plus every plugin's. A schema that declares @defer or @stream also
-  // gets NoIncrementalMutationsRule, with or without incremental(): its queries run through
-  // legacyExecuteIncrementally, which would let a deferred mutation outlive drain().
-  const pluginRules = plugins
-    .flatMap((plugin) => plugin.validationRules ?? [])
-    .filter((rule) => rule !== NoIncrementalMutationsRule);
-  const validationRules: ReadonlyArray<ValidationRule> | undefined =
-    pluginRules.length === 0 ? undefined : [...specifiedRules, ...pluginRules];
-  const incrementalValidationRules: ReadonlyArray<ValidationRule> = [
-    ...specifiedRules,
-    ...pluginRules,
-    NoIncrementalMutationsRule,
-  ];
-
-  /** The rules the core validates `forSchema`'s documents with (what onReady is given). */
-  const rulesFor = (forSchema: GraphQLSchema): ReadonlyArray<ValidationRule> =>
-    hasIncrementalDirectives(forSchema)
-      ? incrementalValidationRules
-      : (validationRules ?? specifiedRules);
+  const rules = plugins.flatMap((plugin) => plugin.validationRules ?? []);
+  const validate = makeValidate(rules, hideSuggestions);
+  /** For onReady, whose errors the developer reads: with suggestions. */
+  const validateReady = makeValidate(rules, false);
 
   // Hook lists are built once: a hook that no plugin defines costs nothing per request.
   const onServer = hooksOf(plugins, "onServer");
@@ -435,38 +359,10 @@ const serve = <Ctx>(
   const onRequest = hooksOf(plugins, "onRequest");
   const onParams = hooksOf(plugins, "onParams");
   const onPhase = hooksOf(plugins, "onPhase");
-  const onContext = hooksOf(plugins, "onContext");
+  const onContext = contextHooksOf(plugins);
   const onExecute = hooksOf(plugins, "onExecute");
   const onResult = hooksOf(plugins, "onResult");
   const onResponse = hooksOf(plugins, "onResponse");
-  // The first wrapper is the outermost.
-  const wrapExecution = hooksOf(plugins, "wrapExecution").toReversed();
-  const singleWrapper = wrapExecution.length === 1 ? wrapExecution[0] : undefined;
-  const noWrappers = wrapExecution.length === 0;
-
-  /** Composes 2+ plugin execution wrappers around `run` (the server's `entryOf` below handles 0 and 1 directly). */
-  const enterExecution = <T>(request: Request, run: () => T): T => {
-    let wrapped = run;
-    for (const hook of wrapExecution) {
-      const inner = wrapped;
-      wrapped = () => hook(request, inner);
-    }
-    return wrapped();
-  };
-
-  /**
-   * A request's entry into its execution wrappers. Every entry enters them, also one made while
-   * they are running (a resolver that cancels its own response body, say): the code that makes
-   * it may run in another context by then (a listener an EventEmitterAsyncResource calls in the
-   * context it was created in, another request's, say), so only the wrappers know whether they
-   * are in effect. A wrapper entered again with its own state in effect can run `run` directly.
-   */
-  const entryOf = (request: Request): Enter =>
-    noWrappers
-      ? directEnter
-      : singleWrapper !== undefined
-        ? (run) => singleWrapper(request, run)
-        : (run) => enterExecution(request, run);
 
   const tracked = new Set<TrackedMutation>();
   let draining = false;
@@ -505,7 +401,16 @@ const serve = <Ctx>(
     if (onReady.length === 0) {
       return;
     }
-    const ready = { schema: checked, validationRules: rulesFor(checked) };
+    const ready: ReadySchema = {
+      schema: checked,
+      validate: (query) => {
+        try {
+          return validateReady(checked, parseDocument(query, maxTokens));
+        } catch (error) {
+          return [asResultError(error, "Syntax error.")];
+        }
+      },
+    };
     for (const hook of onReady) {
       hook(ready);
     }
@@ -621,8 +526,6 @@ const serve = <Ctx>(
     mutation: MutationTracker | undefined;
     /** A subscription past the gate, which closeStreams() ends (see TrackedSubscription). */
     subscription: TrackedSubscription | undefined;
-    /** Enters the request's execution wrappers (`wrapExecution`; see entryOf). */
-    readonly enter: Enter;
   }
 
   /**
@@ -634,7 +537,7 @@ const serve = <Ctx>(
    * client reading an event stream cannot read a JSON body, and a 4xx makes it fail the
    * connection without the errors.
    */
-  const respond = (run: Run, result: ExecutionResult, status?: number): Response => {
+  const respond = (run: Run, result: GqlResult, status?: number): Response => {
     const answered = status ?? statusOf(result, run.mediaType);
     // The status a JSON client would get, also for an SSE-only one's 200 (answerStatusOf).
     recordAnswer(run.request, answered);
@@ -645,7 +548,6 @@ const serve = <Ctx>(
         process: (payload) => payload,
         failure: sourceFailure,
         controller: run.controller,
-        enter: run.enter,
         clientSignal: run.request.signal,
         logger,
         onEnd: () => {
@@ -655,22 +557,17 @@ const serve = <Ctx>(
       });
     }
     return jsonResponse(result, answered, run.mediaType, () => {
-      abortInside(run, "client");
+      abortAs(run.controller, "client");
     });
   };
 
-  /**
-   * Closes a streamed result inside the request's execution wrappers (its sources' cleanup runs
-   * there); a cleanup that fails is logged and never changes the answer.
-   */
-  const closeStreamed = async (run: Run, result: ExecutorResult): Promise<void> => {
-    const message = "gratos-server: a wrapExecution wrapper failed on a close.";
+  /** Closes a streamed result; a cleanup that fails is logged and never changes the answer. */
+  const closeStreamed = async (result: Executed): Promise<void> => {
     try {
-      // A throwing wrapper still closes the result (directly).
       if (Symbol.asyncIterator in result) {
-        await enterOrRun(run.enter, logger, message, () => result.return());
+        await result.return();
       } else if ("initialResult" in result) {
-        await enterOrRun(run.enter, logger, message, () => result.subsequentResults.return());
+        await result.subsequentResults.return();
       }
     } catch (error) {
       logger.error("gratos-server: closing a streamed result failed.", error);
@@ -679,16 +576,15 @@ const serve = <Ctx>(
 
   /**
    * Closes a streamed result that is not sent (a refusal, a client that left, a failing result
-   * hook). The core signal aborts first, inside the execution wrappers (graphql-js closes @stream
-   * sources from its listener on it), so a cleanup that waits on it, or on a pending pull, ends.
-   * The answer that follows (a 406, a failing hook's 500) gets a controller of its own,
-   * aborted only when the client leaves: the core signal no longer says whether it is there.
-   * A throwing wrapper is logged; the signal still aborts and the result still closes.
+   * hook). The core signal aborts first (graphql-js closes @stream sources from its listener on it),
+   * so a cleanup that waits on it, or on a pending pull, ends. The answer that follows (a 406, a
+   * failing hook's 500) gets a controller of its own, aborted only when the client leaves: the core
+   * signal no longer says whether it is there.
    */
-  const closeUnsent = async (run: Run, result: ExecutorResult): Promise<void> => {
-    abortInside(run, "unsent");
+  const closeUnsent = async (run: Run, result: Executed): Promise<void> => {
+    abortAs(run.controller, "unsent");
     run.controller = linkedController(run.request.signal);
-    await closeStreamed(run, result);
+    await closeStreamed(result);
   };
 
   /** Whether the request is a mutation (not started yet) and the drain has begun. */
@@ -698,7 +594,7 @@ const serve = <Ctx>(
    * The answer for an operation stopped before it started (a context or onExecute refusal, or a
    * context failure), with one precedence: the drain (503 SERVER_DRAINING for an unstarted
    * mutation), then a disconnect (499, a cancellation: nothing to send), then the refusal itself,
-   * or a masked 500 for an error that is not a GraphQLError.
+   * or a masked 500 for an error that is not a GqlError.
    */
   const notStarted = (run: Run, error: unknown): Response => {
     if (drainRefuses(run)) {
@@ -707,32 +603,7 @@ const serve = <Ctx>(
     if (run.controller.signal.aborted) {
       return new Response(null, { status: CLIENT_CLOSED_REQUEST });
     }
-    return respond(run, errorResult([error instanceof GraphQLError ? error : unexpected(error)]));
-  };
-
-  /**
-   * A failure of the HTTP exchange itself, not of the GraphQL request: an unsupported Accept or
-   * Content-Type, a body over `maxBodyBytes` (413), a body that is not a GraphQL-over-HTTP
-   * request, or a streamed response the client does not accept. It is JSON with its status (the
-   * M4a HTTP matrix) for every client, an SSE-only one included: only GraphQL request errors go
-   * out as GraphQL-over-SSE events.
-   */
-  /**
-   * Aborts the core signal inside the request's execution wrappers (a JSON body cancelled
-   * unread), so its listeners (signalOf, a source's cleanup) run there, as on every other abort
-   * the core makes, with a reason of `kind` (abortReason.ts). A throwing wrapper is logged and the
-   * signal aborted anyway.
-   */
-  const abortInside = (run: Run, kind: AbortKind): void => {
-    const { controller } = run;
-    enterOrRun(
-      run.enter,
-      logger,
-      "gratos-server: a wrapExecution wrapper failed on an abort.",
-      () => {
-        abortAs(controller, kind);
-      },
-    );
+    return respond(run, errorResult([isGqlError(error) ? error : unexpected(error)]));
   };
 
   /**
@@ -742,7 +613,7 @@ const serve = <Ctx>(
    */
   const shuttingDown = (run: Run): Response =>
     jsonResponse(errorResult([serverShuttingDown()]), 503, run.mediaType, () => {
-      abortInside(run, "client");
+      abortAs(run.controller, "client");
     });
 
   /** Tracks `run`'s subscription from here, its source setup's start (see TrackedSubscription). */
@@ -757,7 +628,7 @@ const serve = <Ctx>(
         subscriptions.delete(subscription);
         // Settled first, so a setup raced against it loses even when the abort rejects it.
         closed.resolve(SHUTDOWN);
-        abortInside(run, "shutdown");
+        abortAs(run.controller, "shutdown");
       },
       closed: closed.promise,
       shut: false,
@@ -770,9 +641,16 @@ const serve = <Ctx>(
     return subscription;
   };
 
+  /**
+   * A failure of the HTTP exchange itself, not of the GraphQL request: an unsupported Accept or
+   * Content-Type, a body over `maxBodyBytes` (413), a body that is not a GraphQL-over-HTTP
+   * request, or a streamed response the client does not accept. It is JSON with its status (the
+   * M4a HTTP matrix) for every client, an SSE-only one included: only GraphQL request errors go
+   * out as GraphQL-over-SSE events.
+   */
   const transportError = (run: Run, message: string, status: number): Response =>
-    jsonResponse(errorResult([new GraphQLError(message)]), status, run.mediaType, () => {
-      abortInside(run, "client");
+    jsonResponse(errorResult([new GqlError(message)]), status, run.mediaType, () => {
+      abortAs(run.controller, "client");
     });
 
   /** read: method, Accept, Content-Type, body, onParams, the "no query" check. */
@@ -815,13 +693,13 @@ const serve = <Ctx>(
       try {
         params = (await settle(hook(params, request))) ?? params;
       } catch (error) {
-        const graphQLError = asGraphQLError(
+        const refusal = asResultError(
           error,
           error instanceof Error ? error.message : "Invalid request.",
         );
         // Always a 400 (the plan's contract), whatever status the error carries; its extensions
         // stay in the payload.
-        return answer(respond(run, errorResult([graphQLError]), 400));
+        return answer(respond(run, errorResult([refusal]), 400));
       }
     }
     if (params.query === undefined || params.query === "") {
@@ -839,18 +717,14 @@ const serve = <Ctx>(
     let document: DocumentNode;
     const parseStart = performance.now();
     try {
-      // With locations: `document.loc.source.body` is the validated text (apq() relies on it).
-      document = parse(query, { maxLexicalTokens: maxTokens });
+      document = parseDocument(query, maxTokens);
     } catch (error) {
       reportPhase(run.request, "parse", parseStart, performance.now());
-      return answer(respond(run, errorResult([asGraphQLError(error, "Syntax error.")])));
+      return answer(respond(run, errorResult([asResultError(error, "Syntax error.")])));
     }
     const validateStart = performance.now();
     reportPhase(run.request, "parse", parseStart, validateStart);
-    const rules = hasIncrementalDirectives(run.schema)
-      ? incrementalValidationRules
-      : validationRules;
-    const errors = validate(run.schema, document, rules, { hideSuggestions });
+    const errors = validate(run.schema, document);
     reportPhase(run.request, "validate", validateStart, performance.now());
     if (errors.length > 0) {
       return answer(respond(run, errorResult(errors)));
@@ -862,17 +736,18 @@ const serve = <Ctx>(
   const contextOf = async (
     run: Run,
     input: ContextInput,
+    execution: Execution,
   ): Promise<Answer | { readonly _tag: "context"; readonly ctx: Ctx }> => {
     try {
       const produced = contextFactory(run.request, input);
       const ctx = isPromiseLike(produced) ? await produced : produced;
       run.ctx = ctx;
       for (const hook of onContext) {
-        await settle(hook(ctx, run.request, input.operation));
+        await settle(hook(ctx, run.request, input.operation, execution));
       }
       return { _tag: "context", ctx };
     } catch (error) {
-      if (!(error instanceof GraphQLError)) {
+      if (!isGqlError(error)) {
         logger.error("gratos-server: the context phase failed.", error);
       }
       return answer(notStarted(run, error));
@@ -889,12 +764,12 @@ const serve = <Ctx>(
   const startExecution = (
     run: Run,
     input: ExecuteInput,
-    args: ExecutionArgs,
-    format: IncrementalFormat | undefined,
+    execute: () => PromiseOrValue<Executed>,
   ): Answer | Dispatched => {
     try {
       for (const hook of onExecute) {
-        const returned: unknown = hook(input, args);
+        const called: (input: ExecuteInput, removed: object) => void = hook;
+        const returned: unknown = called(input, REMOVED_ARGS);
         if (typeof returned === "function") {
           // An executor, which Gratos 0.9 called instead of the operation (to deny it, say).
           throw new TypeError(
@@ -905,7 +780,7 @@ const serve = <Ctx>(
     } catch (error) {
       // A refusal, or an unstarted mutation once the drain has begun, answers here (notStarted's
       // precedence: drain, disconnect, refusal).
-      if (error instanceof GraphQLError || drainRefuses(run)) {
+      if (isGqlError(error) || drainRefuses(run)) {
         return answer(notStarted(run, error));
       }
       // Any other throw is a failure of the request, before anything started: encode reports it,
@@ -913,7 +788,6 @@ const serve = <Ctx>(
       return {
         _tag: "dispatched",
         outcome: { ok: false, error },
-        abandoned: undefined,
         mutationStarted: false,
         finish: noop,
       };
@@ -950,46 +824,28 @@ const serve = <Ctx>(
       };
     }
     const mutationStarted = mutation !== undefined;
-    const { enter } = run;
-    let ran: { readonly result: PromiseOrValue<ExecutorResult> } | undefined;
+    let outcome: Outcome;
     try {
-      // Inside the execution wrappers (`wrapExecution`), which carry request-local state into the
-      // resolvers.
-      const result = enter(() => {
-        const executed = executeOperation(input.operation, args, enter, logger, format);
-        ran = { result: executed };
-        return executed;
-      });
-      return {
-        _tag: "dispatched",
-        outcome: { ok: true, result },
-        abandoned: undefined,
-        mutationStarted,
-        finish,
-      };
+      outcome = { ok: true, result: execute() };
     } catch (error) {
-      return {
-        _tag: "dispatched",
-        outcome: { ok: false, error },
-        // Observed at once: nobody else reads its result, and it may reject.
-        abandoned: ran === undefined ? undefined : retire(run, ran.result),
-        mutationStarted,
-        finish,
-      };
+      outcome = { ok: false, error };
     }
+    return { _tag: "dispatched", outcome, mutationStarted, finish };
   };
 
   /** The result hooks (onResult), in list order, on one payload (see keepingPending). */
-  const processPayload = (run: Run, ctx: Ctx, payload: ExecutionResult): ExecutionResult => {
+  const processPayload = (run: Run, ctx: Ctx, payload: GqlResult): GqlResult => {
     if (onResult.length === 0) {
-      return payload;
+      return mapPayloadErrors(payload, sentError);
     }
-    let processed = payload;
+    let processed = mapPayloadErrors(payload, hookError);
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
-      processed = replacement === undefined ? processed : keepingPending(processed, replacement);
+      if (replacement !== undefined) {
+        processed = mapPayloadErrors(keepingPending(processed, replacement), hookError);
+      }
     }
-    return processed;
+    return mapPayloadErrors(processed, sentError);
   };
 
   const streamOptions = (
@@ -1003,7 +859,6 @@ const serve = <Ctx>(
     process: (payload) => processPayload(run, ctx, payload),
     failure: sourceFailure,
     controller: run.controller,
-    enter: run.enter,
     clientSignal: run.request.signal,
     logger,
     onEnd: () => {
@@ -1013,38 +868,15 @@ const serve = <Ctx>(
   });
 
   /**
-   * Waits for an execution a throwing wrapper left running, and closes a stream it gives, as any
-   * unsent one (inside the execution wrappers). Never rejects: its rejection, a failing close and
-   * that failure's logging concern no one.
+   * Waits for a source setup that closeStreams() ended, and closes the stream it gives. Never
+   * rejects: its rejection, or a failing close, concerns no one.
    */
-  const retire = async (run: Run, pending: PromiseOrValue<ExecutorResult>): Promise<void> => {
+  const retire = async (pending: PromiseOrValue<Executed>): Promise<void> => {
     try {
-      const result = await settle(pending);
-      if (Symbol.asyncIterator in result || "initialResult" in result) {
-        await closeStreamed(run, result);
-      }
+      await closeStreamed(await settle(pending));
     } catch {
       // Nobody reads it.
     }
-  };
-
-  /**
-   * Waits for the execution a throwing wrapper left running (see Dispatched). A started mutation
-   * never gets the core signal: it stays tracked (the drain waits) until its work has settled. A
-   * query or subscription is stopped first: the core signal aborts (one waiting on it settles only
-   * then, while its client may stay connected), and the answer that follows gets a controller of
-   * its own (see closeUnsent), so a connected client's error answer is not taken for a disconnect.
-   */
-  const settleAbandoned = async (
-    run: Run,
-    abandoned: Promise<void>,
-    mutationStarted: boolean,
-  ): Promise<void> => {
-    if (!mutationStarted) {
-      abortInside(run, "abandoned");
-      run.controller = linkedController(run.request.signal);
-    }
-    await abandoned;
   };
 
   /** execute (await the result) and encode: the result hooks, then the Response. */
@@ -1054,9 +886,9 @@ const serve = <Ctx>(
     ctx: Ctx,
     operation: OperationDefinitionNode,
   ): Promise<Response> => {
-    const { outcome, abandoned, mutationStarted } = dispatched;
+    const { outcome, mutationStarted } = dispatched;
     const { subscription } = run;
-    let result: ExecutorResult | undefined;
+    let result: Executed | undefined;
     let failure: { readonly error: unknown } | undefined;
     if (outcome.ok) {
       try {
@@ -1067,7 +899,7 @@ const serve = <Ctx>(
           // as any unsent result, never waited for.
           const raced = await Promise.race([pending, subscription.closed]);
           if (raced === SHUTDOWN) {
-            void retire(run, pending);
+            void retire(pending);
             return shuttingDown(run);
           }
           result = raced;
@@ -1095,19 +927,13 @@ const serve = <Ctx>(
       // its error event and `complete` into an empty 200.
       subscription.untrack();
     }
-    if (abandoned !== undefined) {
-      await settleAbandoned(run, abandoned, mutationStarted);
-    }
     if (failure !== undefined || result === undefined) {
       const error = failure?.error;
       // Only an aborted execution takes the cancellation path. A started mutation never gets the
       // signal, so its failure is a real one (a write that failed), processed and reported as
       // usual even when the client has left. A mutation that failed before dispatch never
       // started, so like a query it is a cancellation once the client has left.
-      if (
-        error instanceof AbortedGraphQLExecutionError ||
-        (!mutationStarted && run.controller.signal.aborted)
-      ) {
+      if (isAborted(error) || (!mutationStarted && run.controller.signal.aborted)) {
         // The client left: nothing is reported, and the terminal path (onResponse) still runs.
         return new Response(null, { status: CLIENT_CLOSED_REQUEST });
       }
@@ -1160,7 +986,7 @@ const serve = <Ctx>(
         throw error;
       }
       return multipartResponse(
-        streamOptions(run, ctx, first, incrementalSource(subsequentResults, run.enter, logger)),
+        streamOptions(run, ctx, first, incrementalSource(subsequentResults)),
         format,
       );
     }
@@ -1198,13 +1024,13 @@ const serve = <Ctx>(
       return entry.response;
     }
     const { document } = entry;
-    const operation = getOperationAST(document, params.operationName);
-    if (operation === null || operation === undefined) {
+    const operation = selectOperation(document, params.operationName);
+    if (operation === undefined) {
       const message =
         params.operationName === undefined
           ? "Must provide an operation name when the document contains several operations."
           : `Unknown operation named "${params.operationName}".`;
-      return respond(run, errorResult([new GraphQLError(message)]));
+      return respond(run, errorResult([new GqlError(message)]));
     }
     if (operation.operation === "subscription" && !run.accepted.eventStream) {
       // Refused before the source starts: its events can only go out as GraphQL-over-SSE.
@@ -1222,22 +1048,11 @@ const serve = <Ctx>(
       const key = operationEntry(entry, operation);
       let unlabelled = unlabelledOf.get(key);
       if (unlabelled === undefined) {
-        unlabelled = unlabelledDirectives(document, operation);
+        unlabelled = unlabelledErrors(document, operation);
         unlabelledOf.set(key, unlabelled);
       }
       if (unlabelled.length > 0) {
-        return respond(
-          run,
-          errorResult(
-            unlabelled.map(
-              (directive) =>
-                new GraphQLError(
-                  `@${directive.name.value} needs a label with Accept: ${MULTIPART_MIXED}; ${RELAY_PAYLOADS}: Relay matches each deferred or streamed payload by its label.`,
-                  { nodes: [directive] },
-                ),
-            ),
-          ),
-        );
+        return respond(run, errorResult(unlabelled));
       }
     }
     const isMutation = operation.operation === "mutation";
@@ -1249,7 +1064,8 @@ const serve = <Ctx>(
     }
 
     // context
-    const context = await contextOf(run, { operation, document, params });
+    const execution: Execution = { operationType: operation.operation };
+    const context = await contextOf(run, { operation, document, params }, execution);
     if (context._tag === "answer") {
       return context.response;
     }
@@ -1261,29 +1077,31 @@ const serve = <Ctx>(
     }
 
     // execute
-    const args: ExecutionArgs = {
-      schema: run.schema,
-      document,
-      operationName: params.operationName,
-      variableValues: params.variables,
-      contextValue: ctx,
-      rootValue: options.rootValue,
-      hideSuggestions,
-      // The core's signal goes to query and subscription execution, never to mutations.
-      abortSignal: isMutation ? undefined : run.controller.signal,
-    };
     const input: ExecuteInput = {
+      schema: run.schema,
       operation,
       document,
+      query,
+      variables: params.variables,
       operationName: params.operationName,
       operationKey: operationEntry(entry, operation),
       request,
     };
-    const dispatched = startExecution(
-      run,
-      input,
-      args,
-      run.accepted.multipart === undefined ? undefined : executedFormat(run.accepted.multipart),
+    const { multipart } = run.accepted;
+    const dispatched = startExecution(run, input, () =>
+      executeOperation({
+        schema: run.schema,
+        document,
+        operation,
+        variables: params.variables,
+        context: ctx,
+        execution,
+        rootValue: options.rootValue,
+        hideSuggestions,
+        // The core's signal goes to query and subscription execution, never to mutations.
+        signal: isMutation ? undefined : run.controller.signal,
+        format: multipart === undefined ? undefined : executedFormat(multipart),
+      }),
     );
     if (dispatched._tag === "answer") {
       return dispatched.response;
@@ -1325,9 +1143,7 @@ const serve = <Ctx>(
   };
 
   const handleOwned = async (request: Request, start: number): Promise<Response> => {
-    const enter = entryOf(request);
-    // The client leaving aborts the core signal inside the execution wrappers.
-    const controller = linkedController(request.signal, enter, logger);
+    const controller = linkedController(request.signal);
     registerRequest(request, controller.signal, start);
     const run: Run = {
       request,
@@ -1340,7 +1156,6 @@ const serve = <Ctx>(
       ctx: undefined,
       mutation: undefined,
       subscription: undefined,
-      enter,
     };
     let response: Response;
     try {

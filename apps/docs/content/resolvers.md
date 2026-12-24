@@ -32,7 +32,7 @@ Annotate your context type with `/** @gqlContext */`: any parameter of that type
 
 ### `info`
 
-Field-specific information about the current query, and the schema (graphql-js's [`GraphQLResolveInfo`](https://graphql.org/graphql-js/type/#graphqlobjecttype)). It is rarely used, but helps in advanced cases, such as a database query that joins only what the query selects.
+Field-specific information about the current query: the field's path, the variables, what is selected below it. It is rarely used, but helps in advanced cases, such as a database query that joins only what the query selects.
 
 Gratos passes the info object to any parameter typed with the `GqlInfo` type you import from `gratos`. See [Info](/docs/info).
 

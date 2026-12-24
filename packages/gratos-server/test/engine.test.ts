@@ -1,7 +1,7 @@
 // The engine's schema, built from what Gratos generates (src/engine/schema.ts).
 import { Predicate } from "effect";
-import { assertEnumType, assertInputObjectType, buildSchema, execute, parse } from "graphql";
-import type { GqlInfo, GqlScalar, GratosField, GratosSchema } from "gratos";
+import { assertEnumType, assertInputObjectType, buildSchema } from "graphql";
+import type { GqlInfo, GqlScalar, GqlSelection, GratosField, GratosSchema } from "gratos";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
@@ -10,9 +10,11 @@ import { createServer, gqlError, withIncrementalDirectives } from "../src/index.
 import type {
   GqlInfo as ServerInfo,
   GqlScalar as ServerScalar,
+  GqlSelection as ServerSelection,
   GratosField as ServerField,
   GratosSchema as ServerSchema,
 } from "../src/index.ts";
+import { run } from "./support/engine.ts";
 import { gql, post } from "./support/http.ts";
 import { makeSchema } from "./support/schema.ts";
 import { readSse } from "./support/stream.ts";
@@ -28,6 +30,7 @@ describe("GratosSchema", () => {
   it("is the same type in gratos and gratos-server", () => {
     expectTypeOf<ServerSchema>().toEqualTypeOf<GratosSchema>();
     expectTypeOf<ServerField>().toEqualTypeOf<GratosField>();
+    expectTypeOf<ServerSelection>().toEqualTypeOf<GqlSelection>();
     expectTypeOf<ServerInfo>().toEqualTypeOf<GqlInfo>();
     expectTypeOf<ServerScalar<Date>>().toEqualTypeOf<GqlScalar<Date>>();
   });
@@ -151,11 +154,11 @@ describe("@semanticNonNull", () => {
   });
 
   it("is checked with no promise when the value is there", () => {
-    const schema = buildEngineSchema(
-      makeSchema(`${NON_NULL} type Query { a: Int @semanticNonNull }`, { Query: { a: () => 1 } }),
-    );
+    const schema = makeSchema(`${NON_NULL} type Query { a: Int @semanticNonNull }`, {
+      Query: { a: () => 1 },
+    });
     // graphql-js answers synchronously only when every resolver does.
-    expect(execute({ schema, document: parse("{ a }") })).toEqual({ data: { a: 1 } });
+    expect(run(schema, "{ a }")).toEqual({ data: { a: 1 } });
   });
 
   it("covers a subscription's events, not its source", async () => {

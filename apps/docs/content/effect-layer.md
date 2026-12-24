@@ -143,7 +143,7 @@ export interface Guard<E> {
 ## Contracts to know
 
 - **One Request, one `handle()` call.** Every per-request state is keyed by the Request object. Never pass a Request to `handle()` again while an earlier call on it is in flight, until its response body has ended. Replay a POST from a `request.clone()` taken before the first call.
-- **Hooks that must not throw.** A `wrapExecution(request, run)` wrapper calls `run` exactly once, synchronously, returns its result unchanged, and is reentrant.
+- **A resolver finds its request through `info`.** A wrapper around a wrapped resolver passes `info` itself on: a call without it is an error, and a copy has no `path`, `signal` nor `selection`. With an `info` made by hand (a unit test's), the resolver's Effect runs outside any request.
 - **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads and closes. They go out as GraphQL over SSE.
-- **graphql 17.1 drops a late subscription source.** A source resolver that settles after the client left is dropped without `return()`. A source that acquires something before it returns must watch `info.getAbortSignal()` and release it itself. A `guardStream` source is never late: it is a Stream, returned at once, whose setup runs on its first pull.
+- **graphql 17.1 drops a late subscription source.** A source resolver that settles after the client left is dropped without `return()`. A source that acquires something before it returns must watch `info.signal` and release it itself. A `guardStream` source is never late: it is a Stream, returned at once, whose setup runs on its first pull.
 - **No `@defer` or `@stream` on mutations.** `incremental()` rejects them as validation errors, so deferred work never outlives the shutdown drain.

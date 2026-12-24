@@ -119,9 +119,7 @@ describe("a program from a real tsconfig", () => {
 
   it("blanks third-party code but loads lib files in full", () => {
     expect(session.blankThirdParty).toBe(true);
-    expect([...session.blanked].some((fileName) => fileName.includes("/graphql@17.1.0/"))).toBe(
-      true,
-    );
+    expect([...session.blanked].some((fileName) => fileName.includes("/effect@"))).toBe(true);
     expect(libFiles.length).toBeGreaterThan(0);
     expect(libFiles.filter((fileName) => session.blanked.has(fileName))).toEqual([]);
     // tsgo asks for them by the names bundledLibFiles holds, so they skip the realpath (a miss

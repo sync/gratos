@@ -13,10 +13,9 @@
  * - `source`: a subscription source failed, and the stream stops the execution;
  * - `stream`: a streamed response failed (a result hook threw, a payload could not be serialized);
  * - `unsent`: a streamed result is never sent (a refusal, a failing result hook);
- * - `abandoned`: a wrapper left an execution running;
  * - `shutdown`: `control.closeStreams()` ended a subscription (the server is shutting down).
  */
-export type AbortKind = "client" | "source" | "stream" | "unsent" | "abandoned" | "shutdown";
+export type AbortKind = "client" | "source" | "stream" | "unsent" | "shutdown";
 
 const kinds = new WeakMap<object, AbortKind>();
 

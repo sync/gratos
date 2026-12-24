@@ -38,7 +38,6 @@ const HOOKS = [
   "onPhase",
   "onContext",
   "onExecute",
-  "wrapExecution",
   "onResult",
   "onResponse",
 ] as const satisfies ReadonlyArray<HookName>;
@@ -101,10 +100,6 @@ describe("server.md", () => {
       onPhase: () => record("onPhase"),
       onContext: () => record("onContext"),
       onExecute: () => record("onExecute"),
-      wrapExecution: (_request, run) => {
-        record("wrapExecution");
-        return run();
-      },
       onResult: () => record("onResult"),
       onResponse: () => record("onResponse"),
     };

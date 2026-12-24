@@ -14,9 +14,8 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { Effect } from "effect";
-import { GraphQLError } from "graphql";
 
-import { createServer } from "../src/index.ts";
+import { createServer, GqlError } from "../src/index.ts";
 import type { GratosResolver, GratosSchema } from "../src/index.ts";
 import { effect, effectSchema } from "../src/effect/index.ts";
 
@@ -54,7 +53,7 @@ const schemaFor = (variant: Variant): GratosSchema => {
   // No resolver here fails with a typed error: every failure is a defect.
   return variant === "effect"
     ? effectSchema(schema, {
-        failure: () => new GraphQLError("unused"),
+        failure: () => new GqlError("unused"),
         isFailure: (_error): _error is never => false,
       })
     : schema;

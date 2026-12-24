@@ -5,10 +5,9 @@
 import { inspect } from "node:util";
 
 import { describe, expect, it } from "@effect/vitest";
-import type { GraphQLError } from "graphql";
 import { Effect, Layer } from "effect";
 
-import type { GratosSchema } from "gratos-server";
+import type { GqlResultError, GratosSchema } from "gratos-server";
 
 import { getSchema } from "../src/generated/schema.ts";
 import { makeServer } from "../src/graphql.ts";
@@ -70,7 +69,7 @@ describe("the app's server", () => {
     () =>
       Effect.gen(function* () {
         const services = yield* Layer.build(FakeApi.layer);
-        const reported: Array<GraphQLError> = [];
+        const reported: Array<GqlResultError> = [];
         const server = makeServer(failing, services, { report: (error) => reported.push(error) });
         const response = yield* Effect.promise(() =>
           server.handle(

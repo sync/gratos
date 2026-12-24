@@ -3,11 +3,10 @@
 // PERSISTED_QUERY_NOT_FOUND so the client resends the query. A query is stored under its hash
 // only once it has passed validation (apq's onExecute runs after the document cache), and only
 // when the validated document is that exact text. apq() goes first in the plugin list.
-import { GraphQLError } from "graphql";
-
 import { isJsonObject } from "../core/http.ts";
 import { Lru } from "../core/lru.ts";
 import type { Params, Plugin } from "../core/types.ts";
+import { GqlError } from "../engine/errors.ts";
 
 export interface ApqStore {
   readonly get: (hash: string) => string | undefined;
@@ -55,7 +54,7 @@ export const apq = (options: ApqOptions = {}): Plugin => {
         return undefined;
       }
       if (persisted.version !== 1 || typeof persisted.sha256Hash !== "string") {
-        throw new GraphQLError("Unsupported persisted query version or hash.", {
+        throw new GqlError("Unsupported persisted query version or hash.", {
           extensions: { code: "PERSISTED_QUERY_NOT_SUPPORTED" },
         });
       }
@@ -63,27 +62,26 @@ export const apq = (options: ApqOptions = {}): Plugin => {
       if (params.query === undefined) {
         const query = store.get(hash);
         if (query === undefined) {
-          throw new GraphQLError("PersistedQueryNotFound", {
+          throw new GqlError("PersistedQueryNotFound", {
             extensions: { code: "PERSISTED_QUERY_NOT_FOUND" },
           });
         }
         return { ...params, query };
       }
       if ((await sha256Hex(params.query)) !== hash) {
-        throw new GraphQLError("provided sha does not match query", {
+        throw new GqlError("provided sha does not match query", {
           extensions: { code: "PERSISTED_QUERY_HASH_MISMATCH" },
         });
       }
       pending.set(request, { hash, query: params.query });
       return undefined;
     },
-    onExecute: ({ request, document }) => {
+    onExecute: ({ request, query }) => {
       const toStore = pending.get(request);
       if (toStore !== undefined) {
         pending.delete(request);
-        // Only the exact text the core parsed and validated: a later onParams hook may have
-        // replaced the query (the core parses with locations, so `loc.source.body` is that text).
-        if (document.loc?.source.body === toStore.query) {
+        // Only the exact text the core validated: a later onParams hook may have replaced the query.
+        if (query === toStore.query) {
           store.set(toStore.hash, toStore.query);
         }
       }

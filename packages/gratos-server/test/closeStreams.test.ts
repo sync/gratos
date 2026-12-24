@@ -3,11 +3,10 @@
 // stream ends cleanly without `event: complete` and its source is stopped; a source setup still
 // pending gets a 503 SERVER_SHUTTING_DOWN at once (its signal aborted); a new subscription gets
 // the 503 and its setup never runs; one-shot SSE answers and every other request are untouched.
-import type { GraphQLResolveInfo } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { createServer, incremental, signalOf } from "../src/index.ts";
-import type { Server } from "../src/index.ts";
+import type { GqlInfo, Server } from "../src/index.ts";
 import { abortKindOfSignal } from "../src/core/abortReason.ts";
 import { gate, gql, post, send, waitFor } from "./support/http.ts";
 import type { WireBody } from "./support/http.ts";
@@ -37,8 +36,8 @@ const fixture = () => {
     { Query: { hello: () => "world", later: () => "later" } },
   );
   Object.assign(fieldOf(schema, "Subscription.forever"), {
-    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
-      seen.foreverSignal = info.getAbortSignal();
+    async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GqlInfo) {
+      seen.foreverSignal = info.signal;
       try {
         for (let index = 1; ; index += 1) {
           yield index;
@@ -53,14 +52,9 @@ const fixture = () => {
     resolve: (payload: number) => payload,
   });
   Object.assign(fieldOf(schema, "Subscription.held"), {
-    subscribe: async (
-      _source: unknown,
-      _args: unknown,
-      _ctx: unknown,
-      info: GraphQLResolveInfo,
-    ) => {
+    subscribe: async (_source: unknown, _args: unknown, _ctx: unknown, info: GqlInfo) => {
       seen.setups += 1;
-      seen.setupSignal = info.getAbortSignal();
+      seen.setupSignal = info.signal;
       setupStarted.resolve();
       await releaseSetup.promise;
       return {
@@ -93,12 +87,6 @@ const jsonOf = async (response: Response): Promise<WireBody> => {
   const parsed: WireBody = JSON.parse(await response.text());
   return parsed;
 };
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  typeof value === "object" &&
-  value !== null &&
-  "then" in value &&
-  typeof value.then === "function";
 
 const SHUTTING_DOWN = {
   errors: [
@@ -229,8 +217,8 @@ describe("control.closeStreams()", () => {
   });
 
   it("answers with the 503 at once when the call lands as the setup resolves, without waiting for the source's return()", async () => {
-    // The setup resolves with a source whose return() is held, and a wrapper calls closeStreams()
-    // as it resolves: the race in encode still picks the result, and the call lands before encode
+    // The setup resolves with a source whose return() is held, and closeStreams() is called as it
+    // resolves: the race in encode still picks the result, and the call lands before encode
     // reads it. The source is closed in the background.
     const releaseReturn = gate();
     let returned = 0;
@@ -241,6 +229,11 @@ describe("control.closeStreams()", () => {
       subscribe: () =>
         Promise.resolve({
           [Symbol.asyncIterator]() {
+            // The core asks for the iterator as it makes the setup's result: this runs after that
+            // result has won the race in encode, and before encode reads it.
+            queueMicrotask(() => {
+              server.control.closeStreams();
+            });
             return this;
           },
           next: () => new Promise<never>(() => {}),
@@ -252,26 +245,8 @@ describe("control.closeStreams()", () => {
         }),
       resolve: (payload: number) => payload,
     });
-    let armed = true;
     const server: Server = createServer({
       schema,
-      plugins: [
-        {
-          wrapExecution: (_request, run) => {
-            const result = run();
-            // The first entry is the setup's (later ones are its source's close, say). This
-            // reaction is the setup's first, so it runs right after the setup resolves, before
-            // the race in encode sees the result (whose own reaction is queued after it).
-            if (armed && isThenable(result)) {
-              armed = false;
-              void result.then(() => {
-                server.control.closeStreams();
-              });
-            }
-            return result;
-          },
-        },
-      ],
       logger: { warn: () => {}, error: () => {} },
     });
     let settled = false;

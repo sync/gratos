@@ -1,4 +1,4 @@
-import { GraphQLError } from "graphql";
+import { GqlError } from "gratos-server";
 
 /** @gqlContext */
 export type Ctx = {
@@ -14,7 +14,7 @@ export type Role = "ADMIN" | "USER" | "GUEST";
  */
 export function requiresRole(args: { is: Role }, context: Ctx): void {
   if (args.is !== context.role) {
-    // Using `GraphQLError` here ensures `maskErrors()` does not mask the error.
-    throw new GraphQLError("You do not have permission to access this field.");
+    // Using `GqlError` here ensures `maskErrors()` does not mask the error.
+    throw new GqlError("You do not have permission to access this field.");
   }
 }

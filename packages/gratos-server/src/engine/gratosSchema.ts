@@ -1,24 +1,53 @@
-// The schema `createServer` takes: what Gratos' generated `getSchema()` returns. `gratos` exports
-// the same types; they are declared here again so the server needs no compiler installed
-// (test/types.test.ts checks that the two are the same).
-import type {
-  GraphQLResolveInfo,
-  GraphQLScalarLiteralParser,
-  GraphQLScalarSerializer,
-  GraphQLScalarValueParser,
-} from "graphql";
+// The schema `createServer` takes: what Gratos' generated `getSchema()` returns, and what a
+// resolver receives. `gratos` exports the same types; they are declared here again so the server
+// needs no compiler installed (test/engine.test.ts checks that the two are the same).
 
-/** What a resolver receives about the field it resolves. */
-export type GqlInfo = GraphQLResolveInfo;
+/**
+ * The fields the client asked for below a field, by schema name: across aliases and fragments,
+ * without the ones `@skip` or `@include` leaves out.
+ */
+export type GqlSelection = {
+  /** The names of the fields selected here. Empty for a scalar or an enum. */
+  readonly names: () => ReadonlyArray<string>;
+  /** Whether a field is selected: `has("customer", "name")` for the name of the customer. */
+  readonly has: (...path: ReadonlyArray<string>) => boolean;
+  /** What is selected below a field: empty when the field itself is not selected. */
+  readonly at: (...path: ReadonlyArray<string>) => GqlSelection;
+};
+
+/**
+ * What a resolver receives about the field it resolves.
+ *
+ * `path`, `signal` and `selection` are read when they are asked for, so a copy (`{ ...info }`) does
+ * not have them: pass `info` itself on.
+ */
+export type GqlInfo = {
+  /** The field's name in the schema, whatever its alias. */
+  readonly fieldName: string;
+  /** The name of the type the field is on. */
+  readonly parentType: string;
+  readonly operationType: "query" | "mutation" | "subscription";
+  /** The operation's variables, with their defaults, as resolvers receive them. */
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own variables.
+  readonly variables: Readonly<Record<string, unknown>>;
+  /** Where the field is in the result, from the root: `["orders", 0, "total"]`. */
+  readonly path: ReadonlyArray<string | number>;
+  /** Aborts once the field's value is no longer needed: the client left, say. */
+  readonly signal: AbortSignal;
+  readonly selection: GqlSelection;
+};
 
 /** A custom scalar's functions. Without `serialize` or `parseValue`, the value passes through. */
 export type GqlScalar<TInternal> = {
   /** Converts a resolver's value to what the client receives. */
-  serialize?: GraphQLScalarSerializer<unknown>;
-  /** Converts a variable's value, which is untrusted, to what a resolver receives. */
-  parseValue?: GraphQLScalarValueParser<TInternal>;
-  /** Converts a literal in a document to what a resolver receives. Without it, `parseValue` does. */
-  parseLiteral?: GraphQLScalarLiteralParser<TInternal>;
+  // oxlint-disable-next-line quality/no-unknown-returns -- a resolver returns any value of its scalar.
+  serialize?: (value: unknown) => unknown;
+  /**
+   * Converts what the client sent, which is untrusted, to what a resolver receives. A variable and
+   * a literal in the document arrive alike, as plain values. In a literal, an integer outside the
+   * safe range arrives as a bigint, and an enum value as a string.
+   */
+  parseValue?: (value: unknown) => TInternal;
 };
 
 /** A field's resolver (or, in `subscribe`, its source). */

@@ -4,7 +4,7 @@
 import { Cause, Context, Effect, Exit, Fiber, Predicate, Stream, Tracer } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import type { GraphQLError, GraphQLFieldResolver } from "graphql";
+import type { GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { abortKindOf, abortReason } from "../../src/core/abortReason.ts";
@@ -107,7 +107,7 @@ const build = (
           requests.push(request);
         },
       },
-      reportErrors<object>((error: GraphQLError) => {
+      reportErrors<object>((error) => {
         reported.push(error.message);
       }),
       ...plugins,
@@ -684,42 +684,6 @@ describe("F5: the core's own aborts carry a reason the Effect layer reads", () =
     sibling.hold.resolve();
     await built.spanEnded();
     expect(at(log, "slow released")).toBeLessThan(at(log, "end graphql Unsent"));
-    expect(stops).toEqual(["internal"]);
-  });
-
-  it("interrupts the fiber of an execution a wrapper left running with the internal annotation", async () => {
-    const log: Array<string> = [];
-    const stops: Array<Stop> = [];
-    const sibling = held(log, "slow");
-    const built = build(
-      log,
-      [],
-      {
-        Query: {
-          slow: () =>
-            recording(log, "slow", stops, sibling.resource.pipe(Effect.andThen(Effect.never))),
-        },
-      },
-      {
-        after: [
-          {
-            wrapExecution: (_request, run) => {
-              run();
-              throw new Error("wrapper failed");
-            },
-          },
-        ],
-      },
-    );
-    const pending = send(built.server, post({ query: "query Abandoned { slow }" }));
-    await sibling.releasing.promise;
-    const [request] = built.requests;
-    expect(abortKindOf(request === undefined ? undefined : signalOf(request)?.reason)).toBe(
-      "abandoned",
-    );
-    sibling.hold.resolve();
-    expect((await pending).status).toBe(500);
-    await until(() => stops.length === 1);
     expect(stops).toEqual(["internal"]);
   });
 

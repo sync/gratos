@@ -1,11 +1,8 @@
-import { GraphQLError } from "graphql";
-import type { ExecutionResult } from "graphql";
-
 import type { MultipartFormat } from "../../src/core/http.ts";
 import { multipartResponse } from "../../src/core/stream.ts";
 import type { PayloadSource } from "../../src/core/stream.ts";
-import { createServer, incremental, reportErrors } from "../../src/index.ts";
-import type { GratosSchema, Logger, Plugin } from "../../src/index.ts";
+import { createServer, GqlError, incremental, reportErrors } from "../../src/index.ts";
+import type { GqlResult, GqlResultError, GratosSchema, Logger, Plugin } from "../../src/index.ts";
 import { gate, post } from "./http.ts";
 import { readMultipart, readUntil } from "./stream.ts";
 
@@ -71,7 +68,7 @@ export const heldQuery = (count?: (name: string) => void) => {
 };
 
 export const observeResults = (schema: GratosSchema) => {
-  const reported: Array<GraphQLError> = [];
+  const reported: Array<GqlResultError> = [];
   const seen: Array<unknown> = [];
   const server = createServer({
     schema,
@@ -114,7 +111,7 @@ export const recordingLogger = (): Logger & { readonly errors: Array<string> } =
  * that fails, ends early or never closes), with `process` as its result hook.
  */
 export const respondFrom = (
-  initial: ExecutionResult,
+  initial: GqlResult,
   rest: PayloadSource,
   format: MultipartFormat,
   {
@@ -122,7 +119,7 @@ export const respondFrom = (
     process = (payload) => payload,
   }: {
     readonly controller?: AbortController;
-    readonly process?: (payload: ExecutionResult) => ExecutionResult;
+    readonly process?: (payload: GqlResult) => GqlResult;
   } = {},
 ): Response =>
   multipartResponse(
@@ -130,9 +127,8 @@ export const respondFrom = (
       first: { result: initial, hasNext: true },
       rest,
       process,
-      failure: (error) => new GraphQLError(error instanceof Error ? error.message : String(error)),
+      failure: (error) => new GqlError(error instanceof Error ? error.message : String(error)),
       controller,
-      enter: (run) => run(),
       clientSignal: new AbortController().signal,
       logger: recordingLogger(),
       onEnd: () => undefined,

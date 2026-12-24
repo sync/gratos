@@ -21,7 +21,7 @@ const entries = new WeakMap<Request, RequestEntry>();
  * only while the Request is reachable (undici forwards the abort through a WeakRef to the
  * Request's own controller), and nothing else need hold it while execution waits: a client's
  * abort would otherwise be lost to a garbage collection, and a resolver waiting on
- * `info.getAbortSignal()` would wait forever. Once the core signal has aborted there is nothing
+ * `info.signal` would wait forever. Once the core signal has aborted there is nothing
  * left to forward, so a call that never returns (a resolver that ignores the signal) pins its
  * Request only while its client is still there.
  */

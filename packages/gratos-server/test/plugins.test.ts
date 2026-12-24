@@ -2,7 +2,6 @@
 // the tested references serverTiming(), maxDepth() and readOnly(). Also the body rule: a plugin
 // that replaces the Response keeps its body, so a body wrapper ends whatever the plugin order.
 import { getOperationAST, GraphQLError, Kind, parse } from "graphql";
-import type { GraphQLResolveInfo } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +9,7 @@ import {
   cancelled,
   CLIENT_CLOSED_REQUEST,
   createServer,
+  GqlError,
   gqlError,
   isCancelled,
   maskErrors,
@@ -22,7 +22,7 @@ import {
   sha256Hex,
   signalOf,
 } from "../src/index.ts";
-import type { Plugin } from "../src/index.ts";
+import type { GqlInfo, Plugin } from "../src/index.ts";
 import { gate, gql, post, send } from "./support/http.ts";
 import { basicSchema } from "./support/schema.ts";
 
@@ -137,8 +137,13 @@ describe("reportErrors(log)", () => {
     const request = post({ query: "{ a: fails b: fails count }" });
     await server.handle(request);
     expect(log).toHaveBeenCalledTimes(2);
-    expect(log.mock.calls[0]?.[0]).toBeInstanceOf(GraphQLError);
-    expect(log.mock.calls[0]?.[0].message).toBe("boom");
+    expect(log.mock.calls[0]?.[0]).toEqual({
+      message: "boom",
+      path: ["a"],
+      locations: [{ line: 1, column: 3 }],
+      extensions: {},
+      originalError: new Error("boom"),
+    });
     expect(log.mock.calls[0]?.[1]).toBe(ctx);
     expect(log.mock.calls[0]?.[2]).toBe(request);
   });
@@ -160,10 +165,10 @@ describe("reportErrors(log)", () => {
     const server = createServer({
       schema: basicSchema({
         Query: {
-          hello: (_s, _a, _c, info: GraphQLResolveInfo) =>
+          hello: (_s, _a, _c, info: GqlInfo) =>
             new Promise((_resolve, reject) => {
               started.resolve();
-              info.getAbortSignal()?.addEventListener("abort", () => {
+              info.signal.addEventListener("abort", () => {
                 reject(new Error("aborted"));
               });
             }),
@@ -202,9 +207,9 @@ describe("reportErrors(log)", () => {
 });
 
 describe("cancelled()", () => {
-  it("is a GraphQLError that isCancelled tells apart, also as an originalError", () => {
+  it("is a GqlError that isCancelled tells apart, also as an originalError", () => {
     const error = cancelled();
-    expect(error).toBeInstanceOf(GraphQLError);
+    expect(error).toBeInstanceOf(GqlError);
     expect(error.extensions).toEqual({ code: "CLIENT_CLOSED_REQUEST" });
     expect(isCancelled(error)).toBe(true);
     expect(isCancelled(new GraphQLError("located", { originalError: error }))).toBe(true);

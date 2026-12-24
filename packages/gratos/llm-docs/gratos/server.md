@@ -33,7 +33,7 @@ Options:
 | ------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `schema`            | required  | What the generated `getSchema()` returns, a `GratosSchema`. Wrapped by `effectSchema` first when resolvers return Effects                                                                                                  |
 | `rootValue`         | none      | The root value of every operation                                                                                                                                                                |
-| `context`           | none      | `(request, { operation, document, params }) => Ctx`, after the operation is known. Required when `Ctx` excludes `undefined`                                                                      |
+| `context`           | none      | `(request, { operation, document, params }) => Ctx`, after the operation is known. Required when `Ctx` excludes `undefined`. Resolvers and hooks receive exactly this value                      |
 | `plugins`           | `[]`      | The plugins, in order (see below)                                                                                                                                                                |
 | `documentCacheSize` | 1000      | Size of the validated-document LRU, keyed by (schema generation, query text)                                                                                                                     |
 | `maxTokens`         | 10000     | Maximum lexical tokens per document (graphql's `maxLexicalTokens`)                                                                                                                               |
@@ -86,25 +86,25 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | Hook            | When                                                                                                                                                                                                | Sync |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | `onServer`      | Once, at startup. May replace the schema (`control.replaceSchema`)                                                                                                                                  | no   |
-| `onReady`       | Once at startup, once every `onServer` hook has settled, and on every later `replaceSchema`: gets a schema and the validation rules, and throws to refuse it                                        | yes  |
+| `onReady`       | Once at startup, once every `onServer` hook has settled, and on every later `replaceSchema`: gets a schema and `validate`, and throws to refuse it                                                  | yes  |
 | `onRequest`     | First, at `handle()` entry. Returning a Response answers the request                                                                                                                                | no   |
 | `onParams`      | After the body is read, before the "no query" check (so APQ hash-only requests get here). Returns replacement params, or nothing. A throw is a 400, or a 200 SSE error event for an SSE-only client | no   |
 | `onPhase`       | A finished phase: parse and validate, on a cache miss                                                                                                       | yes  |
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                                                                    | no   |
 | `onExecute`     | In list order until one throws, before anything executes. Throws to refuse the operation; it returns nothing                                                                             | yes  |
-| `wrapExecution` | Around each synchronous entry into the execution (the call that starts it, each source pull, each event…). Calls `run` once                                                                               | yes  |
 | `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of graphql 17's initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always graphql's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport (also a streamed one). Not a "stream ended" hook                                                                          | no   |
 
 Two more members are read once, at startup: `validationRules` (run with graphql's specified rules
 on every document the cache does not hold yet) and `hideSuggestions` (`maskErrors()` sets it).
 
-`onReady({ schema, validationRules })` checks a schema before the server serves it. Its `schema` is
+`onReady({ schema, validate })` checks a schema before the server serves it. Its `schema` is
 the graphql-js one the server built from your `GratosSchema` (which `control.schema()` and
-`onServer` give). Its
-`validationRules` are the rules the core validates that schema's documents with: graphql's
-specified rules, every plugin's `validationRules`, and `NoIncrementalMutationsRule` when the
-schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and refuses by throwing:
+`onServer` give). `validate(query)` checks a document as the server checks a request's on that
+schema (its syntax, `maxTokens`, graphql's specified rules, every plugin's `validationRules`, and
+no `@defer` or `@stream` on a mutation), and returns its errors, none for a document the server
+accepts. Those errors are for the developer: they suggest names even when `hideSuggestions` is
+set. The hook is synchronous, like `onPhase`, and refuses by throwing:
 
 - **At startup** it runs once, inside the startup barrier, after every `onServer` hook has settled,
   on the schema startup leaves (with `incremental()`'s directives, wherever `incremental()` is
@@ -119,10 +119,12 @@ schema declares `@defer` or `@stream`. It is synchronous, like `onPhase`, and re
 Rules a plugin keeps:
 
 - **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything
-  executes, until one throws. A thrown `GraphQLError` refuses the operation. A hook cannot answer
+  executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer
   the operation: the core always runs it with graphql, and a hook that returns a function (an
   executor, before 0.10) fails the request. To answer without executing, return a Response from
-  `onRequest`.
+  `onRequest`, which gets the Request only. The input of `onExecute`, to read only, is
+  `schema` (the graphql-js one the operation runs on), `operation`, `document`, `query` (the text, exactly as it was validated), `variables` (as the
+  client sent them, not checked yet), `operationName`, `operationKey` and `request`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `res.body`, reusing
   it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end)
   depend on it. `serverTiming()` is the reference:
@@ -135,8 +137,9 @@ Rules a plugin keeps:
       });
 ```
 
-- **`wrapExecution` must not throw**, before or after `run`; see "Plugin hooks
-  that must not throw" in [effect.md](./effect.md).
+- **State for a request** goes on the context value, which `onContext` may add to, or in a
+  `WeakMap` keyed by the Request, which every hook but `onExecute` and the schema hooks receives as
+  an argument (`onExecute` has it as `input.request`).
 
 A whole plugin, `readOnly()`:
 
@@ -151,6 +154,21 @@ export const readOnly = (): Plugin => ({
   },
 });
 ```
+
+## Errors
+
+An error made for the client is a `GqlError`: `new GqlError(message, { extensions, cause })`, or
+`gqlError(message, status, extensions)` for one that also sets the HTTP status. Resolvers and hooks
+throw it. Its message and `extensions` are sent as they are; its `cause` never is. graphql-js' own
+`GraphQLError` counts as one too. Any other error of an execution is unexpected: `maskErrors()`
+hides it. What a scalar's `parseValue` or an `onParams` hook throws says why the client's input is
+refused, so its message is sent, masked or not: keep secrets out of it.
+
+Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `locations`, `extensions`, and
+`originalError`, what the resolver threw. They are plain objects, never a `GqlError` nor a
+`GraphQLError`: `isUnexpectedError(error)` tells the two kinds apart, by the `originalError`. A hook
+changes one by copying it, `{ ...error, message }`, which keeps the `originalError`. Once the hooks
+have run, only an error's `message`, `path`, `locations` and `extensions` are sent.
 
 ## The HTTP matrix
 
@@ -197,7 +215,7 @@ Beyond the matrix:
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
 | A subscription once `control.closeStreams()` has been called, or one whose source setup is still pending when it is called                                            | 503, `extensions.code: "SERVER_SHUTTING_DOWN"`, JSON for every client (an SSE-only one included, so it subscribes again); a new one's source setup never runs, and a pending setup's signal is aborted                                                                                                               |
 | The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation that has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
-| A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GraphQLError from the context factory or `onContext` | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
+| A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is neither a GqlError nor a GraphQLError from the context factory or `onContext`     | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
 | A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) or `…; incrementalSpec=relay` (Relay's payloads) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual |
 | `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
@@ -404,3 +422,38 @@ const closeStreams = Layer.effectDiscard(
 // for the requests that end on their own (queries, multipart responses, page renders).
 const app = closeStreams.pipe(Layer.provide(served));
 ```
+
+## Upgrading to 0.10
+
+Resolvers, scalars and hooks no longer see graphql-js' own types, except the schema, document and
+rule types that `onReady`, `onExecute`, `onContext`, the context factory and `validationRules` still
+use. Regenerate your schema with `gratos` first, then let the type checker find each use.
+`createServer` also refuses what would no longer work: a schema of an older Gratos, a scalar's
+`parseLiteral`, or a `wrapExecution` hook. An `onExecute` that still reads its old second argument
+fails the request.
+
+| Before 0.10                                                            | From 0.10                                                                                                                                                   |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `info.getAbortSignal()`                                                | `info.signal`, never undefined                                                                                                                              |
+| `info.fieldNodes` and `info.fragments`, to find what is selected       | `info.selection`: `has("customer", "name")`, `names()` and `at("customer")`. By schema name, across fragments and aliases, without what `@skip` or `@include` leaves out, nor a fragment that cannot apply |
+| `info.operation.operation`                                             | `info.operationType`                                                                                                                                        |
+| The rest of `info.operation`                                           | The context factory receives `{ operation, document, params }`: put what resolvers need on the context value                                                |
+| `info.variableValues`                                                  | `info.variables`: a plain object of the variables' values                                                                                                   |
+| `info.path`, a linked list (`responsePathAsArray(info.path)`)          | `info.path`, an array: `["orders", 0, "total"]`                                                                                                             |
+| `info.parentType.name`                                                 | `info.parentType`, the name                                                                                                                                 |
+| `info.schema`, `info.returnType`, `info.rootValue`                     | Gone. The schema is what you gave `createServer` (`control.schema()`)                                                                                       |
+| `{ ...info }`                                                          | Pass `info` itself on: a copy has no `path`, `signal` nor `selection`                                                                                       |
+| A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable. An enum value (`{ at: NOW }`) arrives as a string. A literal that holds a variable is parsed when it is used, with the value the variable's own type gave it |
+| A large number in a literal                                            | An integer outside JavaScript's safe range (±(2^53 − 1)) reaches a `parseValue` as a `bigint`, which JSON can't send without a `serialize`, and a decimal as a number: send a string to keep its digits. A scalar without a `parseValue` gets both as numbers                                        |
+| `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. A `GraphQLError` you throw still works for now |
+| `gqlError()`, `cancelled()` and `fromCause()` give a `GraphQLError`    | They give a `GqlError` (`fromCause()` a `ResolverDefect` for a defect, as before): `instanceof GraphQLError` is false for it |
+| `reportErrors((error: GraphQLError) => …)`, `ExecutionResult`          | `GqlResultError`, `GqlResult`. The errors are plain objects: no `nodes`, no `instanceof GraphQLError` |
+| `onReady({ validationRules })`, to validate documents                  | `onReady({ validate })`: `validate(query)`                                                                                                                  |
+| `onExecute(input, args)`                                               | `onExecute(input)`: `args.schema` is `input.schema`, and `args.variableValues` is `input.variables`. `args.contextValue` is gone: refuse from `onContext(ctx, request, operation)` instead, which can throw too |
+| `onExecute`: `document.loc?.source.body`                               | `query`                                                                                                                                                     |
+| `wrapExecution(request, run)`, to enter an `AsyncLocalStorage`         | Gone. Put the request's state on the context value. An `AsyncLocalStorage` of your own, entered around `handle()`, may not reach deferred work               |
+| The types `ExecutionWrapper` and `MappedPayload`                       | Gone. `mapPayloadErrors` takes and gives an `IncrementalPayload` |
+| `wrapSubscribe<TSource, TContext, TArgs, E>`                           | `wrapSubscribe<E>`: it takes and gives a `GratosResolver` |
+| `getSchema()` returns a `GraphQLSchema`                                | It returns a `GratosSchema`, plain data: see [differences.md](./differences.md), also for directive annotations |
+| `effectSchema(schema, options)`, for its effect on `schema`            | It changes nothing: serve the copy it returns |
+| `jit()`, `gratos-server/jit`, an executor returned by `onExecute`      | Gone: every operation runs on graphql-js |
