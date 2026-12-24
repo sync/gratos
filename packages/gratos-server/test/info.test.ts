@@ -687,6 +687,28 @@ describe("an error the hooks read", () => {
 });
 
 describe("an error a hook makes", () => {
+  it("is read once from the payload, whose getter may answer only once", async () => {
+    const errors = vi.fn((): ReadonlyArray<GqlResultError> => [{ message: "once" }]);
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onResult: () => ({
+            data: null,
+            get errors() {
+              return errors();
+            },
+          }),
+        },
+      ],
+    });
+    expect((await gql(server, "{ count }")).body).toEqual({
+      data: null,
+      errors: [{ message: "once" }],
+    });
+    expect(errors).toHaveBeenCalledOnce();
+  });
+
   it("keeps the message of a GqlError it copies", async () => {
     const denied: GqlResultError = gqlError("Denied", 403);
     const server = createServer({

@@ -191,12 +191,15 @@ type Announcing = IncrementalResults["initialResult"];
  * the replacement leaves it out: `pending` only announces the work to come (ids, paths, labels),
  * so a hook that rebuilds the initial payload from its data, errors and extensions never makes
  * the response refer to ids it never announced. Every other member is the hook's: one that leaves
- * out `incremental` or `completed` (to redact them, say) sends the payload without them.
+ * out `incremental` or `completed` (to redact them, say) sends the payload without them. It is a
+ * copy, which reads each member once: a getter may answer only once.
  */
-const keepingPending = (given: Announcing, replacement: Announcing): Announcing =>
-  replacement.pending === undefined && given.pending !== undefined
-    ? { ...replacement, pending: given.pending }
-    : replacement;
+const keepingPending = (given: Announcing, replacement: Announcing): Announcing => {
+  const copy = { ...replacement };
+  return copy.pending === undefined && given.pending !== undefined
+    ? { ...copy, pending: given.pending }
+    : copy;
+};
 
 /** A rejected pull (a failed subscription source) as the GraphQL error the client gets. */
 const sourceFailure = (error: unknown): GqlResultError =>
