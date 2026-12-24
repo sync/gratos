@@ -22,8 +22,8 @@ installed version. Read it before you change anything it covers:
   Effect layer (`effectSchema`, `effect()`, `effectRouteLayer`, `runInRequest`, `makeGuard`),
   its contracts, testing, and the dev loop. Read it before writing an Effect resolver.
 - `node_modules/gratos/llm-docs/gratos/server.md`: `createServer` and its options, the plugin
-  hooks in call order, the HTTP matrix, the incremental formats, the shipped plugins and their
-  order, trusted documents, shutdown.
+  hooks in call order, errors, the HTTP matrix, the incremental formats, the shipped plugins and
+  their order, trusted documents, shutdown, and what to change when upgrading to 0.10.
 - `node_modules/gratos/llm-docs/gratos/differences.md`: what Gratos renamed, removed and added
   relative to Grats.
 
@@ -275,7 +275,7 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import type { GratosSchema, Server } from "gratos-server";
+import type { GqlResultError, GratosSchema, Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 ```
 
@@ -315,6 +315,9 @@ return createServer<Ctx>({
   ],
 });
 ```
+
+To fail with an error the client may read, throw `gqlError(message, status, extensions)` or
+`new GqlError(message, { extensions })` from `gratos-server`: `maskErrors()` hides every other one.
 
 Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
 the unmasked errors. On Effect's HTTP platform, `effectRouteLayer(server)` serves `/graphql` as a
@@ -358,6 +361,9 @@ To compare a typed failure that crossed a span, see "Testing" in `effect.md`.
   `extensions`: a permission check that still reads `extensions.grats` guards nothing, and gives no
   error. To act on them, loop over `schema.directives`, replace entries in a copy of
   `schema.fields` (a plain property has no entry, so wrap `source[name]`), and serve that copy.
+- `GqlInfo` is Gratos' own type: `signal`, `path` (an array), `variables`, `operationType`, and
+  `selection` (`info.selection.has("customer")`) instead of graphql-js' `fieldNodes`. A custom
+  scalar has `serialize` and `parseValue`, and no `parseLiteral`: literals reach `parseValue` too.
 - `--watch`, `--fix`, `locate` and the editor plugin are gone. Use `gratos dev` for the loop and
   `gratos --check` in CI.
 - `differences.md` (above) has the full list.

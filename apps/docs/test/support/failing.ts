@@ -30,7 +30,7 @@ export const failingSchema = (): GratosSchema => {
   schema = withResolver(
     schema,
     "FixtureSection.text",
-    failWhere((info) => info.path.prev?.key === 1),
+    failWhere((info) => info.path.at(-2) === 1),
   );
   return schema;
 };
@@ -127,7 +127,7 @@ export const failedDetailSchema = (): GratosSchema => {
   schema = withResolver(
     schema,
     "FixtureSection.detail",
-    failWhere((info) => info.path.prev?.key === 0),
+    failWhere((info) => info.path.at(-2) === 0),
   );
   schema = nonNull(schema, "FixtureSection.detail");
   return schema;
@@ -146,7 +146,7 @@ export const failedStreamSchema = (): GratosSchema => {
   schema = withResolver(
     schema,
     "FixtureSection.heading",
-    failWhere((info) => info.path.prev?.key === 1),
+    failWhere((info) => info.path.at(-2) === 1),
   );
   schema = nonNull(schema, "FixtureSection.heading");
   // info.path: changelog > edges > index > cursor. The first edge is in the initial payload
@@ -154,7 +154,7 @@ export const failedStreamSchema = (): GratosSchema => {
   schema = withResolver(
     schema,
     "ChangelogEntryEdge.cursor",
-    failWhere((info) => info.path.prev?.key === 2),
+    failWhere((info) => info.path.at(-2) === 2),
   );
   schema = nonNull(schema, "ChangelogEntryEdge.cursor");
   return schema;
@@ -177,7 +177,7 @@ export const nullItemSchema = (): GratosSchema => {
   schema = withResolver(
     schema,
     "FixtureSection.heading",
-    failWhere((info) => info.path.prev?.key === 1),
+    failWhere((info) => info.path.at(-2) === 1),
   );
   schema = nonNull(schema, "FixtureSection.heading");
   return schema;

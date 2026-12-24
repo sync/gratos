@@ -8,7 +8,6 @@ import {
   assertValidSchema,
   buildSchema,
   coerceInputLiteral,
-  defaultFieldResolver,
   GraphQLScalarType,
   isAbstractType,
   isInputObjectType,
@@ -16,6 +15,7 @@ import {
   isObjectType,
   isScalarType,
   isSpecifiedScalarType,
+  Kind,
   resolveSchemaCoordinate,
   valueFromASTUntyped,
 } from "graphql";
@@ -26,16 +26,42 @@ import type {
   GraphQLInputField,
   GraphQLSchema,
   ResolvedSchemaElement,
+  ValueNode,
 } from "graphql";
 
-import type { GqlScalar, GratosSchema } from "./gratosSchema.ts";
+import type { GqlScalar, GratosResolver, GratosSchema } from "./gratosSchema.ts";
+import { fieldInfo } from "./info.ts";
+import type { Frame } from "./info.ts";
 import { isPromiseLike } from "./promise.ts";
 
 const SEMANTIC_NON_NULL = "semanticNonNull";
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-type Resolver = GraphQLFieldResolver<unknown, unknown>;
-type Field = GraphQLField<unknown, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, Frame>;
+type Field = GraphQLField<unknown, Frame>;
+
+/** The app's resolver as the engine calls it: it receives its own context, and Gratos' info. */
+const resolverOf =
+  (resolve: GratosResolver): Resolver =>
+  (source, args, frame, info) =>
+    resolve(source, args, frame.context, fieldInfo(info, frame.execution));
+
+/**
+ * A field without a resolver: its source's property of that name, called when it is a function.
+ * The engine's own default would pass that function the Frame.
+ */
+export const readProperty: Resolver = (source, args, frame, info) => {
+  if ((typeof source !== "object" || source === null) && typeof source !== "function") {
+    return undefined;
+  }
+  // oxlint-disable-next-line quality/no-reflect-get -- a source is any object of the app's.
+  const property: unknown = Reflect.get(source, info.fieldName);
+  if (typeof property !== "function") {
+    return property;
+  }
+  // oxlint-disable-next-line quality/no-reflect-apply -- its `this` is the source.
+  return Reflect.apply(property, source, [args, frame.context, fieldInfo(info, frame.execution)]);
+};
 
 const assertNonNull = <T>(value: T): T => {
   if (value === null || value === undefined) {
@@ -61,15 +87,50 @@ const isSemanticNonNull = (field: Field): boolean => {
   );
 };
 
+/** A literal as the value a client would have sent in a variable. */
+const plainValue = (
+  node: ValueNode,
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own.
+  variables: Readonly<Record<string, unknown>> | null | undefined,
+  // oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
+): unknown => {
+  switch (node.kind) {
+    case Kind.INT: {
+      const value = Number(node.value);
+      return Number.isSafeInteger(value) ? value : BigInt(node.value);
+    }
+    case Kind.FLOAT:
+      return Number(node.value);
+    case Kind.STRING:
+    case Kind.BOOLEAN:
+    case Kind.ENUM:
+      return node.value;
+    case Kind.NULL:
+      return null;
+    case Kind.VARIABLE:
+      return variables?.[node.name.value];
+    case Kind.LIST:
+      return node.values.map((item) => plainValue(item, variables));
+    case Kind.OBJECT:
+      return Object.fromEntries(
+        node.fields.map(({ name, value }) => [name.value, plainValue(value, variables)]),
+      );
+  }
+};
+
 /** Gives a scalar built from SDL, whose functions pass values through, the app's functions. */
 const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): void => {
-  const { serialize, parseValue, parseLiteral } = functions;
-  // graphql-js derives the functions the app leaves out from the ones it gives.
+  if ("parseLiteral" in functions && functions.parseLiteral !== undefined) {
+    throw new TypeError(
+      `gratos-server: the scalar ${scalar.name} has a parseLiteral, which no longer exists. Its parseValue receives literals too, as plain values.`,
+    );
+  }
+  const { serialize, parseValue = (value) => value } = functions;
   const configured = new GraphQLScalarType({
     name: scalar.name,
     ...(serialize === undefined ? null : { serialize }),
-    ...(parseValue === undefined ? null : { parseValue }),
-    ...(parseLiteral === undefined ? null : { parseLiteral }),
+    parseValue,
+    parseLiteral: (node, variables) => parseValue(plainValue(node, variables)),
   });
   scalar.serialize = configured.serialize;
   scalar.parseValue = configured.parseValue;
@@ -163,12 +224,12 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
       }
       const { resolve, subscribe } = schema.fields[coordinate] ?? {};
       if (isSemanticNonNull(field)) {
-        field.resolve = nonNull(resolve ?? defaultFieldResolver);
+        field.resolve = nonNull(resolve === undefined ? readProperty : resolverOf(resolve));
       } else if (resolve !== undefined) {
-        field.resolve = resolve;
+        field.resolve = resolverOf(resolve);
       }
       if (subscribe !== undefined) {
-        field.subscribe = subscribe;
+        field.subscribe = resolverOf(subscribe);
       }
     }
   }

@@ -1,28 +1,13 @@
 // The hook contract (docs/plan.html M4a, "Contract types"): a test for each hook.
-import { AsyncLocalStorage } from "node:async_hooks";
+import { GraphQLError } from "graphql";
+import type { GraphQLSchema, OperationDefinitionNode, ValidationRule } from "graphql";
+import { describe, expect, it, vi } from "vitest";
 
-import { GraphQLError, specifiedRules } from "graphql";
-import type {
-  ExecutionResult,
-  GraphQLResolveInfo,
-  GraphQLSchema,
-  OperationDefinitionNode,
-  ValidationRule,
-} from "graphql";
-import { describe, expect, it, onTestFinished, vi } from "vitest";
-
-import {
-  CLIENT_CLOSED_REQUEST,
-  createServer,
-  gqlError,
-  incremental,
-  NoIncrementalMutationsRule,
-  signalOf,
-} from "../src/index.ts";
-import type { Phase, Plugin, Server } from "../src/index.ts";
+import { createServer, gqlError, incremental, signalOf } from "../src/index.ts";
+import type { GqlResult, GqlResultError, Phase, Plugin, Server } from "../src/index.ts";
 import { flush, gate, gql, post, send, URL_, waitFor } from "./support/http.ts";
 import type { Sent } from "./support/http.ts";
-import { basicSchema, fieldOf, makeSchema } from "./support/schema.ts";
+import { basicSchema, makeSchema } from "./support/schema.ts";
 import { readUntil } from "./support/stream.ts";
 
 const silent = { warn: () => {}, error: () => {} };
@@ -103,21 +88,37 @@ const refusingReady = (message: string): Plugin => ({
   },
 });
 
-/** A rule that reports nothing. */
-const extraRule: ValidationRule = () => ({});
+/** A rule that refuses the field `missing`. */
+const refusingRule: ValidationRule = (context) => ({
+  Field: (node) => {
+    if (node.name.value === "missing") {
+      context.reportError(new GraphQLError("no fields named missing"));
+    }
+  },
+});
 
 describe("onReady", () => {
   it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
     const calls: Array<string> = [];
-    const seen: Array<{ schema: GraphQLSchema; rules: ReadonlyArray<ValidationRule> }> = [];
+    const seen: Array<{ schema: GraphQLSchema; errors: ReadonlyArray<string> }> = [];
     const server = createServer({
       schema: basicSchema(),
       plugins: [
         {
-          validationRules: [extraRule],
-          onReady: ({ schema, validationRules }) => {
+          validationRules: [refusingRule],
+          onReady: ({ schema, validate }) => {
             calls.push("onReady");
-            seen.push({ schema, rules: validationRules });
+            const errors = [
+              "{ missing }",
+              "{ count",
+              "mutation { ... @defer { bump } }",
+              "{ count }",
+            ].map((query) =>
+              validate(query)
+                .map(({ message }) => message)
+                .join(" "),
+            );
+            seen.push({ schema, errors });
             return undefined;
           },
         },
@@ -135,23 +136,32 @@ describe("onReady", () => {
     // incremental()'s replaceSchema ran no onReady; the one call has its schema.
     expect(server.control.generation()).toBe(1);
     expect(seen[0]?.schema.getDirective("defer")).toBeDefined();
-    expect(seen[0]?.rules).toEqual([...specifiedRules, extraRule, NoIncrementalMutationsRule]);
+    // graphql's rules, the plugin's own, and the core's on a schema with @defer.
+    expect(seen[0]?.errors).toEqual([
+      'Cannot query field "missing" on type "Query". no fields named missing',
+      "Syntax Error: Expected Name, found <EOF>.",
+      'Defer directive cannot be used on root mutation type "Mutation". @defer is not supported on mutations: remove it from mutation.',
+      "",
+    ]);
   });
 
-  it("gets graphql's specified rules on a schema without @defer or @stream", () => {
-    const rules: Array<ReadonlyArray<ValidationRule>> = [];
+  it("validates with the server's maxTokens", () => {
+    let errors: ReadonlyArray<GqlResultError> = [];
     createServer({
       schema: basicSchema(),
+      maxTokens: 2,
       plugins: [
         {
-          onReady: ({ validationRules }) => {
-            rules.push(validationRules);
+          onReady: ({ validate }) => {
+            errors = validate("{ count }");
             return undefined;
           },
         },
       ],
     });
-    expect(rules).toEqual([specifiedRules]);
+    expect(errors.map(({ message }) => message)).toEqual([
+      "Syntax Error: Document contains more than 2 tokens. Parsing aborted.",
+    ]);
   });
 
   it("a refusal at a synchronous startup throws from createServer", () => {
@@ -210,13 +220,13 @@ describe("onReady", () => {
 
   it("checks a replaceSchema after startup before it publishes; a refusal keeps the current schema", async () => {
     let refuse = false;
-    const checked: Array<GraphQLSchema> = [];
+    let checked = 0;
     const server = createServer({
       schema: basicSchema(),
       plugins: [
         {
-          onReady: ({ schema }) => {
-            checked.push(schema);
+          onReady: () => {
+            checked += 1;
             if (refuse) {
               throw new Error("refused");
             }
@@ -231,8 +241,7 @@ describe("onReady", () => {
     expect(() => {
       server.control.replaceSchema(next);
     }).toThrow("refused");
-    const refused = checked.at(-1)?.getQueryType()?.getFields()["count"];
-    expect(refused?.resolve).toBe(next.fields["Query.count"]?.resolve);
+    expect(checked).toBe(2);
     expect(server.control.schema()).toBe(current);
     expect(server.control.generation()).toBe(0);
     expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
@@ -240,7 +249,7 @@ describe("onReady", () => {
     server.control.replaceSchema(next);
     expect(server.control.generation()).toBe(1);
     expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 2 } });
-    expect(checked).toHaveLength(3);
+    expect(checked).toBe(3);
   });
 
   it("runs every hook, in list order, and stops at the first refusal", () => {
@@ -456,34 +465,23 @@ describe("onContext", () => {
 });
 
 describe("onExecute", () => {
-  it("gets { operation, document, operationName } and the ExecutionArgs", async () => {
+  it("gets the operation, its document and text, the variables and the schema", async () => {
     const onExecute = vi.fn();
     const onReady = vi.fn(() => undefined);
-    const ctx = { id: 1 };
-    const server = createServer({
-      schema: basicSchema(),
-      context: () => ctx,
-      rootValue: { root: true },
-      plugins: [{ onExecute, onReady }],
-    });
-    const request = post({
-      query: "query A($v: Int!) { n(value: $v) } query B { count }",
-      operationName: "A",
-      variables: { v: 3 },
-    });
+    const server = createServer({ schema: basicSchema(), plugins: [{ onExecute, onReady }] });
+    const query = "query A($v: Int!) { n(value: $v) } query B { count }";
+    const request = post({ query, operationName: "A", variables: { v: 3 } });
     await server.handle(request);
-    const [input, args] = onExecute.mock.calls[0]!;
+    const [input, ...rest] = onExecute.mock.calls[0]!;
+    expect(rest).toEqual([]);
     expect(input.operation.name.value).toBe("A");
     expect(input.operationName).toBe("A");
     expect(input.document.definitions).toHaveLength(2);
+    expect(input.query).toBe(query);
+    expect(input.variables).toEqual({ v: 3 });
     expect(input.request).toBe(request);
     expect(typeof input.operationKey).toBe("object");
-    expect(onReady).toHaveBeenCalledWith(expect.objectContaining({ schema: args.schema }));
-    expect(args.document).toBe(input.document);
-    expect(args.operationName).toBe("A");
-    expect(args.variableValues).toEqual({ v: 3 });
-    expect(args.contextValue).toBe(ctx);
-    expect(args.rootValue).toEqual({ root: true });
+    expect(onReady).toHaveBeenCalledWith(expect.objectContaining({ schema: input.schema }));
   });
 
   it("every hook runs in list order, before any resolver", async () => {
@@ -558,234 +556,8 @@ describe("onExecute", () => {
   });
 });
 
-/** What a recording execution wrapper sets: the request it runs for. */
-interface Current {
-  request?: Request | undefined;
-}
-
-/** A wrapper that records the request it runs for, and its enter/exit order. */
-const recording = (name: string, log: Array<string>, current: Current): Plugin => ({
-  wrapExecution: (request, run) => {
-    const previous = current.request;
-    current.request = request;
-    log.push(`${name} enter`);
-    try {
-      return run();
-    } finally {
-      log.push(`${name} exit`);
-      current.request = previous;
-    }
-  },
-});
-
-describe("wrapExecution", () => {
-  it("wraps the execution, nesting in list order, with the resolver's own context", async () => {
-    const log: Array<string> = [];
-    const current: Current = {};
-    const ctx = { app: true };
-    let seen: [Request | undefined, unknown] | undefined;
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          count: (_source, _args, context) => {
-            seen = [current.request, context];
-            return 1;
-          },
-        },
-      }),
-      context: () => ctx,
-      plugins: [recording("a", log, current), recording("b", log, current)],
-    });
-    const request = post({ query: "{ count }" });
-    expect((await send(server, request)).body).toEqual({ data: { count: 1 } });
-    expect(seen).toEqual([request, ctx]);
-    expect(log).toEqual(["a enter", "b enter", "b exit", "a exit"]);
-  });
-
-  it("behaves identically with 0, 1, or 2+ wrapExecution hooks", async () => {
-    for (const names of [[], ["a"], ["a", "b", "c"]]) {
-      const log: Array<string> = [];
-      const current: Current = {};
-      const seen: Array<Request | undefined> = [];
-      const server = createServer({
-        schema: basicSchema({
-          Query: {
-            count: () => {
-              seen.push(current.request);
-              return 1;
-            },
-          },
-        }),
-        plugins: names.map((name) => recording(name, log, current)),
-      });
-      const request = post({ query: "{ count }" });
-      expect((await send(server, request)).body).toEqual({ data: { count: 1 } });
-      expect(seen).toEqual([names.length === 0 ? undefined : request]);
-      expect(log).toEqual([
-        ...names.map((name) => `${name} enter`),
-        ...names.toReversed().map((name) => `${name} exit`),
-      ]);
-    }
-  });
-
-  it("wraps each subscription event's execution", async () => {
-    const log: Array<string> = [];
-    const current: Current = {};
-    const seen: Array<Request | undefined> = [];
-    const schema = basicSchema({}, "type Subscription { tick: Int }");
-    const tick = fieldOf(schema, "Subscription.tick");
-    tick.subscribe = async function* () {
-      yield 1;
-      yield 2;
-    };
-    tick.resolve = (payload: number) => {
-      seen.push(current.request);
-      return payload;
-    };
-    const server = createServer({ schema, plugins: [recording("a", log, current)] });
-    const request = post({ query: "subscription { tick }" }, { accept: "text/event-stream" });
-    const response = await server.handle(request);
-    expect(await response.text()).toContain('"tick":2');
-    expect(seen).toEqual([request, request]);
-  });
-
-  it("carries an AsyncLocalStorage store into deferred work, and wraps each deferred pull", async () => {
-    const storage = new AsyncLocalStorage<Request>();
-    let entries = 0;
-    let seen: Request | undefined;
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          count: () => {
-            seen = storage.getStore();
-            return 1;
-          },
-        },
-      }),
-      plugins: [
-        incremental(),
-        {
-          wrapExecution: (request, run) => {
-            entries += 1;
-            return storage.run(request, run);
-          },
-        },
-      ],
-    });
-    // Every root field is deferred: graphql-js runs it after the execution has returned.
-    const request = post({ query: "{ ... @defer { count } }" }, { accept: "multipart/mixed" });
-    const response = await server.handle(request);
-    expect(await response.text()).toContain('"count":1');
-    expect(seen).toBe(request);
-    // The execution, then each pull of the subsequent payloads.
-    expect(entries).toBeGreaterThan(1);
-  });
-
-  it("enters the wrappers again, nested, when a resolver makes its own client leave", async () => {
-    const log: Array<string> = [];
-    const client = new AbortController();
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          count: () => {
-            client.abort();
-            return 1;
-          },
-        },
-      }),
-      plugins: [recording("a", log, {})],
-    });
-    const response = await server.handle(post({ query: "{ count }" }, { signal: client.signal }));
-    expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
-    expect(log).toEqual(["a enter", "a enter", "a exit", "a exit"]);
-  });
-
-  it("runs an abort made from another request's context in its own request's wrappers", async () => {
-    const storage = new AsyncLocalStorage<Request>();
-    const client = new AbortController();
-    const started = gate();
-    const held = post({ query: "{ hello }" }, { signal: client.signal });
-    const seen: Array<boolean> = [];
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // The first request: waits for its core signal, and records the store its abort runs in.
-          hello: () =>
-            new Promise((resolve) => {
-              signalOf(held)?.addEventListener("abort", () => {
-                seen.push(storage.getStore() === held);
-                resolve("stopped");
-              });
-              started.resolve();
-            }),
-          // The second request: makes the first one's client leave, from its own store.
-          count: (_source, _args, request: unknown) => {
-            seen.push(storage.getStore() === request);
-            client.abort();
-            seen.push(storage.getStore() === request);
-            return 1;
-          },
-        },
-      }),
-      context: (request) => request,
-      plugins: [{ wrapExecution: (request, run) => storage.run(request, run) }],
-    });
-    const first = server.handle(held);
-    await started.promise;
-    expect((await gql(server, "{ count }")).body).toEqual({ data: { count: 1 } });
-    expect((await first).status).toBe(CLIENT_CLOSED_REQUEST);
-    expect(seen).toEqual([true, true, true]);
-  });
-
-  it("wraps a subscription source's pulls and its cleanup", async () => {
-    const storage = new AsyncLocalStorage<Request>();
-    const seen: Array<string> = [];
-    const schema = basicSchema({}, "type Subscription { tick: Int }");
-    const tick = fieldOf(schema, "Subscription.tick");
-    const request = post({ query: "subscription { tick }" }, { accept: "text/event-stream" });
-    const where = (): string => (storage.getStore() === request ? "in" : "out");
-    let pulls = 0;
-    tick.subscribe = () => ({
-      [Symbol.asyncIterator]: () => {
-        seen.push(`iterator ${where()}`);
-        return {
-          next: () => {
-            seen.push(`next ${where()}`);
-            pulls += 1;
-            // One event, then a pull that only the close settles (an idle source).
-            return pulls === 1
-              ? Promise.resolve({ done: false, value: 1 })
-              : new Promise<IteratorResult<number>>(() => {});
-          },
-          return: () => {
-            seen.push(`return ${where()}`);
-            return Promise.resolve({ done: true, value: undefined });
-          },
-        };
-      },
-    });
-    tick.resolve = (payload: number) => payload;
-    const server = createServer({
-      schema,
-      plugins: [{ wrapExecution: (req, run) => storage.run(req, run) }],
-    });
-    const response = await server.handle(request);
-    const { reader } = await readUntil(response.body ?? new ReadableStream(), (text) =>
-      text.includes('"tick":1'),
-    );
-    // A second read, pending on the idle pull, which the cancel interrupts.
-    const pending = reader.read();
-    while (pulls < 2) {
-      await flush();
-    }
-    await reader.cancel();
-    expect(await pending).toEqual({ done: true, value: undefined });
-    expect(seen).toEqual(["iterator in", "next in", "next in", "return in"]);
-  });
-});
-
-/** One item, then an idle pull that only return() settles. Record each close in its caller's store. */
-const idleItems = (onReturn: () => string) => {
+/** One item, then an idle pull that only return() settles. Records each close. */
+const idleItems = () => {
   const returned: Array<string> = [];
   let pulls = 0;
   const schema = makeSchema("type Query { items: [Int] }", {
@@ -799,7 +571,7 @@ const idleItems = (onReturn: () => string) => {
               return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : release.promise;
             },
             return: () => {
-              returned.push(onReturn());
+              returned.push("return");
               release.resolve({ done: true, value: undefined });
               return Promise.resolve({ done: true, value: undefined });
             },
@@ -814,35 +586,10 @@ const idleItems = (onReturn: () => string) => {
 const streamRequest = (accept: string) =>
   post({ query: "{ items @stream(initialCount: 1) }" }, { accept });
 
-/** Runs an operation without the core signal, so only the core's own closes reach its sources. */
-const withoutSignal: Plugin = {
-  onExecute: (_input, args) => {
-    Object.assign(args, { abortSignal: undefined });
-  },
-};
-
-/**
- * Check which request's wrapper store is in effect when the source closes.
- * By default the execution has the core's abort signal; "outside store" runs it outside the
- * wrapper's store, which only the core's later entries are in.
- */
-const streamServer = (
-  request: Request,
-  mode: "default" | "outside store" | "without signal" = "default",
-) => {
-  const storage = new AsyncLocalStorage<Request>();
-  const source = idleItems(() => (storage.getStore() === request ? "return in" : "return out"));
-  let entries = 0;
-  const wrapper: Plugin = {
-    wrapExecution: (req, run) => {
-      entries += 1;
-      return mode === "outside store" && entries === 1 ? storage.exit(run) : storage.run(req, run);
-    },
-  };
-  const plugins = [...(mode === "without signal" ? [withoutSignal] : []), incremental(), wrapper];
-  const options = { schema: source.schema, plugins };
-  const server = createServer(mode === "without signal" ? options : { ...options, logger: silent });
-  return { server, seen: source.returned, pulls: source.pulls };
+const streamServer = () => {
+  const source = idleItems();
+  const server = createServer({ schema: source.schema, plugins: [incremental()], logger: silent });
+  return { server, ...source };
 };
 
 /** Waits, bounded, for the source's `return()` to have been called (`returned` records each call). */
@@ -864,317 +611,39 @@ const readToIdlePull = async (
   return { reader, pending };
 };
 
-describe("wrapExecution of a @stream source's cleanup", () => {
-  it("closes a cancelled @stream's source inside the request's wrappers", async () => {
-    // The operation runs without the abort signal (graphql-js would close the source from its
-    // abort listener, outside the wrappers): only the core's close of the results reaches it.
+describe("the close of a @stream source", () => {
+  it("closes it once when the body is cancelled", async () => {
+    const { server, returned, pulls } = streamServer();
     const request = streamRequest("multipart/mixed");
-    const { server, seen, pulls } = streamServer(request, "without signal");
-    const response = await server.handle(request);
-    const { reader } = await readUntil(response.body ?? new ReadableStream(), (text) =>
-      text.includes('"hasNext":true'),
-    );
-    // A second read, pending on the idle pull, which the cancel ends.
-    const pending = reader.read();
-    while (pulls() < 2) {
-      await flush();
-    }
-    await reader.cancel();
-    await pending;
-    await returnCalled(seen);
-    expect(seen).toEqual(["return in"]);
-  });
-
-  it("closes a @stream source inside the wrappers on a body cancel, with the abort signal", async () => {
-    // graphql-js closes the source from its own listener on the core signal: the core aborts
-    // that signal inside the request's wrappers.
-    const request = streamRequest("multipart/mixed");
-    const { server, seen, pulls } = streamServer(request);
     const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
     await reader.cancel();
     await pending;
-    await returnCalled(seen);
-    expect(seen).toEqual(["return in"]);
+    expect(signalOf(request)?.aborted).toBe(true);
+    await returnCalled(returned);
+    expect(returned).toEqual(["return"]);
   });
 
-  it("closes a @stream source inside the wrappers when the request's signal aborts", async () => {
+  it("closes it once when the request's signal aborts", async () => {
     const client = new AbortController();
+    const { server, returned, pulls } = streamServer();
     const request = post(
       { query: "{ items @stream(initialCount: 1) }" },
       { accept: "multipart/mixed", signal: client.signal },
     );
-    const { server, seen, pulls } = streamServer(request);
     const { pending } = await readToIdlePull(await server.handle(request), pulls);
     client.abort();
     await pending;
-    await returnCalled(seen);
-    expect(seen).toEqual(["return in"]);
+    await returnCalled(returned);
+    expect(returned).toEqual(["return"]);
   });
 
-  it("closes an unsent incremental result inside the wrappers (a 406)", async () => {
-    // The operation runs outside the wrappers' store, so nothing it started carries the store:
-    // only the core's own close, and its abort of the core signal, can enter the wrappers.
+  it("closes it, and aborts the core signal, when the result is never sent (a 406)", async () => {
+    const { server, returned } = streamServer();
     const request = streamRequest("application/json");
-    const { server, seen } = streamServer(request, "outside store");
-    const response = await server.handle(request);
-    expect(response.status).toBe(406);
-    await returnCalled(seen);
-    expect(seen).toEqual(["return in"]);
-  });
-});
-
-/**
- * A @stream server (see streamServer) whose wrapper throws once armed: by `arm()`, or, with
- * `armOnExecute`, once the execution has returned (only the core's later entries fail). Its
- * logger records errors, and throws on each one with `loggerThrows`.
- */
-const throwingWrapperServer = ({
-  armOnExecute,
-  withSignal = true,
-  loggerThrows = false,
-}: {
-  armOnExecute: boolean;
-  withSignal?: boolean;
-  loggerThrows?: boolean;
-}) => {
-  let armed = false;
-  const { schema, returned, pulls } = idleItems(() => "return");
-  const error = vi.fn((..._args: ReadonlyArray<unknown>): void => {
-    if (loggerThrows) {
-      throw new Error("logger failed");
-    }
-  });
-  const server = createServer({
-    schema,
-    plugins: [
-      // Without the signal only the core's own close of the results reaches the source.
-      ...(withSignal ? [] : [withoutSignal]),
-      incremental(),
-      {
-        wrapExecution: (_request, run) => {
-          if (armed) {
-            throw new Error("wrapper failed");
-          }
-          const result = run();
-          armed ||= armOnExecute;
-          return result;
-        },
-      },
-    ],
-    logger: { warn: () => {}, error },
-  });
-  const arm = (): void => {
-    armed = true;
-  };
-  return { server, returned, error, arm, pulls };
-};
-
-const rejectOnAbort = (signal: AbortSignal | null | undefined) =>
-  new Promise<never>((_resolve, reject) => {
-    signal?.addEventListener(
-      "abort",
-      () => {
-        reject(new Error("pull aborted"));
-      },
-      { once: true },
-    );
-  });
-
-const recordUnhandledRejections = () => {
-  const unhandled: Array<unknown> = [];
-  const onUnhandled = (reason: unknown): void => {
-    unhandled.push(reason);
-  };
-  process.on("unhandledRejection", onUnhandled);
-  onTestFinished(() => {
-    process.off("unhandledRejection", onUnhandled);
-  });
-  return unhandled;
-};
-
-/**
- * A subscription server over one source: each pull waits until `info.getAbortSignal()` aborts,
- * then rejects; `return()` is recorded. Its wrapper throws, before or after calling `run`, on
- * every entry once `arm()` has been called (or once the source's first pull has started, with
- * `armOnPull`): only the core's later entries fail.
- */
-const throwingSubscriptionServer = (when: "before" | "after", armOnPull = false) => {
-  const probe = { pulls: 0, returns: 0, armed: false };
-  const schema = makeSchema(
-    `
-      type Query { hello: String }
-      type Subscription { held: Int }
-    `,
-    { Subscription: { held: (payload: number) => payload } },
-  );
-  Object.assign(fieldOf(schema, "Subscription.held"), {
-    subscribe: (_root: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) => ({
-      [Symbol.asyncIterator]: () => ({
-        next: () => {
-          probe.pulls += 1;
-          probe.armed ||= armOnPull;
-          return rejectOnAbort(info.getAbortSignal());
-        },
-        return: () => {
-          probe.returns += 1;
-          return Promise.resolve({ done: true, value: undefined });
-        },
-      }),
-    }),
-  });
-  const error = vi.fn();
-  const server = createServer({
-    schema,
-    logger: { warn: () => {}, error },
-    plugins: [
-      {
-        wrapExecution: (_request, run) => {
-          if (probe.armed && when === "before") {
-            throw new Error("wrapper failed");
-          }
-          const result = run();
-          if (probe.armed && when === "after") {
-            throw new Error("wrapper failed");
-          }
-          return result;
-        },
-      },
-    ],
-  });
-  const arm = (): void => {
-    probe.armed = true;
-  };
-  return { server, probe, error, arm };
-};
-
-describe("a wrapper that throws on the core's own entries", () => {
-  for (const { name, withSignal, failure } of [
-    {
-      name: "still aborts the core signal and closes an unsent result (a 406)",
-      withSignal: true,
-      failure: "an abort",
-    },
-    {
-      name: "still closes an unsent result directly when the execution has no signal",
-      withSignal: false,
-      failure: "a close",
-    },
-  ]) {
-    it(name, async () => {
-      const request = streamRequest("application/json");
-      const { server, returned, error } = throwingWrapperServer({ armOnExecute: true, withSignal });
-      const response = await server.handle(request);
-      expect(response.status).toBe(406);
-      if (withSignal) {
-        expect(signalOf(request)?.aborted).toBe(true);
-      }
-      await returnCalled(returned);
-      expect(returned).toEqual(["return"]);
-      expect(error).toHaveBeenCalledWith(
-        `gratos-server: a wrapExecution wrapper failed on ${failure}.`,
-        expect.any(Error),
-      );
-    });
-  }
-
-  for (const { name, loggerThrows } of [
-    {
-      name: "still aborts the core signal and releases the source when a stream's body is cancelled",
-      loggerThrows: false,
-    },
-    {
-      name: "still aborts the core signal and releases the source when the logger throws too",
-      loggerThrows: true,
-    },
-  ]) {
-    it(name, async () => {
-      const request = streamRequest("multipart/mixed");
-      const { server, returned, error, arm, pulls } = throwingWrapperServer({
-        armOnExecute: false,
-        loggerThrows,
-      });
-      const { reader, pending } = await readToIdlePull(await server.handle(request), pulls);
-      arm();
-      await expect(reader.cancel()).resolves.toBeUndefined();
-      await pending;
-      expect(signalOf(request)?.aborted).toBe(true);
-      await returnCalled(returned);
-      expect(returned).toEqual(["return"]);
-      expect(error).toHaveBeenCalledWith(
-        "gratos-server: a wrapExecution wrapper failed on an abort.",
-        expect.any(Error),
-      );
-    });
-  }
-
-  it("observes a pull that a wrapper started before it threw", async () => {
-    const unhandled = recordUnhandledRejections();
-    let entries = 0;
-    const server = createServer({
-      schema: basicSchema({
-        Query: {
-          // Its pull waits on the core signal, and rejects once it aborts.
-          count: (_source, _args, _ctx, info: GraphQLResolveInfo) =>
-            rejectOnAbort(info.getAbortSignal()),
-        },
-      }),
-      logger: silent,
-      plugins: [
-        incremental(),
-        {
-          // The second entry is the first pull: it starts the pull, then fails.
-          wrapExecution: (_request, run) => {
-            entries += 1;
-            const result = run();
-            if (entries === 2) {
-              throw new Error("wrapper failed");
-            }
-            return result;
-          },
-        },
-      ],
-    });
-    const response = await server.handle(
-      post({ query: "{ hello ... @defer { count } }" }, { accept: "multipart/mixed" }),
-    );
-    // The wrapper's error is the stream's last payload.
-    expect(await response.text()).toContain('"message":"wrapper failed"');
-    await flush();
-    await flush();
-    expect(unhandled).toEqual([]);
-  });
-
-  it("still closes a subscription's source when a wrapper throws before its close runs", async () => {
-    const { server, probe, error, arm } = throwingSubscriptionServer("before");
-    const response = await server.handle(
-      post({ query: "subscription { held }" }, { accept: "text/event-stream" }),
-    );
-    const reader = (response.body ?? new ReadableStream()).getReader();
-    const pending = reader.read().catch(() => undefined);
-    await waitFor(() => probe.pulls === 1, "the source's first pull");
-    arm();
-    await reader.cancel();
-    await pending;
-    await waitFor(() => probe.returns === 1, "the source's return() call");
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on a close.",
-      expect.any(Error),
-    );
-  });
-
-  it("observes a subscription pull that a wrapper started before it threw", async () => {
-    const unhandled = recordUnhandledRejections();
-    // The entry around the first pull starts it, then fails, and so does every later entry.
-    const { server, probe } = throwingSubscriptionServer("after", true);
-    const response = await server.handle(
-      post({ query: "subscription { held }" }, { accept: "text/event-stream" }),
-    );
-    // The wrapper's error is the stream's last payload; the pull rejects once the source stops.
-    expect(await response.text()).toContain('"message":"wrapper failed"');
-    expect(probe.pulls).toBe(1);
-    await flush();
-    await flush();
-    expect(unhandled).toEqual([]);
+    expect((await server.handle(request)).status).toBe(406);
+    expect(signalOf(request)?.aborted).toBe(true);
+    await returnCalled(returned);
+    expect(returned).toEqual(["return"]);
   });
 });
 
@@ -1290,57 +759,20 @@ describe("a Request passed to handle() again", () => {
 });
 
 describe("aborts of an unread JSON body", () => {
-  it("runs the core signal's listeners inside the wrappers when the body is cancelled", async () => {
-    const storage = new AsyncLocalStorage<Request>();
+  it("aborts the core signal when the body is cancelled", async () => {
     const request = post({ query: "{ count }" });
-    const seen: Array<string> = [];
-    const server = createServer({
-      schema: basicSchema(),
-      plugins: [
-        {
-          wrapExecution: (wrapped, run) => storage.run(wrapped, run),
-          onResponse: (_response, req) => {
-            // A plugin listening on the core signal (as effect() does) sees its request's store.
-            signalOf(req)?.addEventListener("abort", () => {
-              seen.push(storage.getStore() === req ? "abort in" : "abort out");
-            });
-          },
-        },
-      ],
-    });
-    const response = await server.handle(request);
+    const response = await createServer({ schema: basicSchema() }).handle(request);
+    expect(signalOf(request)?.aborted).toBe(false);
     await response.body?.cancel();
-    await flush();
-    expect(seen).toEqual(["abort in"]);
+    expect(signalOf(request)?.aborted).toBe(true);
   });
 
-  it("aborts the core signal even when a wrapper throws on a client abort, and logs it", async () => {
+  it("aborts the core signal when the client leaves", async () => {
     const client = new AbortController();
     const request = post({ query: "{ count }" }, { signal: client.signal });
-    const error = vi.fn();
-    let armed = false;
-    const server = createServer({
-      schema: basicSchema(),
-      logger: { warn: () => {}, error },
-      plugins: [
-        {
-          wrapExecution: (_wrapped, run) => {
-            if (armed) {
-              throw new Error("wrapper failed");
-            }
-            return run();
-          },
-        },
-      ],
-    });
-    const response = await server.handle(request);
-    armed = true;
+    const response = await createServer({ schema: basicSchema() }).handle(request);
     client.abort();
     expect(signalOf(request)?.aborted).toBe(true);
-    expect(error).toHaveBeenCalledWith(
-      "gratos-server: a wrapExecution wrapper failed on a client abort.",
-      expect.any(Error),
-    );
     await response.body?.cancel();
   });
 });
@@ -1348,7 +780,7 @@ describe("aborts of an unread JSON body", () => {
 describe("onResult", () => {
   it("gets each payload with the context and can replace it", async () => {
     const ctx = { id: 7 };
-    const seen: Array<[ExecutionResult, unknown]> = [];
+    const seen: Array<[GqlResult, unknown]> = [];
     const server = createServer({
       schema: basicSchema(),
       context: () => ctx,

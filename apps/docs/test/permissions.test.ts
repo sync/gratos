@@ -3,8 +3,8 @@
 // in the schema's `directives` and guards the field, so the permitted role reads
 // it and another role is refused. A reader that found no directives would leave the field
 // unguarded, and the refused case would pass (docs/plan.html, "Gratos names", N2).
+import type { GqlResult } from "gratos-server";
 import { createServer } from "gratos-server";
-import type { ExecutionResult } from "graphql";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { applyRolePermissions } from "../content/samples/permissions-directives/applyRolePermissions.ts";
@@ -22,7 +22,7 @@ describe("the permission directive sample", () => {
   const schema = applyRolePermissions(getSchema());
 
   /** The answer `role` gets to `query`, on the `served` schema. */
-  const ask = async (role: Role, served = schema, query = QUERY): Promise<ExecutionResult> => {
+  const ask = async (role: Role, served = schema, query = QUERY): Promise<GqlResult> => {
     const server = createServer<Ctx>({ schema: served, context: () => ({ role }) });
     const response = await server.handle(
       new Request("http://localhost/graphql", {
@@ -32,7 +32,7 @@ describe("the permission directive sample", () => {
       }),
     );
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the server answers a GraphQL result.
-    return (await response.json()) as ExecutionResult;
+    return (await response.json()) as GqlResult;
   };
 
   it("lets the role the directive names read the field", async () => {

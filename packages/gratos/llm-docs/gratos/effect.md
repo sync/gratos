@@ -238,21 +238,13 @@ anywhere: the `onExecute` hooks run before anything executes.
   blocked, and the core's warning sees it only while the earlier `handle()` call has not returned
   yet: an overlap with a body still streaming (SSE, `@defer`, `@stream`) breaks the rule with no
   warning.
-- **Plugin hooks that must not throw.** A `wrapExecution(request, run)` wrapper calls `run`
-  exactly once, synchronously, and returns its result unchanged. It must be reentrant: the core
-  may enter the wrappers again from inside `run` (nested calls, in another async context too);
-  `effect()`'s wrapper runs `run` directly when its request's scope is in effect already. It must
-  not throw, before or after `run`. Breaking this is handled on a best-effort basis only, and work
-  started in that instant may not be stopped. What the client gets depends on the response format
-  and on when it throws. A JSON response gets an error result whose status is the core's default
-  for it, 500, but the result hooks still run on it and may change it. `reportErrors()` gets the
-  thrown value as the error's `originalError` when it is an `Error`. Behind `maskErrors()`, as in
-  the example, a thrown plain `Error` is replaced, and the client gets a 200 for
-  `application/json` and a 400 for `application/graphql-response+json`; a thrown `GraphQLError` or
-  non-`Error` value keeps the 500. A streamed response (SSE, `@defer`, `@stream`) has its 200
-  status already: a throw around the call that starts the execution, or on any pull of its body
-  (the first one included), ends the stream with an error as its last payload. The core's logger
-  records none of these. A throw while a stream closes or aborts is only logged.
+- **A resolver finds its request through `info`.** The Effect layer binds each execution to its
+  request's scope (services, spans, fibers) and reads it back from the `info` the server passes, not
+  from an `AsyncLocalStorage`. So a wrapper around a wrapped resolver passes `info` on, or a copy of
+  it. An `info` made by hand (a unit test's) has no scope: the resolver's Effect then runs outside
+  any request, with no services but its operation's `OperationType`. An Effect that starts once its
+  request has ended is interrupted, not run, even while the same Request object is being handled
+  again.
 - **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then
   `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads
   and closes (graphql 17.1's `subscribe()` may read and close different iterators of a plain
@@ -261,7 +253,7 @@ anywhere: the `onExecute` hooks run before anything executes.
 - **graphql 17.1 drops a late subscription source.** A source resolver that settles after the
   client left is dropped by graphql without `return()`. A source whose setup acquires something
   before it returns (an async `subscribe`, an Effect that sets up and then returns a stream) must
-  watch `info.getAbortSignal()` and release it itself. A `guardStream` source is never late: it
+  watch `info.signal` and release it itself. A `guardStream` source is never late: it
   is a Stream, returned at once, whose setup runs inside it, on the first pull, so its scope
   closes when the core calls `return()`.
 - **No `@defer` or `@stream` on mutations**: `incremental()` rejects them as validation errors

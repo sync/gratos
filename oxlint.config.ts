@@ -133,9 +133,30 @@ export default defineConfig({
       },
     },
     {
+      // The server reaches its GraphQL engine through src/engine/ only (docs/plan.html, G3): the
+      // rest names a few of the engine's types, and none of its values.
+      files: ["packages/gratos-server/src/**"],
+      excludeFiles: ["packages/gratos-server/src/engine/**"],
+      rules: {
+        "typescript/no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              {
+                name: "graphql",
+                allowTypeImports: true,
+                message: "Import graphql's values in src/engine/ only.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
       // The wrapper returns an Exit (what `Effect.succeed` builds) without forking it; these tests
       // use `Effect.sync` for a synchronous Effect that still takes the forked path.
       files: [
+        "packages/gratos-server/test/effect/scopes.test.ts",
         "packages/gratos-server/test/effect/tracing.test.ts",
         "packages/gratos-server/test/effect/wrapper.test.ts",
       ],

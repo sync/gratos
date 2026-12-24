@@ -39,7 +39,7 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import type { GratosSchema, Server } from "gratos-server";
+import type { GqlResultError, GratosSchema, Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 ```
 

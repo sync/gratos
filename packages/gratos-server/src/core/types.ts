@@ -1,20 +1,12 @@
 // The hook contract of the server core (docs/plan.html, M4a "Contract types"). The core has no
 // Effect dependency: everything here is plain TypeScript over graphql-js and Web standards.
-import type {
-  DocumentNode,
-  ExecutionArgs,
-  ExecutionResult,
-  ExperimentalIncrementalExecutionResults,
-  GraphQLSchema,
-  LegacyExperimentalIncrementalExecutionResults,
-  OperationDefinitionNode,
-  ValidationRule,
-} from "graphql";
+import type { DocumentNode, GraphQLSchema, OperationDefinitionNode, ValidationRule } from "graphql";
 
 import type { GratosSchema } from "../engine/gratosSchema.ts";
+import type { PromiseOrValue } from "../engine/promise.ts";
+import type { GqlResult, GqlResultError } from "../engine/result.ts";
 
-/** A value or a Promise of it. */
-export type PromiseOrValue<T> = T | Promise<T>;
+export type { PromiseOrValue };
 
 /** A JSON value, as `JSON.parse` returns it. */
 export type JsonValue = null | boolean | number | string | ReadonlyArray<JsonValue> | JsonObject;
@@ -40,23 +32,6 @@ export interface Params {
   readonly extensions?: JsonObject | undefined;
 }
 
-/**
- * The incremental (`@defer`/`@stream`) results graphql 17 produces for the negotiated format: its
- * legacy one (`legacyExecuteIncrementally`), sent as multipart/mixed; deferSpec=20220824, or its
- * own (`experimentalExecuteIncrementally`: `pending`, `incremental` with `id`, `completed`), sent
- * as multipart/mixed; incrementalSpec=v0.2, or converted into Relay's own payloads for a client
- * that negotiated multipart/mixed; incrementalSpec=relay.
- */
-export type IncrementalResults =
-  | LegacyExperimentalIncrementalExecutionResults
-  | ExperimentalIncrementalExecutionResults;
-
-/** What an operation's execution produces: one result, incremental results, or a subscription's events. */
-export type ExecutorResult =
-  | ExecutionResult
-  | IncrementalResults
-  | AsyncGenerator<ExecutionResult, void, void>;
-
 /** The phases the core reports to `onPhase`. */
 export type PhaseName = "parse" | "validate";
 
@@ -67,14 +42,17 @@ export interface Phase {
   readonly end: number;
 }
 
-/** A plugin's `wrapExecution`: runs `run` once, synchronously, and returns its result. */
-export type ExecutionWrapper = <T>(request: Request, run: () => T) => T;
-
-/** The first argument of `onExecute`. */
+/** What `onExecute` receives, to read only. */
 export interface ExecuteInput {
+  /** The engine's schema, the one the operation runs on. */
+  readonly schema: GraphQLSchema;
   /** The selected operation, resolved by the core after the document cache and before context. */
   readonly operation: OperationDefinitionNode;
   readonly document: DocumentNode;
+  /** The document's text, exactly as it was validated. */
+  readonly query: string;
+  /** The variables the client sent, not checked yet. */
+  readonly variables: JsonObject | undefined;
   /** The operation name the client sent (not the name in the document). */
   readonly operationName: string | undefined;
   /**
@@ -98,11 +76,11 @@ export interface ReadySchema {
   /** The engine's schema, built from the `GratosSchema`. */
   readonly schema: GraphQLSchema;
   /**
-   * The rules the core validates every document with on that schema: graphql's specified rules,
-   * every plugin's `validationRules`, and `NoIncrementalMutationsRule` when the schema declares
-   * @defer or @stream.
+   * Checks a document as the server checks a request's on that schema: its syntax, `maxTokens`,
+   * graphql's specified rules and every plugin's `validationRules`. Returns no error for a document
+   * the server accepts.
    */
-  readonly validationRules: ReadonlyArray<ValidationRule>;
+  readonly validate: (query: string) => ReadonlyArray<GqlResultError>;
 }
 
 /**
@@ -167,7 +145,7 @@ export interface Plugin<Ctx = unknown> {
    * After the context factory, once the operation is known, before anything executes. A throw
    * here, or from the context factory, stops the operation before it starts, with the same
    * precedence as an onExecute refusal: 503 SERVER_DRAINING for a mutation once the drain has
-   * begun, else 499 once the client has left, else the GraphQLError (or a masked 500).
+   * begun, else 499 once the client has left, else the GqlError (or a masked 500).
    */
   readonly onContext?: (
     ctx: Ctx,
@@ -177,15 +155,13 @@ export interface Plugin<Ctx = unknown> {
   /**
    * Refuses the operation by throwing, or lets it run. Synchronous. The onExecute hooks run in
    * list order until one throws, before anything executes, a subscription's source setup included.
-   * A thrown GraphQLError refuses the operation with that error (status from `gqlError`, else
+   * A thrown GqlError refuses the operation with that error (status from `gqlError`, else
    * 400). Two outcomes take precedence over the refusal, in this order: a mutation is refused with
    * 503 SERVER_DRAINING once the drain has begun, and a request whose client has left gets 499. A
    * hook cannot run the operation itself: it returns nothing, and a function it returns (an
    * executor, before Gratos 0.10) fails the request.
-   * `args` is what the core then executes with, to read only: a changed one would run an operation
-   * no other hook, nor the drain, has seen.
    */
-  readonly onExecute?: (input: ExecuteInput, args: Readonly<ExecutionArgs>) => undefined | void;
+  readonly onExecute?: (input: ExecuteInput) => undefined | void;
   /**
    * Every payload the execution produces: a single result, the initial result of an incremental
    * response, a subsequent incremental payload, or a subscription event (including the error a
@@ -200,40 +176,10 @@ export interface Plugin<Ctx = unknown> {
    * writes happened).
    */
   readonly onResult?: (
-    payload: ExecutionResult,
+    payload: GqlResult,
     ctx: Ctx,
     request: Request,
-  ) => ExecutionResult | undefined | void;
-  /**
-   * Wraps each synchronous entry into the operation's execution: its start (a query's or
-   * mutation's root fields, a subscription's source setup), each call into a subscription's source
-   * (its iterator, each pull, its `return()` or `throw()`), each subscription event's execution,
-   * each pull of an incremental response's subsequent payloads (graphql-js runs deferred work
-   * from there) and their close (which closes the @stream sources still open), the core's own
-   * aborts of the core signal (`signalOf(req)`: the client leaving, a stopped stream, an unsent
-   * result; graphql-js closes the @stream sources from its listener on that signal). An entry made
-   * while the wrappers are already running (a resolver that cancels its own response, say) enters
-   * them again, nested: the code making it may run in another async context by then (a listener an
-   * `EventEmitterAsyncResource` calls in the context it was created in), so a wrapper must be
-   * reentrant, and may run `run` directly when its own state is in effect already. It calls `run`
-   * once, synchronously, and returns what it returns, and it must not throw. A wrapper that throws
-   * breaks this contract, and the core handles it on a best-effort basis only. A throw around the
-   * start, or on a pull of a streamed body, becomes the operation's error, which the result hooks
-   * see (a JSON response's status is 500, unless a hook such as `maskErrors()` changes it); a throw
-   * while the core closes or aborts is only logged. Work started in the instant before the throw (a
-   * resolver, a source iterator, a subscription event's execution) is not guaranteed to be stopped,
-   * closed or tracked.
-   * A wrapper that throws after starting the execution leaves it running, with nobody to read its
-   * result. The core stops a query's or subscription's with the core signal, waits until it
-   * settles (a stream it gives is then closed), and only then answers the request; a mutation's is
-   * never stopped, and its completion (`mutationOf(req).settled`, the drain) is published once it
-   * has settled. A plugin
-   * carries request-local state into the resolvers this way, which keep receiving the
-   * application's own context value: the Effect layer enters an `AsyncLocalStorage`, whose store
-   * the async continuations of that work inherit. Wrappers nest in list order (the first is the
-   * outermost). Synchronous, and in the hot loop.
-   */
-  readonly wrapExecution?: ExecutionWrapper;
+  ) => GqlResult | undefined | void;
   /**
    * Exactly once per request, on the Response before it goes to the transport (also for streamed
    * responses, whose headers it can still change). Not a "stream finished" hook. Returns a

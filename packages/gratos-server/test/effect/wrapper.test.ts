@@ -4,14 +4,7 @@
 
 import { Cause, Context, Data, Effect, Match, Predicate, Stream } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
-import {
-  createSourceEventStream,
-  graphql,
-  execute,
-  parse,
-  validateSubscriptionArgs,
-} from "graphql";
-import type { GraphQLError, GraphQLResolveInfo } from "graphql";
+import { createSourceEventStream, parse, validateSubscriptionArgs } from "graphql";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { buildEngineSchema } from "../../src/engine/schema.ts";
@@ -20,10 +13,16 @@ import {
   gqlError,
   maskErrors,
   reportErrors,
-  signalOf,
   withIncrementalDirectives,
 } from "../../src/index.ts";
-import type { GratosSchema, Plugin, Server } from "../../src/index.ts";
+import type {
+  GqlError,
+  GqlInfo,
+  GqlResultError,
+  GratosSchema,
+  Plugin,
+  Server,
+} from "../../src/index.ts";
 import {
   effect,
   effectRoute,
@@ -35,7 +34,11 @@ import {
   wrapSubscribe,
 } from "../../src/effect/index.ts";
 import { internals } from "../../src/effect/schema.ts";
-import { currentScope, scopeOfRequest } from "../../src/effect/state.ts";
+import { currentScope, scopeOf } from "../../src/effect/state.ts";
+import type { Execution } from "../../src/engine/info.ts";
+import { ON_EXECUTION } from "../../src/core/contextHooks.ts";
+import type { ExecutionPlugin } from "../../src/core/contextHooks.ts";
+import { run } from "../support/engine.ts";
 import { collectGarbage } from "../support/gc.ts";
 import { flush, gate, gql, post, send, waitFor } from "../support/http.ts";
 import { asSubscriptions, fieldOf, makeSchema } from "../support/schema.ts";
@@ -91,8 +94,8 @@ interface Built {
   readonly server: Server;
   readonly schema: GratosSchema;
   readonly tracer: ReturnType<typeof recordingTracer>;
-  /** The requests that reached onContext, in order. */
-  readonly requests: Array<Request>;
+  /** The executions that got a context, in order. */
+  readonly executions: ReadonlyArray<Execution>;
 }
 
 const resolvers = (overrides: Overrides) => ({
@@ -105,6 +108,23 @@ const resolvers = (overrides: Overrides) => ({
     Object.entries(overrides).filter(([name]) => name !== "Query" && name !== "Item"),
   ),
 });
+
+/** A plugin that keeps each execution's identity, which its scope is bound to. */
+const recordExecutions = () => {
+  const executions: Array<Execution> = [];
+  const recorder: Plugin & ExecutionPlugin<unknown> = {
+    [ON_EXECUTION]: (_ctx, _request, _operation, execution) => {
+      executions.push(execution);
+    },
+  };
+  return { recorder, executions };
+};
+
+/** The request scope of the last execution. */
+const lastScope = (executions: ReadonlyArray<Execution>) => {
+  const execution = executions.at(-1);
+  return execution === undefined ? undefined : scopeOf(execution);
+};
 
 /** Subscribes to `greet` and reads the whole SSE response. */
 const greet = async (built: Built) => {
@@ -139,18 +159,13 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     options: {
       readonly plugins?: ReadonlyArray<Plugin>;
       readonly onDefect?: ((defect: ResolverDefect) => void) | undefined;
-      readonly mapper?: (error: AppError) => GraphQLError;
+      readonly mapper?: (error: AppError) => GqlError;
       /** The context factory (default: a fresh object per request). */
       readonly context?: () => TestContext;
     } = {},
   ): Built => {
     const tracer = recordingTracer();
-    const requests: Array<Request> = [];
-    const recorder: Plugin = {
-      onContext: (_ctx, request) => {
-        requests.push(request);
-      },
-    };
+    const { recorder, executions } = recordExecutions();
     const schema = effectSchema(asSubscriptions(makeSchema(SDL, resolvers(overrides))), {
       failure: options.mapper ?? failure,
       isFailure: isAppError,
@@ -166,7 +181,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         effect({ context: tracer.context }),
       ],
     });
-    return { server, schema, tracer, requests };
+    return { server, schema, tracer, executions };
   };
 
   describe("semantic non-null", () => {
@@ -212,10 +227,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     it("returns a synchronous Effect's value, not a Promise (graphql-js stays synchronous)", () => {
       const built = build({ Query: { value: () => Effect.sync(() => "sync") } });
       const fork = vi.spyOn(internals, "runForkWith");
-      const result = execute({
-        schema: buildEngineSchema(built.schema),
-        document: parse("{ value }"),
-      });
+      const result = run(built.schema, "{ value }");
       expect("then" in result).toBe(false);
       expect(result).toEqual({ data: { value: "sync" } });
       expect(fork).toHaveBeenCalledTimes(1);
@@ -223,10 +235,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 
     it("returns a plain value unchanged", () => {
       const built = build({ Query: { value: () => "plain" } });
-      const result = execute({
-        schema: buildEngineSchema(built.schema),
-        document: parse("{ value }"),
-      });
+      const result = run(built.schema, "{ value }");
       expect(result).toEqual({ data: { value: "plain" } });
     });
 
@@ -342,7 +351,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         () => Effect.failCause(Cause.combine(Cause.fail(42), Cause.die(new Error("also")))),
       ],
     ])("treats %s as a defect, never handing it to the mapper", async (_name, value) => {
-      const reported: Array<GraphQLError> = [];
+      const reported: Array<GqlResultError> = [];
       const mapper = vi.fn(failure);
       const built = build(
         { Query: { value } },
@@ -369,7 +378,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
     });
 
     it("masks a defect, which reportErrors sees as a ResolverDefect with the pretty cause", async () => {
-      const reported: Array<GraphQLError> = [];
+      const reported: Array<GqlResultError> = [];
       const built = build(
         {
           Query: {
@@ -465,7 +474,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
 
   describe("aborts", () => {
     it("interrupts a query's fibers when the client leaves, and reports nothing", async () => {
-      const reported: Array<GraphQLError> = [];
+      const reported: Array<GqlResultError> = [];
       let interrupted = 0;
       const started = gate();
       const built = build(
@@ -661,7 +670,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       let nested: Promise<unknown> | undefined;
       const built = build({
         Mutation: {
-          // A timer set in the mutation's resolver inherits its AsyncLocalStorage store.
           write: () =>
             Effect.promise(
               () =>
@@ -713,12 +721,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
           events: () => Stream.make({ value: "a" }, { value: "b" }, { value: "c" }),
         },
         Item: {
-          value: (
-            source: { value: string },
-            _args: unknown,
-            _ctx: unknown,
-            info: GraphQLResolveInfo,
-          ) =>
+          value: (source: { value: string }, _args: unknown, _ctx: unknown, info: GqlInfo) =>
             Effect.sync(() => {
               maxFibers = Math.max(maxFibers, currentScope(info)?.fibers.size ?? 0);
               return source.value;
@@ -734,9 +737,8 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         { events: { value: "b" } },
         { events: { value: "c" } },
       ]);
-      const request = built.requests.at(-1);
       expect(maxFibers).toBe(1);
-      expect(request === undefined ? undefined : scopeOfRequest(request)?.fibers.size).toBe(0);
+      expect(lastScope(built.executions)?.fibers.size).toBe(0);
     });
   });
 
@@ -847,13 +849,14 @@ describe("effectSchema", () => {
       }),
       { failure, isFailure: isAppError },
     );
-    const result = await graphql({ schema: buildEngineSchema(schema), source: "{ boom }" });
-    const defect = result.errors?.[0]?.originalError;
+    const result = await run(schema, "{ boom }");
+    const defect = "errors" in result ? result.errors?.[0]?.originalError : undefined;
     expect(defect?.name).toBe("ResolverDefect");
     expect(defect?.stack).toMatch(/(?:^|\n)\s*at resolve Query\.boom(?:\r?\n|$)/);
   });
 
   it("never builds the flattened fork context for a request that forks no Effect", async () => {
+    const { recorder, executions } = recordExecutions();
     const tracer = recordingTracer();
     const services = new Map<string, unknown>(tracer.context.mapUnsafe);
     for (let index = 0; index < 128; index += 1) {
@@ -879,18 +882,20 @@ describe("effectSchema", () => {
     );
     const server = createServer({
       schema,
-      plugins: [effect({ context: base })],
+      plugins: [recorder, effect({ context: base })],
     });
     const request = post({ query: "{ plain fast }" });
     const sent = await send(server, request);
     expect(sent.body).toEqual({ data: { plain: "ok", fast: "exit" } });
     expect(mapReads).toBe(0);
-    expect(scopeOfRequest(request)?.context).toBeUndefined();
+    expect(lastScope(executions)).toBeDefined();
+    expect(lastScope(executions)?.context).toBeUndefined();
   });
 
   it("builds the flattened fork context once for multiple Effect resolvers in the same request and preserves overlaid services", async () => {
     const ServiceA = Context.Service<string>("ServiceA");
     const ServiceB = Context.Service<string>("ServiceB");
+    const { recorder, executions } = recordExecutions();
     const tracer = recordingTracer();
     // Build an overlaid Context (Context.add chain) to verify flattening preserves every service.
     const overlaid = Context.add(Context.add(tracer.context, ServiceA, "alpha"), ServiceB, "beta");
@@ -915,7 +920,7 @@ describe("effectSchema", () => {
     );
     const server = createServer({
       schema,
-      plugins: [effect({ context: overlaid })],
+      plugins: [recorder, effect({ context: overlaid })],
     });
     const request = post({ query: "query Three { first second third }" });
     const sent = await send(server, request);
@@ -923,7 +928,7 @@ describe("effectSchema", () => {
       data: { first: "1:alpha", second: "2:beta", third: "3:query" },
     });
     expect(mapReads).toBe(1);
-    expect(scopeOfRequest(request)?.context).toBeDefined();
+    expect(lastScope(executions)?.context).toBeDefined();
     const [operation] = tracer.named("graphql Three");
     for (const name of ["resolve Query.first", "resolve Query.second", "resolve Query.third"]) {
       const [span] = tracer.named(name);
@@ -955,11 +960,7 @@ describe("a resolver with no request scope", () => {
       schema: makeSchema("type Query { nested: String }", {
         Query: {
           nested: async () => {
-            const result = await graphql({
-              schema: buildEngineSchema(inner),
-              source: "mutation { write }",
-            });
-            return JSON.stringify(result);
+            return JSON.stringify(await run(inner, "mutation { write }"));
           },
         },
       }),
@@ -1068,11 +1069,11 @@ describe("effectRoute with a Web-backed request, after a garbage collection", ()
       Subscription: { waits: (payload: number) => payload },
     });
     Object.assign(fieldOf(schema, "Subscription.waits"), {
-      async *subscribe(_s: unknown, _a: unknown, _c: unknown, info: GraphQLResolveInfo) {
+      async *subscribe(_s: unknown, _a: unknown, _c: unknown, info: GqlInfo) {
         waiting.resolve();
         try {
           await new Promise<void>((resolve) => {
-            info.getAbortSignal()?.addEventListener("abort", () => {
+            info.signal.addEventListener("abort", () => {
               resolve();
             });
           });
@@ -1185,6 +1186,7 @@ describe("wrapSubscribe", () => {
     const validated = validateSubscriptionArgs({
       schema: buildEngineSchema(schema),
       document: parse("subscription { never }"),
+      contextValue: { context: undefined, execution: { operationType: "subscription" } },
     });
     if (!("schema" in validated)) {
       throw new Error("invalid subscription");
@@ -1239,48 +1241,5 @@ describe("the guard without a server", () => {
 
   it("reads the OperationType reference the effect() plugin writes", () => {
     expect(Context.get(Context.empty(), OperationType)).toBe("query");
-  });
-});
-
-describe("an execution a wrapper left running", () => {
-  it("interrupts its fibers, then answers the 500", async () => {
-    let interrupted = 0;
-    const started = gate();
-    const request = post({ query: "{ slow }" });
-    const server = createServer({
-      schema: effectSchema(
-        makeSchema("type Query { slow: String }", {
-          Query: {
-            slow: () =>
-              Effect.sync(() => {
-                started.resolve();
-              }).pipe(
-                Effect.andThen(Effect.never),
-                Effect.onInterrupt(() =>
-                  Effect.sync(() => {
-                    interrupted += 1;
-                  }),
-                ),
-              ),
-          },
-        }),
-        { failure, isFailure: isAppError },
-      ),
-      logger: { warn: () => {}, error: () => {} },
-      plugins: [
-        effect(),
-        {
-          wrapExecution: (_request, run) => {
-            run();
-            throw new Error("wrapper failed");
-          },
-        },
-      ],
-    });
-    const sent = await send(server, request);
-    expect(sent.status).toBe(500);
-    await started.promise;
-    expect(interrupted).toBe(1);
-    expect(signalOf(request)?.aborted).toBe(true);
   });
 });

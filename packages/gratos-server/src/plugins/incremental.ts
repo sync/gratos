@@ -11,32 +11,16 @@
 //   NoIncrementalMutationsRule on every schema that declares either directive, so the rule holds
 //   even for a schema that already had them without this plugin.
 // - A subscription always runs through graphql-js `subscribe()`.
-import {
-  GraphQLDeferDirective,
-  GraphQLStreamDirective,
-  Kind,
-  parse,
-  printDirective,
-} from "graphql";
-
 import type { Plugin } from "../core/types.ts";
 import type { GratosSchema } from "../engine/gratosSchema.ts";
+import { addIncrementalDirectives } from "../engine/incremental.ts";
 import { assertGratosSchema } from "../engine/schema.ts";
 
 /** The schema with @defer and @stream added (the same schema when it already has both). */
 export const withIncrementalDirectives = (schema: GratosSchema): GratosSchema => {
   assertGratosSchema(schema);
-  const declared = new Set(
-    parse(schema.typeDefs, { noLocation: true }).definitions.map((definition) =>
-      definition.kind === Kind.DIRECTIVE_DEFINITION ? definition.name.value : undefined,
-    ),
-  );
-  const missing = [GraphQLDeferDirective, GraphQLStreamDirective].filter(
-    (directive) => !declared.has(directive.name),
-  );
-  return missing.length === 0
-    ? schema
-    : { ...schema, typeDefs: [schema.typeDefs, ...missing.map(printDirective)].join("\n\n") };
+  const typeDefs = addIncrementalDirectives(schema.typeDefs);
+  return typeDefs === schema.typeDefs ? schema : { ...schema, typeDefs };
 };
 
 export const incremental = (): Plugin => ({

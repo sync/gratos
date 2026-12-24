@@ -24,12 +24,6 @@ const config: SchemaConfig = {
         }
         return validDate(new Date(value), "Date.parseValue");
       },
-      parseLiteral(ast): Date {
-        if (!(ast.kind === "IntValue" || ast.kind === "StringValue")) {
-          throw new Error("Date.parseLiteral: ast.kind is not IntValue or StringValue");
-        }
-        return validDate(new Date(Number(ast.value)), "Date.parseLiteral");
-      },
     },
   },
 };

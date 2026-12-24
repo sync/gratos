@@ -6,6 +6,7 @@ export type {
   Float,
   GqlInfo,
   GqlScalar,
+  GqlSelection,
   GratosDirective,
   GratosField,
   GratosResolver,

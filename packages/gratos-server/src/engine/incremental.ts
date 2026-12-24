@@ -12,6 +12,8 @@ import {
   GraphQLStreamDirective,
   Kind,
   legacyExecuteIncrementally,
+  parse,
+  printDirective,
   visit,
 } from "graphql";
 import type {
@@ -24,19 +26,35 @@ import type {
   ValidationRule,
 } from "graphql";
 
-import { INCREMENTAL_SPEC_V02 } from "./http.ts";
-import type { IncrementalFormat } from "./http.ts";
+import { INCREMENTAL_SPEC_V02, MULTIPART_MIXED, RELAY_PAYLOADS } from "../core/http.ts";
+import type { IncrementalFormat } from "../core/http.ts";
+import type { GqlResultError } from "./result.ts";
+
+export type { IncrementalFormat };
 
 const DEFER = GraphQLDeferDirective.name;
 const STREAM = GraphQLStreamDirective.name;
 
 /** True for a `@defer` or `@stream` directive. */
-export const isIncrementalDirective = (directive: DirectiveNode): boolean =>
+const isIncrementalDirective = (directive: DirectiveNode): boolean =>
   directive.name.value === DEFER || directive.name.value === STREAM;
 
 /** True when the schema declares @defer or @stream (incremental() adds them). */
 export const hasIncrementalDirectives = (schema: GraphQLSchema): boolean =>
   schema.getDirective(DEFER) !== undefined || schema.getDirective(STREAM) !== undefined;
+
+/** The type definitions with @defer and @stream added: the same text when it has both. */
+export const addIncrementalDirectives = (typeDefs: string): string => {
+  const declared = new Set(
+    parse(typeDefs, { noLocation: true }).definitions.map((definition) =>
+      definition.kind === Kind.DIRECTIVE_DEFINITION ? definition.name.value : undefined,
+    ),
+  );
+  const missing = [GraphQLDeferDirective, GraphQLStreamDirective].filter(
+    (directive) => !declared.has(directive.name),
+  );
+  return missing.length === 0 ? typeDefs : [typeDefs, ...missing.map(printDirective)].join("\n\n");
+};
 
 /**
  * The incremental executor of a format: graphql 17's own (`experimentalExecuteIncrementally`) for
@@ -89,27 +107,32 @@ const hasLabel = (directive: DirectiveNode): boolean => {
 };
 
 /**
- * The @defer and @stream directives of `operation`, and of the fragments it reaches, without a
+ * An error for each @defer and @stream of `operation`, and of the fragments it reaches, without a
  * label Relay can match (none, `null` or `""`), whatever their `if` (docs/plan.html R1). graphql's
  * own DeferStreamDirectiveLabelRule makes a label static and unique, but not required.
  */
-export const unlabelledDirectives = (
+export const unlabelledErrors = (
   document: DocumentNode,
   operation: OperationDefinitionNode,
-): ReadonlyArray<DirectiveNode> => {
+): ReadonlyArray<GqlResultError> => {
   const fragments = new Map<string, FragmentDefinitionNode>();
   for (const definition of document.definitions) {
     if (definition.kind === Kind.FRAGMENT_DEFINITION) {
       fragments.set(definition.name.value, definition);
     }
   }
-  const found: Array<DirectiveNode> = [];
+  const found: Array<GqlResultError> = [];
   const visited = new Set<string>();
   const walk = (selectionSet: SelectionSetNode): void => {
     visit(selectionSet, {
       Directive: (directive) => {
         if (isIncrementalDirective(directive) && !hasLabel(directive)) {
-          found.push(directive);
+          found.push(
+            new GraphQLError(
+              `@${directive.name.value} needs a label with Accept: ${MULTIPART_MIXED}; ${RELAY_PAYLOADS}: Relay matches each deferred or streamed payload by its label.`,
+              { nodes: [directive] },
+            ),
+          );
         }
       },
       FragmentSpread: (spread) => {

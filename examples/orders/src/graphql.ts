@@ -19,12 +19,11 @@ import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
-import type { GratosSchema, Server } from "gratos-server";
+import type { GqlResultError, GratosSchema, Server } from "gratos-server";
 import { effect, effectRouteLayer, effectSchema, runInRequest } from "gratos-server/effect";
 import { Effect, Layer, Match } from "effect";
 import type { Context } from "effect";
 import { HttpRouter } from "effect/http";
-import type { GraphQLError } from "graphql";
 
 import { contextFor } from "./models/context.ts";
 import type { Ctx, Services } from "./models/context.ts";
@@ -43,7 +42,7 @@ export const failure = Match.type<AppError>().pipe(
 
 export interface AppOptions {
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
-  readonly report?: ((error: GraphQLError) => void) | undefined;
+  readonly report?: ((error: GqlResultError) => void) | undefined;
   /** No request log and no "Listening on" line (tests). Default false. */
   readonly quiet?: boolean | undefined;
   /** The services the app runs on. Default: FakeApi.layer (a test builds its own, to reach the Bus). */
@@ -62,7 +61,7 @@ export const makeServer = (
 ): Server => {
   const report =
     options.report ??
-    ((error: GraphQLError) => {
+    ((error: GqlResultError) => {
       Effect.runForkWith(services)(Effect.logError("graphql error", error));
     });
   return createServer<Ctx>({

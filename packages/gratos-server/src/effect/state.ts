@@ -1,13 +1,13 @@
-// Per-request state shared by the Effect layer's parts (docs/plan.html M5): WeakMaps keyed by
-// the incoming Request, which the core never clones (the route's state, the request scope), and
-// the execution scope a resolver call finds its request scope in (an AsyncLocalStorage).
-import { AsyncLocalStorage } from "node:async_hooks";
-
+// State shared by the Effect layer's parts (docs/plan.html M5): the route's, keyed by the incoming
+// Request, which the core never clones, and the request scope, keyed by the execution a resolver's
+// `info` belongs to.
 import type { Context, Fiber } from "effect";
 import { HttpServerError } from "effect/http";
-import type { GraphQLResolveInfo, OperationDefinitionNode } from "graphql";
 
 import { abortKindOfSignal } from "../core/abortReason.ts";
+import type { GqlInfo } from "../engine/gratosSchema.ts";
+import { executionOf } from "../engine/info.ts";
+import type { Execution } from "../engine/info.ts";
 import { RequestEnded } from "./errors.ts";
 
 /** What effectRoute records for a request it serves. */
@@ -55,11 +55,10 @@ export const closeRoute = (state: RouteState): void => {
  */
 export interface RequestScope {
   /**
-   * The operation node the request's execution runs, which a resolver's `info.operation` is
-   * (`undefined` for a resolver with no request scope). A resolver of another execution that inherited the store (a nested server's, run from a timer
-   * the request's resolver set) does not belong to this scope.
+   * Whether it is a request's. A resolver that runs without effect() has a scope of its operation's
+   * type only: no services, and no fiber tracking.
    */
-  readonly operation: OperationDefinitionNode | undefined;
+  readonly bound: boolean;
   /**
    * The request's fork context, built lazily on the first Effect fork or Stream source in a bound
    * scope (so requests with no Effect resolvers never copy the service map) and cached thereafter.
@@ -105,59 +104,23 @@ export interface RequestScope {
   readonly spanEnded: (endTime: bigint) => void;
 }
 
-const requestScopes = new WeakMap<Request, RequestScope>();
+const scopes = new WeakMap<Execution, RequestScope>();
 
-/** Binds a request scope to the request, from effect()'s onContext. */
-export const bindScope = (request: Request, scope: RequestScope): void => {
-  requestScopes.set(request, scope);
+/** Binds a request scope to the request's execution, before any resolver runs. */
+export const bindScope = (execution: Execution, scope: RequestScope): void => {
+  scopes.set(execution, scope);
 };
 
-/** The request scope effect()'s onContext bound to a request, if any. */
-export const scopeOfRequest = (request: Request): RequestScope | undefined =>
-  requestScopes.get(request);
+export const scopeOf = (execution: Execution): RequestScope | undefined => scopes.get(execution);
 
 /**
- * The request scope of the execution running now. effect()'s `wrapExecution` enters it around
- * every synchronous entry into the request's execution (its start, each subscription
- * event, each pull of deferred payloads), and the async continuations of that work (a resolver
- * called after an await, deferred work graphql-js schedules) inherit it. The context value plays
- * no part, so the app's resolvers receive it unchanged, shared between requests or not an object.
+ * The request scope of the execution a resolver runs in, if effect() bound one. It comes from the
+ * resolver's `info` alone, so a subscription's event, deferred work and a late Promise all find it,
+ * and work of another execution (a nested server's, or the same Request used again) never does.
  */
-const executionScope = new AsyncLocalStorage<RequestScope>();
-
-/**
- * Runs `run` with the request's scope as the execution scope (directly when it has none, or when
- * it is in effect already: the core enters the wrappers again for an entry made inside them).
- */
-export const enterScope = <T>(request: Request, run: () => T): T => {
-  const scope = requestScopes.get(request);
-  return scope === undefined || executionScope.getStore() === scope
-    ? run()
-    : executionScope.run(scope, run);
-};
-
-/**
- * The request scope of the execution a resolver is called in, if any: the store, when the
- * resolver belongs to its execution (see RequestScope.operation). An AsyncLocalStorage store
- * follows every async continuation, so another execution started from one (a nested bare server,
- * a direct `execute()`) inherits it; such a resolver has no request scope.
- *
- * Known limitation: the check is by operation node, not by execution instance. graphql 17.1
- * gives a resolver no per-execution identity the request can know in advance: info.variableValues,
- * info.fragments and the info.getAbortSignal/getAsyncHelpers closures are created inside each
- * `execute()` (each subscription event, for the closures), after the wrapper has entered;
- * info.rootValue and the context are the app's values (a
- * subscription event's rootValue is the event). Claiming the first identity a resolver shows
- * would let a nested execution run from a plain resolver win. So a nested `execute()` that a
- * request's resolver starts on a document holding the request's own operation node
- * (reusing info.operation, say) runs with the request's scope: its Effect resolvers get the
- * request's services, OperationType and span parent, and their fibers are the request's (a
- * client abort interrupts them). Any other execution, a parse of the same text included, has
- * none.
- */
-export const currentScope = (info: GraphQLResolveInfo): RequestScope | undefined => {
-  const scope = executionScope.getStore();
-  return scope?.operation === info.operation ? scope : undefined;
+export const currentScope = (info: GqlInfo): RequestScope | undefined => {
+  const execution = executionOf(info);
+  return execution === undefined ? undefined : scopeOf(execution);
 };
 
 /** Returns the scope's fork context, flattening and caching it on first Effect use. */
@@ -220,7 +183,7 @@ export const hasWork = (scope: RequestScope): boolean =>
 /**
  * The annotation a fiber of the request is interrupted with (docs/plan.html F5, "Reasons"):
  * ClientAbort when the client left, else the internal RequestEnded. `execution` is the fiber's
- * execution signal (`info.getAbortSignal()`), if any.
+ * execution signal (`info.signal`), if any.
  *
  * The core signal (`signalOf(req)`) is read first, once it has aborted. Its kind is the origin the
  * core recorded on it when it aborted it (abortReason.ts): its own kind for an abort it made,

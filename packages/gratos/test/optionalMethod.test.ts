@@ -5,10 +5,8 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Predicate } from "effect";
-import { graphql } from "graphql";
-import type { GraphQLSchema } from "graphql";
 
-import { buildEngineSchema } from "../../gratos-server/src/engine/schema.ts";
+import { run } from "../../gratos-server/test/support/engine.ts";
 import type { GratosSchema } from "../src/compiler/Types.ts";
 import { generate } from "../src/generate.ts";
 
@@ -18,12 +16,12 @@ import { scratchProject } from "./support/scratch.ts";
 type GetSchema = () => GratosSchema;
 const isGetSchema = (value: unknown): value is GetSchema => Predicate.isFunction(value);
 
-/** The schema exported by a generated schema.ts module, on the server's engine. */
-const schemaOf = (schemaModule: unknown): GraphQLSchema => {
+/** The schema exported by a generated schema.ts module. */
+const schemaOf = (schemaModule: unknown): GratosSchema => {
   if (!Predicate.hasProperty(schemaModule, "getSchema") || !isGetSchema(schemaModule.getSchema)) {
     throw new Error("schema.ts does not export getSchema()");
   }
-  return buildEngineSchema(schemaModule.getSchema());
+  return schemaModule.getSchema();
 };
 
 describe("an optional method field", () => {
@@ -66,8 +64,8 @@ describe("an optional method field", () => {
       yield* Effect.scoped(generate(project.path("tsconfig.json")));
       const schemaModule: unknown = yield* Effect.promise(() => import(project.path("schema.ts")));
       const schema = schemaOf(schemaModule);
-      const result = yield* Effect.promise(() =>
-        graphql({ schema, source: '{ me { id nickname greeting(name: "Ada") } }' }),
+      const result = yield* Effect.promise(async () =>
+        run(schema, '{ me { id nickname greeting(name: "Ada") } }'),
       );
       expect(result).toEqual({ data: { me: { id: "1", nickname: null, greeting: null } } });
     }).pipe(Effect.provide(NodeFileSystem.layer), Effect.ensuring(Effect.sync(project.remove)));

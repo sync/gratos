@@ -153,7 +153,7 @@ export const makeServer = (
 ): Server => {
   const report =
     options.report ??
-    ((error: GraphQLError) => {
+    ((error: GqlResultError) => {
       Effect.runForkWith(services)(Effect.logError("graphql error", error));
     });
   return createServer({

@@ -9,7 +9,7 @@
 // distinct connections mode); see `respond` in server.ts. A body larger than `maxBodyBytes`
 // (createServer's option, default 1 MiB) gets 413: by its Content-Length when that is plain
 // decimal digits, else once the bytes read pass the limit.
-import type { ExecutionResult, GraphQLError } from "graphql";
+import type { GqlResult } from "../engine/result.ts";
 
 import { statusFromErrors } from "./errors.ts";
 import type { JsonObject, JsonValue, Params } from "./types.ts";
@@ -560,7 +560,7 @@ export const readParams = async (request: Request, maxBodyBytes: number): Promis
  * validation, variable-coercion or refusal errors) is a 400, and any result with a `data` entry
  * is a 200; under application/json every well-formed request gets 200.
  */
-export const statusOf = (result: ExecutionResult, mediaType: MediaType): number => {
+export const statusOf = (result: GqlResult, mediaType: MediaType): number => {
   const hasData = "data" in result && result.data !== undefined;
   if (!hasData || result.data === null) {
     const status = statusFromErrors(result.errors);
@@ -600,7 +600,7 @@ const jsonBody = (text: string, onCancel: () => void): ReadableStream<Uint8Array
 };
 
 export const jsonResponse = (
-  result: ExecutionResult,
+  result: GqlResult,
   status: number,
   mediaType: MediaType,
   onCancel: () => void,
@@ -609,6 +609,3 @@ export const jsonResponse = (
     status,
     headers: JSON_HEADERS[mediaType],
   });
-
-/** An errors-only result. */
-export const errorResult = (errors: ReadonlyArray<GraphQLError>): ExecutionResult => ({ errors });

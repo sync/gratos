@@ -9,12 +9,12 @@
 //   sentinel, which reportErrors and the error counter skip;
 // - anything else is a defect: a GuardTimeout defect becomes `onTimeout()` (a 504 by default),
 //   every other one a ResolverDefect (Cause.squash, with Cause.pretty as its stack), which
-//   maskErrors hides because it is not a GraphQLError.
+//   maskErrors hides because it is not a GqlError.
 import { Cause, Context, Data, Effect, Predicate, Result } from "effect";
 import { HttpServerError } from "effect/http";
-import type { GraphQLError } from "graphql";
 
 import { cancelled, gqlError } from "../core/errors.ts";
+import type { GqlError } from "../engine/errors.ts";
 
 /**
  * The defect a guarded query (or a guarded subscription's setup) dies with when it runs past its
@@ -31,7 +31,7 @@ export const isGuardTimeout = (defect: unknown): defect is GuardTimeout =>
 
 /**
  * A resolver's defect (a die, an interrupt that is not a client abort), as the Error graphql-js
- * reports. Not a GraphQLError, so `maskErrors()` replaces its message for the client.
+ * reports. Not a GqlError, so `maskErrors()` replaces its message for the client.
  */
 export class ResolverDefect extends Error {
   readonly _tag = "ResolverDefect";
@@ -51,7 +51,7 @@ export class ResolverDefect extends Error {
  * `Match.type<AppError>().pipe(Match.tagsExhaustive({ … }))`, so a tag without a handler is a
  * type error.
  */
-export type FailureMapper<E> = (error: E) => GraphQLError;
+export type FailureMapper<E> = (error: E) => GqlError;
 
 export interface FromCauseOptions<E> {
   /** The app's mapper for typed failures (see `FailureMapper`). */
@@ -64,7 +64,7 @@ export interface FromCauseOptions<E> {
    */
   readonly isFailure: (error: unknown) => error is E;
   /** The error a GuardTimeout becomes. Default `gqlError("Request timeout", 504)`. */
-  readonly onTimeout?: ((timeout: GuardTimeout) => GraphQLError) | undefined;
+  readonly onTimeout?: ((timeout: GuardTimeout) => GqlError) | undefined;
   /**
    * Receives the defect of a cause that holds a typed failure too (the client gets the mapped
    * failure). Default: the Effect logger (`Effect.logError`, run with no services).
@@ -72,7 +72,7 @@ export interface FromCauseOptions<E> {
   readonly onDefect?: ((defect: ResolverDefect) => void) | undefined;
 }
 
-const defaultTimeout = (): GraphQLError =>
+const defaultTimeout = (): GqlError =>
   gqlError("Request timeout", 504, { code: "REQUEST_TIMEOUT" });
 
 const defaultDefect = (defect: ResolverDefect): void => {
@@ -84,8 +84,7 @@ const defaultDefect = (defect: ResolverDefect): void => {
 /**
  * The annotation of an interrupt the Effect layer makes when the request no longer needs a
  * resolver's work and the client did not leave (docs/plan.html F5): the core stopped the
- * execution itself (a failed source or stream, a result never sent, an execution a wrapper left
- * running), graphql-js ended the execution (a non-null field's short-circuit), or the response
+ * execution itself (a failed source or stream, a result never sent), graphql-js ended the execution (a non-null field's short-circuit), or the response
  * ended with the work still running. Internal: not exported from the package's entries.
  */
 export class RequestEnded extends Context.Service<RequestEnded, true>()(
@@ -126,13 +125,13 @@ const defectOf = (cause: Cause.Cause<unknown>): ResolverDefect => {
 };
 
 /**
- * The error a failed Effect resolver (or a failed Stream) rejects with: a GraphQLError for a
+ * The error a failed Effect resolver (or a failed Stream) rejects with: a GqlError for a
  * typed failure, a timeout or a cancellation (`cancelled()`), else a ResolverDefect.
  */
 export const fromCause = <E>(
   cause: Cause.Cause<unknown>,
   options: FromCauseOptions<E>,
-): GraphQLError | ResolverDefect => {
+): GqlError | ResolverDefect => {
   const typed = Cause.findError(cause);
   if (Result.isSuccess(typed)) {
     if (!options.isFailure(typed.success)) {

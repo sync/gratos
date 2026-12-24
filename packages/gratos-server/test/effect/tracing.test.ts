@@ -3,11 +3,11 @@
 // idempotent end (body wrapper, null body), streamed responses, mutations that outlive their
 // client, and plugin order with serverTiming.
 import { Clock, Context, Duration, Effect, Logger, Stream, Tracer } from "effect";
-import type { ExecutionResult, GraphQLFieldResolver } from "graphql";
+import type { GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
 import { createServer, gqlError, serverTiming } from "../../src/index.ts";
-import type { Plugin, Server } from "../../src/index.ts";
+import type { GqlResult, Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema } from "../../src/effect/index.ts";
 import { closeRoute, registerRoute } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, URL_ } from "../support/http.ts";
@@ -998,7 +998,7 @@ const held = () => {
 };
 
 /** An onResult hook that throws on every payload `fails` picks. */
-const throwing = (fails: (payload: ExecutionResult) => boolean): Plugin => ({
+const throwing = (fails: (payload: GqlResult) => boolean): Plugin => ({
   onResult: (payload) => {
     if (fails(payload)) {
       throw new Error("hook failed");

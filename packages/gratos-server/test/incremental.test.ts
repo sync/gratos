@@ -2,11 +2,7 @@
 // query on such a schema, the multipart/mixed wire format, masking and reporting of deferred
 // errors, aborts and the mutation rule.
 import { GraphQLError } from "graphql";
-import type {
-  ExecutionResult,
-  GraphQLResolveInfo,
-  LegacySubsequentIncrementalExecutionResult,
-} from "graphql";
+import type { LegacySubsequentIncrementalExecutionResult } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
@@ -22,7 +18,7 @@ import {
   signalOf,
   withIncrementalDirectives,
 } from "../src/index.ts";
-import type { Plugin } from "../src/index.ts";
+import type { GqlInfo, GqlResult, GqlResultError, Plugin } from "../src/index.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, sleep, waitFor } from "./support/http.ts";
 import {
@@ -449,7 +445,7 @@ describe("errors in incremental payloads", () => {
   });
 
   it("an incremental result that ends after a hasNext: true part gets a terminal error part", async () => {
-    const seen: Array<ExecutionResult> = [];
+    const seen: Array<GqlResult> = [];
     const later: LegacySubsequentIncrementalExecutionResult = {
       incremental: [{ data: { later: "later" }, path: [] }],
       hasNext: true,
@@ -510,7 +506,7 @@ describe("payloadErrors and mapPayloadErrors", () => {
     expect(renamed).not.toBe(payload);
     expect(renamed.hasNext).toBe(true);
     expect(renamed.errors?.[0]).toBe(own);
-    expect(renamed.incremental[1]).toBe(payload.incremental[1]);
+    expect(renamed.incremental?.[1]).toBe(payload.incremental[1]);
     expect(payloadErrors(renamed).map(({ message }) => message)).toEqual(["own", "renamed"]);
   });
 });
@@ -518,7 +514,7 @@ describe("payloadErrors and mapPayloadErrors", () => {
 describe("aborts", () => {
   it("an abort during an in-flight query is caught, not reported, and onResponse still runs", async () => {
     const { schema, hold } = fixture();
-    const reported: Array<GraphQLError> = [];
+    const reported: Array<GqlResultError> = [];
     const responses: Array<number> = [];
     const server = createServer({
       schema,
@@ -610,10 +606,10 @@ describe("a deferred resolver after a garbage collection", () => {
     const schema = makeSchema("type Query { hello: String waits: String }", {
       Query: {
         hello: () => "world",
-        waits: (_s: unknown, _a: unknown, _c: unknown, info: GraphQLResolveInfo) =>
+        waits: (_s: unknown, _a: unknown, _c: unknown, info: GqlInfo) =>
           new Promise((_resolve, reject) => {
             waiting.resolve();
-            info.getAbortSignal()?.addEventListener("abort", () => {
+            info.signal.addEventListener("abort", () => {
               cleanups.push("waits");
               reject(new Error("aborted"));
             });

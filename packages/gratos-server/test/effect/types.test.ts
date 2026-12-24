@@ -3,10 +3,10 @@
 // because a timeout is a defect, not a typed failure (docs/plan.html M5 "Done when", Guard and
 // Error mapping).
 import { Effect, Match, Stream } from "effect";
-import type { GraphQLError } from "graphql";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { gqlError } from "../../src/index.ts";
+import type { GqlError } from "../../src/index.ts";
 import { effectSchema, makeGuard } from "../../src/effect/index.ts";
 import type { FailureMapper } from "../../src/effect/index.ts";
 import { Forbidden, isAppError, NotFound } from "../app/src/errors.ts";
@@ -34,7 +34,7 @@ describe("the failure mapper", () => {
       void Match.type<AppError>().pipe(
         // @ts-expect-error: Forbidden has no handler, so the matcher is not exhaustive.
         Match.tagsExhaustive({
-          NotFound: (error: NotFound): GraphQLError => gqlError(error.id, 404),
+          NotFound: (error: NotFound): GqlError => gqlError(error.id, 404),
         }),
       );
     }).not.toThrow();

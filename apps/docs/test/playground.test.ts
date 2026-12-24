@@ -25,7 +25,6 @@ import type { Socket } from "node:net";
 
 import { Predicate } from "effect";
 import { buildSchema, GraphQLError, parse } from "graphql";
-import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
@@ -416,11 +415,11 @@ describe("makeLimiter", () => {
   });
 });
 
-/** Operations named Held hold Page.related until they are aborted; the test counts their starts. */
+/** `held: related` is held until its operation is aborted; the test counts their starts. */
 const holding = () => {
   let started = 0;
-  const schema = heldSchema("Page", "related", (info: GraphQLResolveInfo) => {
-    if (info.operation.name?.value !== "Held") {
+  const schema = heldSchema("Page", "related", (info) => {
+    if (info.path.at(-1) !== "held") {
       return false;
     }
     started += 1;
@@ -429,8 +428,8 @@ const holding = () => {
   return { schema, started: () => started };
 };
 
-const HELD = `query Held { page(slug: "relay") { related(first: 1) { edges { node { slug } } } } }`;
-const HELD_DEFERRED = `query Held { page(slug: "relay") { title ... @defer { related(first: 1) { edges { node { slug } } } } } }`;
+const HELD = `query Held { page(slug: "relay") { held: related(first: 1) { edges { node { slug } } } } }`;
+const HELD_DEFERRED = `query Held { page(slug: "relay") { title ... @defer { held: related(first: 1) { edges { node { slug } } } } } }`;
 
 /**
  * Starts a held operation: "held" once its resolver has started (it holds a slot), or the status
@@ -782,7 +781,7 @@ describe("the deadline covers the whole request", () => {
 
   it("frees the slot of a client that stops reading a large answer, by the deadline", async () => {
     const { schema: held, started } = holding();
-    // Page.description is 16 MiB in an operation named Big: more than the socket buffers hold
+    // `big: description` is 16 MiB: more than the socket buffers hold
     // (loopback's grow to a few MiB), so the server's writes back up. The response cap is raised
     // above it, so only the deadline can end the answer.
     const big = "x".repeat(16 * 1024 * 1024);
@@ -790,7 +789,7 @@ describe("the deadline covers the whole request", () => {
       held,
       "Page.description",
       (resolve) => (source, args, context, info) =>
-        info.operation.name?.value === "Big" ? big : resolve(source, args, context, info),
+        info.path.at(-1) === "big" ? big : resolve(source, args, context, info),
     );
     const served = await open({
       schema,
@@ -798,7 +797,7 @@ describe("the deadline covers the whole request", () => {
       playgroundDeadlineMs: DEADLINE_MS,
     });
     const t0 = performance.now();
-    stalledReader(served, `query Big { page(slug: "relay") { description } }`);
+    stalledReader(served, `query Big { page(slug: "relay") { big: description } }`);
     // The answer is being written: its slot is taken.
     await until(async () =>
       (await freeSlots(served, started)) === PLAYGROUND_LIMITS.maxConcurrent - 1 ? true : undefined,

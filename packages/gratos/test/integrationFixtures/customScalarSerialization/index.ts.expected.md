@@ -31,17 +31,9 @@ export const schemaConfig: SchemaConfig = {
         return outputValue.toString();
       },
       parseValue(value) {
-        // value comes from the client, so we need to convert it to the internal format
+        // value comes from the client, in a variable or a literal, so we need to convert it to the
+        // internal format
         return Number(value);
-      },
-      parseLiteral(ast) {
-        if (ast.kind === "StringValue") {
-          return Number(ast.value);
-        }
-        throw new Error(
-          "Query error: Can only parse strings to numbers but got a: " +
-            ast.kind,
-        );
       },
     },
   },

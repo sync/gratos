@@ -6,7 +6,6 @@
 // against the docs app's converter in apps/docs/test/relayPayloads.test.ts.
 import { experimentalExecuteIncrementally, GraphQLError, parse } from "graphql";
 import type {
-  ExecutionResult,
   InitialIncrementalExecutionResult,
   SubsequentIncrementalExecutionResult,
 } from "graphql";
@@ -26,7 +25,8 @@ import {
   sha256Hex,
   trustedDocuments,
 } from "../src/index.ts";
-import type { GratosSchema, JsonObject, Plugin } from "../src/index.ts";
+import type { GqlResult, GqlResultError, GratosSchema, JsonObject, Plugin } from "../src/index.ts";
+import { FRAME } from "./support/engine.ts";
 import { flush, gate, gql, post, send } from "./support/http.ts";
 import { incrementalRequest, recordingLogger, respondFrom } from "./support/incremental.ts";
 import { fieldOf, makeSchema } from "./support/schema.ts";
@@ -167,7 +167,7 @@ const respond = (rest: PayloadSource): Response =>
  */
 const endedEarly = async (
   failure?: Error,
-  hook?: (payload: ExecutionResult) => ExecutionResult,
+  hook?: (payload: GqlResult) => GqlResult,
 ): Promise<ReadonlyArray<unknown>> => {
   const initial: InitialIncrementalExecutionResult = {
     data: { hello: "world" },
@@ -207,6 +207,7 @@ const keptWhile = async (
   const result = await experimentalExecuteIncrementally({
     schema: buildEngineSchema(schema),
     document: parse(query),
+    contextValue: FRAME,
   });
   if (!("initialResult" in result)) {
     throw new Error("not incremental");
@@ -226,7 +227,7 @@ const keptWhile = async (
 };
 
 /** An `errors` getter that answers once: the payload must be built from that one read. */
-const once = (payload: ExecutionResult): ExecutionResult => {
+const once = (payload: GqlResult): GqlResult => {
   const { errors } = payload;
   if (errors === undefined) {
     return payload;
@@ -494,7 +495,7 @@ describe("Relay's payloads on the wire", () => {
   });
 
   it("masks a failed fragment's error before converting it, reports it once, and lists it in failures", async () => {
-    const reported: Array<GraphQLError> = [];
+    const reported: Array<GqlResultError> = [];
     const { parts } = await sendRelay(
       '{ hello ... @defer(label: "F") { failsNonNull } ... @defer(label: "ok") { counted } }',
       [
@@ -696,7 +697,7 @@ describe("Relay's payloads on the wire", () => {
           return undefined;
         }
         // An entry under an id that was never announced.
-        return { ...payload, incremental: [{ id: "unknown", data: {} }] } as ExecutionResult;
+        return { ...payload, incremental: [{ id: "unknown", data: {} }] } as GqlResult;
       },
     };
     const server = createServer({ schema, plugins: [incremental(), renaming], logger });
@@ -759,7 +760,7 @@ describe("the converter, on objects it made", () => {
     // inherited constructor, or its first item would be taken for index 0.
     const converter = createRelayConverter();
     // Copied at once: the converter may change what it gave out on a later part.
-    const convert = (part: ExecutionResult) => structuredClone(converter.convert(part, true));
+    const convert = (part: GqlResult) => structuredClone(converter.convert(part, true));
     const initial: InitialIncrementalExecutionResult = {
       data: {},
       pending: [{ id: "0", path: [], label: "D" }],

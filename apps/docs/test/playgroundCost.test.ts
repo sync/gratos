@@ -280,14 +280,14 @@ describe("the playground's cost budget", () => {
   });
 });
 
-/** The docs schema whose Page.description is `bytes` long in an operation named Big. */
+/** The docs schema whose `big: description` of a page is `bytes` long. */
 const bigSchema = (bytes: number): GratosSchema => {
   const big = "x".repeat(bytes);
   return withResolver(
     getSchema(),
     "Page.description",
     (resolve) => (source, args, context, info) =>
-      info.operation.name?.value === "Big" ? big : resolve(source, args, context, info),
+      info.path.at(-1) === "big" ? big : resolve(source, args, context, info),
   );
 };
 
@@ -301,7 +301,9 @@ describe("the playground's response cap", () => {
     const served = await open({ schema: bigSchema(PLAYGROUND_LIMITS.maxResponseBytes + 1) });
 
     // JSON: one result, larger than the cap. Nothing of it is sent: the error is the answer.
-    const json = await post(served, { query: `query Big { page(slug: "relay") { description } }` });
+    const json = await post(served, {
+      query: `query Big { page(slug: "relay") { big: description } }`,
+    });
     expect(json.status).toBe(200);
     const jsonBytes = await bytesOf(json);
     expect(jsonBytes.byteLength).toBeLessThan(1024);
@@ -313,7 +315,7 @@ describe("the playground's response cap", () => {
     // multipart/mixed: the initial payload, then the deferred one passes the cap.
     const multipart = await post(
       served,
-      { query: `query Big { page(slug: "relay") { title ... @defer { description } } }` },
+      { query: `query Big { page(slug: "relay") { title ... @defer { big: description } } }` },
       ACCEPT_V02,
     );
     expect(multipart.headers.get("content-type")).toMatch(/^multipart\/mixed/);
@@ -328,7 +330,7 @@ describe("the playground's response cap", () => {
     // SSE: the one result passes the cap; the error is the last event, then complete.
     const sse = await post(
       served,
-      { query: `query Big { page(slug: "relay") { description } }` },
+      { query: `query Big { page(slug: "relay") { big: description } }` },
       "text/event-stream",
     );
     expect(sse.headers.get("content-type")).toMatch(/^text\/event-stream/);

@@ -11,9 +11,8 @@
 //   that replaced the query), so the guarantee does not depend on the plugin's place in the list.
 // It has no per-route exception: a route that takes text queries (a playground) is a second
 // createServer without the plugin.
-import { GraphQLError, parse, validate } from "graphql";
-
 import type { Plugin } from "../core/types.ts";
+import { GqlError } from "../engine/errors.ts";
 
 export interface TrustedDocumentsOptions {
   /**
@@ -24,14 +23,14 @@ export interface TrustedDocumentsOptions {
 }
 
 /** The refusal of a `documentId` the map does not hold (an old client after a deploy, say). */
-const notFound = (): GraphQLError =>
-  new GraphQLError("No persisted document has this documentId.", {
+const notFound = (): GqlError =>
+  new GqlError("No persisted document has this documentId.", {
     extensions: { code: "PERSISTED_DOCUMENT_NOT_FOUND" },
   });
 
 /** The refusal of a document sent as text, or of a request with no document at all. */
-const required = (): GraphQLError =>
-  new GraphQLError("This server runs persisted documents only: send a documentId.", {
+const required = (): GqlError =>
+  new GqlError("This server runs persisted documents only: send a documentId.", {
     extensions: { code: "PERSISTED_DOCUMENT_REQUIRED" },
   });
 
@@ -58,16 +57,12 @@ export const trustedDocuments = (options: TrustedDocumentsOptions): Plugin => {
   const texts = new Set(documents.values());
   return {
     name: "trustedDocuments",
-    onReady: ({ schema, validationRules }) => {
+    onReady: ({ validate }) => {
       const failures: Array<string> = [];
       for (const [id, text] of documents) {
-        try {
-          const errors = validate(schema, parse(text), validationRules);
-          if (errors.length > 0) {
-            failures.push(`${id}: ${errors.map((error) => error.message).join(" ")}`);
-          }
-        } catch (error) {
-          failures.push(`${id}: ${error instanceof Error ? error.message : String(error)}`);
+        const errors = validate(text);
+        if (errors.length > 0) {
+          failures.push(`${id}: ${errors.map((error) => error.message).join(" ")}`);
         }
       }
       if (failures.length > 0) {
@@ -87,10 +82,8 @@ export const trustedDocuments = (options: TrustedDocumentsOptions): Plugin => {
       }
       return { ...params, query };
     },
-    onExecute: ({ document }) => {
-      // The core parses with locations: `loc.source.body` is the text it validated.
-      const text = document.loc?.source.body;
-      if (text === undefined || !texts.has(text)) {
+    onExecute: ({ query }) => {
+      if (!texts.has(query)) {
         throw required();
       }
       return undefined;

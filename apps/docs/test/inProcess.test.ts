@@ -69,7 +69,7 @@ describe("the loader's in-process query", () => {
     // index > node.
     const served = await serve({
       tracing: tracer.layer,
-      schema: heldSchema("ChangelogEntryEdge", "node", (info) => info.path.prev?.key === 1),
+      schema: heldSchema("ChangelogEntryEdge", "node", (info) => info.path.at(-2) === 1),
     });
     opened.push(served);
     const client = new AbortController();

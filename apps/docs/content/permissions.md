@@ -154,7 +154,7 @@ type User {
 The directive, the role enum and the context, with the function that checks the directive:
 
 ```ts file=apps/docs/content/samples/permissions-directives/directives.ts
-import { GraphQLError } from "graphql";
+import { GqlError } from "gratos-server";
 
 /** @gqlContext */
 export type Ctx = {
@@ -170,8 +170,8 @@ export type Role = "ADMIN" | "USER" | "GUEST";
  */
 export function requiresRole(args: { is: Role }, context: Ctx): void {
   if (args.is !== context.role) {
-    // Using `GraphQLError` here ensures `maskErrors()` does not mask the error.
-    throw new GraphQLError("You do not have permission to access this field.");
+    // Using `GqlError` here ensures `maskErrors()` does not mask the error.
+    throw new GqlError("You do not have permission to access this field.");
   }
 }
 ```
@@ -216,7 +216,7 @@ If your resolvers return Effects, wrap the guarded schema: `effectSchema(applyRo
 
 An annotation guards the field it is on. On an interface's field, it guards nothing: annotate the field on each type that implements the interface. A function field over an interface (`@gqlField` on a function whose first parameter is the interface) puts its annotations on those types' fields for you.
 
-> **Upgrading from Gratos 0.9 or earlier?** Rewrite the wrapper as above. One that reads `extensions.gratos.directives` from a graphql-js schema (in `onReady`, in a validation rule, or through a resolver's `info`) now gets an error when it reads an annotated element, so that it cannot pass by finding nothing. After the upgrade, check that a user without the role is refused.
+> **Upgrading from Gratos 0.9 or earlier?** Rewrite the wrapper as above. One that reads `extensions.gratos.directives` from a graphql-js schema (in `onReady` or in a validation rule) now gets an error when it reads an annotated element, so that it cannot pass by finding nothing. After the upgrade, check that a user without the role is refused.
 
 ## Permission tokens with derived contexts
 

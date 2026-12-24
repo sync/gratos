@@ -1,10 +1,3 @@
-import type {
-  GraphQLResolveInfo,
-  GraphQLScalarLiteralParser,
-  GraphQLScalarSerializer,
-  GraphQLScalarValueParser,
-} from "graphql";
-
 /** @gqlScalar */
 export type Float = number;
 /** @gqlScalar */
@@ -12,8 +5,42 @@ export type Int = number;
 /** @gqlScalar */
 export type ID = string;
 
-/** @gqlInfo */
-export type GqlInfo = GraphQLResolveInfo;
+/**
+ * The fields the client asked for below a field, by schema name: across aliases and fragments,
+ * without the ones `@skip` or `@include` leaves out.
+ */
+export type GqlSelection = {
+  /** The names of the fields selected here. Empty for a scalar or an enum. */
+  readonly names: () => ReadonlyArray<string>;
+  /** Whether a field is selected: `has("customer", "name")` for the name of the customer. */
+  readonly has: (...path: ReadonlyArray<string>) => boolean;
+  /** What is selected below a field: empty when the field itself is not selected. */
+  readonly at: (...path: ReadonlyArray<string>) => GqlSelection;
+};
+
+/**
+ * What a resolver receives about the field it resolves.
+ *
+ * `path`, `signal` and `selection` are read when they are asked for, so a copy (`{ ...info }`) does
+ * not have them: pass `info` itself on.
+ *
+ * @gqlInfo
+ */
+export type GqlInfo = {
+  /** The field's name in the schema, whatever its alias. */
+  readonly fieldName: string;
+  /** The name of the type the field is on. */
+  readonly parentType: string;
+  readonly operationType: "query" | "mutation" | "subscription";
+  /** The operation's variables, with their defaults, as resolvers receive them. */
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own variables.
+  readonly variables: Readonly<Record<string, unknown>>;
+  /** Where the field is in the result, from the root: `["orders", 0, "total"]`. */
+  readonly path: ReadonlyArray<string | number>;
+  /** Aborts once the field's value is no longer needed: the client left, say. */
+  readonly signal: AbortSignal;
+  readonly selection: GqlSelection;
+};
 
 /**
  * A GraphQL Scalar type definition with custom serialization and parsing
@@ -34,24 +61,18 @@ export type GqlScalar<TInternal> = {
    * so if you think there your TypeScript typing is not fully sound, you can
    * opt to provide this function to perform runtime validation/conversion.
    */
-  serialize?: GraphQLScalarSerializer<unknown>;
+  // oxlint-disable-next-line quality/no-unknown-returns -- a resolver returns any value of its scalar.
+  serialize?: (value: unknown) => unknown;
 
   /**
    * Parse/validate the value provided by the client into the type expected by
    * your resolvers as arguments or input type fields.
    *
-   * The value provided should be treated as untrusted.
+   * The value provided should be treated as untrusted. A variable and a literal
+   * in the document arrive alike, as plain values. In a literal, an integer too
+   * large for a number arrives as a bigint.
    */
-  parseValue?: GraphQLScalarValueParser<TInternal>;
-
-  /**
-   * Parses/validate a literal value in the query into the type expected by your
-   * resolvers as arguments or input type fields.
-   *
-   * Note: The AST representation does not include variables, so this function
-   * will only be called for literal values in the query.
-   */
-  parseLiteral?: GraphQLScalarLiteralParser<TInternal>;
+  parseValue?: (value: unknown) => TInternal;
 };
 
 /** A field's generated resolver (or, in `subscribe`, its source): it calls the app's code. */

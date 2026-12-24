@@ -4,11 +4,10 @@
 // slow runInRequest context, and the M4a method and content-type rows through NodeHttpServer).
 import { request as httpRequest } from "node:http";
 
-import type { GraphQLError } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { reportErrors } from "../../src/index.ts";
-import type { Plugin } from "../../src/index.ts";
+import type { GqlResultError, Plugin } from "../../src/index.ts";
 import type { Ctx } from "../app/src/context.ts";
 import { appLayer } from "../app/src/server.ts";
 import { makeJournal } from "../app/src/services.ts";
@@ -29,7 +28,7 @@ interface Running {
   readonly served: Served;
   readonly tracer: RecordingTracer;
   readonly journal: Journal;
-  readonly reported: Array<GraphQLError>;
+  readonly reported: Array<GqlResultError>;
 }
 
 const running: Array<Running> = [];
@@ -48,7 +47,7 @@ afterEach(async () => {
 const start = async (executor: ExecutorCase, extra: ReadonlyArray<Plugin<Ctx>> = []) => {
   const tracer = recordingTracer();
   const journal = makeJournal();
-  const reported: Array<GraphQLError> = [];
+  const reported: Array<GqlResultError> = [];
   const served = await buildServed(
     appLayer({
       journal,

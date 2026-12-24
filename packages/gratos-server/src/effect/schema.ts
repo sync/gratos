@@ -3,9 +3,8 @@
 // Each return value takes the cheapest path:
 // - a plain value is returned after one Effect.isEffect check;
 // - an Exit (Effect.succeed, Effect.fail, a guard refusal) is answered at once, with no fiber;
-// - an Effect is forked with runForkWith(the request's fork context, from the execution scope
-//   effect()'s wrapExecution enters, when the resolver's info.operation is the request's
-//   operation; never from the context value); when pollUnsafe already has its exit (a synchronous Effect),
+// - an Effect is forked with runForkWith(the request's fork context, from the scope effect() bound
+//   to the execution `info` belongs to); when pollUnsafe already has its exit (a synchronous Effect),
 //   the value is returned with no Promise, else the fiber is tracked in the request scope until
 //   it completes (addObserver) and a Promise is returned.
 // A thenable (Gratos' async adapters for an async derived context) keeps its fast path, but its
@@ -19,12 +18,12 @@
 // an Effect's success and a subscription's event as any other value.
 import { Context, Effect, Exit, Predicate, Stream } from "effect";
 import type { Fiber, Tracer } from "effect";
-import type { GraphQLFieldResolver, GraphQLResolveInfo } from "graphql";
 
 import { cancelled } from "../core/errors.ts";
-import type { PromiseOrValue } from "../core/types.ts";
-import type { GratosField, GratosResolver, GratosSchema } from "../engine/gratosSchema.ts";
+import type { GqlInfo, GratosField, GratosResolver, GratosSchema } from "../engine/gratosSchema.ts";
+import { signalOfInfo } from "../engine/info.ts";
 import { isPromiseLike } from "../engine/promise.ts";
+import type { PromiseOrValue } from "../engine/promise.ts";
 import { assertGratosSchema } from "../engine/schema.ts";
 import { fromCause } from "./errors.ts";
 import { OperationType } from "./guard.ts";
@@ -43,13 +42,13 @@ export const internals = {
   runForkWith: Effect.runForkWith,
 };
 
-type OperationKind = GraphQLResolveInfo["operation"]["operation"];
+type OperationKind = GqlInfo["operationType"];
 
 /** A scope for resolvers that run with no request scope, carrying only their operation's type. */
 const unboundScopeOf = (type: OperationKind): RequestScope => {
   const context = Context.make(OperationType, type);
   return {
-    operation: undefined,
+    bound: false,
     context,
     buildContext: () => context,
     fibers: new Set(),
@@ -74,17 +73,14 @@ const unboundScopes: Readonly<Record<OperationKind, RequestScope>> = {
  * but the OperationType of the resolver's own operation, so an unbound mutation never gets
  * the query timeout.
  */
-const unboundScope = (info: GraphQLResolveInfo): RequestScope =>
-  unboundScopes[info.operation.operation];
-
-const isUnbound = (scope: RequestScope): boolean => scope.operation === undefined;
+const unboundScope = (info: GqlInfo): RequestScope => unboundScopes[info.operationType];
 
 /** Shared span option: avoids stack capture and per-field option object allocation. */
 const NO_STACK_TRACE = { captureStackTrace: false } as const;
 
 /**
  * Starts tracking a running fiber in its request scope; it removes itself when it completes.
- * `signal` is its execution's (`info.getAbortSignal()`, graphql-js's own for the execution, which
+ * `signal` is its execution's (`info.signal`, graphql-js's own for the execution, which
  * graphql-js aborts with the core signal's reason, or by itself once the execution completed):
  * one that is not the core signal interrupts the fiber when it aborts, as the core signal does,
  * with the annotation the reasons give (stopAnnotation). A fiber whose scope has stopped already
@@ -96,7 +92,7 @@ const track = (
   fiber: Fiber.Fiber<unknown, unknown>,
   signal: AbortSignal | undefined,
 ): void => {
-  if (isUnbound(scope)) {
+  if (!scope.bound) {
     return;
   }
   scope.fibers.add(fiber);
@@ -132,12 +128,11 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
 
   const run = (
     effect: Effect.Effect<unknown, unknown, unknown>,
-    info: GraphQLResolveInfo,
+    info: GqlInfo,
   ): PromiseOrValue<unknown> => {
     if (Exit.isExit(effect)) {
       return settleExit(effect);
     }
-    // The execution scope (effect()'s wrapExecution): a thenable's continuation inherits it.
     const scope = currentScope(info) ?? unboundScope(info);
     if (scope.stopped !== undefined) {
       // The request no longer needs the work (a Promise-wrapped resolver settled after the
@@ -146,7 +141,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
       // stop.
       throw cancelled();
     }
-    const bound = !isUnbound(scope);
+    const { bound } = scope;
     const runFork = internals.runForkWith(servicesFor<unknown>(forkContextOf(scope)));
     // As Effect.withSpan, keeping the span to report its end time to the request scope.
     let span: Tracer.Span | undefined;
@@ -169,7 +164,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
       );
       exit = fiber.pollUnsafe();
       if (exit === undefined) {
-        track(scope, fiber, info.getAbortSignal());
+        track(scope, fiber, signalOfInfo(info));
       }
     } finally {
       if (bound) {
@@ -197,7 +192,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
   };
 
   /** Classifies a resolve's return value. */
-  const resolveValue = (value: unknown, info: GraphQLResolveInfo): PromiseOrValue<unknown> => {
+  const resolveValue = (value: unknown, info: GqlInfo): PromiseOrValue<unknown> => {
     if (Effect.isEffect(value)) {
       return run(value, info);
     }
@@ -212,7 +207,7 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
    * Effect (an Exit included) is run as a field's is, and what it succeeds with is classified the
    * same way (a Stream, or an AsyncIterable as it is); a thenable's value too.
    */
-  const sourceValue = (value: unknown, info: GraphQLResolveInfo): PromiseOrValue<unknown> => {
+  const sourceValue = (value: unknown, info: GqlInfo): PromiseOrValue<unknown> => {
     if (Stream.isStream(value)) {
       return streamSource(value, currentScope(info) ?? unboundScope(info), options);
     }
@@ -269,7 +264,7 @@ const streamSource = <A, E, R, F>(
  * the pull's fiber before it starts, so that close interrupts it and waits for its release.
  */
 const tracked = <A>(iterator: AsyncIterator<A>, scope: RequestScope): AsyncIterator<A> => {
-  if (isUnbound(scope)) {
+  if (!scope.bound) {
     return iterator;
   }
   let closing: PromiseWithResolvers<void> | undefined;
@@ -322,11 +317,11 @@ const tracked = <A>(iterator: AsyncIterator<A>, scope: RequestScope): AsyncItera
 };
 
 /** Wraps one subscribe function. */
-export const wrapSubscribe = <TSource, TContext, TArgs, E>(
-  subscribe: GraphQLFieldResolver<TSource, TContext, TArgs>,
+export const wrapSubscribe = <E>(
+  subscribe: GratosResolver,
   options: EffectSchemaOptions<E>,
   spanName = "subscribe",
-): GraphQLFieldResolver<TSource, TContext, TArgs> => {
+): GratosResolver => {
   const { sourceValue } = makeRunner(options, spanName);
   return (source, args, ctx, info) => sourceValue(subscribe(source, args, ctx, info), info);
 };

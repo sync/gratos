@@ -14,6 +14,7 @@ describe("gratos-server's public entries", () => {
       "CLIENT_CLOSED_REQUEST",
       "DEFER_SPEC",
       "GRAPHQL_RESPONSE_JSON",
+      "GqlError",
       "INCREMENTAL_SPEC",
       "INCREMENTAL_SPEC_RELAY",
       "MULTIPART_MIXED",

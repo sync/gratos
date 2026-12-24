@@ -11,11 +11,10 @@ import {
   reportErrors,
   trustedDocuments,
 } from "gratos-server";
-import type { GratosSchema, Server } from "gratos-server";
+import type { GqlError, GqlResultError, GratosSchema, Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
 import { Effect, Match } from "effect";
 import type { Context } from "effect";
-import type { GraphQLError } from "graphql";
 
 import { echoed, isAppError } from "./services/errors.ts";
 import type { AppError } from "./services/errors.ts";
@@ -53,7 +52,7 @@ const INPUT_FAILURES: ReadonlySet<AppError["_tag"]> = new Set(["InvalidId", "Inv
 const inputFailures = new WeakSet<object>();
 
 /** The GraphQL error a typed failure becomes (effectSchema's `failure`). */
-export const failure = (error: AppError): GraphQLError => {
+export const failure = (error: AppError): GqlError => {
   const mappedError = mapFailure(error);
   if (INPUT_FAILURES.has(error._tag)) {
     inputFailures.add(mappedError);
@@ -66,7 +65,7 @@ export const failure = (error: AppError): GraphQLError => {
  * as its originalError), is a typed failure that answers a caller's input (InvalidId,
  * InvalidPage), which `failure` mapped: expected, not a defect. A MissingRecord is not.
  */
-export const isInputFailure = (error: GraphQLError): boolean =>
+export const isInputFailure = (error: GqlResultError): boolean =>
   inputFailures.has(error) ||
   (error.originalError !== undefined && inputFailures.has(error.originalError));
 
@@ -77,7 +76,7 @@ export interface ServerOptions {
    */
   readonly documents: Readonly<Record<string, string>>;
   /** Receives every error of every result, unmasked. Default: the Effect logger. */
-  readonly report?: ((error: GraphQLError) => void) | undefined;
+  readonly report?: ((error: GqlResultError) => void) | undefined;
 }
 
 export const makeServer = (
@@ -87,7 +86,7 @@ export const makeServer = (
 ): Server => {
   const report =
     options.report ??
-    ((error: GraphQLError) => {
+    ((error: GqlResultError) => {
       Effect.runForkWith(services)(Effect.logError("graphql error", error));
     });
   return createServer({
