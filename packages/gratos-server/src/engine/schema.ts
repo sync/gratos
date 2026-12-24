@@ -8,7 +8,6 @@ import {
   assertValidSchema,
   buildSchema,
   coerceInputLiteral,
-  getNamedType,
   GraphQLError,
   GraphQLScalarType,
   isAbstractType,
@@ -96,15 +95,17 @@ type Variables = Readonly<Record<string, unknown>> | null | undefined;
 
 /**
  * A literal as the value a client would have sent in a variable. A variable in it that has no value
- * is left out of an object, and null in a list.
+ * is left out of an object, and null in a list. `integer` reads an integer's digits.
  */
-// oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
-const plainValue = (node: ValueNode, variables: Variables): unknown => {
+const plainValue = (
+  node: ValueNode,
+  variables: Variables,
+  integer: (digits: string) => number | bigint,
+  // oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
+): unknown => {
   switch (node.kind) {
-    case Kind.INT: {
-      const value = Number(node.value);
-      return Number.isSafeInteger(value) ? value : BigInt(node.value);
-    }
+    case Kind.INT:
+      return integer(node.value);
     case Kind.FLOAT:
       return Number(node.value);
     case Kind.STRING:
@@ -116,14 +117,20 @@ const plainValue = (node: ValueNode, variables: Variables): unknown => {
     case Kind.VARIABLE:
       return variables?.[node.name.value];
     case Kind.LIST:
-      return node.values.map((item) => plainValue(item, variables) ?? null);
+      return node.values.map((item) => plainValue(item, variables, integer) ?? null);
     case Kind.OBJECT:
       return Object.fromEntries(
         node.fields
-          .map(({ name, value }) => [name.value, plainValue(value, variables)] as const)
+          .map(({ name, value }) => [name.value, plainValue(value, variables, integer)] as const)
           .filter(([, value]) => value !== undefined),
       );
   }
+};
+
+/** An integer with all its digits: a bigint outside JavaScript's safe range. */
+const exactInteger = (digits: string): number | bigint => {
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : BigInt(digits);
 };
 
 const holdsVariable = (node: ValueNode): boolean => {
@@ -146,12 +153,13 @@ const holdsVariable = (node: ValueNode): boolean => {
  */
 const literalParser = (
   parse: NonNullable<GqlScalar<unknown>["parseValue"]>,
+  integer: (digits: string) => number | bigint,
 ): GraphQLScalarLiteralParser<unknown> => {
   /** What was thrown for a literal, or nothing when its value was `undefined`. */
   const refused = new WeakMap<ValueNode, { readonly thrown?: unknown }>();
   return (node, variables) => {
     if (!holdsVariable(node)) {
-      return parse(plainValue(node, variables));
+      return parse(plainValue(node, variables, integer));
     }
     if (variables === undefined || variables === null) {
       const refusal = refused.get(node);
@@ -162,7 +170,7 @@ const literalParser = (
       return refusal === undefined ? null : undefined;
     }
     try {
-      const parsed = parse(plainValue(node, variables));
+      const parsed = parse(plainValue(node, variables, integer));
       if (parsed === undefined) {
         refused.set(node, {});
       }
@@ -190,40 +198,6 @@ const refusing =
     }
   };
 
-const isPlainObject = (value: object): boolean => {
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
-
-/**
- * What a field of a scalar without a `serialize` sends: the value itself, with each bigint in it,
- * which JSON has no form for, as a number with all its digits. An object that says how it is sent
- * (`toJSON`) is left alone. It is not the scalar's `serialize`, which also prints its defaults.
- */
-// oxlint-disable-next-line quality/no-unknown-returns -- the app's own value.
-const sendable = (value: unknown): unknown => {
-  if (typeof value === "bigint") {
-    return JSON.rawJSON(String(value));
-  }
-  if (typeof value !== "object" || value === null || "toJSON" in value || JSON.isRawJSON(value)) {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map(sendable);
-  }
-  if (isPromiseLike(value)) {
-    return value.then(sendable);
-  }
-  return isPlainObject(value)
-    ? Object.fromEntries(Object.entries(value).map(([key, member]) => [key, sendable(member)]))
-    : value;
-};
-
-const sending =
-  (resolve: Resolver): Resolver =>
-  (source, args, context, info) =>
-    sendable(resolve(source, args, context, info));
-
 /** Gives a scalar built from SDL the app's functions. Without one, its values pass through. */
 const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): void => {
   if ("parseLiteral" in functions && functions.parseLiteral !== undefined) {
@@ -237,7 +211,11 @@ const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): vo
     name: scalar.name,
     ...(serialize === undefined ? null : { serialize }),
     parseValue,
-    parseLiteral: literalParser(parseValue),
+    parseLiteral: literalParser(
+      parseValue,
+      // A value that passes through may be sent as it is, and JSON has no form for a bigint.
+      functions.parseValue === undefined ? Number : exactInteger,
+    ),
   });
   scalar.serialize = configured.serialize;
   scalar.parseValue = configured.parseValue;
@@ -336,17 +314,10 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
         continue;
       }
       const { resolve, subscribe } = schema.fields[coordinate] ?? {};
-      const own = resolve === undefined ? readProperty : resolverOf(resolve);
-      const named = getNamedType(field.type);
-      const passes =
-        isScalarType(named) &&
-        !isSpecifiedScalarType(named) &&
-        schema.scalars?.[named.name]?.serialize === undefined;
-      const sent = passes ? sending(own) : own;
       if (isSemanticNonNull(field)) {
-        field.resolve = nonNull(sent);
-      } else if (sent !== readProperty) {
-        field.resolve = sent;
+        field.resolve = nonNull(resolve === undefined ? readProperty : resolverOf(resolve));
+      } else if (resolve !== undefined) {
+        field.resolve = resolverOf(resolve);
       }
       if (subscribe !== undefined) {
         field.subscribe = resolverOf(subscribe);

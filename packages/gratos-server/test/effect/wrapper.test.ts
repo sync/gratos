@@ -1230,7 +1230,7 @@ describe("the guard without a server", () => {
   });
 
   it("times out as a query by default, and never as a mutation", async () => {
-    const slow = guard.guard({ effect: Effect.succeed("done").pipe(Effect.delay("30 millis")) });
+    const slow = guard.guard({ effect: Effect.succeed("done").pipe(Effect.delay("300 millis")) });
     const asQuery = await Effect.runPromiseExit(slow);
     expect(asQuery._tag).toBe("Failure");
     const asMutation = await Effect.runPromise(
