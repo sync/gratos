@@ -208,9 +208,9 @@ A field's value must already be of its type, since the engine converts none: a n
 `Int`, a number for a `String` or a `Date` for either is an error on that field. An `ID` may be a
 number. Convert the value in the resolver.
 
-A resolver may change its arguments: each call has its own. Only a custom scalar's value is shared, by
-the calls for a list's items, and with `info.variables`. The error of a subscription whose
-argument is refused has no `path`.
+A resolver may change its arguments, and the lists and input objects the document writes out: each
+call has its own. Those that come from a variable or a default are shared by the calls for a list's
+items, and with `info.variables`: copy one before you change it.
 
 ## The HTTP matrix
 

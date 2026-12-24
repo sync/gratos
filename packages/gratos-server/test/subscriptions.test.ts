@@ -42,6 +42,43 @@ const aborted = (signal: AbortSignal | undefined): Promise<void> =>
     });
   });
 
+/** The answer to `query`, on a source that gives one value and whose `return()` hangs. */
+const answerBesideCleanup = async (
+  query: string,
+  accept: string,
+  { plugins = [], onOpen }: { plugins?: ReadonlyArray<Plugin>; onOpen?: () => void } = {},
+  signal?: AbortSignal,
+) => {
+  let closes = 0;
+  const source = {
+    [Symbol.asyncIterator]: () => {
+      onOpen?.();
+      let pulls = 0;
+      return {
+        next: () => {
+          pulls += 1;
+          return pulls === 1 ? Promise.resolve({ done: false, value: 1 }) : gate<never>().promise;
+        },
+        return: () => {
+          closes += 1;
+          return gate<never>().promise;
+        },
+      };
+    },
+  };
+  const schema = makeSchema("type Query { items: [Int] } type Subscription { tick: Int }", {
+    Query: { items: () => source },
+    Subscription: { tick: (value: unknown) => value },
+  });
+  Object.assign(fieldOf(schema, "Subscription.tick"), {
+    subscribe: () => Promise.resolve(source),
+  });
+  const server = createServer({ schema, plugins: [incremental(), ...plugins] });
+  const request = new Request(post({ query }, { accept }), signal ? { signal } : {});
+  const response = await Promise.race([server.handle(request), sleep(1000).then(() => undefined)]);
+  return { status: response?.status, closes };
+};
+
 /**
  * A subscription schema with probes: source arguments, cleanups and an emitter for idle sources.
  * With `referenced`, another type refers to the Subscription type (`Query.root: Subscription`).
@@ -484,17 +521,22 @@ describe("GraphQL-over-SSE", () => {
   });
 
   it.each([
-    ["rejects", (): Promise<never> => Promise.reject(new Error("cleanup failed"))],
+    [
+      "rejects",
+      (): Promise<never> => Promise.reject(new Error("cleanup failed")),
+      ["gratos-server: closing a streamed result failed."],
+    ],
     [
       "waits on the core's signal",
       async (signal: AbortSignal | undefined) => {
         await aborted(signal);
         return { done: true, value: undefined } as const;
       },
+      [],
     ],
   ] as const)(
     "an SSE-only client gets the JSON 406 for an incremental response whose cleanup %s",
-    async (_name, close) => {
+    async (_name, close, expected) => {
       const logged: Array<string> = [];
       // Settles once the cleanup has finished (for "waits", once the signal it awaits aborted).
       const cleaned = gate();
@@ -546,11 +588,86 @@ describe("GraphQL-over-SSE", () => {
       expect(sent.error?.message).toBe(
         "This operation uses @defer or @stream, which needs Accept: multipart/mixed.",
       );
-      expect(logged).toEqual([]);
+      expect(logged).toEqual(expected);
       const timedOut = sleep(1000).then(() => "the cleanup hangs");
       expect(await Promise.race([cleaned.promise.then(() => "cleaned"), timedOut])).toBe("cleaned");
     },
   );
+
+  it("a logger that throws for a failed cleanup leaves no unhandled rejection", async () => {
+    const unhandled: Array<unknown> = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const logged = gate();
+      const server = createServer({
+        schema: makeSchema("type Query { items: [Int] }", {
+          Query: {
+            items: () => ({
+              [Symbol.asyncIterator]: () => ({
+                next: () => Promise.resolve({ done: false, value: 1 }),
+                return: () => Promise.reject(new Error("cleanup failed")),
+              }),
+            }),
+          },
+        }),
+        plugins: [incremental()],
+        logger: {
+          warn: () => undefined,
+          error: () => {
+            logged.resolve();
+            throw new Error("the logger failed");
+          },
+        },
+      });
+      const query = "{ items @stream(initialCount: 1) }";
+      expect((await gql(server, query, { accept: "application/json" })).status).toBe(406);
+      await logged.promise;
+      await sleep(10);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  describe("a source whose cleanup never ends does not hold back", () => {
+    it("the 406 of an incremental response", async () => {
+      const query = "{ items @stream(initialCount: 1) }";
+      expect(await answerBesideCleanup(query, "text/event-stream")).toEqual({
+        status: 406,
+        closes: 1,
+      });
+    });
+
+    it("the 500 of a failing result hook", async () => {
+      const failing: Plugin = {
+        onResult: () => {
+          throw new Error("the hook failed");
+        },
+      };
+      const query = "{ items @stream(initialCount: 1) }";
+      expect(await answerBesideCleanup(query, "multipart/mixed", { plugins: [failing] })).toEqual({
+        status: 500,
+        closes: 1,
+      });
+    });
+
+    it("the end of a request whose client left as the source opened", async () => {
+      const client = new AbortController();
+      const onOpen = (): void => {
+        client.abort();
+      };
+      const query = "subscription { tick }";
+      expect(
+        await answerBesideCleanup(query, "text/event-stream", { onOpen }, client.signal),
+      ).toEqual({
+        status: CLIENT_CLOSED_REQUEST,
+        closes: 1,
+      });
+    });
+  });
 
   it("a client that accepts JSON too still gets request errors as JSON", async () => {
     const { schema } = fixture();
