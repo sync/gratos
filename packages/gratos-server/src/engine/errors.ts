@@ -25,6 +25,8 @@ export class GqlError extends Error implements GqlResultError {
 
   constructor(message: string, options: GqlErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    // As a hook's errors have it, so a copy ({ ...error }) keeps its message.
+    Object.defineProperty(this, "message", { enumerable: true });
     this.extensions = options.extensions ?? {};
   }
 

@@ -687,6 +687,19 @@ describe("an error the hooks read", () => {
 });
 
 describe("an error a hook makes", () => {
+  it("keeps the message of a GqlError it copies", async () => {
+    const denied: GqlResultError = gqlError("Denied", 403);
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [{ onResult: () => ({ errors: [{ ...denied, path: ["count"] }] }) }, maskErrors()],
+    });
+    const sent = await gql(server, "{ count }");
+    expect(sent.status).toBe(403);
+    expect(sent.body?.errors).toEqual([
+      { message: "Denied", path: ["count"], extensions: { http: { status: 403 } } },
+    ]);
+  });
+
   const secret = { cause: "SECRET", stack: "SECRET", token: "SECRET" };
   const made: ReadonlyArray<readonly [string, GqlResultError]> = [
     ["a plain object", { message: "safe", ...secret }],
