@@ -341,10 +341,16 @@ const mergeInto = (target: Record<string, unknown>, patch: Record<string, unknow
   }
 };
 
+interface Merged {
+  readonly data: unknown;
+  readonly errors: ReadonlyArray<string>;
+  readonly failed: ReadonlyArray<string>;
+  /** Whether a fragment both failed and arrived: see "a fragment deferred twice" below. */
+  readonly both: boolean;
+}
+
 /** An incremental result as one: every later payload's entries put in the initial data. */
-const merge = async (
-  result: IncrementalOutcome,
-): Promise<{ data: unknown; errors: Array<string>; failed: Array<string> }> => {
+const merge = async (result: IncrementalOutcome): Promise<Merged> => {
   // Only those whose position is in the data: see `expectSame`.
   const placed = (errors: ReadonlyArray<SentError>, data: unknown): Array<string> =>
     errors
@@ -352,12 +358,13 @@ const merge = async (
       .toSorted();
   if (!("initialResult" in result)) {
     const { data, errors } = structuredClone({ data: result.data, errors: result.errors });
-    return { data, errors: placed(errors ?? [], data), failed: [] };
+    return { data, errors: placed(errors ?? [], data), failed: [], both: false };
   }
   const { initialResult, subsequentResults } = result;
   const data: unknown = structuredClone(initialResult.data);
   const errors: Array<SentError> = [...(initialResult.errors ?? [])];
-  const failed: Array<string> = [];
+  const failed = new Set<string>();
+  const arrived = new Set<string>();
   const pending = new Map((initialResult.pending ?? []).map((entry) => [entry.id, entry]));
   for (let next = await subsequentResults.next(); next.done !== true;) {
     const payload: IncrementalPayload = next.value;
@@ -377,16 +384,21 @@ const merge = async (
       errors.push(...(entry.errors ?? []));
     }
     for (const { id, errors: reasons } of payload.completed ?? []) {
-      if (reasons !== undefined) {
-        const entry = pending.get(id);
-        failed.push(`${JSON.stringify(entry?.path)} ${entry?.label}`);
-      }
+      const entry = pending.get(id);
+      (reasons === undefined ? arrived : failed).add(
+        `${JSON.stringify(entry?.path)} ${entry?.label}`,
+      );
       pending.delete(id);
     }
     next = await subsequentResults.next();
   }
   expect([...pending.keys()]).toEqual([]);
-  return { data, errors: placed(errors, data), failed: [...new Set(failed)].toSorted() };
+  return {
+    data,
+    errors: placed(errors, data),
+    failed: [...failed].toSorted(),
+    both: !failed.isDisjointFrom(arrived),
+  };
 };
 
 /** `promise`, unless it takes more than five seconds: then something waits for ever. */
@@ -417,7 +429,10 @@ const outerStreams = (failed: ReadonlyArray<string>): Array<string> => {
 /** Every payload of `query` on both, merged. */
 const both = async (query: string, resolvers: Resolvers) => {
   const { typeDefs, fields } = withIncrementalDirectives(
-    makeSchema("type Item { id: ID later: ID } type Query { items: [Item!] a: Int }", resolvers),
+    makeSchema(
+      "type Item { id: ID later: ID } type Query { items: [Item!] a: Int must: Int! }",
+      resolvers,
+    ),
   );
   const schema = { typeDefs, fields };
   const js = await merge(await runGraphqlJsIncrementally(graphqlJsSchema(schema), { query }));
@@ -468,6 +483,8 @@ describe("generated operations with @defer and @stream", () => {
       if (merged.failed.some((line) => line.includes(" S"))) {
         // What a failed stream's items still deferred or streamed is dropped with it (below).
         expect(outerStreams(answered.failed), message).toEqual(outerStreams(merged.failed));
+      } else if (merged.both) {
+        expect(answered.failed, message).toEqual(merged.failed);
       } else {
         expect(answered, message).toEqual(merged);
       }
@@ -487,12 +504,28 @@ describe("incremental delivery that differs", () => {
         Item: { later: () => sleep(5).then(() => "late") },
       },
     );
-    expect(js).toEqual({
+    expect(js).toMatchObject({
       data: { items: [{ id: "1", later: "late" }] },
       errors: [],
       failed: ['["items"] S1'],
     });
-    expect(ours).toEqual({ data: { items: [{ id: "1" }] }, errors: [], failed: ['["items"] S1'] });
+    expect(ours).toMatchObject({
+      data: { items: [{ id: "1" }] },
+      errors: [],
+      failed: ['["items"] S1'],
+    });
+  });
+
+  it("a fragment deferred twice is one fragment, which fails or arrives", async () => {
+    const { js, ours } = await both(
+      `{ ...F @defer(label: "outer") ...F }
+       fragment F on Query { ... @defer(label: "inner") { a ...G } }
+       fragment G on Query { must }`,
+      { Query: { a: () => 1, must: () => null } },
+    );
+    // graphql-js reads G for the first only: it says that "inner" failed, and that it arrived.
+    expect(js).toMatchObject({ data: { a: 1 }, both: true, failed: ["[] inner"] });
+    expect(ours).toMatchObject({ data: {}, both: false, failed: ["[] inner"] });
   });
 
   it("a list that a deferred fragment also selects arrives whole, not streamed", async () => {
