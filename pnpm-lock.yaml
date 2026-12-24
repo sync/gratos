@@ -202,8 +202,8 @@ catalogs:
       specifier: 0.3.0
       version: 0.3.0
     '@dblechoc/gqqql':
-      specifier: 0.1.0-fork.2
-      version: 0.1.0-fork.2
+      specifier: 0.1.0-fork.3
+      version: 0.1.0-fork.3
     '@effect/platform-node':
       specifier: 4.2.1
       version: 4.2.1
@@ -544,7 +544,7 @@ importers:
     dependencies:
       '@dblechoc/gqqql':
         specifier: 'catalog:'
-        version: 0.1.0-fork.2
+        version: 0.1.0-fork.3
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -818,8 +818,8 @@ packages:
       vite-plus:
         optional: true
 
-  '@dblechoc/gqqql@0.1.0-fork.2':
-    resolution: {integrity: sha512-/c54G1OVxtn0UUBb050XHmuxHWZLMDhaTsb+vaTDeB0pQCI722J4cGNHfS5hHvdD1Ta1/AWzzNjCGSaIz+8xEQ==}
+  '@dblechoc/gqqql@0.1.0-fork.3':
+    resolution: {integrity: sha512-XADznmfX8Np8nVTV9Qjsq+86jvpplxtBI2tkgIdVDCb2Sy4PbhKJEg4DozBZaROchTEc407xvICtXqHjg/8Ygw==}
     engines: {node: '>=22'}
 
   '@effect/platform-node-shared@4.2.1':
@@ -3244,7 +3244,7 @@ snapshots:
       - eslint
       - eslint-plugin-perfectionist
 
-  '@dblechoc/gqqql@0.1.0-fork.2': {}
+  '@dblechoc/gqqql@0.1.0-fork.3': {}
 
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:

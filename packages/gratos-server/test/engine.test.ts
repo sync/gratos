@@ -451,6 +451,29 @@ describe("what the engine folder adds to gqqql", () => {
     expect(await refused("Boolean", "Boolean = null", {})).toBe(false);
   });
 
+  it("fails an object whose fields' condition is null, though its resolver read the selection", async () => {
+    const ran: Array<string> = [];
+    const schema: GratosSchema = {
+      typeDefs: "type Query { box: Box } type Box { x: Int y: Int }",
+      fields: {
+        "Query.box": {
+          resolve: (_source, _args, _context, info: GqlInfo) => {
+            ran.push([...info.selection.names()].join());
+            return {};
+          },
+        },
+        "Box.x": { resolve: () => ran.push("x") },
+      },
+    };
+    const server = createServer({ schema });
+    for (const name of ["include", "skip"]) {
+      const query = `query ($v: Boolean = true) { box { x y @${name}(if: $v) } }`;
+      const { body } = await gql(server, query, { variables: { v: null } });
+      expect(body).toMatchObject({ data: { box: null }, errors: [{ path: ["box"] }] });
+    }
+    expect(ran).toEqual(["x", "x"]);
+  });
+
   it("refuses an introspection that nests a type's lists three deep", async () => {
     const server = createServer({ schema: makeSchema(typeDefs) });
     const nested = (depth: number): string =>
