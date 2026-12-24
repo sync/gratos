@@ -118,6 +118,12 @@ const track = (
   }
 };
 
+/** Whether nothing needs the field any more, so its Effect must not start. Never a mutation's. */
+const isCancelledField = (info: GqlInfo): boolean => {
+  const scope = currentScope(info);
+  return scope?.interruptOnAbort === true && signalOfInfo(info)?.aborted === true;
+};
+
 /** One field's wrapped resolver (or subscribe), with its error mapping. */
 const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
   /** A finished Effect's value, or the error it fails with (thrown). */
@@ -199,7 +205,12 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
       return run(value, info);
     }
     if (isPromiseLike(value)) {
-      return Promise.resolve(value).then((fulfilled) => resolveValue(fulfilled, info));
+      return Promise.resolve(value).then((fulfilled) => {
+        if (Effect.isEffect(fulfilled) && isCancelledField(info)) {
+          throw cancelled();
+        }
+        return resolveValue(fulfilled, info);
+      });
     }
     return value;
   };

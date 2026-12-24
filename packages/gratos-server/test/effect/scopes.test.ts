@@ -130,6 +130,52 @@ describe("the scope of a wrapped resolver", () => {
     expectChildOf(tracer.named("resolve Query.later")[0], operation);
   });
 
+  it.each([
+    ["query", []],
+    ["mutation", ["slow"]],
+  ])(
+    "in a %s, once a sibling's failure gave up on its field: %j starts",
+    async (kind, expected) => {
+      const late = gate();
+      const wait = gate();
+      const nulled = gate();
+      const started: Array<string> = [];
+      const root = {
+        object: () => ({}),
+        wait: () => wait.promise.then(() => "waited"),
+      };
+      const server = createServer({
+        schema: effects(
+          `type Object { slow: String must: Int! }
+         type Query { object: Object wait: String }
+         type Mutation { object: Object wait: String }`,
+          {
+            Query: root,
+            Mutation: root,
+            Object: {
+              slow: (_source, _args, _context, info) => {
+                info.signal.addEventListener("abort", () => nulled.resolve());
+                return late.promise.then(() => Effect.sync(() => started.push("slow")));
+              },
+              must: () => null,
+            },
+          },
+        ),
+        plugins: [effect()],
+      });
+      const answer = gql(
+        server,
+        `${kind} { object { slow must } ${kind === "query" ? "wait" : ""} }`,
+      );
+      await (kind === "query" ? nulled.promise : flush());
+      late.resolve();
+      await flush();
+      expect(started).toEqual(expected);
+      wait.resolve();
+      expect((await answer).body).toMatchObject({ data: { object: null } });
+    },
+  );
+
   it("interrupts the Effect of a copied info when the engine gives up on its field", async () => {
     const interrupted = gate();
     const started = gate();

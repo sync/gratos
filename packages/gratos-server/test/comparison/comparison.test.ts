@@ -426,6 +426,24 @@ const outerStreams = (failed: ReadonlyArray<string>): Array<string> => {
   return streams.filter((line) => !streams.some((outer) => isWithin(line, outer)));
 };
 
+/** The data without the lists whose stream failed: what their items still waited for may differ. */
+const withoutStreams = ({ data, failed }: Merged): unknown => {
+  const rest: unknown = structuredClone(data);
+  for (const line of outerStreams(failed)) {
+    const path: ReadonlyArray<string | number> = JSON.parse(
+      line.slice(0, line.lastIndexOf("]") + 1),
+    );
+    const list = path.at(-1);
+    const parent = path
+      .slice(0, -1)
+      .reduce<unknown>((at, key) => (isRecord(at) ? at[key] : undefined), rest);
+    if (list !== undefined && isRecord(parent)) {
+      delete parent[list];
+    }
+  }
+  return rest;
+};
+
 /** Every payload of `query` on both, merged. */
 const both = async (query: string, resolvers: Resolvers) => {
   const { typeDefs, fields } = withIncrementalDirectives(
@@ -483,8 +501,10 @@ describe("generated operations with @defer and @stream", () => {
       if (merged.failed.some((line) => line.includes(" S"))) {
         // What a failed stream's items still deferred or streamed is dropped with it (below).
         expect(outerStreams(answered.failed), message).toEqual(outerStreams(merged.failed));
+        expect(withoutStreams(answered), message).toEqual(withoutStreams(merged));
       } else if (merged.both) {
         expect(answered.failed, message).toEqual(merged.failed);
+        expect(merged.data, message).toMatchObject(Object(answered.data));
       } else {
         expect(answered, message).toEqual(merged);
       }

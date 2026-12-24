@@ -5,7 +5,7 @@
 // any other wrapper of `fields`, has run): a null one is a field error. The check is synchronous
 // and awaits only a promise. On a subscription it covers each event's value, never the source.
 import { Kind } from "@dblechoc/gqqql/ast";
-import type { ConstValue } from "@dblechoc/gqqql/ast";
+import type { ConstValue, TypeRef } from "@dblechoc/gqqql/ast";
 import { isSyntaxError, syntaxLocation } from "@dblechoc/gqqql/errors";
 import type {
   AbstractResolver,
@@ -54,9 +54,46 @@ export interface EngineSchema {
 const SEMANTIC_NON_NULL = "semanticNonNull";
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-/** The arguments as a resolver receives them: its own object, also when the field has none. */
-const ownArguments = (field: ResolverField, args: Arguments): Arguments =>
-  field.definition.arguments.length === 0 ? {} : args;
+/** A copy of an argument's lists and input objects. A custom scalar's own value stays as it is. */
+// oxlint-disable-next-line quality/no-unknown-returns -- the value it is given.
+const ownValue = (schema: Schema, type: TypeRef, value: unknown): unknown => {
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  switch (type.kind) {
+    case Kind.NonNullType:
+      return ownValue(schema, type.type, value);
+    case Kind.ListType:
+      return Array.isArray(value) ? value.map((item) => ownValue(schema, type.type, item)) : value;
+    case Kind.NamedType: {
+      const named = schema.types.get(type.name);
+      return named?.kind === Kind.InputObjectType ? ownInputs(schema, named.fields, value) : value;
+    }
+  }
+};
+
+const ownInputs = (
+  schema: Schema,
+  inputs: ReadonlyArray<{ readonly name: string; readonly type: TypeRef }>,
+  values: object,
+): Arguments => {
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each input has its own type.
+  const own: Record<string, unknown> = { ...values };
+  for (const { name, type } of inputs) {
+    const value = own[name];
+    if (typeof value === "object" && value !== null) {
+      own[name] = ownValue(schema, type, value);
+    }
+  }
+  return own;
+};
+
+/**
+ * The arguments as a resolver receives them, to change as it likes: the engine gives the same
+ * objects to the field's resolver for every item of a list.
+ */
+const ownArguments = ({ schema, definition }: ResolverField, args: Arguments): Arguments =>
+  definition.arguments.length === 0 ? {} : ownInputs(schema, definition.arguments, args);
 
 /** The app's resolver as the engine calls it: it receives its own context, and Gratos' info. */
 const resolverOf =

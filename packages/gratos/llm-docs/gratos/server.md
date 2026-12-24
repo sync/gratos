@@ -348,7 +348,8 @@ one, once, in the core:
   seconds. An endpoint that takes any query needs a rule that limits them, as it needs one for depth
   and cost; `trustedDocuments()` needs none.
 - **What arrives together.** Streamed items that are ready at the same time arrive in one part. A
-  `@stream` on a list that a deferred fragment also selects is ignored: the list arrives whole.
+  `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
+  list arrives whole.
   A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
 - **Defer around a list, not inside its items.** The deferred part of `rows { id ... @defer { price } }`
   runs item by item, so a batch resolver or a loader behind `price` is called for each. With the
@@ -480,7 +481,7 @@ app unless `gratos` (its compiler still needs it) or your own code imports it.
 | `DEFER_SPEC`, and a plugin's `hideSuggestions` | Gone. Errors never suggest names |
 | An error message is matched by its text | The engine words its own errors differently: `Field viewer is not defined on Query.`. They have `extensions.coordinate`, and no `locations` but a syntax error's |
 | A resolver returns a value of another type: `"5"` for an `Int`, a number for a `String`, a `Date` | An error on that field: convert it in the resolver. An `ID` may still be a number |
-| `input.hasOwnProperty("x")` on an input object or on `info.variables` | They have no prototype: `Object.hasOwn(input, "x")` |
+| `info.variables.hasOwnProperty("x")` | It has no prototype: `Object.hasOwn(info.variables, "x")` |
 | A deeply nested document | Refused past 256 levels |
 | `info.selection` on a very large document | Limited to 65,536 steps for a request; past that, the field that reads it fails |
 

@@ -408,7 +408,7 @@ describe("F5: a source aborts the request during a pull's synchronous start (sub
 });
 
 describe("F5: a non-null field fails while a sibling runs", () => {
-  it("waits for the interrupted sibling's finalizer on graphql-js (default executor), and ends with error, once", async () => {
+  it("waits for the interrupted sibling's finalizer, and ends with error, once", async () => {
     const log: Array<string> = [];
     const stops: Array<Stop> = [];
     const sibling = held(log, "slow");

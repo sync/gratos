@@ -279,6 +279,35 @@ describe("what the engine folder adds to gqqql", () => {
     expect(reported.map(isUnexpectedError)).toEqual([true]);
   });
 
+  it("gives each call its own arguments, which it may change", async () => {
+    const schema: GratosSchema = {
+      typeDefs: `
+        scalar Json
+        input Range { of: [Int!] }
+        type Row { take(ids: [[Int]], range: Range, json: Json, first: Int): String }
+        type Query { rows: [Row] }`,
+      fields: {
+        "Query.rows": { resolve: () => [{}, {}] },
+        "Row.take": {
+          resolve: (_row, args: { ids: Array<Array<number>>; range: { of: Array<number> } }) => {
+            const seen = JSON.stringify(args);
+            args.ids[0]?.shift();
+            args.range.of.push(3);
+            Object.assign(args, { first: 9 });
+            return `${seen} ${String(Object.getPrototypeOf(args.range) === Object.prototype)}`;
+          },
+        },
+      },
+    };
+    const { body } = await gql(
+      createServer({ schema }),
+      "query ($n: Int) { rows { take(ids: [[1, 2]], range: { of: [1] }, json: { a: 1 }, first: $n) } }",
+      { variables: { n: 1 } },
+    );
+    const take = '{"ids":[[1,2]],"range":{"of":[1]},"json":{"a":1},"first":1} true';
+    expect(body).toEqual({ data: { rows: [{ take }, { take }] } });
+  });
+
   it("refuses an introspection that nests a type's lists three deep", async () => {
     const server = createServer({ schema: makeSchema(typeDefs) });
     const nested = (depth: number): string =>
