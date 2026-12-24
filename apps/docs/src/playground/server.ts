@@ -236,9 +236,7 @@ export const maxResponseBytes = (limit: number): Plugin => ({
 /** `error` with its message cut at `limit` characters (`echoed`), its path, locations and code kept. */
 const boundError = (error: GqlResultError, limit: number): GqlResultError => {
   const message = echoed(error.message, limit);
-  return message === error.message
-    ? error
-    : { ...error, message, originalError: error.originalError };
+  return message === error.message ? error : { ...error, message };
 };
 
 /** A JSON answer (`text`) with each of its errors' messages cut at `limit` characters. */

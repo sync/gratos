@@ -2,8 +2,24 @@
 // own context beside the identity of the execution. App code only ever receives the first; each
 // GqlInfo holds the second privately, so the Effect layer finds its scope from `info`, wherever and
 // whenever a resolver runs.
-import { getDirectiveValues, GraphQLIncludeDirective, GraphQLSkipDirective, Kind } from "graphql";
-import type { FieldNode, GraphQLResolveInfo, SelectionNode, SelectionSetNode } from "graphql";
+import {
+  getDirectiveValues,
+  getNamedType,
+  GraphQLIncludeDirective,
+  GraphQLSkipDirective,
+  isAbstractType,
+  isObjectType,
+  Kind,
+} from "graphql";
+import type {
+  GraphQLObjectType,
+  GraphQLOutputType,
+  GraphQLResolveInfo,
+  GraphQLSchema,
+  NamedTypeNode,
+  SelectionNode,
+  SelectionSetNode,
+} from "graphql";
 
 import type { GqlInfo, GqlSelection } from "./gratosSchema.ts";
 
@@ -24,19 +40,34 @@ export interface Frame {
 const EXECUTION: unique symbol = Symbol("gratos.execution");
 const ENGINE: unique symbol = Symbol("gratos.engineInfo");
 
-/** The schema names a selection holds, each with the field nodes that select it. */
-type Selected = ReadonlyMap<string, ReadonlyArray<FieldNode>>;
+/** A selection set, and the object types its parent may be. */
+interface Part {
+  readonly set: SelectionSetNode | undefined;
+  readonly types: ReadonlyArray<GraphQLObjectType>;
+}
 
-const NONE: ReadonlyArray<FieldNode> = [];
+const NONE: ReadonlyArray<Part> = [];
+
+/** The object types a value of `type` may be: none for a scalar or an enum. */
+const objectTypes = (
+  schema: GraphQLSchema,
+  type: GraphQLOutputType,
+): ReadonlyArray<GraphQLObjectType> => {
+  const named = getNamedType(type);
+  if (isObjectType(named)) {
+    return [named];
+  }
+  return isAbstractType(named) ? schema.getPossibleTypes(named) : [];
+};
 
 class Selection implements GqlSelection {
   readonly #info: GraphQLResolveInfo;
-  readonly #nodes: ReadonlyArray<FieldNode>;
-  #fields: Selected | undefined;
+  readonly #parts: ReadonlyArray<Part>;
+  #fields: ReadonlyMap<string, ReadonlyArray<Part>> | undefined;
 
-  constructor(info: GraphQLResolveInfo, nodes: ReadonlyArray<FieldNode>) {
+  constructor(info: GraphQLResolveInfo, parts: ReadonlyArray<Part>) {
     this.#info = info;
-    this.#nodes = nodes;
+    this.#parts = parts;
   }
 
   names(): ReadonlyArray<string> {
@@ -61,37 +92,66 @@ class Selection implements GqlSelection {
     return found;
   }
 
-  #selected(): Selected {
+  /** The fields selected here, each with the selections below it. */
+  #selected(): ReadonlyMap<string, ReadonlyArray<Part>> {
     if (this.#fields !== undefined) {
       return this.#fields;
     }
-    const fields = new Map<string, Array<FieldNode>>();
-    const spread = new Set<string>();
-    const collect = (set: SelectionSetNode | undefined): void => {
+    const { schema, fragments } = this.#info;
+    const fields = new Map<string, Array<Part>>();
+    /** The types each fragment was already read for: a second spread adds only the others. */
+    const read = new Map<string, Set<GraphQLObjectType>>();
+    const collect = ({ set, types }: Part): void => {
       for (const node of set?.selections ?? []) {
-        if (!this.#includes(node)) {
+        if (types.length === 0 || !this.#includes(node)) {
           continue;
         }
         if (node.kind === Kind.FIELD) {
-          const same = fields.get(node.name.value);
-          if (same === undefined) {
-            fields.set(node.name.value, [node]);
-          } else {
-            same.push(node);
+          const name = node.name.value;
+          const parts = fields.get(name) ?? [];
+          fields.set(name, parts);
+          if (node.selectionSet !== undefined) {
+            const below = types.flatMap((type) => {
+              const field = type.getFields()[name];
+              return field === undefined ? [] : objectTypes(schema, field.type);
+            });
+            parts.push({ set: node.selectionSet, types: [...new Set(below)] });
           }
         } else if (node.kind === Kind.INLINE_FRAGMENT) {
-          collect(node.selectionSet);
-        } else if (!spread.has(node.name.value)) {
-          spread.add(node.name.value);
-          collect(this.#info.fragments[node.name.value]?.selectionSet);
+          collect({ set: node.selectionSet, types: this.#narrow(types, node.typeCondition) });
+        } else {
+          const name = node.name.value;
+          const fragment = fragments[name];
+          const seen = read.get(name) ?? new Set();
+          read.set(name, seen);
+          const rest = this.#narrow(types, fragment?.typeCondition).filter(
+            (type) => !seen.has(type),
+          );
+          for (const type of rest) {
+            seen.add(type);
+          }
+          collect({ set: fragment?.selectionSet, types: rest });
         }
       }
     };
-    for (const node of this.#nodes) {
-      collect(node.selectionSet);
-    }
+    this.#parts.forEach(collect);
     this.#fields = fields;
     return fields;
+  }
+
+  /** The ones of `types` a fragment on `condition` applies to. */
+  #narrow(
+    types: ReadonlyArray<GraphQLObjectType>,
+    condition: NamedTypeNode | undefined,
+  ): ReadonlyArray<GraphQLObjectType> {
+    if (condition === undefined) {
+      return types;
+    }
+    const { schema } = this.#info;
+    const on = schema.getType(condition.name.value);
+    return types.filter(
+      (type) => type === on || (isAbstractType(on) && schema.isSubType(on, type)),
+    );
   }
 
   #includes(node: SelectionNode): boolean {
@@ -140,7 +200,12 @@ class FieldInfo implements GqlInfo {
   }
 
   get selection(): GqlSelection {
-    return new Selection(this[ENGINE], this[ENGINE].fieldNodes);
+    const { fieldNodes, schema, returnType } = this[ENGINE];
+    const types = objectTypes(schema, returnType);
+    return new Selection(
+      this[ENGINE],
+      fieldNodes.map(({ selectionSet }) => ({ set: selectionSet, types })),
+    );
   }
 }
 
@@ -148,7 +213,14 @@ export const fieldInfo = (info: GraphQLResolveInfo, execution: Execution): GqlIn
   new FieldInfo(info, execution);
 
 /** Whether the engine made `info`, or it is a copy of one that is (without its getters). */
-const isFieldInfo = (info: GqlInfo): info is FieldInfo => EXECUTION in info;
+const isFieldInfo = (info: GqlInfo | undefined): info is FieldInfo => {
+  if (info === undefined) {
+    throw new TypeError(
+      "gratos-server: a resolver wrapped by effectSchema was called without its info. A wrapper passes on every argument: resolve(source, args, context, info).",
+    );
+  }
+  return EXECUTION in info;
+};
 
 /**
  * The execution a resolver runs in, from its info or a copy of it. `undefined` for an info the

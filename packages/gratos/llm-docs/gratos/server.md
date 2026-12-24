@@ -103,7 +103,8 @@ the graphql-js one the server built from your `GratosSchema` (which `control.sch
 `onServer` give). `validate(query)` checks a document as the server checks a request's on that
 schema (its syntax, `maxTokens`, graphql's specified rules, every plugin's `validationRules`, and
 no `@defer` or `@stream` on a mutation), and returns its errors, none for a document the server
-accepts. The hook is synchronous, like `onPhase`, and refuses by throwing:
+accepts. Those errors are for the developer: they suggest names even when `hideSuggestions` is
+set. The hook is synchronous, like `onPhase`, and refuses by throwing:
 
 - **At startup** it runs once, inside the startup barrier, after every `onServer` hook has settled,
   on the schema startup leaves (with `incremental()`'s directives, wherever `incremental()` is
@@ -159,10 +160,16 @@ export const readOnly = (): Plugin => ({
 An error made for the client is a `GqlError`: `new GqlError(message, { extensions, cause })`, or
 `gqlError(message, status, extensions)` for one that also sets the HTTP status. Resolvers and hooks
 throw it. Its message and `extensions` are sent as they are; its `cause` never is. graphql-js' own
-`GraphQLError` counts as one too. Any other error is unexpected: `maskErrors()` hides it.
+`GraphQLError` counts as one too. Any other error of an execution is unexpected: `maskErrors()`
+hides it. What a scalar's `parseValue` or an `onParams` hook throws says why the client's input is
+refused, so its message is sent, masked or not: keep secrets out of it.
 
-Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `extensions`, and
-`originalError`, what the resolver threw, which is never sent.
+Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `locations`, `extensions`, and
+`originalError`, what the resolver threw. A hook changes one by copying it:
+`{ ...error, message }`. A copy keeps its `originalError`, by which `maskErrors()` knows an
+unexpected error. Of an error a hook makes, only `message`, `path`, `locations` and `extensions` are
+sent. To tell the two kinds apart, use `isUnexpectedError(error)`: a `GqlError` a resolver threw is
+the `originalError` of the error a hook reads, not that error itself.
 
 ## The HTTP matrix
 
@@ -421,12 +428,14 @@ const app = closeStreams.pipe(Layer.provide(served));
 
 Resolvers, scalars and hooks no longer see graphql-js' own types, except the schema, document and
 rule types that `onReady`, `onExecute`, `onContext`, the context factory and `validationRules` still
-use. Regenerate your schema with `gratos` first, then let the type checker find each use:
+use. Regenerate your schema with `gratos` first, then let the type checker find each use.
+`createServer` also refuses what would no longer work: a schema of an older Gratos, a scalar's
+`parseLiteral`, a `wrapExecution` hook, and an `onExecute` with a second parameter.
 
 | Before 0.10                                                            | From 0.10                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `info.getAbortSignal()`                                                | `info.signal`, never undefined                                                                                                                              |
-| `info.fieldNodes` and `info.fragments`, to find what is selected       | `info.selection`: `has("customer", "name")`, `names()` and `at("customer")`. By schema name, across fragments and aliases, without what `@skip` leaves out  |
+| `info.fieldNodes` and `info.fragments`, to find what is selected       | `info.selection`: `has("customer", "name")`, `names()` and `at("customer")`. By schema name, across fragments and aliases, without what `@skip` or `@include` leaves out, nor a fragment that cannot apply |
 | `info.operation.operation`                                             | `info.operationType`                                                                                                                                        |
 | The rest of `info.operation`                                           | The context factory receives `{ operation, document, params }`: put what resolvers need on the context value                                                |
 | `info.variableValues`                                                  | `info.variables`: a plain object of the variables' values                                                                                                   |
@@ -434,11 +443,17 @@ use. Regenerate your schema with `gratos` first, then let the type checker find 
 | `info.parentType.name`                                                 | `info.parentType`, the name                                                                                                                                 |
 | `info.schema`, `info.returnType`, `info.rootValue`                     | Gone. The schema is what you gave `createServer` (`control.schema()`)                                                                                       |
 | `{ ...info }`                                                          | Pass `info` itself on: a copy has no `path`, `signal` nor `selection`                                                                                       |
-| A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable     |
-| A large number in a literal                                            | An integer too large for a number arrives as a `bigint`, and a decimal as a number: send a string to keep its digits                                        |
-| `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. A `GraphQLError` still works for now                                                                               |
+| A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable. An enum value (`{ at: NOW }`) arrives as a string. A literal that holds a variable is parsed once the variable has its value |
+| A large number in a literal                                            | An integer outside JavaScript's safe range (±(2^53 − 1)) arrives as a `bigint`, and a decimal as a number: send a string to keep its digits                                        |
+| `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. A `GraphQLError` you throw still works for now |
+| `gqlError()`, `cancelled()` and `fromCause()` give a `GraphQLError`    | They give a `GqlError`: `instanceof GraphQLError` is false for it |
 | `reportErrors((error: GraphQLError) => …)`, `ExecutionResult`          | `GqlResultError`, `GqlResult`                                                                                                                               |
 | `onReady({ validationRules })`, to validate documents                  | `onReady({ validate })`: `validate(query)`                                                                                                                  |
+| `onExecute(input, args)`                                               | `onExecute(input)`: `args.schema` is `input.schema`, and `args.variableValues` is `input.variables`. `args.contextValue` is gone: refuse from `onContext(ctx, request, operation)` instead, which can throw too |
 | `onExecute`: `document.loc?.source.body`                               | `query`                                                                                                                                                     |
 | `wrapExecution(request, run)`, to enter an `AsyncLocalStorage`         | Gone. Put the request's state on the context value. An `AsyncLocalStorage` of your own, entered around `handle()`, may not reach deferred work               |
-| The types `ExecutionWrapper` and `MappedPayload`                       | Gone. `mapPayloadErrors` takes and gives an `IncrementalPayload`                                                                                            |
+| The types `ExecutionWrapper` and `MappedPayload`                       | Gone. `mapPayloadErrors` takes and gives an `IncrementalPayload` |
+| `wrapSubscribe<TSource, TContext, TArgs, E>`                           | `wrapSubscribe<E>`: it takes and gives a `GratosResolver` |
+| `getSchema()` returns a `GraphQLSchema`                                | It returns a `GratosSchema`, plain data: see [differences.md](./differences.md), also for directive annotations |
+| `effectSchema(schema, options)`, for its effect on `schema`            | It changes nothing: serve the copy it returns |
+| `jit()`, `gratos-server/jit`, an executor returned by `onExecute`      | Gone: every operation runs on graphql-js |

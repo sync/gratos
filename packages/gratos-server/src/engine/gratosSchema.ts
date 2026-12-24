@@ -44,11 +44,12 @@ export type GqlScalar<TInternal> = {
   serialize?: (value: unknown) => unknown;
   /**
    * Converts what the client sent, which is untrusted, to what a resolver receives. A variable and
-   * a literal in the document arrive alike, as plain values. In a literal, an integer too large for
-   * a number arrives as a bigint.
+   * a literal in the document arrive alike, as plain values. In a literal, an integer outside the
+   * safe range arrives as a bigint, and an enum value as a string.
    */
   parseValue?: (value: unknown) => TInternal;
 };
+
 /** A field's resolver (or, in `subscribe`, its source). */
 // oxlint-disable-next-line typescript/no-explicit-any, quality/no-unknown-returns -- each field has its own source, arguments, context and value types.
 export type GratosResolver = (source: any, args: any, context: any, info: GqlInfo) => unknown;

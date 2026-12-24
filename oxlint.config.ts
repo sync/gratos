@@ -148,6 +148,9 @@ export default defineConfig({
                 message: "Import graphql's values in src/engine/ only.",
               },
             ],
+            patterns: [
+              { group: ["graphql/*"], message: "Import graphql's values in src/engine/ only." },
+            ],
           },
         ],
       },

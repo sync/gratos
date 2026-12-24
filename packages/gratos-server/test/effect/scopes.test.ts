@@ -201,3 +201,20 @@ describe("a server without effect()", () => {
     });
   });
 });
+
+describe("a wrapped resolver called by hand", () => {
+  const { fields } = effects("type Query { now: String }", {
+    Query: { now: () => Effect.sync(() => "now") },
+  });
+  const resolve = fields["Query.now"]?.resolve;
+
+  it("runs outside any request, with what a test gives of an info", () => {
+    // @ts-expect-error -- a test's stub.
+    expect(resolve?.(undefined, {}, undefined, {})).toBe("now");
+  });
+
+  it("says that a wrapper forgot the info", () => {
+    // @ts-expect-error -- as JavaScript has it.
+    expect(() => resolve?.(undefined, {}, undefined)).toThrow(/was called without its info/);
+  });
+});

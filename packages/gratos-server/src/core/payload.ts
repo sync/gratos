@@ -113,21 +113,3 @@ export const mapPayloadErrors = (
   }
   return result;
 };
-
-/**
- * An error as it can go out. The engine's errors, and GqlErrors, know their JSON form; an object a
- * hook made (`{ ...error, message }`) may hold the `originalError`, or empty extensions.
- */
-const sendable = (error: GqlResultError): GqlResultError => {
-  if ("toJSON" in error) {
-    return error;
-  }
-  const { originalError: _, extensions, ...sent } = error;
-  return extensions === undefined || Object.keys(extensions).length === 0
-    ? sent
-    : { ...sent, extensions };
-};
-
-/** A payload a hook made, without what must never be sent to the client. */
-export const sendablePayload = (payload: GqlResult): GqlResult =>
-  mapPayloadErrors(payload, sendable);

@@ -6,7 +6,7 @@
 // execution.
 import { mapPayloadErrors, payloadErrors } from "../core/payload.ts";
 import type { Plugin } from "../core/types.ts";
-import { isGqlError, replaceError } from "../engine/errors.ts";
+import { isGqlError } from "../engine/errors.ts";
 import type { GqlResultError } from "../engine/result.ts";
 
 export interface MaskErrorsOptions {
@@ -28,7 +28,9 @@ export const maskErrors = (options: MaskErrorsOptions = {}): Plugin => {
         return undefined;
       }
       return mapPayloadErrors(payload, (error) =>
-        isUnexpectedError(error) ? replaceError(error, message) : error,
+        isUnexpectedError(error)
+          ? { message, path: error.path, locations: error.locations }
+          : error,
       );
     },
   };

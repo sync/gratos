@@ -49,14 +49,7 @@ export type {
 } from "./engine/gratosSchema.ts";
 export { GqlError } from "./engine/errors.ts";
 export type { GqlErrorOptions } from "./engine/errors.ts";
-export type {
-  CompletedEntry,
-  GqlResult,
-  GqlResultError,
-  IncrementalEntry,
-  IncrementalPayload,
-  PendingEntry,
-} from "./engine/result.ts";
+export type { GqlResult, GqlResultError, IncrementalPayload } from "./engine/result.ts";
 export { apq, sha256Hex } from "./plugins/apq.ts";
 export { NoIncrementalMutationsRule } from "./engine/incremental.ts";
 export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";

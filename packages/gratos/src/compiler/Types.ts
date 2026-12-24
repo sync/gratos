@@ -69,8 +69,8 @@ export type GqlScalar<TInternal> = {
    * your resolvers as arguments or input type fields.
    *
    * The value provided should be treated as untrusted. A variable and a literal
-   * in the document arrive alike, as plain values. In a literal, an integer too
-   * large for a number arrives as a bigint.
+   * in the document arrive alike, as plain values. In a literal, an integer
+   * outside the safe range arrives as a bigint, and an enum value as a string.
    */
   parseValue?: (value: unknown) => TInternal;
 };

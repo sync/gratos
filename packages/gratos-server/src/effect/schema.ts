@@ -73,7 +73,9 @@ const unboundScopes: Readonly<Record<OperationKind, RequestScope>> = {
  * but the OperationType of the resolver's own operation, so an unbound mutation never gets
  * the query timeout.
  */
-const unboundScope = (info: GqlInfo): RequestScope => unboundScopes[info.operationType];
+const unboundScope = (info: GqlInfo): RequestScope =>
+  // A unit test's info may lack it.
+  unboundScopes[info.operationType] ?? unboundScopes.query;
 
 /** Shared span option: avoids stack capture and per-field option object allocation. */
 const NO_STACK_TRACE = { captureStackTrace: false } as const;

@@ -4,8 +4,8 @@
 //   as a child of the HTTP span, starting at t0 (the route's entry, else the core's startOf);
 // - binds the request scope to the execution, which every resolver's `info` knows (never to the
 //   context value, which may be shared between requests or not an object): the fork context (the
-//   route's context, or the plugin's `context`) with the operation span as Tracer.ParentSpan and the OperationType, plus
-//   the fibers a client abort interrupts (never a mutation's);
+//   route's context, or the plugin's `context`) with the operation span as Tracer.ParentSpan and
+//   the OperationType, plus the fibers a client abort interrupts (never a mutation's);
 // - buffers the phase spans the core reports, all before onContext, and emits them then;
 // - on an early exit (no onContext: a parse or validation error, an onParams throw, an onRequest
 //   answer) creates a `graphql anonymous` span in onResponse, an error only for a status >= 400;

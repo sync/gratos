@@ -41,7 +41,7 @@ Pass `info` itself on, not a copy: `{ ...info }` has no `path`, `signal` nor `se
 
 ## Load only what the query selects
 
-`info.selection` answers by schema name, across aliases and fragments, and leaves out what `@skip` or `@include` leaves out. `has("customer")` says whether a field is selected, and `has("customer", "name")` whether one is below it; `names()` lists the fields selected here, and `at("customer")` gives the selection below one:
+`info.selection` answers by schema name, across aliases and fragments, and leaves out what `@skip` or `@include` leaves out, and a fragment that cannot apply. On an interface or a union, it has what is asked of any of its types. `has("customer")` says whether a field is selected, and `has("customer", "name")` whether one is below it; `names()` lists the fields selected here, and `at("customer")` gives the selection below one:
 
 ```ts file=apps/docs/content/samples/info-selection/orders.ts
 import type { GqlInfo } from "gratos";

@@ -77,8 +77,9 @@ export interface ReadySchema {
   readonly schema: GraphQLSchema;
   /**
    * Checks a document as the server checks a request's on that schema: its syntax, `maxTokens`,
-   * graphql's specified rules and every plugin's `validationRules`. Returns no error for a document
-   * the server accepts.
+   * graphql's specified rules, every plugin's `validationRules`, and no @defer or @stream on a
+   * mutation. Returns no error for a document the server accepts. Its errors suggest names, also
+   * with `hideSuggestions`.
    */
   readonly validate: (query: string) => ReadonlyArray<GqlResultError>;
 }
@@ -89,8 +90,7 @@ export interface ReadySchema {
  * must be synchronous; every other hook may return a Promise.
  *
  * Ordering: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees the unmasked
- * errors. Refusals do not depend on order: every
- * onExecute hook runs before anything executes.
+ * errors. Refusals do not depend on order: every onExecute hook runs before anything executes.
  *
  * Body rule: a plugin that replaces the Response in `onResponse` must keep `res.body`, either
  * reusing it (`new Response(res.body, …)`) or wrapping it in a pass-through stream. It must never

@@ -5,9 +5,16 @@ export interface GqlResultError {
   readonly message: string;
   /** Where in the result it is, from the root: `["orders", 0, "total"]`. None for a request error. */
   readonly path?: ReadonlyArray<string | number> | undefined;
+  /** Where in the document it comes from. */
+  readonly locations?:
+    | ReadonlyArray<{ readonly line: number; readonly column: number }>
+    | undefined;
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each error has its own extensions.
   readonly extensions?: Readonly<Record<string, unknown>> | undefined;
-  /** What a resolver threw. It is never sent to the client. */
+  /**
+   * What a resolver threw, by which `maskErrors()` knows an unexpected error. A copy
+   * (`{ ...error, message }`) keeps it. It is never sent to the client.
+   */
   readonly originalError?: Error | undefined;
 }
 

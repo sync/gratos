@@ -84,8 +84,9 @@ const defaultDefect = (defect: ResolverDefect): void => {
 /**
  * The annotation of an interrupt the Effect layer makes when the request no longer needs a
  * resolver's work and the client did not leave (docs/plan.html F5): the core stopped the
- * execution itself (a failed source or stream, a result never sent), graphql-js ended the execution (a non-null field's short-circuit), or the response
- * ended with the work still running. Internal: not exported from the package's entries.
+ * execution itself (a failed source or stream, a result never sent), graphql-js ended the execution
+ * (a non-null field's short-circuit), or the response ended with the work still running. Internal:
+ * not exported from the package's entries.
  */
 export class RequestEnded extends Context.Service<RequestEnded, true>()(
   "gratos-server/effect/RequestEnded",

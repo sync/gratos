@@ -24,6 +24,7 @@ import type {
   GraphQLField,
   GraphQLFieldResolver,
   GraphQLInputField,
+  GraphQLScalarLiteralParser,
   GraphQLSchema,
   ResolvedSchemaElement,
   ValueNode,
@@ -87,13 +88,15 @@ const isSemanticNonNull = (field: Field): boolean => {
   );
 };
 
-/** A literal as the value a client would have sent in a variable. */
-const plainValue = (
-  node: ValueNode,
-  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own.
-  variables: Readonly<Record<string, unknown>> | null | undefined,
-  // oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
-): unknown => {
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each operation has its own.
+type Variables = Readonly<Record<string, unknown>> | null | undefined;
+
+/**
+ * A literal as the value a client would have sent in a variable. A variable in it that has no value
+ * is left out of an object, and null in a list.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- the scalar's parseValue checks it.
+const plainValue = (node: ValueNode, variables: Variables): unknown => {
   switch (node.kind) {
     case Kind.INT: {
       const value = Number(node.value);
@@ -110,12 +113,67 @@ const plainValue = (
     case Kind.VARIABLE:
       return variables?.[node.name.value];
     case Kind.LIST:
-      return node.values.map((item) => plainValue(item, variables));
+      return node.values.map((item) => plainValue(item, variables) ?? null);
     case Kind.OBJECT:
       return Object.fromEntries(
-        node.fields.map(({ name, value }) => [name.value, plainValue(value, variables)]),
+        node.fields
+          .map(({ name, value }) => [name.value, plainValue(value, variables)] as const)
+          .filter(([, value]) => value !== undefined),
       );
   }
+};
+
+const holdsVariable = (node: ValueNode): boolean => {
+  switch (node.kind) {
+    case Kind.VARIABLE:
+      return true;
+    case Kind.LIST:
+      return node.values.some(holdsVariable);
+    case Kind.OBJECT:
+      return node.fields.some(({ value }) => holdsVariable(value));
+    default:
+      return false;
+  }
+};
+
+/**
+ * A scalar's `parseLiteral`. The engine calls it without variables to validate a document, when a
+ * literal that holds one cannot be parsed yet: it is accepted then, and parsed when it is used. The
+ * engine calls it that way again, at once, for the reason a literal it has just used was refused.
+ */
+const literalParser = (
+  parse: NonNullable<GqlScalar<unknown>["parseValue"]>,
+): GraphQLScalarLiteralParser<unknown> => {
+  /** What was thrown for a literal, or nothing when its value was `undefined`. */
+  const refused = new WeakMap<ValueNode, { readonly thrown?: unknown }>();
+  return (node, variables) => {
+    if (!holdsVariable(node)) {
+      return parse(plainValue(node, variables));
+    }
+    if (variables === undefined || variables === null) {
+      const refusal = refused.get(node);
+      refused.delete(node);
+      if (refusal !== undefined && "thrown" in refusal) {
+        throw refusal.thrown;
+      }
+      return refusal === undefined ? null : undefined;
+    }
+    try {
+      const parsed = parse(plainValue(node, variables));
+      if (parsed === undefined) {
+        refused.set(node, {});
+      }
+      return parsed;
+    } catch (error) {
+      refused.set(node, { thrown: error });
+      throw error;
+    }
+  };
+};
+
+/** A custom scalar without functions: its values pass through, literals as plain values. */
+const passThrough = (scalar: GraphQLScalarType): void => {
+  scalar.parseLiteral = literalParser((value) => value);
 };
 
 /** Gives a scalar built from SDL, whose functions pass values through, the app's functions. */
@@ -130,7 +188,7 @@ const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): vo
     name: scalar.name,
     ...(serialize === undefined ? null : { serialize }),
     parseValue,
-    parseLiteral: (node, variables) => parseValue(plainValue(node, variables)),
+    parseLiteral: literalParser(parseValue),
   });
   scalar.serialize = configured.serialize;
   scalar.parseValue = configured.parseValue;
@@ -207,7 +265,13 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
   assertValidSchema(built);
 
   const pending = new Set(Object.keys(schema.fields));
-  for (const type of Object.values(built.getTypeMap())) {
+  const types = Object.values(built.getTypeMap());
+  // First, since the defaults below are made with them.
+  types
+    .filter((type) => isScalarType(type))
+    .filter((type) => !isSpecifiedScalarType(type))
+    .forEach(passThrough);
+  for (const type of types) {
     if (isInputObjectType(type)) {
       Object.values(type.getFields()).forEach(settleDefault);
     }

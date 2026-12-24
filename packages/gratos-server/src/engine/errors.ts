@@ -17,7 +17,7 @@ export interface GqlErrorOptions {
  */
 export class GqlError extends Error implements GqlResultError {
   static {
-    // On the prototype, so a copy of an error ({ ...error }) does not send it.
+    // On the prototype, so a copy ({ ...error }) does not have it.
     this.prototype.name = "GqlError";
   }
 
@@ -26,6 +26,8 @@ export class GqlError extends Error implements GqlResultError {
   constructor(message: string, options: GqlErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.extensions = options.extensions ?? {};
+    // As the engine's errors have it, so a copy ({ ...error }) keeps its message.
+    Object.defineProperty(this, "message", { enumerable: true });
   }
 
   toJSON(): Pick<GqlResultError, "message" | "extensions"> {
@@ -41,13 +43,26 @@ export const isGqlError = (error: unknown): error is GqlError | GraphQLError =>
 /** Whether an execution failed because its signal aborted. */
 export const isAborted = (error: unknown): boolean => error instanceof AbortedGraphQLExecutionError;
 
-/** An error saying `message` in the place of `error`: same path and locations, nothing else. */
-export const replaceError = (error: GqlResultError, message: string): GqlResultError => {
-  if (error instanceof GraphQLError) {
-    const { nodes, source, positions, path } = error;
-    return new GraphQLError(message, { nodes, source, positions, path });
+/** Makes a copy (`{ ...error }`) of an engine's error keep its `originalError`. */
+export const exposeOriginal = (error: GqlResultError): void => {
+  if (error instanceof GraphQLError && error.originalError !== undefined) {
+    Object.defineProperty(error, "originalError", { enumerable: true });
   }
-  return error.path === undefined ? { message } : { message, path: error.path };
+};
+
+/** The error as it is sent: of one that a hook made, only what a client may see. */
+export const sentError = (error: GqlResultError): GqlResultError => {
+  if (error instanceof GraphQLError) {
+    return error;
+  }
+  const { message, path, locations } = error;
+  const extensions = error.extensions ?? {};
+  return {
+    message,
+    ...(locations === undefined ? null : { locations }),
+    ...(path === undefined ? null : { path }),
+    ...(Object.keys(extensions).length === 0 ? null : { extensions }),
+  };
 };
 
 /** An error that could not be made for the client: `error` is what it hides. */

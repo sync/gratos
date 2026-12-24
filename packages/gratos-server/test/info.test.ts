@@ -2,8 +2,16 @@
 // engine's; a scalar's plain values; and errors made for the client.
 import { describe, expect, it } from "vitest";
 
-import { createServer, GqlError, incremental, maskErrors } from "../src/index.ts";
-import type { GqlInfo, GqlSelection, GratosSchema } from "../src/index.ts";
+import {
+  createServer,
+  gqlError,
+  GqlError,
+  incremental,
+  mapPayloadErrors,
+  maskErrors,
+  trustedDocuments,
+} from "../src/index.ts";
+import type { GqlInfo, GqlResultError, GqlSelection, GratosSchema, Plugin } from "../src/index.ts";
 import { gql, post } from "./support/http.ts";
 import { basicSchema, makeSchema } from "./support/schema.ts";
 import { readSse } from "./support/stream.ts";
@@ -93,6 +101,41 @@ describe("info.selection", () => {
     expect(short.at("address").names()).toEqual(["city"]);
     const full = await customerSelection(query, { full: true });
     expect(full.names()).toEqual(["id", "name"]);
+  });
+
+  it("leaves out a fragment that cannot apply", async () => {
+    const selection = await customerSelection(`
+      { orders { customer {
+        id
+        ... on Node { ... on Order { total } ... on Customer { name } ...OnOrder ...OnNode }
+      } } }
+      fragment OnOrder on Order { total }
+      fragment OnNode on Node { ... on Customer { address { city } } }
+    `);
+    expect(selection.names()).toEqual(["id", "name", "address"]);
+    expect(selection.at("address").names()).toEqual(["city"]);
+  });
+
+  it("has what is asked of any type an interface's field may be", async () => {
+    const seen: Array<GqlSelection> = [];
+    const schema = makeSchema(SDL, {
+      Query: {
+        node: (_source, _args, _context, info) => {
+          seen.push(info.selection);
+          return null;
+        },
+      },
+    });
+    const query = `{ node {
+      ... on Customer { ...Named }
+      ... on Order { customer { ...Named } ...Named }
+    } }
+    fragment Named on Node { id ... on Customer { address { zip } } ... on Order { total } }`;
+    expect((await gql(createServer({ schema }), query)).body).toEqual({ data: { node: null } });
+    const [selection] = seen;
+    expect(selection?.names()).toEqual(["id", "address", "customer", "total"]);
+    expect(selection?.at("customer").names()).toEqual(["id", "address"]);
+    expect(selection?.at("customer", "address").names()).toEqual(["zip"]);
   });
 
   it("counts what @defer sends later", async () => {
@@ -229,6 +272,25 @@ const parsed = async (query: string, variables?: unknown) => {
   return seen.at(-1);
 };
 
+/** A server whose `box(value:)` takes a Box, `{ key, list }`, and gives its key. */
+const boxes = () => {
+  const schema: GratosSchema = {
+    typeDefs: "scalar Box type Query { box(value: Box): String }",
+    fields: { "Query.box": { resolve: (_source, args: { value: string }) => args.value } },
+    scalars: {
+      Box: {
+        parseValue: (value) => {
+          if (typeof value !== "object" || value === null || !("key" in value)) {
+            throw new TypeError("a Box needs a key");
+          }
+          return typeof value.key === "string" ? value.key : undefined;
+        },
+      },
+    },
+  };
+  return createServer({ schema });
+};
+
 describe("a custom scalar", () => {
   it("parses a literal and a variable alike", async () => {
     const value = { text: "a", list: [1, 2.5, true, null], nested: { deep: "b" } };
@@ -253,6 +315,64 @@ describe("a custom scalar", () => {
       id: "b",
     });
     expect(seen).toEqual({ ids: ["a", "b"] });
+  });
+
+  it("parses a literal that holds a variable once the variable has its value", async () => {
+    const query = "query($v: String) { box(value: { key: $v, list: [$v] }) }";
+    expect((await gql(boxes(), query, { variables: { v: "a" } })).body).toEqual({
+      data: { box: "a" },
+    });
+  });
+
+  it("says why it refuses a literal that holds a variable, for each request", async () => {
+    const server = boxes();
+    const query = "query($v: Boolean) { box(value: { key: $v }) }";
+    for (const [variables, reason] of [
+      [{}, 'but encountered error "a Box needs a key"; found: { key: $v }'],
+      [{ v: true }, 'Expected value of type "Box", found: { key: $v }'],
+      [{}, 'but encountered error "a Box needs a key"; found: { key: $v }'],
+    ] as const) {
+      const sent = await gql(server, query, { variables });
+      expect(sent.body?.data).toEqual({ box: null });
+      expect(sent.error?.message).toContain(reason);
+    }
+  });
+
+  it("leaves a variable without a value out of an object, and makes it null in a list", async () => {
+    expect(
+      await parsed(
+        "query($v: String) { json(value: { key: $v, list: [$v, 1], deep: { v: $v } }) }",
+      ),
+    ).toEqual({ list: [null, 1], deep: {} });
+  });
+
+  it("keeps a large integer of a default exact, and can be introspected", async () => {
+    const seen: Array<unknown> = [];
+    const schema: GratosSchema = {
+      typeDefs: `
+        scalar Json
+        input In { deep: [Json] = [9007199254740993] }
+        type Query { json(value: Json = 9007199254740993, in: In = {}): Int }
+      `,
+      fields: {
+        "Query.json": {
+          resolve: (_source, args: unknown) => {
+            seen.push(args);
+            return 1;
+          },
+        },
+      },
+    };
+    const server = createServer({ schema });
+    await gql(server, "{ json }");
+    const n = 9_007_199_254_740_993n;
+    expect(seen).toEqual([{ value: n, in: { deep: [n] } }]);
+    const introspected = await gql(
+      server,
+      '{ __type(name: "Query") { fields { args { name defaultValue } } } }',
+    );
+    expect(introspected.body?.errors).toBeUndefined();
+    expect(JSON.stringify(introspected.body)).toContain('"9007199254740993"');
   });
 
   it("passes literals through without a parseValue", async () => {
@@ -342,5 +462,121 @@ describe("GqlError", () => {
       data: { hello: null },
       errors: [{ message: "Something failed.", path: ["hello"] }],
     });
+  });
+});
+
+describe("an error a hook copies", () => {
+  /** What an app may do to every error, before `maskErrors()` in the list. */
+  const copying: Plugin = {
+    onResult: (payload) =>
+      mapPayloadErrors(payload, (error) => ({
+        ...error,
+        extensions: { ...error.extensions, requestId: "r-1" },
+      })),
+  };
+  const failing = (error: unknown) =>
+    createServer({
+      schema: basicSchema({
+        Query: {
+          hello: () => {
+            throw error;
+          },
+        },
+      }),
+      plugins: [incremental(), copying, maskErrors()],
+    });
+
+  it.each([
+    ["a single result", "{ hello }", "application/json"],
+    ["the 2022 format", "{ count ... @defer { hello } }", "multipart/mixed"],
+    ["the v0.2 format", "{ count ... @defer { hello } }", "multipart/mixed; incrementalSpec=v0.2"],
+    [
+      "Relay's payloads",
+      '{ count ... @defer(label: "late") { hello } }',
+      "multipart/mixed; incrementalSpec=relay",
+    ],
+  ])("is still masked, in %s", async (_name, query, accept) => {
+    const response = await failing(new Error("SECRET")).handle(post({ query }, { accept }));
+    const text = await response.text();
+    expect(text).toContain("Unexpected error.");
+    expect(text).not.toContain("SECRET");
+    expect(text).not.toContain("originalError");
+  });
+
+  it("keeps the message of an error made for the client", async () => {
+    expect((await gql(failing(gqlError("Try again.", 409)), "{ hello }")).error).toEqual({
+      message: "Try again.",
+      path: ["hello"],
+      locations: [{ line: 1, column: 3 }],
+      extensions: { http: { status: 409 }, requestId: "r-1" },
+    });
+    // Refused before the execution: the engine never made an error of it.
+    const refusing = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onExecute: () => {
+            throw gqlError("Try again.", 409);
+          },
+        },
+        copying,
+      ],
+    });
+    const sent = await gql(refusing, "{ hello }");
+    expect(sent.status).toBe(409);
+    expect(sent.error?.message).toBe("Try again.");
+  });
+});
+
+describe("an error a hook makes", () => {
+  const secret = { cause: "SECRET", stack: "SECRET", token: "SECRET" };
+  const made: ReadonlyArray<readonly [string, GqlResultError]> = [
+    ["a plain object", { message: "safe", ...secret }],
+    ["an Error", Object.assign(new Error("safe"), secret)],
+    [
+      "one with its own toJSON",
+      Object.assign(new Error("safe"), {
+        ...secret,
+        toJSON() {
+          return { ...this };
+        },
+      }),
+    ],
+    ["one with an originalError", { message: "safe", originalError: new Error("SECRET") }],
+  ];
+
+  it.each(made)("sends only what a client may see: %s", async (_name, error) => {
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [{ onResult: (payload) => ({ ...payload, errors: [error] }) }],
+    });
+    const sent = await gql(server, "{ count }");
+    expect(sent.body?.errors).toEqual([{ message: "safe" }]);
+  });
+});
+
+describe("a plugin of Gratos 0.9", () => {
+  it("is refused when its hook would no longer run, or would miss an argument", () => {
+    const schema = basicSchema();
+    const wrapping = { name: "als", wrapExecution: (_request: Request, run: () => void) => run() };
+    expect(() => createServer({ schema, plugins: [wrapping] })).toThrow(
+      /the plugin als has a wrapExecution hook, which no longer exists/,
+    );
+    const guarding = { onExecute: (_input: unknown, _args: unknown) => undefined };
+    // @ts-expect-error -- as JavaScript has it: the types refuse the second parameter.
+    expect(() => createServer({ schema, plugins: [guarding] })).toThrow(
+      /the onExecute hook of the plugin \(without a name\) takes two arguments/,
+    );
+  });
+});
+
+describe("onReady's validate", () => {
+  it("suggests names to the developer, whatever the client is told", () => {
+    expect(() =>
+      createServer({
+        schema: basicSchema(),
+        plugins: [maskErrors(), trustedDocuments({ documents: { a: "{ helo }" } })],
+      }),
+    ).toThrow(/Did you mean "hello"/);
   });
 });

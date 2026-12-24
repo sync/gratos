@@ -25,7 +25,7 @@ import {
   TEXT_EVENT_STREAM,
 } from "./http.ts";
 import type { Accepted, MediaType } from "./http.ts";
-import { sendablePayload } from "./payload.ts";
+import { mapPayloadErrors, payloadErrors } from "./payload.ts";
 import {
   beginHandling,
   endHandling,
@@ -54,7 +54,15 @@ import type {
   ServerOptions,
 } from "./types.ts";
 import { makeValidate, parseDocument, selectOperation } from "../engine/documents.ts";
-import { errorResult, GqlError, isAborted, isGqlError, unexpectedError } from "../engine/errors.ts";
+import {
+  errorResult,
+  exposeOriginal,
+  GqlError,
+  isAborted,
+  isGqlError,
+  sentError,
+  unexpectedError,
+} from "../engine/errors.ts";
 import { executeOperation } from "../engine/execute.ts";
 import { unlabelledErrors } from "../engine/incremental.ts";
 import type { Execution } from "../engine/info.ts";
@@ -117,6 +125,25 @@ export const CLIENT_CLOSED_REQUEST = 499;
 /** Awaits a hook's result only when it is a Promise, so synchronous hooks cost no microtask. */
 const settle = async <T>(value: PromiseOrValue<T>): Promise<T> =>
   isPromiseLike(value) ? await value : value;
+
+/**
+ * Throws for a plugin of Gratos 0.9 that would no longer do its work: one built against its types,
+ * or in JavaScript, fails no type check. A check on the context in `onExecute`'s second argument
+ * would let every request through.
+ */
+const assertCurrentPlugin = (plugin: Plugin<never>): void => {
+  const name = plugin.name ?? "(without a name)";
+  if ("wrapExecution" in plugin && plugin.wrapExecution !== undefined) {
+    throw new TypeError(
+      `gratos-server: the plugin ${name} has a wrapExecution hook, which no longer exists. Put the request's state on the context value.`,
+    );
+  }
+  if (plugin.onExecute !== undefined && plugin.onExecute.length > 1) {
+    throw new TypeError(
+      `gratos-server: the onExecute hook of the plugin ${name} takes two arguments, and gets only the first. That one has the schema and the variables; the context is onContext's.`,
+    );
+  }
+};
 
 /** A hook with its plugin, so it is called with the plugin as `this`-free closure. */
 const hooksOf = <Ctx, K extends keyof Plugin<Ctx>>(
@@ -285,6 +312,7 @@ const serve = <Ctx>(
   contextFactory: ContextFactory<Ctx>,
   plugins: ReadonlyArray<Plugin<Ctx>>,
 ): Server => {
+  plugins.forEach(assertCurrentPlugin);
   let schema = options.schema;
   /** What `schema` executes and validates with. */
   let engineSchema = buildEngineSchema(schema);
@@ -297,10 +325,10 @@ const serve = <Ctx>(
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const logger: Logger = options.logger ?? console;
   const hideSuggestions = plugins.some((plugin) => plugin.hideSuggestions === true);
-  const validate = makeValidate(
-    plugins.flatMap((plugin) => plugin.validationRules ?? []),
-    hideSuggestions,
-  );
+  const rules = plugins.flatMap((plugin) => plugin.validationRules ?? []);
+  const validate = makeValidate(rules, hideSuggestions);
+  /** For onReady, whose errors the developer reads: with suggestions. */
+  const validateReady = makeValidate(rules, false);
 
   // Hook lists are built once: a hook that no plugin defines costs nothing per request.
   const onServer = hooksOf(plugins, "onServer");
@@ -354,7 +382,7 @@ const serve = <Ctx>(
       schema: checked,
       validate: (query) => {
         try {
-          return validate(checked, parseDocument(query, maxTokens));
+          return validateReady(checked, parseDocument(query, maxTokens));
         } catch (error) {
           return [asResultError(error, "Syntax error.")];
         }
@@ -786,12 +814,13 @@ const serve = <Ctx>(
     if (onResult.length === 0) {
       return payload;
     }
+    payloadErrors(payload).forEach(exposeOriginal);
     let processed = payload;
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
       processed = replacement === undefined ? processed : keepingPending(processed, replacement);
     }
-    return processed === payload ? payload : sendablePayload(processed);
+    return processed === payload ? payload : mapPayloadErrors(processed, sentError);
   };
 
   const streamOptions = (

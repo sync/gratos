@@ -240,11 +240,12 @@ anywhere: the `onExecute` hooks run before anything executes.
   warning.
 - **A resolver finds its request through `info`.** The Effect layer binds each execution to its
   request's scope (services, spans, fibers) and reads it back from the `info` the server passes, not
-  from an `AsyncLocalStorage`. So a wrapper around a wrapped resolver passes `info` on, or a copy of
-  it. An `info` made by hand (a unit test's) has no scope: the resolver's Effect then runs outside
-  any request, with no services but its operation's `OperationType`. An Effect that starts once its
-  request has ended is interrupted, not run, even while the same Request object is being handled
-  again.
+  from an `AsyncLocalStorage`. So a wrapper around a wrapped resolver passes `info` itself on: a call
+  without it is an error, and a copy (`{ ...info }`) keeps the scope but has no `path`, `signal` nor
+  `selection`. An `info` made by hand (a unit test's) has no scope: the resolver's Effect then runs
+  outside any request, with no services but its `OperationType` (`"query"` unless the `info` has an
+  `operationType`). An Effect of a query that comes once its request has ended never starts, even
+  while the same Request object is being handled again; a mutation's still runs.
 - **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then
   `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads
   and closes (graphql 17.1's `subscribe()` may read and close different iterators of a plain
