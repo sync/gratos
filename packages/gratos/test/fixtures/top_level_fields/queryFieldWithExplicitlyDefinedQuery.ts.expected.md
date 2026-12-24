@@ -31,27 +31,24 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { greeting as queryGreetingResolver } from "./queryFieldWithExplicitlyDefinedQuery";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        description: "I might want to explicitly define a type here to provide a description.",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryGreetingResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""
+I might want to explicitly define a type here to provide a description.
+"""
+type Query {
+  greeting: String
+}
+`,
+        fields: {
+            "Query.greeting": {
+                resolve() {
+                    return queryGreetingResolver();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

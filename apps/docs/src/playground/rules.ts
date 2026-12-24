@@ -2,9 +2,18 @@
 // server validates every document with, playgroundProblems, what the server would refuse, and
 // playgroundLinkProblems, which the content pipeline (scripts/content.ts) runs on a GraphQL block
 // before it links the block to the playground, so no link opens a query the playground refuses.
-import { selectionDepth, withIncrementalDirectives } from "gratos-server";
-import { GraphQLError, Kind, parse, specifiedRules, validate } from "graphql";
-import type { GraphQLSchema, ValidationRule } from "graphql";
+import { selectionDepth } from "gratos-server";
+import {
+  GraphQLDeferDirective,
+  GraphQLError,
+  GraphQLSchema,
+  GraphQLStreamDirective,
+  Kind,
+  parse,
+  specifiedRules,
+  validate,
+} from "graphql";
+import type { ValidationRule } from "graphql";
 
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
@@ -62,7 +71,11 @@ export const playgroundProblems = (schema: GraphQLSchema, text: string): Readonl
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
   }
-  const executable = withIncrementalDirectives(schema);
+  const config = schema.toConfig();
+  const executable = new GraphQLSchema({
+    ...config,
+    directives: [...config.directives, GraphQLDeferDirective, GraphQLStreamDirective],
+  });
   const errors = validate(executable, document, [...specifiedRules, ...PLAYGROUND_RULES]);
   if (errors.length > 0) {
     return errors.map((error) => error.message);

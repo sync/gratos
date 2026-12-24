@@ -45,33 +45,27 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { farewell as queryFarewellResolver, greetingContext, greeting as queryGreetingResolver } from "./derivedContextUsedMultipleTimes";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                farewell: {
-                    name: "farewell",
-                    type: GraphQLString,
-                    resolve(source, _args, context) {
-                        return queryFarewellResolver(source, greetingContext(context));
-                    }
-                },
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source, _args, context) {
-                        return queryGreetingResolver(source, greetingContext(context));
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  farewell: String
+  greeting: String
+}
+`,
+        fields: {
+            "Query.farewell": {
+                resolve(source, _args, context) {
+                    return queryFarewellResolver(source, greetingContext(context));
                 }
-            };
+            },
+            "Query.greeting": {
+                resolve(source, _args, context) {
+                    return queryGreetingResolver(source, greetingContext(context));
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

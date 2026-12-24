@@ -121,7 +121,7 @@ A subscription never returns an `Effect.Effect`, not even `Effect.Effect<Stream.
 The compiler enforces these, each with its own error:
 
 - **Only the qualified names count**: `Effect.Effect` and `Stream.Stream`, from `import { Effect, Stream } from "effect"`. A bare `Effect<A>` gets an error that suggests `Effect.Effect<A>`. A type of your own named `Effect` stays a normal type. A renamed import (`import { Effect as Fx }`, or `import * as Fx from "effect/Effect"`) is not detected either: it gets an error that suggests importing `Effect` under its own name.
-- **The Effect is the outermost wrapper.** `Effect.Effect<Promise<A>>`, `Promise<Effect.Effect<A>>`, `Array<Effect.Effect<A>>` and an Effect around a Stream are errors, so the field's type and its markers come from one outer Effect.
+- **The Effect is the outermost wrapper.** `Effect.Effect<Promise<A>>`, `Promise<Effect.Effect<A>>`, `Array<Effect.Effect<A>>` and an Effect around a Stream are errors, so the field's type and its nullability come from one outer Effect.
 - **A Stream is a subscription.** On a query or object field, `Stream.Stream` is an error: it would compile to a list and fail at run time.
 - **Neither is an input.** An argument, an input field, or the return type of a `@gqlContext` function cannot be an Effect or a Stream.
 
@@ -137,19 +137,7 @@ resolve(_source, args) {
 }
 ```
 
-Gratos writes one marker in a field's `extensions.gratos`:
-
-- **`semanticNonNull: true`** on an Effect field under `strictSemanticNullability`. The generated `assertNonNull` cannot see inside an Effect, so the Effect layer checks the value the Effect succeeds with: a null becomes a field error ("Cannot return null for semantically non-nullable field."). This site's schema is strict, so its Effect fields carry it:
-
-  ```ts file=apps/docs/src/generated/schema.ts
-  extensions: {
-      gratos: {
-          semanticNonNull: true
-      }
-  },
-  ```
-
-  A subscription keeps the generated `assertNonNull` on its per-event `resolve`, so a null item is one event with an error, and the subscription carries on.
+Under `strictSemanticNullability`, the server checks each `@semanticNonNull` field once its Effect has run: an Effect that succeeds with a null is a field error ("Cannot return null for semantically non-nullable field."). On a subscription it checks each event, so a null item is one event with an error, and the subscription carries on.
 
 ## Testing a resolver
 

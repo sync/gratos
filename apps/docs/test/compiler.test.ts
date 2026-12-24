@@ -131,7 +131,6 @@ describe("the docs samples' Try it links (P7, P8)", () => {
   it("open a sample with several files as the files its schema comes from", () => {
     // One listed file: that file, byte for byte, with no name line.
     expect(codeOf("scalars-serialization")).toBe(sampleFile("scalars-serialization", "scalars.ts"));
-    expect(codeOf("schema-merging")).toBe(sampleFile("schema-merging", "greeting.ts"));
     // Two: each under its name, the caption's first, and not the runtime file beside them.
     const permissions = "permissions-directives";
     expect(codeOf(permissions)).toBe(

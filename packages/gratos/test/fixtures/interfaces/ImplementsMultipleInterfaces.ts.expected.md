@@ -56,60 +56,32 @@ type User implements Actor & Person {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const ActorType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Actor",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Actor {
+  name: String
+}
+
+interface Person {
+  name: String
+}
+
+type SomeType {
+  me: User
+}
+
+type User implements Actor & Person {
+  name: String
+}
+`,
+        fields: {
+            "SomeType.me": {
+                resolve(source) {
+                    return source.me();
                 }
-            };
+            }
         }
-    });
-    const PersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Person",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [ActorType, PersonType];
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return source.me();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [ActorType, PersonType, SomeTypeType, UserType]
-    });
+    };
 }
 ```

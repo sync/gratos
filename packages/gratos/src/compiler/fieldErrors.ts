@@ -35,9 +35,3 @@ export const bareEffectType = (): string =>
 
 export const renamedWrapperImport = (alias: string, wrapper: EffectWrapper): string =>
   `Expected \`${wrapperName(wrapper)}\`, not \`${alias}.${wrapper}\`. Gratos only recognizes the qualified name with the namespace imported under its own name, so a renamed import is not unwrapped. Import the namespace without renaming it, with \`import { ${wrapper} } from "effect"\`, and write \`${wrapperName(wrapper)}<A>\`.`;
-
-export const effectWithResolverMap = (): string =>
-  "Expected no `Effect.Effect` field when `EXPERIMENTAL__emitResolverMap` is enabled. The resolver map has no generated `resolve` or `gratos` extensions for the Gratos Effect layer to run the Effect with. Turn off `EXPERIMENTAL__emitResolverMap`, or return the value or a `Promise` of it.";
-
-export const streamWithResolverMap = (): string =>
-  "Expected no `Stream.Stream` subscription when `EXPERIMENTAL__emitResolverMap` is enabled. The resolver map has no `subscribe` for the Gratos Effect layer to turn the Stream into an AsyncIterable. Turn off `EXPERIMENTAL__emitResolverMap`, or return an `AsyncIterable`.";

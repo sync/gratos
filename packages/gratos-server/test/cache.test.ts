@@ -1,7 +1,6 @@
 // The document cache (docs/plan.html M4a): an LRU keyed by (schema generation, query text) of
 // validated documents only, parsed with maxTokens, with per-operation plugin state; onPhase for
 // parse/validate on a miss only; replaceSchema starts a new generation while in-flight requests finish on the one they pinned.
-import { GraphQLSchema } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { createServer } from "../src/index.ts";
@@ -151,7 +150,9 @@ describe("control.replaceSchema", () => {
 
   it("rejects an invalid schema and keeps the current one", () => {
     const server = createServer({ schema: v2 });
-    expect(() => server.control.replaceSchema(new GraphQLSchema({}))).toThrow(/Query root type/);
+    expect(() => server.control.replaceSchema(makeSchema("type T { a: Int }"))).toThrow(
+      /Query root type/,
+    );
     expect(server.control.schema()).toBe(v2);
     expect(server.control.generation()).toBe(0);
   });

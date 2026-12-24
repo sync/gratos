@@ -25,24 +25,20 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLBoolean } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                hello: {
-                    name: "hello",
-                    type: GraphQLBoolean,
-                    resolve(source) {
-                        return source.hello();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  hello: Boolean
+}
+`,
+        fields: {
+            "SomeType.hello": {
+                resolve(source) {
+                    return source.hello();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

@@ -30,29 +30,18 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLEnumType, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyEnumType: GraphQLEnumType = new GraphQLEnumType({
-        name: "MyEnum",
-        values: {
-            VALID: {
-                value: "VALID"
-            }
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                hello: {
-                    name: "hello",
-                    type: MyEnumType
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [MyEnumType, SomeTypeType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `enum MyEnum {
+  VALID
+}
+
+type SomeType {
+  hello: MyEnum
+}
+`,
+        fields: {}
+    };
 }
 ```

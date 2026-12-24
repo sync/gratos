@@ -1,36 +1,26 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                alwaysThrowsKillsParentOnException: {
-                    name: "alwaysThrowsKillsParentOnException",
-                    type: new GraphQLNonNull(GraphQLString),
-                    resolve(source) {
-                        return source.alwaysThrowsKillsParentOnException();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  me: User
+}
+
+type User {
+  alwaysThrowsKillsParentOnException: String!
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve() {
+                    return queryMeResolver();
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve() {
-                        return queryMeResolver();
-                    }
+            },
+            "User.alwaysThrowsKillsParentOnException": {
+                resolve(source) {
+                    return source.alwaysThrowsKillsParentOnException();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }

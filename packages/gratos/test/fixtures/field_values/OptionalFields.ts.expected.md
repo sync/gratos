@@ -40,45 +40,38 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                adieu: {
-                    name: "adieu",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.adieu();
-                    }
-                },
-                farewell: {
-                    name: "farewell",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.farewell();
-                    }
-                },
-                goodbye: {
-                    name: "goodbye",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.goodbye();
-                    }
-                },
-                hello: {
-                    name: "hello",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.hello();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  adieu: String
+  farewell: String
+  goodbye: String
+  hello: String
+}
+`,
+        fields: {
+            "SomeType.adieu": {
+                resolve(source) {
+                    return source.adieu();
                 }
-            };
+            },
+            "SomeType.farewell": {
+                resolve(source) {
+                    return source.farewell();
+                }
+            },
+            "SomeType.goodbye": {
+                resolve(source) {
+                    return source.goodbye();
+                }
+            },
+            "SomeType.hello": {
+                resolve(source) {
+                    return source.hello();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

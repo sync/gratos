@@ -1,12 +1,5 @@
-import { type ConstDirectiveNode, type GraphQLField } from "graphql";
+import { type GraphQLField } from "graphql";
 import * as ts from "#typescript";
-import { questionTokenOf } from "../../ts/compat.ts";
-import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
-import {
-  ASSERT_NON_NULL_HELPER,
-  createAssertNonNullHelper,
-} from "../codegenHelpers.ts";
-import { nullThrows } from "../utils/helpers.ts";
 import { type ResolverArgument, type ResolverDefinition, type Metadata } from "../metadata.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
 import {
@@ -24,7 +17,6 @@ const F = ts.factory;
  * for any codegen that needs to generate resolver methods.
  */
 export default class ResolverCodegen {
-  _helpers: Set<string> = new Set();
   _derivedContextNames: Map<string, string> = new Map();
   public ts: TSAstBuilder;
   public _resolvers: Metadata;
@@ -228,80 +220,6 @@ export default class ResolverCodegen {
     }
     return name;
   }
-
-  // If a field is smantically non-null, we need to wrap the resolver in a
-  // runtime check to ensure that the resolver does not return null.
-  maybeApplySemanticNullRuntimeCheck(
-    field: GraphQLField<unknown, unknown>,
-    method_: ts.MethodDeclaration | null,
-    methodName: string,
-    subscriptionEvent: boolean = false,
-  ): ts.MethodDeclaration | null {
-    const semanticNonNull = fieldDirective(field, SEMANTIC_NON_NULL_DIRECTIVE);
-    if (semanticNonNull == null || isEffectField(field, subscriptionEvent)) {
-      return method_;
-    }
-
-    if (!this._helpers.has(ASSERT_NON_NULL_HELPER)) {
-      this._helpers.add(ASSERT_NON_NULL_HELPER);
-      this.ts.addHelper(createAssertNonNullHelper());
-    }
-
-    const method = method_ ?? this.defaultResolverMethod(methodName);
-
-    const bodyStatements = method.body?.statements;
-    if (bodyStatements == null || bodyStatements.length === 0) {
-      throw new Error(`Expected method to have a body`);
-    }
-    let foundReturn = false;
-    const newBodyStatements = bodyStatements.map((statement) => {
-      if (ts.isReturnStatement(statement)) {
-        foundReturn = true;
-        // We need to wrap the return statement in a call to the runtime check
-        return F.createReturnStatement(
-          F.createCallExpression(
-            F.createIdentifier(ASSERT_NON_NULL_HELPER),
-            [],
-            [nullThrows(statement.expression)],
-          ),
-        );
-      }
-      return statement;
-    });
-    if (!foundReturn) {
-      throw new Error(`Expected method to have a return statement`);
-    }
-    return F.updateMethodDeclaration(
-      method,
-      method.modifiers,
-      method.asteriskToken,
-      method.name,
-      questionTokenOf(method),
-      method.typeParameters,
-      method.parameters,
-      method.type,
-      F.createBlock(newBodyStatements, true),
-    );
-  }
-
-  defaultResolverMethod(methodName: string): ts.MethodDeclaration {
-    this.ts.import("graphql", [
-      { name: "defaultFieldResolver", isTypeOnly: false },
-    ]);
-    return this.ts.method(
-      methodName,
-      RESOLVER_ARGS.map((name) => this.ts.param(name)),
-      [
-        F.createReturnStatement(
-          F.createCallExpression(
-            F.createIdentifier("defaultFieldResolver"),
-            undefined,
-            RESOLVER_ARGS.map((name) => F.createIdentifier(name)),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 // Here we try to avoid including unused args.
@@ -369,13 +287,6 @@ function usesAsyncDerivedContext(param: ResolverArgument): boolean {
     default:
       return false;
   }
-}
-
-function fieldDirective(
-  field: GraphQLField<unknown, unknown>,
-  name: string,
-): ConstDirectiveNode | null {
-  return field.astNode?.directives?.find((d) => d.name.value === name) ?? null;
 }
 
 function formatResolverFunctionVarName(

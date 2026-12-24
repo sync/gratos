@@ -50,49 +50,28 @@ type User implements Person {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const PersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Person",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Person {
+  name: String
+}
+
+type SomeType {
+  me: User
+}
+
+type User implements Person {
+  name: String
+}
+`,
+        fields: {
+            "SomeType.me": {
+                resolve(source) {
+                    return source.me();
                 }
-            };
+            }
         }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [PersonType];
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return source.me();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [PersonType, SomeTypeType, UserType]
-    });
+    };
 }
 ```

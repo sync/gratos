@@ -3,28 +3,19 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyType",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.myField(args.greeting);
-                    }
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type MyType {
+  myField(greeting: String!): String
+}
+`,
+        fields: {
+            "MyType.myField": {
+                resolve(source, args) {
+                    return source.myField(args.greeting);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [MyTypeType]
-    });
+    };
 }

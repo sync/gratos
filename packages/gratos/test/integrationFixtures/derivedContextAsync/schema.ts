@@ -1,54 +1,39 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-import { derived, User as queryCurrentUserResolver, hello as queryHelloResolver, user as queryUserResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    async resolve(source) {
-                        return source.greeting(await derived());
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+import type { GratosSchema } from "grats";
+import { User as queryCurrentUserResolver, derived, hello as queryHelloResolver, user as queryUserResolver } from "./index.js";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  currentUser: User
+  hello: String
+  user: User
+}
+
+type User {
+  greeting: String
+  name: String
+}
+`,
+        fields: {
+            "Query.currentUser": {
+                async resolve() {
+                    return queryCurrentUserResolver.currentUser(await derived());
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                currentUser: {
-                    name: "currentUser",
-                    type: UserType,
-                    async resolve() {
-                        return queryCurrentUserResolver.currentUser(await derived());
-                    }
-                },
-                hello: {
-                    name: "hello",
-                    type: GraphQLString,
-                    async resolve() {
-                        return queryHelloResolver(await derived());
-                    }
-                },
-                user: {
-                    name: "user",
-                    type: UserType,
-                    async resolve() {
-                        return queryUserResolver(await derived());
-                    }
+            },
+            "Query.hello": {
+                async resolve() {
+                    return queryHelloResolver(await derived());
                 }
-            };
+            },
+            "Query.user": {
+                async resolve() {
+                    return queryUserResolver(await derived());
+                }
+            },
+            "User.greeting": {
+                async resolve(source) {
+                    return source.greeting(await derived());
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }

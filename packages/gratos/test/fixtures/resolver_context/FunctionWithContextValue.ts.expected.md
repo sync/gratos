@@ -30,25 +30,21 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { greeting as userGreetingResolver } from "./FunctionWithContextValue";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source, _args, context) {
-                        return userGreetingResolver(source, context);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  greeting: String
+}
+`,
+        fields: {
+            "User.greeting": {
+                resolve(source, _args, context) {
+                    return userGreetingResolver(source, context);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }
 ```

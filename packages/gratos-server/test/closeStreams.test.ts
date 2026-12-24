@@ -11,7 +11,7 @@ import type { Server } from "../src/index.ts";
 import { abortKindOfSignal } from "../src/core/abortReason.ts";
 import { gate, gql, post, send, waitFor } from "./support/http.ts";
 import type { WireBody } from "./support/http.ts";
-import { makeSchema } from "./support/schema.ts";
+import { fieldOf, makeSchema } from "./support/schema.ts";
 import { readMultipart, readSse, readUntil } from "./support/stream.ts";
 
 const SSE = { accept: "text/event-stream" } as const;
@@ -36,8 +36,7 @@ const fixture = () => {
     `,
     { Query: { hello: () => "world", later: () => "later" } },
   );
-  const fields = schema.getSubscriptionType()?.getFields() ?? {};
-  Object.assign(fields["forever"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.forever"), {
     async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
       seen.foreverSignal = info.getAbortSignal();
       try {
@@ -53,7 +52,7 @@ const fixture = () => {
     },
     resolve: (payload: number) => payload,
   });
-  Object.assign(fields["held"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.held"), {
     subscribe: async (
       _source: unknown,
       _args: unknown,
@@ -76,7 +75,7 @@ const fixture = () => {
     },
     resolve: (payload: number) => payload,
   });
-  Object.assign(fields["refused"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.refused"), {
     subscribe: () => {
       throw new Error("not allowed");
     },
@@ -238,7 +237,7 @@ describe("control.closeStreams()", () => {
     const schema = makeSchema(`type Query { hello: String } type Subscription { held: Int }`, {
       Query: { hello: () => "world" },
     });
-    Object.assign(schema.getSubscriptionType()?.getFields()["held"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.held"), {
       subscribe: () =>
         Promise.resolve({
           [Symbol.asyncIterator]() {
@@ -297,7 +296,7 @@ describe("control.closeStreams()", () => {
     const schema = makeSchema(`type Query { hello: String } type Subscription { refused: Int }`, {
       Query: { hello: () => "world" },
     });
-    Object.assign(schema.getSubscriptionType()?.getFields()["refused"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.refused"), {
       subscribe: () => {
         throw new Error("not allowed");
       },
@@ -329,7 +328,7 @@ describe("control.closeStreams()", () => {
     const schema = makeSchema(`type Query { hello: String } type Subscription { failing: Int }`, {
       Query: { hello: () => "world" },
     });
-    Object.assign(schema.getSubscriptionType()?.getFields()["failing"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.failing"), {
       async *subscribe() {
         yield 1;
         throw new Error("source failed");

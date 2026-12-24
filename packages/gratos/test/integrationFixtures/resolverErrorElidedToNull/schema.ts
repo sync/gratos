@@ -1,22 +1,17 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { alwaysThrows as queryAlwaysThrowsResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                alwaysThrows: {
-                    name: "alwaysThrows",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryAlwaysThrowsResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  alwaysThrows: String
+}
+`,
+        fields: {
+            "Query.alwaysThrows": {
+                resolve() {
+                    return queryAlwaysThrowsResolver();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

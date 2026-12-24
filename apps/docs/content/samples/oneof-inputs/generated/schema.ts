@@ -3,25 +3,14 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserByType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "UserBy",
-        fields() {
-            return {
-                email: {
-                    name: "email",
-                    type: GraphQLString
-                },
-                username: {
-                    name: "username",
-                    type: GraphQLString
-                }
-            };
-        },
-        isOneOf: true
-    });
-    return new GraphQLSchema({
-        types: [UserByType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input UserBy @oneOf {
+  email: String
+  username: String
+}
+`,
+        fields: {}
+    };
 }

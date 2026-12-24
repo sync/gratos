@@ -3,22 +3,21 @@ import { Kind, print, specifiedScalarTypes } from "graphql";
 import type { GratsConfig } from "./config/config.ts";
 import { codegen } from "./codegen/schemaCodegen.ts";
 import type { Metadata } from "./metadata.ts";
-import { resolverMapCodegen } from "./codegen/resolverMapCodegen.ts";
 import { codegenEnums } from "./codegen/enumCodegen.ts";
 
 /**
- * Prints code for a TypeScript module that exports a GraphQLSchema.
+ * Prints code for a TypeScript module that exports `getSchema()`, which returns a `GratosSchema`.
  * Includes the user-defined (or default) header comment if provided.
  */
 export function printExecutableSchema(
   schema: GraphQLSchema,
+  doc: DocumentNode,
   resolvers: Metadata,
   config: GratsConfig,
   destination: string,
 ): string {
-  const code = config.EXPERIMENTAL__emitResolverMap
-    ? resolverMapCodegen(schema, resolvers, config, destination)
-    : codegen(schema, resolvers, config, destination);
+  const typeDefs = printGratsSDL(doc, { ...config, schemaHeader: null });
+  const code = codegen(schema, typeDefs, resolvers, config, destination);
   return applyTypeScriptHeader(config, code);
 }
 

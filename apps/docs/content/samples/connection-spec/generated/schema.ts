@@ -3,103 +3,41 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString, GraphQLBoolean, GraphQLInt } from "graphql";
+import type { GratosSchema } from "gratos";
 import { users as queryUsersResolver } from "./../users.ts";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Query {
+  users(after: String, before: String, first: Int, last: Int): UserConnection
+}
+
+type User {
+  name: String
+}
+
+type UserConnection {
+  edges: [UserEdge!]
+  pageInfo: PageInfo!
+}
+
+type UserEdge {
+  cursor: String
+  node: User
+}
+`,
+        fields: {
+            "Query.users": {
+                resolve(_source, args) {
+                    return queryUsersResolver(args);
                 }
-            };
+            }
         }
-    });
-    const UserEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "UserEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: UserType
-                }
-            };
-        }
-    });
-    const PageInfoType: GraphQLObjectType = new GraphQLObjectType({
-        name: "PageInfo",
-        fields() {
-            return {
-                endCursor: {
-                    name: "endCursor",
-                    type: GraphQLString
-                },
-                hasNextPage: {
-                    name: "hasNextPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                hasPreviousPage: {
-                    name: "hasPreviousPage",
-                    type: new GraphQLNonNull(GraphQLBoolean)
-                },
-                startCursor: {
-                    name: "startCursor",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const UserConnectionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "UserConnection",
-        fields() {
-            return {
-                edges: {
-                    name: "edges",
-                    type: new GraphQLList(new GraphQLNonNull(UserEdgeType))
-                },
-                pageInfo: {
-                    name: "pageInfo",
-                    type: new GraphQLNonNull(PageInfoType)
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                users: {
-                    name: "users",
-                    type: UserConnectionType,
-                    args: {
-                        after: {
-                            type: GraphQLString
-                        },
-                        before: {
-                            type: GraphQLString
-                        },
-                        first: {
-                            type: GraphQLInt
-                        },
-                        last: {
-                            type: GraphQLInt
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryUsersResolver(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [PageInfoType, QueryType, UserType, UserConnectionType, UserEdgeType]
-    });
+    };
 }

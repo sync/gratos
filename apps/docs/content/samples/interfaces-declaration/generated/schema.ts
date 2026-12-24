@@ -3,21 +3,14 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyInterfaceNameType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        description: "A description of my interface.",
-        name: "MyInterfaceName",
-        fields() {
-            return {
-                someField: {
-                    name: "someField",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [MyInterfaceNameType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""A description of my interface."""
+interface MyInterfaceName {
+  someField: String
+}
+`,
+        fields: {}
+    };
 }

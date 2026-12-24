@@ -34,41 +34,26 @@ enum MyEnum @max(foo: 10) {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLEnumType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyEnumType: GraphQLEnumType = new GraphQLEnumType({
-        name: "MyEnum",
-        values: {
-            A: {
-                value: "A"
-            },
-            B: {
-                value: "B"
-            }
-        },
-        extensions: {
-            gratos: {
-                directives: [{
-                        name: "max",
-                        args: {
-                            foo: 10
-                        }
-                    }]
-            }
-        }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.ENUM],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on ENUM
+
+enum MyEnum @max(foo: 10) {
+  A
+  B
+}
+`,
+        fields: {},
+        directives: {
+            MyEnum: [{
+                    name: "max",
+                    args: {
+                        foo: 10
                     }
-                }
-            })],
-        types: [MyEnumType]
-    });
+                }]
+        }
+    };
 }
 ```

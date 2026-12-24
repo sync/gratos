@@ -3,20 +3,13 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLNonNull, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyInputType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "MyInput",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: new GraphQLNonNull(GraphQLString)
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [MyInputType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input MyInput {
+  name: String!
+}
+`,
+        fields: {}
+    };
 }

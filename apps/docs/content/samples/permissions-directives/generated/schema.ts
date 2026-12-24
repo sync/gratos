@@ -3,70 +3,41 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLEnumType, specifiedDirectives, GraphQLObjectType, GraphQLList, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { getAllUsers as queryGetAllUsersResolver } from "./../getAllUsers.ts";
-export function getSchema(): GraphQLSchema {
-    const RoleType: GraphQLEnumType = new GraphQLEnumType({
-        name: "Role",
-        values: {
-            ADMIN: {
-                value: "ADMIN"
-            },
-            GUEST: {
-                value: "GUEST"
-            },
-            USER: {
-                value: "USER"
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""Indicates that a field require the specified roles to access."""
+directive @assert(is: Role!) on FIELD_DEFINITION
+
+enum Role {
+  ADMIN
+  GUEST
+  USER
+}
+
+type Query {
+  getAllUsers: [User!] @assert(is: ADMIN)
+}
+
+type User {
+  name: String
+}
+`,
+        fields: {
+            "Query.getAllUsers": {
+                resolve() {
+                    return queryGetAllUsersResolver();
+                }
             }
-        }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                getAllUsers: {
-                    name: "getAllUsers",
-                    type: new GraphQLList(new GraphQLNonNull(UserType)),
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "assert",
-                                    args: {
-                                        is: "ADMIN"
-                                    }
-                                }]
-                        }
-                    },
-                    resolve() {
-                        return queryGetAllUsersResolver();
+        },
+        directives: {
+            "Query.getAllUsers": [{
+                    name: "assert",
+                    args: {
+                        is: "ADMIN"
                     }
-                }
-            };
+                }]
         }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "assert",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                description: "Indicates that a field require the specified roles to access.",
-                args: {
-                    is: {
-                        type: new GraphQLNonNull(RoleType)
-                    }
-                }
-            })],
-        query: QueryType,
-        types: [RoleType, QueryType, UserType]
-    });
+    };
 }

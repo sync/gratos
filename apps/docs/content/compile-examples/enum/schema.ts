@@ -3,41 +3,28 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLEnumType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { latestStatus as queryLatestStatusResolver } from "./models";
-export function getSchema(): GraphQLSchema {
-    const StatusType: GraphQLEnumType = new GraphQLEnumType({
-        description: "Where an order stands.",
-        name: "Status",
-        values: {
-            CANCELLED: {
-                value: "CANCELLED"
-            },
-            OPEN: {
-                value: "OPEN"
-            },
-            SHIPPED: {
-                value: "SHIPPED"
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""Where an order stands."""
+enum Status {
+  CANCELLED
+  OPEN
+  SHIPPED
+}
+
+type Query {
+  """The status of the latest order."""
+  latestStatus: Status
+}
+`,
+        fields: {
+            "Query.latestStatus": {
+                resolve() {
+                    return queryLatestStatusResolver();
+                }
             }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                latestStatus: {
-                    description: "The status of the latest order.",
-                    name: "latestStatus",
-                    type: StatusType,
-                    resolve() {
-                        return queryLatestStatusResolver();
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [StatusType, QueryType]
-    });
+    };
 }

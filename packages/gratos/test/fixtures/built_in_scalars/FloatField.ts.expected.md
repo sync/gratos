@@ -27,24 +27,20 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLFloat } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                ratio: {
-                    name: "ratio",
-                    type: GraphQLFloat,
-                    resolve(source) {
-                        return source.ratio();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  ratio: Float
+}
+`,
+        fields: {
+            "SomeType.ratio": {
+                resolve(source) {
+                    return source.ratio();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

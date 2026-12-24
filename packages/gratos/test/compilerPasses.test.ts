@@ -3,12 +3,7 @@ import type { DocumentNode } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { subscriptionFieldNotAsyncIterable } from "../src/compiler/Errors.ts";
-import {
-  effectOnSubscription,
-  effectWithResolverMap,
-  streamOutsideSubscription,
-  streamWithResolverMap,
-} from "../src/compiler/fieldErrors.ts";
+import { effectOnSubscription, streamOutsideSubscription } from "../src/compiler/fieldErrors.ts";
 import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
 import { printGratsSDL } from "../src/compiler/printSchema.ts";
 import { mergeDefinitions } from "../src/compiler/transforms/mergeDefinitions.ts";
@@ -60,7 +55,7 @@ describe("mergeDefinitions", () => {
 });
 
 const messages = (doc: DocumentNode) => {
-  const result = validateFields(doc, { EXPERIMENTAL__emitResolverMap: true });
+  const result = validateFields(doc);
   if (result.kind !== "ERROR") {
     throw new Error("Expected field diagnostics");
   }
@@ -96,25 +91,6 @@ describe("validateFields", () => {
     ).toEqual([streamOutsideSubscription(), effectOnSubscription()]);
   });
 
-  it("reports Effect once per shared node, then Stream, before source errors", () => {
-    const doc = visit(
-      parse(`
-      type Subscription { invalid: String }
-      interface I { effect: ID }
-      extend type Subscription { events: [String]! }
-    `),
-      {
-        ListType: (node) => ({ ...node, isEffectStream: true, isAsyncIterable: true }),
-        FieldDefinition: (node) =>
-          node.name.value === "effect" ? { ...node, returnsEffect: true } : undefined,
-      },
-    );
-    expect(messages({ ...doc, definitions: [...doc.definitions, doc.definitions[1]] })).toEqual([
-      effectWithResolverMap(),
-      streamWithResolverMap(),
-    ]);
-  });
-
   it("reports every invalid subscription occurrence", () => {
     const doc = parse("type Subscription { invalid: String }");
     expect(messages({ ...doc, definitions: [...doc.definitions, ...doc.definitions] })).toEqual([
@@ -128,7 +104,7 @@ describe("validateFields", () => {
       ListType: (node) => ({ ...node, isAsyncIterable: true }),
     });
     const before = print(doc);
-    const result = validateFields(doc, { EXPERIMENTAL__emitResolverMap: false });
+    const result = validateFields(doc);
     if (result.kind !== "OK") {
       throw new Error("Expected valid subscriptions");
     }

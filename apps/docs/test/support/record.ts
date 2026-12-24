@@ -18,7 +18,7 @@
 // both files (then `pnpm fmt`).
 import { readFileSync, writeFileSync } from "node:fs";
 
-import type { GraphQLSchema } from "graphql";
+import type { GratosSchema } from "gratos-server";
 import { getRequest } from "relay-runtime";
 
 import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
@@ -98,7 +98,7 @@ const QUERIES: Partial<Record<QueryName, string>> = {
 };
 
 /** The schema each name is recorded against, when it is not the fixture schema. */
-export const SCHEMAS: Partial<Record<QueryName, () => GraphQLSchema>> = {
+export const SCHEMAS: Partial<Record<QueryName, () => GratosSchema>> = {
   deferredError: failingSchema,
   streamedError: failingSchema,
   failedFragment: failedFragmentSchema,
@@ -219,7 +219,7 @@ export interface Recorders {
 export const startRecorders = async (): Promise<Recorders> => {
   const documents = { ...fixtureDocuments(fixtureQuery), ...RECORDED };
   const docs = await serve({ schema: fixtureSchema(), documents });
-  const served = new Map<() => GraphQLSchema, Awaited<ReturnType<typeof serve>>>();
+  const served = new Map<() => GratosSchema, Awaited<ReturnType<typeof serve>>>();
   for (const schema of new Set(Object.values(SCHEMAS))) {
     served.set(schema, await serve({ schema: schema(), documents }));
   }

@@ -57,69 +57,48 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLInt, GraphQLString, GraphQLList, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver } from "./EffectField";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                age: {
-                    name: "age",
-                    type: GraphQLInt,
-                    resolve(source) {
-                        return source.age;
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.name();
-                    }
-                },
-                nickname: {
-                    name: "nickname",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.nickname();
-                    }
-                },
-                orders: {
-                    name: "orders",
-                    type: new GraphQLList(new GraphQLNonNull(GraphQLString)),
-                    args: {
-                        first: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        },
-                        userId: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.orders(args.userId, args.first);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  me: User
+}
+
+type User {
+  age: Int
+  name: String
+  nickname: String
+  orders(first: Int!, userId: String!): [String!]
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve() {
+                    return queryMeResolver();
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve() {
-                        return queryMeResolver();
-                    }
+            },
+            "User.age": {
+                resolve(source) {
+                    return source.age;
                 }
-            };
+            },
+            "User.name": {
+                resolve(source) {
+                    return source.name();
+                }
+            },
+            "User.nickname": {
+                resolve(source) {
+                    return source.nickname();
+                }
+            },
+            "User.orders": {
+                resolve(source, args) {
+                    return source.orders(args.userId, args.first);
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }
 ```

@@ -33,32 +33,18 @@ type Wrapper {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const WrapperType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Wrapper",
-        fields() {
-            return {
-                value: {
-                    name: "value",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const OtherTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "OtherType",
-        fields() {
-            return {
-                wrapper: {
-                    name: "wrapper",
-                    type: WrapperType
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [OtherTypeType, WrapperType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type OtherType {
+  wrapper: Wrapper
+}
+
+type Wrapper {
+  value: String
+}
+`,
+        fields: {}
+    };
 }
 ```

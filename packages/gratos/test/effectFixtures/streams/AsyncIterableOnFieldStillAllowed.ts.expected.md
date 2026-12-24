@@ -27,24 +27,20 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greetings: {
-                    name: "greetings",
-                    type: new GraphQLList(new GraphQLNonNull(GraphQLString)),
-                    resolve(source) {
-                        return source.greetings();
-                    }
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  greetings: [String!]
+}
+`,
+        fields: {
+            "User.greetings": {
+                resolve(source) {
+                    return source.greetings();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }
 ```

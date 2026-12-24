@@ -4,7 +4,7 @@
 
 ## effectSchema
 
-`effectSchema(schema, options)` wraps every `resolve` and `subscribe` of the generated schema once, at startup, and returns the schema. This site's:
+`effectSchema(schema, options)` wraps every `resolve` and `subscribe` of the generated schema once, at startup, and returns the wrapped schema. It does not change the one you give it, so serve the one it returns. This site's:
 
 ```ts file=apps/docs/src/graphql.ts
 schema: effectSchema(schema, { failure, isFailure: isAppError }),
@@ -60,7 +60,7 @@ export const effectRouteLayer = (server: Server, options: EffectRouteLayerOption
 A drained server stays drained: it answers every later mutation with a 503. So build a server per layer, as this site does, inside `Layer.unwrap`:
 
 ```ts file=apps/docs/src/host/app.ts
-export const routesLayer = (schema: GraphQLSchema, options: HostOptions) =>
+export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
   Layer.unwrap(
     Effect.gen(function* () {
       const services = yield* Effect.context<Services>();

@@ -409,14 +409,13 @@ export function greeting(): Effect.Effect<string> {
 
 /** The app's server: the generated schema, wrapped for its Effect resolver. */
 const APP = `import { GraphQLError } from "graphql";
-import type { GraphQLSchema } from "graphql";
 import { createServer } from "gratos-server";
-import type { Server } from "gratos-server";
+import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
 
 export const QUERY = "{ item { id count price } operation greeting }";
 
-export const makeServer = (schema: GraphQLSchema): Server =>
+export const makeServer = (schema: GratosSchema): Server =>
   createServer({
     schema: effectSchema(schema, {
       failure: (error: never) => new GraphQLError(String(error)),
@@ -588,8 +587,7 @@ try {
 `;
 
 /** The core with none of the optional peers: a hand-written schema, every plugin of the entry. */
-const CORE = `import { buildSchema } from "graphql";
-import {
+const CORE = `import {
   apq,
   createServer,
   incremental,
@@ -601,7 +599,7 @@ import {
 } from "gratos-server";
 
 const server = createServer({
-  schema: buildSchema("type Query { count: Int }"),
+  schema: { typeDefs: "type Query { count: Int }", fields: {} },
   rootValue: { count: 1 },
   plugins: [apq(), incremental(), maxDepth(5), readOnly(), serverTiming(), reportErrors(() => {}), maskErrors()],
 });
@@ -893,8 +891,11 @@ const main = (): void => {
       "the GqlInfo argument is not a GraphQL argument",
     );
     expect(
-      ["GraphQLID", "GraphQLInt", "GraphQLFloat"].every((scalar) => ts.includes(scalar)),
-      "the TypeScript schema uses graphql's ID, Int and Float",
+      ts.includes('import type { GratosSchema } from "gratos";') &&
+        [...ts.matchAll(/^import (?!type ).* from "(.*)";$/gm)].every(([, from]) =>
+          from?.startsWith("."),
+        ),
+      "the TypeScript schema imports only the app's modules, and types",
     );
     expect(
       generated.urls.some((url) => url.includes(`/node_modules/${COMPILER}/dist/cli.js`)),

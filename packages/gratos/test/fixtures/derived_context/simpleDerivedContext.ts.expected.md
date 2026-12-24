@@ -39,26 +39,21 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { greeting as queryGreetingResolver, createDerivedContext } from "./simpleDerivedContext";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source, _args, context) {
-                        return queryGreetingResolver(source, createDerivedContext(context));
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  greeting: String
+}
+`,
+        fields: {
+            "Query.greeting": {
+                resolve(source, _args, context) {
+                    return queryGreetingResolver(source, createDerivedContext(context));
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

@@ -1,0 +1,200 @@
+// Builds the engine's schema (graphql-js') from a GratosSchema: the SDL's types, with the app's
+// resolvers, type resolvers and scalar functions put on them.
+//
+// `@semanticNonNull` is checked here, on the value a field finally has (after the Effect layer, or
+// any other wrapper of `fields`, has run): a null one is a field error. The check is synchronous
+// and awaits only a promise. On a subscription it covers each event's value, never the source.
+import {
+  assertValidSchema,
+  buildSchema,
+  coerceInputLiteral,
+  defaultFieldResolver,
+  GraphQLScalarType,
+  isAbstractType,
+  isInputObjectType,
+  isInterfaceType,
+  isObjectType,
+  isScalarType,
+  isSpecifiedScalarType,
+  resolveSchemaCoordinate,
+  valueFromASTUntyped,
+} from "graphql";
+import type {
+  GraphQLArgument,
+  GraphQLField,
+  GraphQLFieldResolver,
+  GraphQLInputField,
+  GraphQLSchema,
+  ResolvedSchemaElement,
+} from "graphql";
+
+import type { GqlScalar, GratosSchema } from "./gratosSchema.ts";
+import { isPromiseLike } from "./promise.ts";
+
+const SEMANTIC_NON_NULL = "semanticNonNull";
+const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
+
+type Resolver = GraphQLFieldResolver<unknown, unknown>;
+type Field = GraphQLField<unknown, unknown>;
+
+const assertNonNull = <T>(value: T): T => {
+  if (value === null || value === undefined) {
+    throw new Error(NON_NULL_MESSAGE);
+  }
+  return value;
+};
+
+const nonNull =
+  (resolve: Resolver): Resolver =>
+  (source, args, context, info) => {
+    const value = resolve(source, args, context, info);
+    return isPromiseLike(value) ? value.then(assertNonNull) : assertNonNull(value);
+  };
+
+/** Whether the field itself (level 0, the default) is marked, and not only a list's items. */
+const isSemanticNonNull = (field: Field): boolean => {
+  const marker = field.astNode?.directives?.find(({ name }) => name.value === SEMANTIC_NON_NULL);
+  const levels = marker?.arguments?.find(({ name }) => name.value === "levels")?.value;
+  return (
+    marker !== undefined &&
+    (levels === undefined || [valueFromASTUntyped(levels)].flat().includes(0))
+  );
+};
+
+/** Gives a scalar built from SDL, whose functions pass values through, the app's functions. */
+const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): void => {
+  const { serialize, parseValue, parseLiteral } = functions;
+  // graphql-js derives the functions the app leaves out from the ones it gives.
+  const configured = new GraphQLScalarType({
+    name: scalar.name,
+    ...(serialize === undefined ? null : { serialize }),
+    ...(parseValue === undefined ? null : { parseValue }),
+    ...(parseLiteral === undefined ? null : { parseLiteral }),
+  });
+  scalar.serialize = configured.serialize;
+  scalar.parseValue = configured.parseValue;
+  scalar.parseLiteral = configured.parseLiteral;
+  scalar.coerceOutputValue = configured.coerceOutputValue;
+  scalar.coerceInputValue = configured.coerceInputValue;
+};
+
+/**
+ * Makes a default the value a resolver receives, before the scalars have the app's functions: the
+ * SDL prints the default the resolver's own code declares, which no `parseValue` has to convert.
+ */
+const settleDefault = (input: GraphQLArgument | GraphQLInputField): void => {
+  if (input.default?.literal !== undefined) {
+    // Cloned, for ordinary objects: graphql-js makes them without a prototype.
+    input.defaultValue = structuredClone(coerceInputLiteral(input.default.literal, input.type));
+    input.default = undefined;
+  }
+};
+
+/**
+ * What Gratos 0.9 kept the annotations in, on each graphql-js object. Code that still reads them
+ * there would find none, and a permission check would let everyone in: it gets an error instead.
+ */
+const MOVED_DIRECTIVES = {
+  gratos: {
+    get directives(): never {
+      throw new Error(
+        "gratos-server: directive annotations are no longer in graphql-js extensions. Read them from the `directives` of the GratosSchema that getSchema() returns.",
+      );
+    },
+  },
+};
+
+const elementOf = (resolved: ResolvedSchemaElement) => {
+  switch (resolved.kind) {
+    case "NamedType":
+      return resolved.type;
+    case "Field":
+      return resolved.field;
+    case "InputField":
+      return resolved.inputField;
+    case "EnumValue":
+      return resolved.enumValue;
+    case "FieldArgument":
+      return resolved.fieldArgument;
+    case "Directive":
+      return resolved.directive;
+    case "DirectiveArgument":
+      return resolved.directiveArgument;
+  }
+};
+
+const unknownKey = (part: string, key: string, kind: string): TypeError =>
+  new TypeError(
+    `gratos-server: the schema's ${part} has "${key}", which is not ${kind} in its typeDefs.`,
+  );
+
+/** Throws unless `schema` is a GratosSchema: a `GraphQLSchema` is what Gratos 0.9 generated. */
+export const assertGratosSchema = (schema: GratosSchema): void => {
+  // Checked at run time for a schema.ts generated by an older Gratos.
+  const given: Partial<GratosSchema> | null | undefined = schema;
+  if (typeof given?.typeDefs !== "string" || typeof (given.fields ?? undefined) !== "object") {
+    throw new TypeError(
+      "gratos-server: the schema is not a GratosSchema. Run `gratos` again to regenerate schema.ts, and pass what its getSchema() returns.",
+    );
+  }
+};
+
+/** The engine's schema for `schema`. Throws when it is not valid. */
+export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
+  assertGratosSchema(schema);
+  const built = buildSchema(schema.typeDefs, { noLocation: true });
+  assertValidSchema(built);
+
+  const pending = new Set(Object.keys(schema.fields));
+  for (const type of Object.values(built.getTypeMap())) {
+    if (isInputObjectType(type)) {
+      Object.values(type.getFields()).forEach(settleDefault);
+    }
+    if (!(isObjectType(type) || isInterfaceType(type)) || type.name.startsWith("__")) {
+      continue;
+    }
+    for (const field of Object.values(type.getFields())) {
+      const coordinate = `${type.name}.${field.name}`;
+      pending.delete(coordinate);
+      field.args.forEach(settleDefault);
+      if (isInterfaceType(type)) {
+        // Never run: a value's own type has the field that is.
+        continue;
+      }
+      const { resolve, subscribe } = schema.fields[coordinate] ?? {};
+      if (isSemanticNonNull(field)) {
+        field.resolve = nonNull(resolve ?? defaultFieldResolver);
+      } else if (resolve !== undefined) {
+        field.resolve = resolve;
+      }
+      if (subscribe !== undefined) {
+        field.subscribe = subscribe;
+      }
+    }
+  }
+  for (const coordinate of pending) {
+    throw unknownKey("fields", coordinate, "an object type's or an interface's field");
+  }
+  for (const [name, resolveType] of Object.entries(schema.resolveType ?? {})) {
+    const type = built.getType(name);
+    if (!isAbstractType(type)) {
+      throw unknownKey("resolveType", name, "an interface or a union");
+    }
+    type.resolveType = (value) => resolveType(value);
+  }
+  for (const [name, functions] of Object.entries(schema.scalars ?? {})) {
+    const type = built.getType(name);
+    if (!isScalarType(type) || isSpecifiedScalarType(type)) {
+      throw unknownKey("scalars", name, "a custom scalar");
+    }
+    setScalar(type, functions);
+  }
+  for (const coordinate of Object.keys(schema.directives ?? {})) {
+    const resolved = resolveSchemaCoordinate(built, coordinate);
+    if (resolved === undefined) {
+      throw unknownKey("directives", coordinate, "an element");
+    }
+    elementOf(resolved).extensions = MOVED_DIRECTIVES;
+  }
+  return built;
+};

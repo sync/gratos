@@ -3,50 +3,34 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLInt, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { viewer as queryViewerResolver } from "./models";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        description: "A person using the app.",
-        fields() {
-            return {
-                age: {
-                    name: "age",
-                    type: GraphQLInt
-                },
-                greeting: {
-                    description: "Greets them by name.",
-                    name: "greeting",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.greeting();
-                    }
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  """The signed-in user."""
+  viewer: User
+}
+
+"""A person using the app."""
+type User {
+  age: Int
+  """Greets them by name."""
+  greeting: String
+  name: String
+}
+`,
+        fields: {
+            "Query.viewer": {
+                resolve() {
+                    return queryViewerResolver();
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                viewer: {
-                    description: "The signed-in user.",
-                    name: "viewer",
-                    type: UserType,
-                    resolve() {
-                        return queryViewerResolver();
-                    }
+            },
+            "User.greeting": {
+                resolve(source) {
+                    return source.greeting();
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }

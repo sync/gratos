@@ -19,21 +19,21 @@ scalar MyScalar
 ### TypeScript
 
 ```ts
-import type { GqlScalar } from "grats";
+import type { GratosSchema, GqlScalar } from "grats";
 import type { MyScalar as MyScalarInternal } from "./scalarWithGeneric";
-import { GraphQLSchema, GraphQLScalarType } from "graphql";
 export type SchemaConfig = {
     scalars: {
         MyScalar: GqlScalar<MyScalarInternal>;
     };
 };
-export function getSchema(config: SchemaConfig): GraphQLSchema {
-    const MyScalarType: GraphQLScalarType = new GraphQLScalarType({
-        name: "MyScalar",
-        ...config.scalars.MyScalar
-    });
-    return new GraphQLSchema({
-        types: [MyScalarType]
-    });
+export function getSchema(config: SchemaConfig): GratosSchema {
+    return {
+        typeDefs: `scalar MyScalar
+`,
+        fields: {},
+        scalars: {
+            MyScalar: config.scalars.MyScalar
+        }
+    };
 }
 ```

@@ -33,46 +33,27 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull, GraphQLEnumType } from "graphql";
+import type { GratosSchema } from "grats";
 import { hello as queryHelloResolver } from "./NonNullEnumDefault";
-export function getSchema(): GraphQLSchema {
-    const GreetingOptionsType: GraphQLEnumType = new GraphQLEnumType({
-        name: "GreetingOptions",
-        values: {
-            Greetings: {
-                value: "Greetings"
-            },
-            Hello: {
-                value: "Hello"
-            },
-            Sup: {
-                value: "Sup"
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `enum GreetingOptions {
+  Greetings
+  Hello
+  Sup
+}
+
+type Query {
+  hello(greeting: GreetingOptions! = Greetings): String
+}
+`,
+        fields: {
+            "Query.hello": {
+                resolve(_source, args) {
+                    return queryHelloResolver(args.greeting);
+                }
             }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                hello: {
-                    name: "hello",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            type: new GraphQLNonNull(GreetingOptionsType),
-                            defaultValue: "Greetings"
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryHelloResolver(args.greeting);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [GreetingOptionsType, QueryType]
-    });
+    };
 }
 ```

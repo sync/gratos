@@ -46,50 +46,23 @@ interface Person {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const NodeType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Node",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const PersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Person",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        }
-    });
-    const ActorType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Actor",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLString
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [NodeType, PersonType];
-        }
-    });
-    return new GraphQLSchema({
-        types: [ActorType, NodeType, PersonType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Actor implements Node & Person {
+  id: String
+  name: String
+}
+
+interface Node {
+  id: String
+}
+
+interface Person {
+  name: String
+}
+`,
+        fields: {}
+    };
 }
 ```

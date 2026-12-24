@@ -42,48 +42,25 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInputObjectType, GraphQLNonNull, GraphQLInt, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const ConnectionInputType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "ConnectionInput",
-        fields() {
-            return {
-                first: {
-                    name: "first",
-                    type: new GraphQLNonNull(GraphQLInt)
-                },
-                offset: {
-                    name: "offset",
-                    type: new GraphQLNonNull(GraphQLInt)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input ConnectionInput {
+  first: Int!
+  offset: Int!
+}
+
+type SomeType {
+  someField1(input: ConnectionInput = { first: 10, offset: 100 }): String
+}
+`,
+        fields: {
+            "SomeType.someField1": {
+                resolve(source, args) {
+                    return source.someField1(args);
                 }
-            };
+            }
         }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                someField1: {
-                    name: "someField1",
-                    type: GraphQLString,
-                    args: {
-                        input: {
-                            type: ConnectionInputType,
-                            defaultValue: {
-                                first: 10,
-                                offset: 100
-                            }
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.someField1(args);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [ConnectionInputType, SomeTypeType]
-    });
+    };
 }
 ```

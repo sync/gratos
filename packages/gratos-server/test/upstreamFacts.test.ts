@@ -5,6 +5,7 @@
 import { execute, GraphQLInt, GraphQLObjectType, GraphQLSchema, parse, subscribe } from "graphql";
 import { describe, expect, it } from "vitest";
 
+import { buildEngineSchema } from "../src/engine/schema.ts";
 import { withIncrementalDirectives } from "../src/plugins/incremental.ts";
 import { basicSchema } from "./support/schema.ts";
 
@@ -39,7 +40,9 @@ const tickSchema = (seen: { iterators: number }) => {
 
 describe("upstream facts", () => {
   it("graphql's execute() throws on a schema that declares @defer (workaround: the core runs a query on such a schema through graphql's incremental functions)", () => {
-    const schema = withIncrementalDirectives(basicSchema({ Query: { count: () => 1 } }));
+    const schema = buildEngineSchema(
+      withIncrementalDirectives(basicSchema({ Query: { count: () => 1 } })),
+    );
     expect(
       () => execute({ schema, document: parse("{ count }") }),
       review("src/core/server.ts, executeOperation"),

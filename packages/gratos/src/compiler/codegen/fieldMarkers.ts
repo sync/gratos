@@ -2,14 +2,10 @@
 //
 // - Every method field gets an explicit `resolve`, so a schema never relies on the engine's
 //   default resolver calling a function-valued property.
-// - A semantically non-null field whose resolver returns `Effect.Effect` gets
-//   `extensions: { gratos: { semanticNonNull: true } }` instead of `assertNonNull`.
 // - A field backed by a same-name `Effect.Effect` property or getter gets an explicit `resolve`
 //   (`return source.name;`) so the Effect layer wraps it to run the Effect.
-// - Directive annotations go in `extensions.gratos.directives` beside Gratos' markers.
 import type { GraphQLField } from "graphql";
 
-import { SEMANTIC_NON_NULL_DIRECTIVE } from "../publicDirectives.ts";
 import "../fieldExtensions.ts";
 
 /**
@@ -19,31 +15,6 @@ import "../fieldExtensions.ts";
 export const optionalMethodCall = (field: GraphQLField<unknown, unknown> | undefined): boolean =>
   field?.astNode?.optionalMethod === true;
 
-/** Effect fields need an explicit resolve and delegate semantic non-null checks to the
- * Effect layer. A subscription's per-event resolve receives the payload directly.
- */
-export const isEffectField = (
-  field: GraphQLField<unknown, unknown> | undefined,
-  subscriptionEvent = false,
-): boolean => !subscriptionEvent && field?.astNode?.returnsEffect === true;
-
-export interface GratosMarkers {
-  readonly semanticNonNull: true;
-}
-
-/**
- * The `gratos` markers of a field, or `null` when it has none.
- * `semanticNonNull` is set where codegen would otherwise emit `assertNonNull` around an Effect.
- */
-export const gratosFieldMarkers = (
-  field: GraphQLField<unknown, unknown>,
-  isSubscription: boolean,
-): GratosMarkers | null => {
-  const hasSemanticNonNull =
-    field.astNode?.directives?.some(
-      (directive) => directive.name.value === SEMANTIC_NON_NULL_DIRECTIVE,
-    ) ?? false;
-  return hasSemanticNonNull && isEffectField(field, isSubscription)
-    ? { semanticNonNull: true }
-    : null;
-};
+/** Effect fields need an explicit resolve, which the Effect layer wraps. */
+export const isEffectField = (field: GraphQLField<unknown, unknown> | undefined): boolean =>
+  field?.astNode?.returnsEffect === true;

@@ -27,30 +27,21 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { greeting as someTypeGreetingResolver } from "./fieldAsExportedArrowFunctionPositionalArgs";
-export function getSchema(): GraphQLSchema {
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        name: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return someTypeGreetingResolver(source, args.name);
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  greeting(name: String!): String
+}
+`,
+        fields: {
+            "SomeType.greeting": {
+                resolve(source, args) {
+                    return someTypeGreetingResolver(source, args.name);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType]
-    });
+    };
 }
 ```

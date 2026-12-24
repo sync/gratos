@@ -32,33 +32,26 @@ type SomeType {
 ### TypeScript
 
 ```ts
-import type { GqlScalar } from "grats";
+import type { GratosSchema, GqlScalar } from "grats";
 import type { MyUrl as MyUrlInternal } from "./DefineCustomScalarWithDescription";
-import { GraphQLSchema, GraphQLScalarType, GraphQLObjectType, GraphQLString } from "graphql";
 export type SchemaConfig = {
     scalars: {
         MyUrl: GqlScalar<MyUrlInternal>;
     };
 };
-export function getSchema(config: SchemaConfig): GraphQLSchema {
-    const MyUrlType: GraphQLScalarType = new GraphQLScalarType({
-        description: "Use this for URLs.",
-        name: "MyUrl",
-        ...config.scalars.MyUrl
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                hello: {
-                    name: "hello",
-                    type: GraphQLString
-                }
-            };
+export function getSchema(config: SchemaConfig): GratosSchema {
+    return {
+        typeDefs: `"""Use this for URLs."""
+scalar MyUrl
+
+type SomeType {
+  hello: String
+}
+`,
+        fields: {},
+        scalars: {
+            MyUrl: config.scalars.MyUrl
         }
-    });
-    return new GraphQLSchema({
-        types: [MyUrlType, SomeTypeType]
-    });
+    };
 }
 ```

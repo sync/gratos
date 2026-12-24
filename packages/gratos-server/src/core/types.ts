@@ -11,6 +11,8 @@ import type {
   ValidationRule,
 } from "graphql";
 
+import type { GratosSchema } from "../engine/gratosSchema.ts";
+
 /** A value or a Promise of it. */
 export type PromiseOrValue<T> = T | Promise<T>;
 
@@ -87,12 +89,13 @@ export interface ExecuteInput {
 
 /** What `onServer` receives, once, when the server is created. */
 export interface ServerInit {
-  readonly schema: GraphQLSchema;
+  readonly schema: GratosSchema;
   readonly control: ServerControl;
 }
 
 /** What `onReady` receives: a schema the server is about to serve, and how it validates. */
 export interface ReadySchema {
+  /** The engine's schema, built from the `GratosSchema`. */
   readonly schema: GraphQLSchema;
   /**
    * The rules the core validates every document with on that schema: graphql's specified rules,
@@ -261,7 +264,8 @@ export type ContextFactory<Ctx> = (request: Request, input: ContextInput) => Pro
 
 /** The options every server takes, with or without a context factory. */
 export interface BaseServerOptions {
-  readonly schema: GraphQLSchema;
+  /** What the generated `getSchema()` returns. */
+  readonly schema: GratosSchema;
   readonly rootValue?: unknown;
   /** Size of the validated-document LRU. Default 1000. */
   readonly documentCacheSize?: number;
@@ -321,7 +325,7 @@ export interface DrainOptions {
 
 export interface ServerControl {
   /** The current schema (the one new requests pin). */
-  readonly schema: () => GraphQLSchema;
+  readonly schema: () => GratosSchema;
   /** The current schema generation. */
   readonly generation: () => number;
   /**
@@ -331,7 +335,7 @@ export interface ServerControl {
    * current schema and generation keep serving) and `replaceSchema` rethrows its error. During
    * startup (from an `onServer` hook), the schema is checked once, when startup ends.
    */
-  readonly replaceSchema: (schema: GraphQLSchema) => void;
+  readonly replaceSchema: (schema: GratosSchema) => void;
   /**
    * Stops accepting new mutations (they get a 503 `SERVER_DRAINING`) and resolves once every
    * tracked mutation has settled. There is no deadline.

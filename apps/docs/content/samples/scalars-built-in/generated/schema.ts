@@ -3,32 +3,20 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLID, GraphQLInt, GraphQLNonNull, GraphQLFloat } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const CalculatorType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Calculator",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                },
-                round: {
-                    name: "round",
-                    type: GraphQLInt,
-                    args: {
-                        float: {
-                            type: new GraphQLNonNull(GraphQLFloat)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.round(args);
-                    }
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Calculator {
+  id: ID
+  round(float: Float!): Int
+}
+`,
+        fields: {
+            "Calculator.round": {
+                resolve(source, args) {
+                    return source.round(args);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [CalculatorType]
-    });
+    };
 }

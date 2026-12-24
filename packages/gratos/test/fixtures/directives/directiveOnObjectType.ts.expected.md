@@ -36,41 +36,25 @@ type MyType @max(foo: 10) {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLObjectType, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "MyType",
-        fields() {
-            return {
-                myField: {
-                    name: "myField",
-                    type: GraphQLString
-                }
-            };
-        },
-        extensions: {
-            gratos: {
-                directives: [{
-                        name: "max",
-                        args: {
-                            foo: 10
-                        }
-                    }]
-            }
-        }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.OBJECT],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on OBJECT
+
+type MyType @max(foo: 10) {
+  myField: String
+}
+`,
+        fields: {},
+        directives: {
+            MyType: [{
+                    name: "max",
+                    args: {
+                        foo: 10
                     }
-                }
-            })],
-        types: [MyTypeType]
-    });
+                }]
+        }
+    };
 }
 ```

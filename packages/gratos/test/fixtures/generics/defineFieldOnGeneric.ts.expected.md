@@ -45,45 +45,28 @@ type PageEdge {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { title as pageEdgeTitleResolver } from "./defineFieldOnGeneric";
-export function getSchema(): GraphQLSchema {
-    const PageType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Page",
-        fields() {
-            return {
-                title: {
-                    name: "title",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Page {
+  title: String
+}
+
+type PageEdge {
+  cursor: String
+  node: Page
+  """Re-expose title directly on the edge"""
+  title: String
+}
+`,
+        fields: {
+            "PageEdge.title": {
+                resolve(source) {
+                    return pageEdgeTitleResolver(source);
                 }
-            };
+            }
         }
-    });
-    const PageEdgeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "PageEdge",
-        fields() {
-            return {
-                cursor: {
-                    name: "cursor",
-                    type: GraphQLString
-                },
-                node: {
-                    name: "node",
-                    type: PageType
-                },
-                title: {
-                    description: "Re-expose title directly on the edge",
-                    name: "title",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return pageEdgeTitleResolver(source);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [PageType, PageEdgeType]
-    });
+    };
 }
 ```

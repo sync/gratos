@@ -7,7 +7,6 @@ import { Cause, Effect, Exit, Stream } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
 import { GraphQLError } from "graphql";
-import type { GraphQLSchema } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { createServer } from "../../src/index.ts";
@@ -16,7 +15,7 @@ import { effect, effectSchema } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
 import { post, waitFor } from "../support/http.ts";
 import type { PostOptions } from "../support/http.ts";
-import { makeSchema } from "../support/schema.ts";
+import { fieldOf, makeSchema } from "../support/schema.ts";
 import { readSse, readUntil } from "../support/stream.ts";
 
 /** The app's typed failures: none here. */
@@ -82,13 +81,8 @@ const build = (
       }),
     ),
   );
-  const schema: GraphQLSchema = makeSchema(
-    "type Query { a: String } type Subscription { ticks: Int }",
-  );
-  const ticks = schema.getSubscriptionType()?.getFields()["ticks"];
-  if (ticks === undefined) {
-    throw new Error("no field");
-  }
+  const schema = makeSchema("type Query { a: String } type Subscription { ticks: Int }");
+  const ticks = fieldOf(schema, "Subscription.ticks");
   ticks.subscribe = () => source;
   ticks.resolve = (payload: number) => payload;
   const server = createServer({

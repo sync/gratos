@@ -46,59 +46,42 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "grats";
 import { me as queryMeResolver } from "./OptionalMethodResolvers";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                greeting: {
-                    name: "greeting",
-                    type: GraphQLString,
-                    args: {
-                        name: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.greeting?.(args);
-                    }
-                },
-                id: {
-                    name: "id",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.id();
-                    }
-                },
-                nickname: {
-                    name: "nickname",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return source.nickname?.();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  me: User
+}
+
+type User {
+  greeting(name: String!): String
+  id: String
+  nickname: String
+}
+`,
+        fields: {
+            "Query.me": {
+                resolve() {
+                    return queryMeResolver();
                 }
-            };
-        }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve() {
-                        return queryMeResolver();
-                    }
+            },
+            "User.greeting": {
+                resolve(source, args) {
+                    return source.greeting?.(args);
                 }
-            };
+            },
+            "User.id": {
+                resolve(source) {
+                    return source.id();
+                }
+            },
+            "User.nickname": {
+                resolve(source) {
+                    return source.nickname?.();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }
 ```

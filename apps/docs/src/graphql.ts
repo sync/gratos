@@ -11,11 +11,11 @@ import {
   reportErrors,
   trustedDocuments,
 } from "gratos-server";
-import type { Server } from "gratos-server";
+import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
 import { Effect, Match } from "effect";
 import type { Context } from "effect";
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import type { GraphQLError } from "graphql";
 
 import { echoed, isAppError } from "./services/errors.ts";
 import type { AppError } from "./services/errors.ts";
@@ -81,7 +81,7 @@ export interface ServerOptions {
 }
 
 export const makeServer = (
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   services: Context.Context<Services>,
   options: ServerOptions,
 ): Server => {

@@ -3,61 +3,30 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull, GraphQLInputObjectType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { getUser as queryGetUserResolver } from "./../getUser.ts";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                email: {
-                    name: "email",
-                    type: GraphQLString
-                },
-                username: {
-                    name: "username",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `input UserBy @oneOf {
+  email: String
+  username: String
+}
+
+type Query {
+  getUser(by: UserBy!): User
+}
+
+type User {
+  email: String
+  username: String
+}
+`,
+        fields: {
+            "Query.getUser": {
+                resolve(_source, args) {
+                    return queryGetUserResolver(args.by);
                 }
-            };
+            }
         }
-    });
-    const UserByType: GraphQLInputObjectType = new GraphQLInputObjectType({
-        name: "UserBy",
-        fields() {
-            return {
-                email: {
-                    name: "email",
-                    type: GraphQLString
-                },
-                username: {
-                    name: "username",
-                    type: GraphQLString
-                }
-            };
-        },
-        isOneOf: true
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                getUser: {
-                    name: "getUser",
-                    type: UserType,
-                    args: {
-                        by: {
-                            type: new GraphQLNonNull(UserByType)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryGetUserResolver(args.by);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [UserByType, QueryType, UserType]
-    });
+    };
 }

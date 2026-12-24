@@ -1,7 +1,7 @@
-// TypeScript 5's NodeFactory signatures (the 49 functions the engine's codegen calls), built on
+// TypeScript 5's NodeFactory signatures (the functions the engine's codegen calls), built on
 // TypeScript 7's factory. TypeScript 7 takes extra arguments (flags, token flags, postfix tokens),
 // takes identifiers where TypeScript 5 also took strings, and has no createTrue/createNull/
-// createModifier/createAssignment/createEquality/createPropertyAccessChain/createPropertySignature;
+// createModifier/createAssignment/createPropertySignature;
 // those are built from the nodes TypeScript 7 does have. Arrays are always passed where TypeScript 7
 // builds a NodeArray unconditionally (createCallExpression's arguments).
 import { NodeFlags, SyntaxKind } from "typescript/ast";
@@ -43,10 +43,12 @@ import type {
   NewExpression,
   Node,
   NodeArray,
+  NoSubstitutionTemplateLiteral,
   NumericLiteral,
   ObjectLiteralElementLike,
   ObjectLiteralExpression,
   ParameterDeclaration,
+  PrefixUnaryExpression,
   PropertyAccessExpression,
   PropertyAssignment,
   PropertyName,
@@ -54,9 +56,6 @@ import type {
   QuestionDotToken,
   QuestionToken,
   ReturnStatement,
-  ShorthandPropertyAssignment,
-  SpreadAssignment,
-  SpreadElement,
   Statement,
   StringLiteral,
   ThrowStatement,
@@ -67,7 +66,6 @@ import type {
   TypeOfExpression,
   TypeParameterDeclaration,
   TypeReferenceNode,
-  UnionTypeNode,
   VariableDeclaration,
   VariableDeclarationList,
   VariableStatement,
@@ -97,30 +95,26 @@ import {
   createNamedImports,
   createNewExpression as createNewExpression7,
   createNodeArray as createNodeArray7,
+  createNoSubstitutionTemplateLiteral as createNoSubstitutionTemplateLiteral7,
   createNumericLiteral as createNumericLiteral7,
   createObjectLiteralExpression as createObjectLiteralExpression7,
   createParameterDeclaration as createParameterDeclaration7,
+  createPrefixUnaryExpression,
   createPropertyAccessExpression as createPropertyAccessExpression7,
   createPropertyAssignment as createPropertyAssignment7,
   createPropertySignatureDeclaration,
   createReturnStatement,
-  createShorthandPropertyAssignment as createShorthandPropertyAssignment7,
-  createSpreadAssignment,
-  createSpreadElement,
   createStringLiteral as createStringLiteral7,
   createThrowStatement,
   createToken,
   createTypeAliasDeclaration as createTypeAliasDeclaration7,
   createTypeLiteralNode as createTypeLiteralNode7,
   createTypeOfExpression,
-  createTypeParameterDeclaration as createTypeParameterDeclaration7,
   createTypeReferenceNode as createTypeReferenceNode7,
-  createUnionTypeNode,
   createVariableDeclaration as createVariableDeclaration7,
   createVariableDeclarationList as createVariableDeclarationList7,
   createVariableStatement as createVariableStatement7,
   createWhileStatement,
-  updateMethodDeclaration as updateMethodDeclaration7,
 } from "typescript/ast/factory";
 
 /** TokenFlags.None and TokenFlags.SingleQuote, as TypeScript 5 sets them for string literals. */
@@ -162,6 +156,9 @@ export const factory = {
       text,
       isSingleQuote === true ? TOKEN_FLAGS_SINGLE_QUOTE : TOKEN_FLAGS_NONE,
     ),
+  /** A template literal of `text`, which the printer escapes (as TypeScript 5's does). */
+  createNoSubstitutionTemplateLiteral: (text: string): NoSubstitutionTemplateLiteral =>
+    createNoSubstitutionTemplateLiteral7(text, TOKEN_FLAGS_NONE),
   createReturnStatement: (expression?: Expression): ReturnStatement =>
     createReturnStatement(expression),
   createTypeReferenceNode: (
@@ -335,21 +332,6 @@ export const factory = {
     createAwaitExpression(expression),
   createWhileStatement: (expression: Expression, statement: Statement): WhileStatement =>
     createWhileStatement(expression, statement),
-  createUnionTypeNode: (types: ReadonlyArray<TypeNode>): UnionTypeNode =>
-    createUnionTypeNode(types),
-  createTypeParameterDeclaration: (
-    modifiers: ReadonlyArray<ModifierLike> | undefined,
-    name: string | Identifier,
-    constraint?: TypeNode,
-    defaultType?: TypeNode,
-  ): TypeParameterDeclaration =>
-    createTypeParameterDeclaration7(
-      modifiers,
-      identifierOf(name),
-      constraint,
-      undefined,
-      defaultType,
-    ),
   createTypeOfExpression: (expression: Expression): TypeOfExpression =>
     createTypeOfExpression(expression),
   createTypeAliasDeclaration: (
@@ -359,33 +341,10 @@ export const factory = {
     type: TypeNode,
   ): TypeAliasDeclaration =>
     createTypeAliasDeclaration7(modifiers, identifierOf(name), typeParameters, type),
-  createSpreadElement: (expression: Expression): SpreadElement => createSpreadElement(expression),
-  createSpreadAssignment: (expression: Expression): SpreadAssignment =>
-    createSpreadAssignment(expression),
-  createShorthandPropertyAssignment: (
-    name: string | Identifier,
-    objectAssignmentInitializer?: Expression,
-  ): ShorthandPropertyAssignment =>
-    createShorthandPropertyAssignment7(
-      undefined,
-      identifierOf(name),
-      undefined,
-      ABSENT_TYPE,
-      undefined,
-      objectAssignmentInitializer,
-    ),
-  /** TypeScript 5 marks the access as part of an optional chain; the printer then parenthesizes calls on it. */
-  createPropertyAccessChain: (
-    expression: Expression,
-    questionDotToken: QuestionDotToken | undefined,
-    name: string | MemberName,
-  ): PropertyAccessExpression =>
-    createPropertyAccessExpression7(
-      expression,
-      questionDotToken,
-      nameOf(name),
-      NodeFlags.OptionalChain,
-    ),
+  createPrefixUnaryExpression: (
+    operator: SyntaxKind.MinusToken,
+    operand: Expression,
+  ): PrefixUnaryExpression => createPrefixUnaryExpression(operator, operand),
   createNumericLiteral: (value: string | number, numericLiteralFlags?: number): NumericLiteral =>
     createNumericLiteral7(
       typeof value === "number" ? `${value}` : value,
@@ -438,30 +397,6 @@ export const factory = {
     attributes?: ImportAttributes,
   ): ExportDeclaration =>
     createExportDeclaration7(modifiers, isTypeOnly, exportClause, moduleSpecifier, attributes),
-  updateMethodDeclaration: (
-    node: MethodDeclaration,
-    modifiers: ReadonlyArray<ModifierLike> | undefined,
-    asteriskToken: AsteriskToken | undefined,
-    name: PropertyName,
-    questionToken: QuestionToken | undefined,
-    typeParameters: ReadonlyArray<TypeParameterDeclaration> | undefined,
-    parameters: ReadonlyArray<ParameterDeclaration>,
-    type: TypeNode | undefined,
-    body: Block | undefined,
-  ): MethodDeclaration =>
-    updateMethodDeclaration7(
-      node,
-      modifiers,
-      asteriskToken,
-      name,
-      questionToken,
-      typeParameters,
-      parameters,
-      type,
-      body,
-    ),
-  createEquality: (left: Expression, right: Expression): BinaryExpression =>
-    createBinaryExpression(left, SyntaxKind.EqualsEqualsToken, right),
   createAssignment: (left: Expression, right: Expression): BinaryExpression =>
     createBinaryExpression(left, SyntaxKind.EqualsToken, right),
 };

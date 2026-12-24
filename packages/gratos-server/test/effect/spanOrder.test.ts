@@ -4,7 +4,7 @@
 import { Cause, Context, Effect, Exit, Fiber, Predicate, Stream, Tracer } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import type { GraphQLError, GraphQLFieldResolver, GraphQLSchema } from "graphql";
+import type { GraphQLError, GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { abortKindOf, abortReason } from "../../src/core/abortReason.ts";
@@ -13,7 +13,7 @@ import type { Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
 import { flush, gate, post, send } from "../support/http.ts";
-import { makeSchema } from "../support/schema.ts";
+import { asSubscriptions, makeSchema } from "../support/schema.ts";
 import { initialOf, readMultipartJson, readSse, readUntil } from "../support/stream.ts";
 import { RecordedSpan } from "./support.ts";
 
@@ -34,16 +34,6 @@ const failure = (): never => {
 
 /** No failure is a typed one in this suite. */
 const isFailure = (_error: unknown): _error is never => false;
-
-const asSubscriptions = (schema: GraphQLSchema): GraphQLSchema => {
-  for (const field of Object.values(schema.getSubscriptionType()?.getFields() ?? {})) {
-    if (field.resolve !== undefined) {
-      field.subscribe = field.resolve;
-      field.resolve = (payload: unknown) => payload;
-    }
-  }
-  return schema;
-};
 
 /** A span that also logs its end, so span ends order against the resolvers' own events. */
 class LoggedSpan extends RecordedSpan {

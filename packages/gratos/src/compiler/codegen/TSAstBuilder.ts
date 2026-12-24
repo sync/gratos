@@ -28,7 +28,6 @@ export default class TSAstBuilder {
   _globalNames: Map<string, number> = new Map();
   _imports: ts.Statement[] = [];
   imports: Map<string, ImportSpecifier[]> = new Map();
-  _helpers: ts.Statement[] = [];
   _statements: ts.Statement[] = [];
 
   private _destination: string;
@@ -37,20 +36,8 @@ export default class TSAstBuilder {
     this._destination = _destination;
     this.importModuleSpecifierEnding = importModuleSpecifierEnding;
   }
-  addHelper(statement: ts.Statement) {
-    this._helpers.push(statement);
-  }
   addStatement(statement: ts.Statement) {
     this._statements.push(statement);
-  }
-
-  createBlockWithScope(closure: () => void): ts.Block {
-    const initialStatements = this._statements;
-    this._statements = [];
-    closure();
-    const block = F.createBlock(this._statements, true);
-    this._statements = initialStatements;
-    return block;
   }
 
   // Helper for the common case.
@@ -84,17 +71,6 @@ export default class TSAstBuilder {
     );
   }
 
-  propertyAccessChain(
-    parent: ts.Expression,
-    members: ts.MemberName[],
-  ): ts.Expression {
-    let expr: ts.Expression = parent;
-    for (const member of members) {
-      expr = F.createPropertyAccessChain(expr, undefined, member);
-    }
-    return expr;
-  }
-
   functionDeclaration(
     name: string,
     modifiers: ts.Modifier[] | undefined,
@@ -122,10 +98,6 @@ export default class TSAstBuilder {
     return F.createObjectLiteralExpression(properties.filter(isNonNull), true);
   }
 
-  boolean(value: boolean): ts.BooleanLiteral {
-    return value ? F.createTrue() : F.createFalse();
-  }
-
   // Helper to create AST from a JSON serializable value. This is really just an
   // ergonomic way to quickly create code less verbosely since the codegen just
   // needs to create the JS value instead of writing all the code to produce the
@@ -138,7 +110,12 @@ export default class TSAstBuilder {
       return F.createStringLiteral(value);
     }
     if (typeof value === "number") {
-      return F.createNumericLiteral(value);
+      return value < 0
+        ? F.createPrefixUnaryExpression(
+            ts.SyntaxKind.MinusToken,
+            F.createNumericLiteral(-value),
+          )
+        : F.createNumericLiteral(value);
     }
     if (typeof value === "boolean") {
       return value ? F.createTrue() : F.createFalse();
@@ -152,29 +129,6 @@ export default class TSAstBuilder {
     return this.objectLiteral(
       Object.entries(value).map(([key, value]) =>
         F.createPropertyAssignment(key, this.json(value)),
-      ),
-    );
-  }
-
-  constDeclaration(
-    name: string,
-    initializer: ts.Expression,
-    type?: ts.TypeNode,
-  ): void {
-    this.addStatement(
-      F.createVariableStatement(
-        undefined,
-        F.createVariableDeclarationList(
-          [
-            F.createVariableDeclaration(
-              F.createIdentifier(name),
-              undefined,
-              type,
-              initializer,
-            ),
-          ],
-          ts.NodeFlags.Const,
-        ),
       ),
     );
   }
@@ -282,7 +236,6 @@ export default class TSAstBuilder {
       ts.ListFormat.MultiLine,
       F.createNodeArray([
         ...this._imports,
-        ...this._helpers,
         ...this._statements,
       ]),
       sourceFile,

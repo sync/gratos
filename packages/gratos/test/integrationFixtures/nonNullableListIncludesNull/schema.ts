@@ -1,29 +1,23 @@
-import { GraphQLSchema, GraphQLObjectType, GraphQLList, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { someList as querySomeListResolver, someListOfLists as querySomeListOfListsResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                someList: {
-                    name: "someList",
-                    type: new GraphQLList(new GraphQLNonNull(GraphQLString)),
-                    resolve() {
-                        return querySomeListResolver();
-                    }
-                },
-                someListOfLists: {
-                    name: "someListOfLists",
-                    type: new GraphQLList(new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(GraphQLString)))),
-                    resolve() {
-                        return querySomeListOfListsResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  someList: [String!]
+  someListOfLists: [[String!]!]
+}
+`,
+        fields: {
+            "Query.someList": {
+                resolve() {
+                    return querySomeListResolver();
                 }
-            };
+            },
+            "Query.someListOfLists": {
+                resolve() {
+                    return querySomeListOfListsResolver();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

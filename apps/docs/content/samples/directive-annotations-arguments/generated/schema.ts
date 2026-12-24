@@ -3,44 +3,30 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLString, specifiedDirectives, GraphQLObjectType } from "graphql";
+import type { GratosSchema } from "gratos";
 import { greet as queryGreetResolver } from "./../greet.ts";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                greet: {
-                    name: "greet",
-                    type: GraphQLString,
-                    extensions: {
-                        gratos: {
-                            directives: [{
-                                    name: "myDirective",
-                                    args: {
-                                        someArg: "Some String"
-                                    }
-                                }]
-                        }
-                    },
-                    resolve() {
-                        return queryGreetResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `directive @myDirective(someArg: String!) on FIELD_DEFINITION
+
+type Query {
+  greet: String @myDirective(someArg: "Some String")
+}
+`,
+        fields: {
+            "Query.greet": {
+                resolve() {
+                    return queryGreetResolver();
                 }
-            };
+            }
+        },
+        directives: {
+            "Query.greet": [{
+                    name: "myDirective",
+                    args: {
+                        someArg: "Some String"
+                    }
+                }]
         }
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "myDirective",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                args: {
-                    someArg: {
-                        type: new GraphQLNonNull(GraphQLString)
-                    }
-                }
-            })],
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }

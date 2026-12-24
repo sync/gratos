@@ -8,9 +8,10 @@ import {
   legacyExecuteIncrementally,
   parse,
 } from "graphql";
-import type { ExecutionResult, GraphQLSchema, SubsequentIncrementalExecutionResult } from "graphql";
+import type { ExecutionResult, SubsequentIncrementalExecutionResult } from "graphql";
 import { describe, expect, it } from "vitest";
 
+import { buildEngineSchema } from "../src/engine/schema.ts";
 import { abortKindOf } from "../src/core/abortReason.ts";
 import { negotiate } from "../src/core/http.ts";
 import type { IncrementalFormat } from "../src/core/http.ts";
@@ -23,6 +24,7 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
+import type { GratosSchema } from "../src/index.ts";
 import { flush, gql, post } from "./support/http.ts";
 import {
   heldQuery,
@@ -85,10 +87,10 @@ const wire = (payload: ExecutionResult | SubsequentIncrementalExecutionResult): 
 /** Every payload graphql itself produces for `query` on `schema`, as JSON (what goes on the wire). */
 const ownOutput = async (
   run: typeof experimentalExecuteIncrementally | typeof legacyExecuteIncrementally,
-  schema: GraphQLSchema,
+  schema: GratosSchema,
   query: string,
 ): Promise<Array<WirePayload>> => {
-  const result = await run({ schema, document: parse(query) });
+  const result = await run({ schema: buildEngineSchema(schema), document: parse(query) });
   const payloads: Array<ExecutionResult | SubsequentIncrementalExecutionResult> = [];
   if ("initialResult" in result) {
     payloads.push(result.initialResult);

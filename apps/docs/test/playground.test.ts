@@ -24,7 +24,7 @@ import { connect } from "node:net";
 import type { Socket } from "node:net";
 
 import { Predicate } from "effect";
-import { buildSchema, defaultFieldResolver, GraphQLError, isObjectType, parse } from "graphql";
+import { buildSchema, GraphQLError, parse } from "graphql";
 import type { GraphQLResolveInfo } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -38,6 +38,7 @@ import { readIndex } from "../src/services/Content.ts";
 import { echoed } from "../src/services/errors.ts";
 import { selectionDepth } from "gratos-server";
 import { heldSchema } from "./support/held.ts";
+import { withResolver } from "./support/schema.ts";
 import { serve, until } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -780,19 +781,17 @@ describe("the deadline covers the whole request", () => {
   }, 20_000);
 
   it("frees the slot of a client that stops reading a large answer, by the deadline", async () => {
-    const { schema, started } = holding();
+    const { schema: held, started } = holding();
     // Page.description is 16 MiB in an operation named Big: more than the socket buffers hold
     // (loopback's grow to a few MiB), so the server's writes back up. The response cap is raised
     // above it, so only the deadline can end the answer.
     const big = "x".repeat(16 * 1024 * 1024);
-    const page = schema.getType("Page");
-    const description = isObjectType(page) ? page.getFields()["description"] : undefined;
-    if (description === undefined) {
-      throw new Error("The docs schema has no Page.description");
-    }
-    const resolve = description.resolve ?? defaultFieldResolver;
-    description.resolve = (source, args, context, info) =>
-      info.operation.name?.value === "Big" ? big : resolve(source, args, context, info);
+    const schema = withResolver(
+      held,
+      "Page.description",
+      (resolve) => (source, args, context, info) =>
+        info.operation.name?.value === "Big" ? big : resolve(source, args, context, info),
+    );
     const served = await open({
       schema,
       playgroundMaxResponseBytes: 2 * big.length,

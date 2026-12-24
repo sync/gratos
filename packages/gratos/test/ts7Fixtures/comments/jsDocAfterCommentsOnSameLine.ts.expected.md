@@ -29,33 +29,27 @@ type Query {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { goodbye as queryGoodbyeResolver, hello as queryHelloResolver } from "./jsDocAfterCommentsOnSameLine";
-export function getSchema(): GraphQLSchema {
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                goodbye: {
-                    name: "goodbye",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryGoodbyeResolver();
-                    }
-                },
-                hello: {
-                    name: "hello",
-                    type: GraphQLString,
-                    resolve() {
-                        return queryHelloResolver();
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  goodbye: String
+  hello: String
+}
+`,
+        fields: {
+            "Query.goodbye": {
+                resolve() {
+                    return queryGoodbyeResolver();
                 }
-            };
+            },
+            "Query.hello": {
+                resolve() {
+                    return queryHelloResolver();
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType]
-    });
+    };
 }
 ```

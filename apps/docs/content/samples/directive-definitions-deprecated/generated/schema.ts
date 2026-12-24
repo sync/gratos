@@ -3,19 +3,11 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLString, specifiedDirectives } from "graphql";
-export function getSchema(): GraphQLSchema {
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "myDirective",
-                locations: [DirectiveLocation.FIELD_DEFINITION],
-                args: {
-                    someArg: {
-                        deprecationReason: "Unused!",
-                        type: GraphQLString
-                    }
-                }
-            })],
-        types: []
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `directive @myDirective(someArg: String @deprecated(reason: "Unused!")) on FIELD_DEFINITION
+`,
+        fields: {}
+    };
 }

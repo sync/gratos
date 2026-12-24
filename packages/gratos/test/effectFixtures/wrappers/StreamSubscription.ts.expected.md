@@ -31,44 +31,33 @@ type Subscription {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLInt, GraphQLNonNull, GraphQLString } from "graphql";
+import type { GratosSchema } from "grats";
 import { countdown as subscriptionCountdownResolver, maybeTicks as subscriptionMaybeTicksResolver } from "./StreamSubscription";
-export function getSchema(): GraphQLSchema {
-    const SubscriptionType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Subscription",
-        fields() {
-            return {
-                countdown: {
-                    name: "countdown",
-                    type: GraphQLInt,
-                    args: {
-                        from: {
-                            type: new GraphQLNonNull(GraphQLInt)
-                        }
-                    },
-                    subscribe(_source, args) {
-                        return subscriptionCountdownResolver(args.from);
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Subscription {
+  countdown(from: Int!): Int
+  maybeTicks: String
+}
+`,
+        fields: {
+            "Subscription.countdown": {
+                subscribe(_source, args) {
+                    return subscriptionCountdownResolver(args.from);
                 },
-                maybeTicks: {
-                    name: "maybeTicks",
-                    type: GraphQLString,
-                    subscribe() {
-                        return subscriptionMaybeTicksResolver();
-                    },
-                    resolve(payload) {
-                        return payload;
-                    }
+                resolve(payload) {
+                    return payload;
                 }
-            };
+            },
+            "Subscription.maybeTicks": {
+                subscribe() {
+                    return subscriptionMaybeTicksResolver();
+                },
+                resolve(payload) {
+                    return payload;
+                }
+            }
         }
-    });
-    return new GraphQLSchema({
-        subscription: SubscriptionType,
-        types: [SubscriptionType]
-    });
+    };
 }
 ```

@@ -9,7 +9,8 @@ import { createServer as createHttpServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import type { GraphQLError, GraphQLSchema } from "graphql";
+import type { GratosSchema } from "gratos-server";
+import type { GraphQLError } from "graphql";
 import type { ServerBuild } from "react-router";
 
 import { getSchema } from "../../src/generated/schema.ts";
@@ -43,7 +44,7 @@ export interface ServeOptions {
   /** The services to run on, instead of the test's (a recording Probe). */
   readonly services?: Layer.Layer<Services> | undefined;
   /** The schema to serve. Default: the generated one. */
-  readonly schema?: GraphQLSchema | undefined;
+  readonly schema?: GratosSchema | undefined;
   /** The documents /graphql runs. Default: relay-compiler's persisted map, as the host's. */
   readonly documents?: Readonly<Record<string, string>> | undefined;
   /** The playground's response cap, in bytes. Default: the host's. */

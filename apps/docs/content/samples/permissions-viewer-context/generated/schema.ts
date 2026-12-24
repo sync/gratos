@@ -3,41 +3,24 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
+import type { GratosSchema } from "gratos";
 import { getUserById as queryGetUserByIdResolver } from "./../getUserById.ts";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                name: {
-                    name: "name",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Query {
+  getUserById(userId: String!): User
+}
+
+type User {
+  name: String
+}
+`,
+        fields: {
+            "Query.getUserById": {
+                resolve(_source, args, context) {
+                    return queryGetUserByIdResolver(context, args.userId);
                 }
-            };
+            }
         }
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                getUserById: {
-                    name: "getUserById",
-                    type: UserType,
-                    args: {
-                        userId: {
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(_source, args, context) {
-                        return queryGetUserByIdResolver(context, args.userId);
-                    }
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [QueryType, UserType]
-    });
+    };
 }

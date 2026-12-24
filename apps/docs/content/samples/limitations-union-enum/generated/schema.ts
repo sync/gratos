@@ -3,20 +3,14 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLEnumType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MyEnumType: GraphQLEnumType = new GraphQLEnumType({
-        name: "MyEnum",
-        values: {
-            A: {
-                value: "A"
-            },
-            B: {
-                value: "B"
-            }
-        }
-    });
-    return new GraphQLSchema({
-        types: [MyEnumType]
-    });
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `enum MyEnum {
+  A
+  B
+}
+`,
+        fields: {}
+    };
 }

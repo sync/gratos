@@ -17,7 +17,7 @@ export class Order {
     this.status = row.status;
   }
 
-  /** An Effect field: no assertNonNull, the Effect layer checks the value (semanticNonNull). */
+  /** An Effect field: the server checks the value it succeeds with (@semanticNonNull). */
   /** @gqlField */
   label(): Effect.Effect<string> {
     return Effect.succeed(`${this.id}:${this.status}`);

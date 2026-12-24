@@ -31,41 +31,32 @@ scalar MyScalar @max(foo: 10)
 ### TypeScript
 
 ```ts
-import type { GqlScalar } from "grats";
+import type { GratosSchema, GqlScalar } from "grats";
 import type { MyScalar as MyScalarInternal } from "./directiveOnScalar";
-import { GraphQLSchema, GraphQLDirective, DirectiveLocation, GraphQLNonNull, GraphQLInt, specifiedDirectives, GraphQLScalarType } from "graphql";
 export type SchemaConfig = {
     scalars: {
         MyScalar: GqlScalar<MyScalarInternal>;
     };
 };
-export function getSchema(config: SchemaConfig): GraphQLSchema {
-    const MyScalarType: GraphQLScalarType = new GraphQLScalarType({
-        name: "MyScalar",
-        extensions: {
-            gratos: {
-                directives: [{
-                        name: "max",
-                        args: {
-                            foo: 10
-                        }
-                    }]
-            }
+export function getSchema(config: SchemaConfig): GratosSchema {
+    return {
+        typeDefs: `"""This is my custom directive."""
+directive @max(foo: Int!) on SCALAR
+
+scalar MyScalar @max(foo: 10)
+`,
+        fields: {},
+        scalars: {
+            MyScalar: config.scalars.MyScalar
         },
-        ...config.scalars.MyScalar
-    });
-    return new GraphQLSchema({
-        directives: [...specifiedDirectives, new GraphQLDirective({
-                name: "max",
-                locations: [DirectiveLocation.SCALAR],
-                description: "This is my custom directive.",
-                args: {
-                    foo: {
-                        type: new GraphQLNonNull(GraphQLInt)
+        directives: {
+            MyScalar: [{
+                    name: "max",
+                    args: {
+                        foo: 10
                     }
-                }
-            })],
-        types: [MyScalarType]
-    });
+                }]
+        }
+    };
 }
 ```

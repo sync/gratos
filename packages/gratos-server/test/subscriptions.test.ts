@@ -7,9 +7,10 @@ import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 
 import { GraphQLError, parse } from "graphql";
-import type { GraphQLResolveInfo } from "graphql";
+import type { GraphQLResolveInfo, GraphQLSchema } from "graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { buildEngineSchema } from "../src/engine/schema.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   createServer,
@@ -23,7 +24,7 @@ import type { JsonObject, Plugin, Server } from "../src/index.ts";
 import { subscribeOnce } from "../src/core/subscribe.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep } from "./support/http.ts";
-import { makeSchema } from "./support/schema.ts";
+import { fieldOf, makeSchema } from "./support/schema.ts";
 import { fetchGraphQL, listen, readSse, readUntil } from "./support/stream.ts";
 import type { Listening } from "./support/stream.ts";
 
@@ -81,13 +82,7 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
       },
     },
   );
-  const field = (name: string) => {
-    const found = schema.getSubscriptionType()?.getFields()[name];
-    if (found === undefined) {
-      throw new Error(`no Subscription.${name}`);
-    }
-    return found;
-  };
+  const field = (name: string) => fieldOf(schema, `Subscription.${name}`);
   Object.assign(field("tick"), {
     async *subscribe(_source: unknown, args: { n: number }) {
       for (let index = 1; index <= args.n; index += 1) {
@@ -737,7 +732,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
       `,
       { Subscription: { failing: (payload: number) => payload } },
     );
-    Object.assign(schema.getSubscriptionType()?.getFields()["failing"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.failing"), {
       async *subscribe(
         _source: unknown,
         _args: unknown,
@@ -1210,8 +1205,8 @@ describe("the subscription pipeline", () => {
       `,
       { Subscription: { tick: (payload: number) => payload } },
     );
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    Object.assign(tick ?? {}, {
+    const tick = fieldOf(schema, "Subscription.tick");
+    Object.assign(tick, {
       async *subscribe(_source: unknown, args: { n: number }) {
         for (let index = 1; index <= args.n; index += 1) {
           yield index;
@@ -1234,7 +1229,7 @@ describe("the subscription pipeline", () => {
       `,
       { Subscription: { odd: (payload: number) => payload } },
     );
-    Object.assign(schema.getSubscriptionType()?.getFields()["odd"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.odd"), {
       // graphql-js takes it for an AsyncIterable (its isPromise wants a callable `then`).
       subscribe: () => ({
         then: 1,
@@ -1252,13 +1247,21 @@ describe("the subscription pipeline", () => {
 
   it("runs on the pinned schema itself: a resolver changed before replaceSchema(same schema) runs", async () => {
     const { schema } = fixture();
-    const server = createServer({ schema });
+    let served: GraphQLSchema | undefined;
+    const server = createServer({
+      schema,
+      plugins: [
+        {
+          onReady: (ready) => {
+            served = ready.schema;
+            return undefined;
+          },
+        },
+      ],
+    });
     const first = await subscribe(server, "subscription { tick(n: 1) }");
     expect(readSse(await first.text()).payloads).toEqual([{ data: { tick: 1 } }]);
-    const tick = schema.getSubscriptionType()?.getFields()["tick"];
-    if (tick === undefined) {
-      throw new Error("no Subscription.tick");
-    }
+    const tick = fieldOf(schema, "Subscription.tick");
     const seen: Array<GraphQLResolveInfo> = [];
     Object.assign(tick, {
       async *subscribe(_source: unknown, _args: unknown, _ctx: unknown, info: GraphQLResolveInfo) {
@@ -1275,8 +1278,8 @@ describe("the subscription pipeline", () => {
     expect(readSse(await second.text()).payloads).toEqual([{ data: { tick: 42 } }]);
     expect(seen).toHaveLength(2);
     for (const info of seen) {
-      expect(info.schema).toBe(schema);
-      expect(info.parentType).toBe(schema.getSubscriptionType());
+      expect(info.schema).toBe(served);
+      expect(info.parentType).toBe(served?.getSubscriptionType());
     }
   });
 
@@ -1299,7 +1302,7 @@ const counted = (n: number) => {
     `,
     { Subscription: { counted: (payload: number) => payload } },
   );
-  Object.assign(schema.getSubscriptionType()?.getFields()["counted"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.counted"), {
     subscribe: () => ({
       [Symbol.asyncIterator]: () => {
         probe.iterators += 1;
@@ -1325,7 +1328,10 @@ const counted = (n: number) => {
 
 const streamOf = async (n: number) => {
   const { schema, probe } = counted(n);
-  const result = await subscribeOnce({ schema, document: parse("subscription { counted }") });
+  const result = await subscribeOnce({
+    schema: buildEngineSchema(schema),
+    document: parse("subscription { counted }"),
+  });
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1348,7 +1354,7 @@ describe("the response stream of a subscription", () => {
       `,
       { Subscription: { entered: (payload: number) => payload } },
     );
-    Object.assign(schema.getSubscriptionType()?.getFields()["entered"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.entered"), {
       subscribe: () => ({
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: false, value: 1 }),
@@ -1365,7 +1371,7 @@ describe("the response stream of a subscription", () => {
       }),
     });
     const result = await subscribeOnce(
-      { schema, document: parse("subscription { entered }") },
+      { schema: buildEngineSchema(schema), document: parse("subscription { entered }") },
       (run) => storage.run("request", run),
     );
     if (!(Symbol.asyncIterator in result)) {
@@ -1385,7 +1391,7 @@ describe("the response stream of a subscription", () => {
       `,
       { Subscription: { entered: (payload: number) => payload } },
     );
-    Object.assign(schema.getSubscriptionType()?.getFields()["entered"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.entered"), {
       subscribe: () => ({
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: false, value: 1 }),
@@ -1405,7 +1411,7 @@ describe("the response stream of a subscription", () => {
       }),
     });
     const result = await subscribeOnce(
-      { schema, document: parse("subscription { entered }") },
+      { schema: buildEngineSchema(schema), document: parse("subscription { entered }") },
       (run) => storage.run("request", run),
     );
     if (!(Symbol.asyncIterator in result)) {
@@ -1434,7 +1440,7 @@ describe("the response stream of a subscription", () => {
     let returns = 0;
     let inner: Promise<unknown> | undefined;
     const holder: StreamHolder = {};
-    Object.assign(schema.getSubscriptionType()?.getFields()["reentrant"] ?? {}, {
+    Object.assign(fieldOf(schema, "Subscription.reentrant"), {
       subscribe: () => ({
         [Symbol.asyncIterator]: () => ({
           next: () => Promise.resolve({ done: false, value: 1 }),
@@ -1447,7 +1453,10 @@ describe("the response stream of a subscription", () => {
         }),
       }),
     });
-    const result = await subscribeOnce({ schema, document: parse("subscription { reentrant }") });
+    const result = await subscribeOnce({
+      schema: buildEngineSchema(schema),
+      document: parse("subscription { reentrant }"),
+    });
     if (!(Symbol.asyncIterator in result)) {
       throw new Error("no stream");
     }
@@ -1498,7 +1507,7 @@ const probed = ({ stuck = false, throws = false, catches = false } = {}) => {
       return Promise.resolve(catches ? { done: false, value: 0 } : done);
     };
   }
-  Object.assign(schema.getSubscriptionType()?.getFields()["probed"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.probed"), {
     subscribe: () => ({ [Symbol.asyncIterator]: () => iterator }),
   });
   return { schema, probe };
@@ -1508,7 +1517,10 @@ const probedStream = async (
   options: { stuck?: boolean; throws?: boolean; catches?: boolean } = {},
 ) => {
   const { schema, probe } = probed(options);
-  const result = await subscribeOnce({ schema, document: parse("subscription { probed }") });
+  const result = await subscribeOnce({
+    schema: buildEngineSchema(schema),
+    document: parse("subscription { probed }"),
+  });
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1526,7 +1538,7 @@ const gatedPullStream = async () => {
     `,
     { Subscription: { held: (payload: number) => payload } },
   );
-  Object.assign(schema.getSubscriptionType()?.getFields()["held"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.held"), {
     subscribe: () => ({
       [Symbol.asyncIterator]: () => ({
         next: () => {
@@ -1540,7 +1552,10 @@ const gatedPullStream = async () => {
       }),
     }),
   });
-  const result = await subscribeOnce({ schema, document: parse("subscription { held }") });
+  const result = await subscribeOnce({
+    schema: buildEngineSchema(schema),
+    document: parse("subscription { held }"),
+  });
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }
@@ -1618,7 +1633,7 @@ const gatedEventStream = async () => {
     `,
     { Subscription: { gated: async (payload: number) => resolver.promise.then(() => payload) } },
   );
-  Object.assign(schema.getSubscriptionType()?.getFields()["gated"] ?? {}, {
+  Object.assign(fieldOf(schema, "Subscription.gated"), {
     subscribe: () => ({
       [Symbol.asyncIterator]: () => ({
         next: () => {
@@ -1634,7 +1649,10 @@ const gatedEventStream = async () => {
       }),
     }),
   });
-  const result = await subscribeOnce({ schema, document: parse("subscription { gated }") });
+  const result = await subscribeOnce({
+    schema: buildEngineSchema(schema),
+    document: parse("subscription { gated }"),
+  });
   if (!(Symbol.asyncIterator in result)) {
     throw new Error("no stream");
   }

@@ -55,57 +55,24 @@ interface User implements Mammal & Person {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLInterfaceType, GraphQLInt, GraphQLString } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const MammalType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Mammal",
-        fields() {
-            return {
-                legs: {
-                    name: "legs",
-                    type: GraphQLInt
-                }
-            };
-        }
-    });
-    const PersonType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "Person",
-        fields() {
-            return {
-                legs: {
-                    name: "legs",
-                    type: GraphQLInt
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [MammalType];
-        }
-    });
-    const UserType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "User",
-        fields() {
-            return {
-                legs: {
-                    name: "legs",
-                    type: GraphQLInt
-                },
-                name: {
-                    name: "name",
-                    type: GraphQLString
-                }
-            };
-        },
-        interfaces() {
-            return [MammalType, PersonType];
-        }
-    });
-    return new GraphQLSchema({
-        types: [MammalType, PersonType, UserType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface Mammal {
+  legs: Int
+}
+
+interface Person implements Mammal {
+  legs: Int
+  name: String
+}
+
+interface User implements Mammal & Person {
+  legs: Int
+  name: String
+}
+`,
+        fields: {}
+    };
 }
 ```

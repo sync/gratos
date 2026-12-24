@@ -33,7 +33,6 @@
       "pages": [
         "workflows",
         "incremental-migration",
-        "schema-merging",
         "gradual-annotation",
         "subscriptions",
         "strict-semantic-nullability",

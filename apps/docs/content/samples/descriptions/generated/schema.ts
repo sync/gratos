@@ -3,31 +3,27 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString, GraphQLNonNull } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        description: "A registered user of the system.",
-        fields() {
-            return {
-                hello: {
-                    description: "A friendly greeting for the user, intended for\ntheir first visit.",
-                    name: "hello",
-                    type: GraphQLString,
-                    args: {
-                        greeting: {
-                            description: "The salutation to use",
-                            type: new GraphQLNonNull(GraphQLString)
-                        }
-                    },
-                    resolve(source, args) {
-                        return source.hello(args.greeting);
-                    }
+import type { GratosSchema } from "gratos";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `"""A registered user of the system."""
+type User {
+  """
+  A friendly greeting for the user, intended for
+  their first visit.
+  """
+  hello(
+    """The salutation to use"""
+    greeting: String!
+  ): String
+}
+`,
+        fields: {
+            "User.hello": {
+                resolve(source, args) {
+                    return source.hello(args.greeting);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }

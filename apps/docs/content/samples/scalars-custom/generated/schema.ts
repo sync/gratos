@@ -3,21 +3,21 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import type { GqlScalar } from "gratos";
+import type { GratosSchema, GqlScalar } from "gratos";
 import type { MyCustomString as MyCustomStringInternal } from "./../MyCustomString.ts";
-import { GraphQLSchema, GraphQLScalarType } from "graphql";
 export type SchemaConfig = {
     scalars: {
         MyCustomString: GqlScalar<MyCustomStringInternal>;
     };
 };
-export function getSchema(config: SchemaConfig): GraphQLSchema {
-    const MyCustomStringType: GraphQLScalarType = new GraphQLScalarType({
-        description: "A description of my custom scalar.",
-        name: "MyCustomString",
-        ...config.scalars.MyCustomString
-    });
-    return new GraphQLSchema({
-        types: [MyCustomStringType]
-    });
+export function getSchema(config: SchemaConfig): GratosSchema {
+    return {
+        typeDefs: `"""A description of my custom scalar."""
+scalar MyCustomString
+`,
+        fields: {},
+        scalars: {
+            MyCustomString: config.scalars.MyCustomString
+        }
+    };
 }

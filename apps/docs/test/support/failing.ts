@@ -13,71 +13,56 @@
 // nullItemSchema(): FixturePage.sections' items nullable, and the second section's heading non-null and
 // failing, so a streamed list holds a null item between two objects.
 // Every other field resolves as usual, through the same server and plugins.
-import {
-  GraphQLList,
-  GraphQLNonNull,
-  isListType,
-  isNonNullType,
-  isNullableType,
-  isObjectType,
-} from "graphql";
-import type { GraphQLFieldResolver, GraphQLSchema } from "graphql";
+import type { GratosResolver, GratosSchema } from "gratos-server";
+import { Kind } from "graphql";
 
 import { fixtureSchema } from "./fixtures.ts";
+import { withFieldDefinition, withResolver } from "./schema.ts";
 
 /** The message every made-to-fail field throws (maskErrors() masks it on the wire). */
 export const FAILURE = "made to fail by test/support/failing.ts";
 
-const replace = (
-  schema: GraphQLSchema,
-  typeName: string,
-  fieldName: string,
-  wrap: (resolve: GraphQLFieldResolver<unknown, unknown>) => GraphQLFieldResolver<unknown, unknown>,
-) => {
-  const type = schema.getType(typeName);
-  const field = isObjectType(type) ? type.getFields()[fieldName] : undefined;
-  if (field?.resolve === undefined) {
-    throw new Error(`The fixture schema has no resolver for ${typeName}.${fieldName}`);
-  }
-  field.resolve = wrap(field.resolve);
-};
-
 /** A new fixture schema whose FixturePage.readingTime and second FixtureSection.text fail. */
-export const failingSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(schema, "FixturePage", "readingTime", () => () => {
-    throw new Error(FAILURE);
-  });
-  replace(schema, "FixtureSection", "text", (resolve) => (source, args, context, info) => {
-    // info.path: ... > sections > index > text.
-    if (info.path.prev?.key === 1) {
-      throw new Error(FAILURE);
-    }
-    return resolve(source, args, context, info);
-  });
+export const failingSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  schema = withResolver(schema, "FixturePage.readingTime", failWhere());
+  // info.path: ... > sections > index > text.
+  schema = withResolver(
+    schema,
+    "FixtureSection.text",
+    failWhere((info) => info.path.prev?.key === 1),
+  );
   return schema;
 };
 
-/** Makes `typeName.fieldName` truly non-null, so its error nulls the deferred fragment it is in. */
-const nonNull = (schema: GraphQLSchema, typeName: string, fieldName: string): void => {
-  const type = schema.getType(typeName);
-  const field = isObjectType(type) ? type.getFields()[fieldName] : undefined;
-  if (field === undefined || !isNullableType(field.type)) {
-    throw new Error(`The fixture schema has no nullable ${typeName}.${fieldName}`);
-  }
-  field.type = new GraphQLNonNull(field.type);
-};
+/** Makes a field truly non-null, so its error nulls the deferred fragment it is in. */
+const nonNull = (schema: GratosSchema, coordinate: string): GratosSchema =>
+  withFieldDefinition(schema, coordinate, (field) => {
+    if (field.type.kind === Kind.NON_NULL_TYPE) {
+      throw new Error(`The fixture schema has no nullable ${coordinate}`);
+    }
+    return { ...field, type: { kind: Kind.NON_NULL_TYPE, type: field.type } };
+  });
+
+/** A resolver that fails where `fails` says (default: everywhere), and else resolves as usual. */
+const failWhere =
+  (fails: (info: Parameters<GratosResolver>[3]) => boolean = () => true) =>
+  (resolve: GratosResolver): GratosResolver =>
+  (source, args, context, info) => {
+    if (fails(info)) {
+      throw new Error(FAILURE);
+    }
+    return resolve(source, args, context, info);
+  };
 
 /**
  * A new fixture schema whose FixturePage.readingTime is non-null (String!) and always fails: the deferred
  * fragment that reads it fails as a whole, in a part of its own.
  */
-export const failedFragmentSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(schema, "FixturePage", "readingTime", () => () => {
-    throw new Error(FAILURE);
-  });
-  nonNull(schema, "FixturePage", "readingTime");
+export const failedFragmentSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  schema = withResolver(schema, "FixturePage.readingTime", failWhere());
+  schema = nonNull(schema, "FixturePage.readingTime");
   return schema;
 };
 
@@ -89,12 +74,11 @@ const LATE_MS = 200;
  * sibling deferred fragment that reads the same page without it (siblingsQuery,
  * test/relay/siblings.ts) arrives first, then the fragment that reads it fails.
  */
-export const lateFailureSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(
+export const lateFailureSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  schema = withResolver(
     schema,
-    "FixturePage",
-    "readingTime",
+    "FixturePage.readingTime",
     () => () =>
       new Promise((_resolve, reject) => {
         setTimeout(() => {
@@ -102,7 +86,7 @@ export const lateFailureSchema = (): GraphQLSchema => {
         }, LATE_MS);
       }),
   );
-  nonNull(schema, "FixturePage", "readingTime");
+  schema = nonNull(schema, "FixturePage.readingTime");
   return schema;
 };
 
@@ -113,15 +97,12 @@ export const lateFailureSchema = (): GraphQLSchema => {
  * then the fragment), with nothing of the node sent, and then the sibling that reads the page's
  * body arrives.
  */
-export const abstractFailureSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(schema, "FixturePage", "readingTime", () => () => {
-    throw new Error(FAILURE);
-  });
-  replace(
+export const abstractFailureSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  schema = withResolver(schema, "FixturePage.readingTime", failWhere());
+  schema = withResolver(
     schema,
-    "FixturePage",
-    "body",
+    "FixturePage.body",
     (resolve) => (source, args, context, info) =>
       new Promise((resolved) => {
         setTimeout(() => {
@@ -129,8 +110,8 @@ export const abstractFailureSchema = (): GraphQLSchema => {
         }, LATE_MS);
       }),
   );
-  nonNull(schema, "FixturePage", "readingTime");
-  nonNull(schema, "Query", "node");
+  schema = nonNull(schema, "FixturePage.readingTime");
+  schema = nonNull(schema, "Query.node");
   return schema;
 };
 
@@ -140,16 +121,15 @@ export const abstractFailureSchema = (): GraphQLSchema => {
  * item itself (graphql-js runs the item's deferred work as it completes the item), and the other
  * items and their details still come.
  */
-export const failedDetailSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(schema, "FixtureSection", "detail", (resolve) => (source, args, context, info) => {
-    // info.path: ... > sections > index > detail.
-    if (info.path.prev?.key === 0) {
-      throw new Error(FAILURE);
-    }
-    return resolve(source, args, context, info);
-  });
-  nonNull(schema, "FixtureSection", "detail");
+export const failedDetailSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  // info.path: ... > sections > index > detail.
+  schema = withResolver(
+    schema,
+    "FixtureSection.detail",
+    failWhere((info) => info.path.prev?.key === 0),
+  );
+  schema = nonNull(schema, "FixtureSection.detail");
   return schema;
 };
 
@@ -160,25 +140,23 @@ export const failedDetailSchema = (): GraphQLSchema => {
  * the changelog's @stream_connection) fails mid-way, its list keeping the items that came before,
  * and the response still ends with hasNext: false.
  */
-export const failedStreamSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  replace(schema, "FixtureSection", "heading", (resolve) => (source, args, context, info) => {
-    // info.path: ... > sections > index > heading.
-    if (info.path.prev?.key === 1) {
-      throw new Error(FAILURE);
-    }
-    return resolve(source, args, context, info);
-  });
-  nonNull(schema, "FixtureSection", "heading");
-  replace(schema, "ChangelogEntryEdge", "cursor", (resolve) => (source, args, context, info) => {
-    // info.path: changelog > edges > index > cursor. The first edge is in the initial payload
-    // (initial_count: 1), the second streamed, and the third fails.
-    if (info.path.prev?.key === 2) {
-      throw new Error(FAILURE);
-    }
-    return resolve(source, args, context, info);
-  });
-  nonNull(schema, "ChangelogEntryEdge", "cursor");
+export const failedStreamSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  // info.path: ... > sections > index > heading.
+  schema = withResolver(
+    schema,
+    "FixtureSection.heading",
+    failWhere((info) => info.path.prev?.key === 1),
+  );
+  schema = nonNull(schema, "FixtureSection.heading");
+  // info.path: changelog > edges > index > cursor. The first edge is in the initial payload
+  // (initial_count: 1), the second streamed, and the third fails.
+  schema = withResolver(
+    schema,
+    "ChangelogEntryEdge.cursor",
+    failWhere((info) => info.path.prev?.key === 2),
+  );
+  schema = nonNull(schema, "ChangelogEntryEdge.cursor");
   return schema;
 };
 
@@ -187,25 +165,20 @@ export const failedStreamSchema = (): GraphQLSchema => {
  * is non-null (String!) and fails for the second section of a list: that item is null, with its
  * field error, between two objects.
  */
-export const nullItemSchema = (): GraphQLSchema => {
-  const schema = fixtureSchema();
-  const page = schema.getType("FixturePage");
-  const sections = isObjectType(page) ? page.getFields()["sections"] : undefined;
-  if (
-    sections === undefined ||
-    !isListType(sections.type) ||
-    !isNonNullType(sections.type.ofType)
-  ) {
-    throw new Error("The fixture schema has no FixturePage.sections of non-null items");
-  }
-  sections.type = new GraphQLList(sections.type.ofType.ofType);
-  replace(schema, "FixtureSection", "heading", (resolve) => (source, args, context, info) => {
-    // info.path: ... > sections > index > heading.
-    if (info.path.prev?.key === 1) {
-      throw new Error(FAILURE);
+export const nullItemSchema = (): GratosSchema => {
+  let schema = fixtureSchema();
+  schema = withFieldDefinition(schema, "FixturePage.sections", (field) => {
+    if (field.type.kind !== Kind.LIST_TYPE || field.type.type.kind !== Kind.NON_NULL_TYPE) {
+      throw new Error("The fixture schema has no FixturePage.sections of non-null items");
     }
-    return resolve(source, args, context, info);
+    return { ...field, type: { ...field.type, type: field.type.type.type } };
   });
-  nonNull(schema, "FixtureSection", "heading");
+  // info.path: ... > sections > index > heading.
+  schema = withResolver(
+    schema,
+    "FixtureSection.heading",
+    failWhere((info) => info.path.prev?.key === 1),
+  );
+  schema = nonNull(schema, "FixtureSection.heading");
   return schema;
 };

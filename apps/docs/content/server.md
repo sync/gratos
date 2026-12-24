@@ -27,7 +27,7 @@ The options:
 
 | Option              | Default   | What it does                                                                                                                                              |
 | ------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`            | required  | The executable schema. A Gratos schema with Effect resolvers is wrapped by `effectSchema` first                                                           |
+| `schema`            | required  | What the generated `getSchema()` returns. A schema with Effect resolvers is wrapped by `effectSchema` first                                               |
 | `rootValue`         | none      | The root value of every operation                                                                                                                         |
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, once the operation is known. Required when `Ctx` excludes `undefined`                                |
 | `plugins`           | `[]`      | The plugins, in order (see [Plugins](/docs/server-plugins))                                                                                               |
@@ -67,7 +67,7 @@ A plugin is an object of optional hooks. The hook lists are built once, at start
 
 Two more members are read once, at startup: `validationRules`, run with graphql's own rules on every document the cache does not hold yet, and `hideSuggestions` (which `maskErrors()` sets).
 
-`onReady({ schema, validationRules })` checks a schema before the server serves it, with the rules the core will validate that schema's documents with. At startup, a refusal throws from `createServer()` when startup is synchronous, and fails the startup when an `onServer` hook is async: the error is logged once, and every request gets a 500. After startup, `replaceSchema(next)` runs every `onReady` on `next` first; when one throws, the current schema keeps serving, and `replaceSchema` rethrows.
+`onReady({ schema, validationRules })` checks a schema (the graphql-js one the server built from yours) before the server serves it, with the rules the core will validate that schema's documents with. At startup, a refusal throws from `createServer()` when startup is synchronous, and fails the startup when an `onServer` hook is async: the error is logged once, and every request gets a 500. After startup, `replaceSchema(next)` runs every `onReady` on `next` first; when one throws, the current schema keeps serving, and `replaceSchema` rethrows.
 
 ## Writing a plugin
 

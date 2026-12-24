@@ -103,7 +103,7 @@ test("an edit updates both files; a Gratos error shows, then clears", async ({ p
   await expect(file(page, "schema.graphql")).toContainText("email: String");
   await page.getByRole("tab", { name: "schema.ts" }).click();
   await expect(file(page, "schema.ts")).toBeVisible();
-  await expect(file(page, "schema.ts")).toContainText('name: "email"');
+  await expect(file(page, "schema.ts")).toContainText("email: String");
 
   await editor(page).fill(withEmail.replace("readonly email: string", "readonly email: Email"));
   await expect(status(page)).toHaveAttribute("data-state", "Failed");
@@ -114,7 +114,7 @@ test("an edit updates both files; a Gratos error shows, then clears", async ({ p
   await editor(page).fill(withEmail);
   await compiled(page);
   await expect(page.getByTestId("compile-errors")).toHaveCount(0);
-  await expect(file(page, "schema.ts")).toContainText('name: "email"');
+  await expect(file(page, "schema.ts")).toContainText("email: String");
 });
 
 test("every example compiles, in the worker, to the CLI's files", async ({ page }) => {

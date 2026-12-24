@@ -46,47 +46,23 @@ type BazFoo {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType } from "graphql";
-export function getSchema(): GraphQLSchema {
-    const BazFooType: GraphQLObjectType = new GraphQLObjectType({
-        name: "BazFoo",
-        fields() {
-            return {
-                baz: {
-                    name: "baz",
-                    type: BazType
-                },
-                someField: {
-                    name: "someField",
-                    type: BazBarType
-                }
-            };
-        }
-    });
-    const BazBarType: GraphQLObjectType = new GraphQLObjectType({
-        name: "BazBar",
-        fields() {
-            return {
-                anotherField: {
-                    name: "anotherField",
-                    type: BazFooType
-                }
-            };
-        }
-    });
-    const BazType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Baz",
-        fields() {
-            return {
-                bazField: {
-                    name: "bazField",
-                    type: BazBarType
-                }
-            };
-        }
-    });
-    return new GraphQLSchema({
-        types: [BazType, BazBarType, BazFooType]
-    });
+import type { GratosSchema } from "grats";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type Baz {
+  bazField: BazBar
+}
+
+type BazBar {
+  anotherField: BazFoo
+}
+
+type BazFoo {
+  baz: Baz
+  someField: BazBar
+}
+`,
+        fields: {}
+    };
 }
 ```

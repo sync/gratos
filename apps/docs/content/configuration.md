@@ -102,7 +102,7 @@ Default: `""`
 
 ### libraryImport
 
-`string`. The module that exports the types Gratos reads (`Int`, `Float`, `ID`, `GqlInfo`, `GqlScalar`). The generated TypeScript schema imports `GqlScalar` from it, and error messages tell you to import `Int`, `Float` and `GqlInfo` from it. Gratos adds this option.
+`string`. The module that exports the types Gratos reads (`Int`, `Float`, `ID`, `GqlInfo`, `GqlScalar`, `GratosSchema`). The generated TypeScript schema imports the types `GratosSchema` and `GqlScalar` from it, and error messages tell you to import `Int`, `Float` and `GqlInfo` from it. Gratos adds this option.
 
 Default: `"gratos"`
 
@@ -111,13 +111,5 @@ Default: `"gratos"`
 `boolean`. _Experimental: this option will be renamed or removed in a future release._
 
 Writes a JSON file next to the generated schema file, with the metadata about the resolvers.
-
-Default: `false`
-
-### EXPERIMENTAL__emitResolverMap
-
-`boolean`. _Experimental: this option will be renamed or removed in a future release._
-
-Instead of a TypeScript file that creates a `GraphQLSchema`, writes a TypeScript file that creates a GraphQL Tools-style [resolver map](https://the-guild.dev/graphql/tools/docs/resolvers#resolver-map). An Effect field or a Stream subscription is then an error.
 
 Default: `false`

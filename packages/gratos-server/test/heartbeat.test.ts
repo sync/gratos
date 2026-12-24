@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { createServer } from "../src/index.ts";
 import { flush, post } from "./support/http.ts";
-import { makeSchema } from "./support/schema.ts";
+import { fieldOf, makeSchema } from "./support/schema.ts";
 import { parseSse } from "./support/stream.ts";
 
 const INTERVAL = 30_000;
@@ -66,7 +66,7 @@ const serverFor = (source: Source, sseHeartbeatMs?: number | false) => {
   const schema = makeSchema("type Query { hello: String } type Subscription { ticks: Int }", {
     Subscription: { ticks: (payload: number) => payload },
   });
-  const ticks = schema.getSubscriptionType()?.getFields()["ticks"];
+  const ticks = fieldOf(schema, "Subscription.ticks");
   if (ticks !== undefined) {
     ticks.subscribe = () => source.iterator;
   }

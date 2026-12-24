@@ -1,98 +1,43 @@
 import DefaultNodeClass from "./index.js";
-import { GraphQLSchema, GraphQLObjectType, GraphQLInterfaceType, GraphQLID, GraphQLNonNull } from "graphql";
-import { Guest as GuestClass, ThisNameGetsIgnored as RenamedNodeClass, User as UserClass, node as queryNodeResolver } from "./index.js";
-export function getSchema(): GraphQLSchema {
-    const GqlNodeType: GraphQLInterfaceType = new GraphQLInterfaceType({
-        name: "GqlNode",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
+import type { GratosSchema } from "grats";
+import { node as queryNodeResolver, Guest as GuestClass, ThisNameGetsIgnored as RenamedNodeClass, User as UserClass } from "./index.js";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `interface GqlNode {
+  id: ID
+}
+
+type DefaultNode implements GqlNode {
+  id: ID
+}
+
+type Guest implements GqlNode {
+  id: ID
+}
+
+type Query {
+  node(id: ID!): GqlNode
+}
+
+type RenamedNode implements GqlNode {
+  id: ID
+}
+
+type User implements GqlNode {
+  id: ID
+}
+`,
+        fields: {
+            "Query.node": {
+                resolve(_source, args) {
+                    return queryNodeResolver(args);
                 }
-            };
+            }
         },
-        resolveType
-    });
-    const QueryType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Query",
-        fields() {
-            return {
-                node: {
-                    name: "node",
-                    type: GqlNodeType,
-                    args: {
-                        id: {
-                            type: new GraphQLNonNull(GraphQLID)
-                        }
-                    },
-                    resolve(_source, args) {
-                        return queryNodeResolver(args);
-                    }
-                }
-            };
+        resolveType: {
+            GqlNode: resolveType
         }
-    });
-    const DefaultNodeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "DefaultNode",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                }
-            };
-        },
-        interfaces() {
-            return [GqlNodeType];
-        }
-    });
-    const GuestType: GraphQLObjectType = new GraphQLObjectType({
-        name: "Guest",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                }
-            };
-        },
-        interfaces() {
-            return [GqlNodeType];
-        }
-    });
-    const RenamedNodeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "RenamedNode",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                }
-            };
-        },
-        interfaces() {
-            return [GqlNodeType];
-        }
-    });
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                id: {
-                    name: "id",
-                    type: GraphQLID
-                }
-            };
-        },
-        interfaces() {
-            return [GqlNodeType];
-        }
-    });
-    return new GraphQLSchema({
-        query: QueryType,
-        types: [GqlNodeType, DefaultNodeType, GuestType, QueryType, RenamedNodeType, UserType]
-    });
+    };
 }
 const typeNameMap = new Map();
 typeNameMap.set(DefaultNodeClass, "DefaultNode");

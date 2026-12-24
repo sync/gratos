@@ -134,6 +134,7 @@ export const schemaFixtureTransformer =
     // Run codegen here to make sure it doesn't throw.
     const executableSchema = printExecutableSchema(
       schema,
+      doc,
       resolvers,
       parsedOptions.raw.grats,
       join(dir, fileName),

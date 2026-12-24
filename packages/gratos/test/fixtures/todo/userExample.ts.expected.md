@@ -44,47 +44,32 @@ type User {
 ### TypeScript
 
 ```ts
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
-import { fullName as userFullNameResolver, me as someTypeMeResolver } from "./userExample";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                firstName: {
-                    name: "firstName",
-                    type: GraphQLString
-                },
-                fullName: {
-                    name: "fullName",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return userFullNameResolver(source);
-                    }
-                },
-                lastName: {
-                    name: "lastName",
-                    type: GraphQLString
+import type { GratosSchema } from "grats";
+import { me as someTypeMeResolver, fullName as userFullNameResolver } from "./userExample";
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type SomeType {
+  me: User
+}
+
+type User {
+  firstName: String
+  fullName: String
+  lastName: String
+}
+`,
+        fields: {
+            "SomeType.me": {
+                resolve(source) {
+                    return someTypeMeResolver(source);
                 }
-            };
-        }
-    });
-    const SomeTypeType: GraphQLObjectType = new GraphQLObjectType({
-        name: "SomeType",
-        fields() {
-            return {
-                me: {
-                    name: "me",
-                    type: UserType,
-                    resolve(source) {
-                        return someTypeMeResolver(source);
-                    }
+            },
+            "User.fullName": {
+                resolve(source) {
+                    return userFullNameResolver(source);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [SomeTypeType, UserType]
-    });
+    };
 }
 ```

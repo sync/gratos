@@ -3,32 +3,22 @@
  * Do not manually edit. Regenerate by running `gratos`.
  */
 
-import { GraphQLSchema, GraphQLObjectType, GraphQLString } from "graphql";
+import type { GratosSchema } from "gratos";
 import { fullName as userFullNameResolver } from "./../User.ts";
-export function getSchema(): GraphQLSchema {
-    const UserType: GraphQLObjectType = new GraphQLObjectType({
-        name: "User",
-        fields() {
-            return {
-                firstName: {
-                    name: "firstName",
-                    type: GraphQLString
-                },
-                fullName: {
-                    name: "fullName",
-                    type: GraphQLString,
-                    resolve(source) {
-                        return userFullNameResolver(source);
-                    }
-                },
-                lastName: {
-                    name: "lastName",
-                    type: GraphQLString
+export function getSchema(): GratosSchema {
+    return {
+        typeDefs: `type User {
+  firstName: String
+  fullName: String
+  lastName: String
+}
+`,
+        fields: {
+            "User.fullName": {
+                resolve(source) {
+                    return userFullNameResolver(source);
                 }
-            };
+            }
         }
-    });
-    return new GraphQLSchema({
-        types: [UserType]
-    });
+    };
 }
