@@ -26,11 +26,13 @@ for (const app of ["examples/orders", "apps/docs"]) {
     createServer({ schema: getSchema() });
     return performance.now() - start;
   }).slice(20);
+  const sorted = times.toSorted((a, b) => a - b);
+  const middle = [sorted[Math.floor((calls - 1) / 2)] ?? 0, sorted[Math.floor(calls / 2)] ?? 0];
   results.push({
     app,
     calls,
     meanMs: round(times.reduce((sum, ms) => sum + ms, 0) / calls),
-    medianMs: round(times.toSorted((a, b) => a - b)[Math.floor(calls / 2)] ?? 0),
+    medianMs: round(((middle[0] ?? 0) + (middle[1] ?? 0)) / 2),
   });
 }
 process.stdout.write(`${JSON.stringify(results, null, 2)}\n`);

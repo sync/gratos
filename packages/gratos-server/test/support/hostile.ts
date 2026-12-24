@@ -213,11 +213,18 @@ const schemaOf = (name: string): GratosSchema => {
 };
 
 export interface HostileAnswer {
+  /** Of the main thread's CPU time: how long the server can answer nobody else. */
   readonly ms: number;
   /** Nothing executed. */
   readonly refused: boolean;
   readonly error: string | undefined;
 }
+
+/** The CPU time of this thread. A busy computer hardly changes it, unlike the time that passes. */
+const cpuMs = (): number => {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+};
 
 const main = async (engine: string, name: string): Promise<HostileAnswer> => {
   const exponential = /^exponential (\d+)$/.exec(name);
@@ -232,7 +239,7 @@ const main = async (engine: string, name: string): Promise<HostileAnswer> => {
   const deferred = INCREMENTAL.has(name);
   if (engine === "graphql-js") {
     const built = graphqlJsSchema(schema);
-    const start = performance.now();
+    const start = cpuMs();
     if (deferred) {
       const result = await runGraphqlJsIncrementally(built, request);
       if ("initialResult" in result) {
@@ -240,34 +247,34 @@ const main = async (engine: string, name: string): Promise<HostileAnswer> => {
         for await (const payload of result.subsequentResults) {
           bytes += JSON.stringify(payload).length;
         }
-        return { ms: performance.now() - start, refused: bytes === 0, error: undefined };
+        return { ms: cpuMs() - start, refused: bytes === 0, error: undefined };
       }
-      return { ms: performance.now() - start, refused: true, error: result.errors?.[0]?.message };
+      return { ms: cpuMs() - start, refused: true, error: result.errors?.[0]?.message };
     }
     const result = await runGraphqlJs(built, request);
     JSON.stringify(result);
     return {
-      ms: performance.now() - start,
+      ms: cpuMs() - start,
       refused: !("data" in result),
       error: result.errors?.[0]?.message,
     };
   }
   const server = createServer({ schema, plugins: deferred ? [incremental()] : [] });
-  const start = performance.now();
+  const start = cpuMs();
   if (deferred) {
     const response = await server.handle(
       post(request, { accept: "multipart/mixed, application/json" }),
     );
     const text = await response.text();
     return {
-      ms: performance.now() - start,
+      ms: cpuMs() - start,
       refused: !text.includes('"data"'),
       error: text.includes('"data"') ? undefined : text.slice(0, 200),
     };
   }
   const { body } = await gql(server, request.query, { variables: request.variables ?? {} });
   return {
-    ms: performance.now() - start,
+    ms: cpuMs() - start,
     refused: body === null || !("data" in body),
     error: body?.errors?.[0]?.message,
   };
