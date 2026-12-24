@@ -156,6 +156,14 @@ export default defineConfig({
       },
     },
     {
+      // The comparison of the engine with graphql-js holds values of any type of any schema.
+      files: ["packages/gratos-server/test/comparison/**"],
+      rules: {
+        "quality/no-unknown-returns": "off",
+        "quality/no-unsafe-dictionary-type": "off",
+      },
+    },
+    {
       // The wrapper returns an Exit (what `Effect.succeed` builds) without forking it; these tests
       // use `Effect.sync` for a synchronous Effect that still takes the forked path.
       files: [
