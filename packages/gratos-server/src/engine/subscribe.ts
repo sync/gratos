@@ -1,223 +1,124 @@
-// How the core runs a subscription (docs/plan.html M4b): graphql-js subscribe()'s own pipeline,
-// with the core holding the source's iterator. validateSubscriptionArgs, then
-// createSourceEventStream (the source resolver, its errors and the abort signal, as subscribe()
-// runs them), then every event through executeSubscriptionEvent with the event as its root value
-// (as subscribe() maps events), on the request's pinned schema itself.
-//
-// subscribe() maps events with graphql 17.1's mapAsyncIterable, which asks the source for its
-// iterator twice: once for the iterator it reads, once for the one it closes. An async generator
-// returns itself each time, but a plain AsyncIterable may make a new iterator on every call, and
-// then `return()` reaches an iterator nobody reads: a pull that only `return()` would release (an
-// idle source) is never released, and a body cancel waits on it forever. Here the source is asked
-// once, and the iterator it gives is the one read and closed.
-//
-// Known graphql 17.1 limitation: a source resolver that settles after the request signal aborted
-// is dropped (cancellablePromise rejects at the abort and ignores the late value), so its
-// iterator never gets `return()` and the core never sees it. The client still gets a quiet 499.
-// A source whose setup acquires something must release it itself: watch `info.signal`
-// and close what it set up if the signal has aborted by then (test/subscriptions.test.ts,
-// selfCleaningSetup). graphql is not patched. graphql-js fixed it after 17.1.0
-// (https://github.com/graphql/graphql-js/pull/5042), in no release yet.
-import {
-  createSourceEventStream,
-  executeSubscriptionEvent,
-  validateSubscriptionArgs,
-} from "graphql";
-import type { ExecutionArgs, ExecutionResult, ValidatedSubscriptionArgs } from "graphql";
+// How the core runs a subscription (docs/plan.html M4b). The engine calls the source's resolver,
+// reads the source and executes each event, in order. It closes the source when the client leaves,
+// an event fails or the stream is closed, but its caller cannot tell when the source's cleanup is
+// over, or that it failed. So the source's iterator is held here: it is closed once, and closing
+// the stream waits for that close.
+import type { Arguments, ResolverField, SubscriptionResult } from "@dblechoc/gqqql/execution";
 
+import { errorResult, GqlError, hookPayload } from "./errors.ts";
+import type { Frame } from "./info.ts";
 import { isPromiseLike } from "./promise.ts";
 import type { PromiseOrValue } from "./promise.ts";
+import type { GqlResult, SubscriptionEvents } from "./result.ts";
+import { engine, readProperty } from "./schema.ts";
+import type { EngineRequest, EngineSchema } from "./schema.ts";
 
-/** A pull that rejects with the signal's reason once it aborts, as subscribe()'s pulls do. */
-const cancellable = <T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> => {
+/** A subscription's source, whose iterator is made once and closed at most once. */
+class Source implements AsyncIterableIterator<unknown> {
+  readonly #iterator: AsyncIterator<unknown>;
+  #ended = false;
+  #closing: Promise<void> | undefined;
+
+  constructor(source: AsyncIterable<unknown>) {
+    this.#iterator = source[Symbol.asyncIterator]();
+  }
+
+  [Symbol.asyncIterator](): this {
+    return this;
+  }
+
+  async next(): Promise<IteratorResult<unknown>> {
+    const pulled = await this.#iterator.next();
+    this.#ended ||= pulled.done === true;
+    return pulled;
+  }
+
+  async return(): Promise<IteratorResult<unknown>> {
+    await this.close();
+    return { done: true, value: undefined };
+  }
+
+  /** Closes the source, unless it ended by itself, and settles once its cleanup is over. */
+  close(): Promise<void> {
+    if (this.#closing === undefined) {
+      // Published before the source is called: its `return()` may close the stream again.
+      const { promise, resolve } = Promise.withResolvers<void>();
+      this.#closing = promise;
+      resolve(this.#ended ? undefined : this.#return());
+    }
+    return this.#closing;
+  }
+
+  async #return(): Promise<void> {
+    await this.#iterator.return?.();
+  }
+}
+
+const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  Symbol.asyncIterator in value &&
+  typeof value[Symbol.asyncIterator] === "function";
+
+/** `opening`, or an errors-only result once `signal` aborts: a source may take for ever to open. */
+const untilAbort = (
+  opening: Promise<GqlResult | SubscriptionEvents>,
+  signal: AbortSignal | undefined,
+): Promise<GqlResult | SubscriptionEvents> => {
   if (signal === undefined) {
-    return promise;
+    return opening;
   }
-  if (signal.aborted) {
-    // The pull still runs to its end; only its outcome is ignored.
-    promise.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  const { promise: settled, resolve, reject } = Promise.withResolvers<T>();
+  const { promise, resolve, reject } = Promise.withResolvers<GqlResult | SubscriptionEvents>();
   const onAbort = (): void => {
-    reject(signal.reason);
+    // The engine closes a source that opens later.
+    resolve(errorResult([new GqlError("The subscription was aborted.")]));
   };
-  signal.addEventListener("abort", onAbort, { once: true });
-  promise.then(resolve, reject).finally(() => {
+  if (signal.aborted) {
+    onAbort();
+  } else {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
+  opening.then(resolve, reject).finally(() => {
     signal.removeEventListener("abort", onAbort);
   });
-  return settled;
+  return promise;
 };
 
-const DONE: IteratorReturnResult<void> = { done: true, value: undefined };
-
-/** What a pending pull settles with once the stream is closed. */
-const CLOSED: unique symbol = Symbol("closed");
-
-/**
- * The response stream of one source: each event executed as subscribe() executes it. It is an
- * explicit iterator, not an async generator, because a generator would queue `return()` and
- * `throw()` behind a pending read (or skip its `finally` before the first one). Reads are
- * serialized, as a generator's are: a `next()` waits for the previous read, event execution
- * included. Closing it (`return()`, `throw()`, an event that fails to execute) reaches the
- * source's iterator once and at once, even while a read is pending or before the first one, and
- * interrupts the active read (settled as done even when the source's `next()` or the event's
- * resolvers never settle); reads queued behind it then find the stream finished.
- */
-const responseStream = (
-  validated: ValidatedSubscriptionArgs,
-  source: AsyncIterable<unknown>,
-): AsyncGenerator<ExecutionResult, void, void> => {
-  const iterator = source[Symbol.asyncIterator]();
-  const signal = validated.externalAbortSignal;
-  /** No more pulls reach the source: it ended, it threw, or the stream was closed. */
-  let finished = false;
-  /** The source ended by itself: there is nothing to close. */
-  let ended = false;
-  let closing: Promise<void> | undefined;
-  /**
-   * Settles each pending pull as closed. One per pull (not one shared promise every pull races),
-   * so a long subscription does not pile up reactions.
-   */
-  const pending = new Set<(closed: typeof CLOSED) => void>();
-
-  /**
-   * Closes the source once; its own failure to close concerns no one (as in subscribe()). With
-   * `thrown`, the source gets it through its `throw()` when it has one (as graphql-js forwards
-   * it), else `return()`; a source that catches it and goes on is closed with `return()`.
-   */
-  const closeSource = async (thrown: { readonly error: unknown } | undefined): Promise<void> => {
-    try {
-      if (thrown !== undefined) {
-        const after = await iterator.throw?.(thrown.error);
-        if (after?.done !== true) {
-          await iterator.return?.();
-        }
-      } else {
-        await iterator.return?.();
-      }
-    } catch {
-      // Ignored, as subscribe() ignores it.
+/** Opens a subscription: its events, or the errors-only result of one that could not start. */
+export const subscribe = (
+  { subscribeResolvers }: EngineSchema,
+  request: EngineRequest,
+): PromiseOrValue<GqlResult | SubscriptionEvents> => {
+  let source: Source | undefined;
+  const hold = (value: unknown): PromiseOrValue<unknown> => {
+    if (isPromiseLike(value)) {
+      return value.then(hold);
     }
+    return isAsyncIterable(value) ? (source = new Source(value)) : value;
   };
-  const close = (thrown?: { readonly error: unknown }): Promise<void> => {
-    finished = true;
-    for (const settle of pending) {
-      settle(CLOSED);
-    }
-    pending.clear();
-    if (closing === undefined) {
-      if (ended) {
-        closing = Promise.resolve();
-      } else {
-        // Published before the source is called, so a close from inside its `throw()` or
-        // `return()` (reentrant) waits on this one instead of closing the source again.
-        const closed = Promise.withResolvers<void>();
-        closing = closed.promise;
-        closed.resolve(closeSource(thrown));
-      }
-    }
-    return closing;
-  };
-
-  /**
-   * One read: the source's next event, then its execution. A close settles it as done at either
-   * step, whether the source's pull or the event's resolvers ever settle.
-   */
-  const pull = async (): Promise<IteratorResult<ExecutionResult, void>> => {
-    if (finished) {
-      return DONE;
-    }
-    const closed = Promise.withResolvers<typeof CLOSED>();
-    pending.add(closed.resolve);
-    try {
-      let pulled: IteratorResult<unknown> | typeof CLOSED;
-      try {
-        pulled = await Promise.race([iterator.next(), closed.promise]);
-      } catch (error) {
-        // The stream was closed while the pull was pending, and the source's rejection came
-        // first: the read is settled as closed, like any read a close interrupts.
-        if (finished) {
-          return DONE;
-        }
-        // A source that throws ends the stream with its error; a later `return()` still reaches
-        // it, as in subscribe().
-        finished = true;
-        throw error;
-      }
-      if (pulled === CLOSED || finished) {
-        return DONE;
-      }
-      if (pulled.done === true) {
-        finished = true;
-        ended = true;
-        return DONE;
-      }
-      let executed: ExecutionResult | typeof CLOSED;
-      try {
-        executed = await Promise.race([
-          executeSubscriptionEvent({ ...validated, rootValue: pulled.value }),
-          closed.promise,
-        ]);
-      } catch (error) {
-        // As subscribe()'s for await: an event that fails to execute closes the source.
-        await close();
-        throw error;
-      }
-      return executed === CLOSED || finished ? DONE : { done: false, value: executed };
-    } finally {
-      pending.delete(closed.resolve);
-    }
-  };
-
-  /**
-   * Reads run one after another, as an async generator's do (and graphql-js subscribe()'s): a
-   * second `next()` waits for the first read, event execution included, so an event is never
-   * overtaken by the end of the source. A close settles the active read, and each waiting read
-   * then finds the stream finished.
-   */
-  let reads: Promise<unknown> = Promise.resolve();
-  const read = (): Promise<IteratorResult<ExecutionResult, void>> => {
-    const next = reads.then(pull, pull);
-    reads = next.catch(() => undefined);
-    return next;
-  };
-
-  const stream: AsyncGenerator<ExecutionResult, void, void> = {
-    next: () => cancellable(read(), signal),
-    return: async () => {
-      await close();
-      return DONE;
-    },
-    throw: async (error: unknown) => {
-      await close({ error });
-      throw error;
-    },
-    [Symbol.asyncIterator]: () => stream,
-    [Symbol.asyncDispose]: async () => {
-      await close();
-    },
-  };
-  return stream;
-};
-
-/**
- * Runs a subscription as graphql-js subscribe() does, returning its response stream, or the
- * errors-only result of a subscription that could not start.
- */
-export const subscribeOnce = (
-  args: ExecutionArgs,
-): PromiseOrValue<AsyncGenerator<ExecutionResult, void, void> | ExecutionResult> => {
-  const validated = validateSubscriptionArgs(args);
-  if (!("schema" in validated)) {
-    return { errors: validated };
-  }
-  const adopt = (
-    resultOrStream: AsyncIterable<unknown> | ExecutionResult,
-  ): AsyncGenerator<ExecutionResult, void, void> | ExecutionResult =>
-    Symbol.asyncIterator in resultOrStream
-      ? responseStream(validated, resultOrStream)
-      : resultOrStream;
-  const resultOrStream = createSourceEventStream(validated);
-  return isPromiseLike(resultOrStream) ? resultOrStream.then(adopt) : adopt(resultOrStream);
+  const opened = engine.subscribe<Frame>({
+    ...request,
+    fallbackSubscribeResolver: (root: unknown, args: Arguments, frame, field: ResolverField) =>
+      hold((subscribeResolvers[field.coordinate ?? ""] ?? readProperty)(root, args, frame, field)),
+  });
+  const adopt = (events: SubscriptionResult): GqlResult | SubscriptionEvents =>
+    "errors" in events
+      ? hookPayload(events)
+      : {
+          events: {
+            next: async () => {
+              const pulled = await events.next();
+              return pulled.done === true
+                ? { done: true, value: undefined }
+                : { done: false, value: hookPayload(pulled.value) };
+            },
+            return: async () => {
+              await events.return?.();
+              await source?.close();
+            },
+          },
+        };
+  return isPromiseLike(opened)
+    ? untilAbort(Promise.resolve(opened).then(adopt), request.signal)
+    : adopt(opened);
 };

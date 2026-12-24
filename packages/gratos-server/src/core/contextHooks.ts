@@ -1,6 +1,5 @@
 // The hooks run once the context is made: a plugin's `onContext`, and the Effect layer's own.
-import type { OperationDefinitionNode } from "graphql";
-
+import type { Operation } from "../engine/graphql.ts";
 import type { Execution } from "../engine/info.ts";
 import type { PromiseOrValue } from "../engine/promise.ts";
 import type { Plugin } from "./types.ts";
@@ -15,7 +14,7 @@ export interface ExecutionPlugin<Ctx> {
   readonly [ON_EXECUTION]: (
     ctx: Ctx,
     request: Request,
-    operation: OperationDefinitionNode,
+    operation: Operation,
     execution: Execution,
   ) => PromiseOrValue<void>;
 }
@@ -26,10 +25,7 @@ export const contextHooksOf = <Ctx>(
 ): ReadonlyArray<ExecutionPlugin<Ctx>[typeof ON_EXECUTION]> =>
   plugins.flatMap(({ onContext, [ON_EXECUTION]: onExecution }) => [
     ...(onContext
-      ? [
-          (ctx: Ctx, request: Request, operation: OperationDefinitionNode) =>
-            onContext(ctx, request, operation),
-        ]
+      ? [(ctx: Ctx, request: Request, operation: Operation) => onContext(ctx, request, operation)]
       : []),
     ...(onExecution ? [onExecution] : []),
   ]);

@@ -9,7 +9,7 @@ import { gql, post, send } from "./support/http.ts";
 import { fieldOf, makeSchema } from "./support/schema.ts";
 import { readMultipart, readSse } from "./support/stream.ts";
 
-const MULTIPART = 'multipart/mixed; boundary="-"; deferSpec=20220824';
+const MULTIPART = 'multipart/mixed; boundary="-"; incrementalSpec=v0.2';
 
 /** A schema with a query, a slow field to defer, and a subscription, counting resolver calls. */
 const schemaOf = (sdlExtra = "") => {
@@ -69,8 +69,16 @@ describe("trustedDocuments(): a known documentId", () => {
     );
     expect(deferred.headers.get("content-type")).toBe(MULTIPART);
     expect(readMultipart(await deferred.text())).toEqual([
-      { data: { hello: "hello" }, hasNext: true },
-      { incremental: [{ data: { slow: "slow" }, path: [], label: "later" }], hasNext: false },
+      {
+        data: { hello: "hello" },
+        pending: [{ id: "0", path: [], label: "later" }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: "0", data: { slow: "slow" } }],
+        completed: [{ id: "0" }],
+        hasNext: false,
+      },
     ]);
 
     const ticks = await server.handle(
@@ -197,7 +205,9 @@ describe("trustedDocuments(): every entry is validated in onReady", () => {
     const { schema } = schemaOf();
     expect(() =>
       createServer({ schema, plugins: [incremental(), trustedDocuments({ documents: stale })] }),
-    ).toThrow(/1 persisted document\(s\) do not validate[^]*gone: Cannot query field "removed"/);
+    ).toThrow(
+      /1 persisted document\(s\) do not validate[^]*gone: Field removed is not defined on Query/,
+    );
     // A syntax error is a failed entry too.
     expect(() =>
       createServer({ schema, plugins: [trustedDocuments({ documents: { bad: "{" } })] }),
@@ -209,7 +219,7 @@ describe("trustedDocuments(): every entry is validated in onReady", () => {
     // Without incremental(), the schema has no @defer: the entry fails.
     expect(() =>
       createServer({ schema, plugins: [trustedDocuments({ documents: DOCUMENTS })] }),
-    ).toThrow(/deferred: Unknown directive "@defer"/);
+    ).toThrow(/deferred: Unknown directive @defer/);
     // With it, listed after the plugin, onReady still sees the final schema.
     expect(() =>
       createServer({

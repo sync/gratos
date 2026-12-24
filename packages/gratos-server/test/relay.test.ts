@@ -1,17 +1,11 @@
 // Relay's own payloads (docs/plan.html R1, `multipart/mixed; incrementalSpec=relay`): the Accept
-// header selects them; the operation runs in graphql 17's format, which the core converts after the
+// header selects them; the operation runs in GraphQL's incremental format, which the core converts after the
 // result hooks into the payloads Relay's network layer reads; a @defer or @stream without a label
 // is refused before execution; the encoder keeps pulling past a part that becomes no payload; and
 // the converter keeps only what a pending fragment can replay. The payloads themselves are checked
 // against the docs app's converter in apps/docs/test/relayPayloads.test.ts.
-import { experimentalExecuteIncrementally, GraphQLError, parse } from "graphql";
-import type {
-  InitialIncrementalExecutionResult,
-  SubsequentIncrementalExecutionResult,
-} from "graphql";
 import { describe, expect, it } from "vitest";
 
-import { buildEngineSchema } from "../src/engine/schema.ts";
 import { negotiate } from "../src/core/http.ts";
 import { createRelayConverter } from "../src/core/relayPayloads.ts";
 import type { PayloadSource, StreamPayload } from "../src/core/stream.ts";
@@ -24,9 +18,17 @@ import {
   reportErrors,
   sha256Hex,
   trustedDocuments,
+  withIncrementalDirectives,
 } from "../src/index.ts";
-import type { GqlResult, GqlResultError, GratosSchema, JsonObject, Plugin } from "../src/index.ts";
-import { FRAME } from "./support/engine.ts";
+import type {
+  GqlResult,
+  GqlResultError,
+  GratosSchema,
+  IncrementalPayload,
+  JsonObject,
+  Plugin,
+} from "../src/index.ts";
+import { run } from "./support/engine.ts";
 import { flush, gate, gql, post, send } from "./support/http.ts";
 import { incrementalRequest, recordingLogger, respondFrom } from "./support/incremental.ts";
 import { fieldOf, makeSchema } from "./support/schema.ts";
@@ -34,11 +36,10 @@ import { readMultipartJson, readSse, readUntil } from "./support/stream.ts";
 
 const RELAY = "multipart/mixed; incrementalSpec=relay";
 const V02 = "multipart/mixed; incrementalSpec=v0.2";
-const LEGACY = "multipart/mixed; deferSpec=20220824";
 const RELAY_TYPE = 'multipart/mixed; boundary="-"; incrementalSpec=relay';
 /** The docs app's Accept (apps/docs/app/relay/fetchGraphQL.ts). */
 const APP_ACCEPT =
-  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8, application/graphql-response+json, application/json";
+  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, application/graphql-response+json, application/json";
 
 const SDL = `
   type Item { id: ID! slow: String }
@@ -125,7 +126,7 @@ const tagging = (extensions: JsonObject): Plugin => {
   };
 };
 
-/** A source that yields `parts` (graphql 17's later payloads), then waits forever if `hold`. */
+/** A source that yields `parts` (later payloads), then waits forever if `hold`. */
 const sourceOf = (
   parts: ReadonlyArray<StreamPayload>,
   hold = false,
@@ -151,8 +152,8 @@ const sourceOf = (
   };
 };
 
-/** graphql 17's initial payload of a stream announced at `list`. */
-const initialPart: InitialIncrementalExecutionResult = {
+/** The initial payload of a stream announced at `list`. */
+const initialPart: IncrementalPayload = {
   data: { list: [] },
   pending: [{ id: "0", path: ["list"], label: "S" }],
   hasNext: true,
@@ -169,7 +170,7 @@ const endedEarly = async (
   failure?: Error,
   hook?: (payload: GqlResult) => GqlResult,
 ): Promise<ReadonlyArray<unknown>> => {
-  const initial: InitialIncrementalExecutionResult = {
+  const initial: IncrementalPayload = {
     data: { hello: "world" },
     pending: [{ id: "0", path: [], label: "D" }],
     hasNext: true,
@@ -189,39 +190,35 @@ const endedEarly = async (
   return readMultipartJson(await response.text());
 };
 
-/** A later payload of graphql 17's format. */
-const later = (
-  part: Omit<SubsequentIncrementalExecutionResult, "hasNext">,
-  hasNext = true,
-): StreamPayload => {
-  const result: SubsequentIncrementalExecutionResult = { ...part, hasNext };
+/** A later payload of GraphQL's incremental format. */
+const later = (part: Omit<IncrementalPayload, "hasNext">, hasNext = true): StreamPayload => {
+  const result: IncrementalPayload = { ...part, hasNext };
   return { result, hasNext };
 };
 
-/** Runs `query` with graphql 17 and converts every part, recording the most the converter kept. */
+/** Runs `query` and converts every part, recording the most the converter kept. */
 const keptWhile = async (
   schema: GratosSchema,
   query: string,
 ): Promise<{ readonly most: number; readonly last: number; readonly payloads: number }> => {
   const converter = createRelayConverter();
-  const result = await experimentalExecuteIncrementally({
-    schema: buildEngineSchema(schema),
-    document: parse(query),
-    contextValue: FRAME,
-  });
+  const result = await run(withIncrementalDirectives(schema), query);
   if (!("initialResult" in result)) {
     throw new Error("not incremental");
   }
   let most = 0;
   let parts = 0;
   let payloads = converter.convert(result.initialResult, true).length;
-  for await (const part of result.subsequentResults) {
+  const { subsequentResults } = result;
+  for (let next = await subsequentResults.next(); next.done !== true;) {
+    const part = next.value;
     payloads += converter.convert(part, part.hasNext).length;
     // Measuring walks everything kept: a sample is enough.
     parts += 1;
     if (parts % 250 === 0) {
       most = Math.max(most, converter.retained());
     }
+    next = await subsequentResults.next();
   }
   return { most, last: converter.retained(), payloads };
 };
@@ -257,17 +254,19 @@ describe("negotiating Relay's payloads", () => {
     // Only a multipart range asks for it.
     ["as */*", "*/*;incrementalSpec=relay", undefined],
     [
-      "as */*, beside graphql 17's",
+      "as */*, beside GraphQL's",
       "*/*;incrementalSpec=relay, " + V02 + ";q=0.5",
       "incrementalSpec=v0.2",
     ],
-    ["beside graphql 17's, at the same quality", `${RELAY}, ${V02}`, "incrementalSpec=v0.2"],
-    ["beside the 2022 one, at the same quality", `${RELAY}, ${LEGACY}`, "deferSpec=20220824"],
-    ["beside a bare range, at the same quality", `${RELAY}, multipart/mixed`, "deferSpec=20220824"],
-    ["beside graphql 17's at a lower quality", `${RELAY}, ${V02};q=0.9`, "incrementalSpec=relay"],
-    ["at a lower quality than graphql 17's", `${RELAY};q=0.5, ${V02}`, "incrementalSpec=v0.2"],
-    ["q=0 on it, beside a bare range", `${RELAY};q=0, multipart/mixed`, "deferSpec=20220824"],
-    ["q=0 on the 2022 one, beside it", `${LEGACY};q=0, ${RELAY}`, "incrementalSpec=relay"],
+    ["beside GraphQL's, at the same quality", `${RELAY}, ${V02}`, "incrementalSpec=v0.2"],
+    [
+      "beside a bare range, at the same quality",
+      `${RELAY}, multipart/mixed`,
+      "incrementalSpec=v0.2",
+    ],
+    ["beside GraphQL's at a lower quality", `${RELAY}, ${V02};q=0.9`, "incrementalSpec=relay"],
+    ["at a lower quality than GraphQL's", `${RELAY};q=0.5, ${V02}`, "incrementalSpec=v0.2"],
+    ["q=0 on it, beside a bare range", `${RELAY};q=0, multipart/mixed`, "incrementalSpec=v0.2"],
     // The exact range is the more specific: its q=0 refuses what the wildcard names.
     [
       "q=0 on it, beside a multipart/* that names it",
@@ -275,17 +274,17 @@ describe("negotiating Relay's payloads", () => {
       undefined,
     ],
     // A range that names no format never selects it.
-    ["a bare multipart/*", "multipart/*", "deferSpec=20220824"],
-    ["a wildcard", "*/*", "deferSpec=20220824"],
-    ["a wildcard, the 2022 one refused", `${LEGACY};q=0, ${V02};q=0, */*`, undefined],
+    ["a bare multipart/*", "multipart/*", "incrementalSpec=v0.2"],
+    ["a wildcard", "*/*", "incrementalSpec=v0.2"],
+    ["a wildcard, the default refused", `${V02};q=0, */*`, undefined],
     [
       "an unknown value, with JSON",
       "multipart/mixed;incrementalSpec=relay2, application/json",
       undefined,
     ],
     [
-      "a range that names deferSpec too, with JSON",
-      "multipart/mixed;deferSpec=20220824;incrementalSpec=relay, application/json",
+      "a range with another parameter, with JSON",
+      "multipart/mixed;level=1;incrementalSpec=relay, application/json",
       undefined,
     ],
   ])("%s: %s", (_name, accept, format) => {
@@ -327,7 +326,7 @@ describe("the label Relay matches each payload by", () => {
     ["a @stream, if: false", "{ counted streamed @stream(if: false) { id } }", "@stream"],
     ["a @stream", "{ counted streamed @stream(initialCount: 1) { id } }", "@stream"],
   ])(
-    "refuses %s with a 400 before any resolver or onExecute hook, and runs it in the other formats",
+    "refuses %s with a 400 before any resolver or onExecute hook, and runs it in GraphQL's format",
     async (_name, query, directive) => {
       const { schema, calls } = fixture();
       const hooks: Array<string> = [];
@@ -350,17 +349,14 @@ describe("the label Relay matches each payload by", () => {
       expect(refused.body?.errors).toEqual([
         {
           message: `${directive} needs a label with Accept: multipart/mixed; incrementalSpec=relay: Relay matches each deferred or streamed payload by its label.`,
-          locations: [expect.objectContaining({ line: 1 })],
         },
       ]);
       expect(calls.counted).toBe(0);
       expect(hooks).toEqual([]);
-      for (const accept of [V02, LEGACY]) {
-        const response = await server.handle(post({ query }, { accept }));
-        expect(response.status).toBe(200);
-        await response.text();
-      }
-      expect(calls.counted).toBe(2);
+      const response = await server.handle(post({ query }, { accept: V02 }));
+      expect(response.status).toBe(200);
+      await response.text();
+      expect(calls.counted).toBe(1);
     },
   );
 
@@ -413,7 +409,7 @@ describe("the label Relay matches each payload by", () => {
     const sent = await send(withApq, post({ query, extensions: persisted }, { accept: RELAY }));
     expect(sent.status).toBe(400);
     expect(sent.error).toMatchObject(refused);
-    // Stored under graphql 17's format, then asked for by its hash alone: the cache hit is
+    // Stored under GraphQL's incremental format, then asked for by its hash alone: the cache hit is
     // refused too.
     const stored = await withApq.handle(post({ query, extensions: persisted }, { accept: V02 }));
     expect(stored.status).toBe(200);
@@ -761,18 +757,18 @@ describe("the converter, on objects it made", () => {
     const converter = createRelayConverter();
     // Copied at once: the converter may change what it gave out on a later part.
     const convert = (part: GqlResult) => structuredClone(converter.convert(part, true));
-    const initial: InitialIncrementalExecutionResult = {
+    const initial: IncrementalPayload = {
       data: {},
       pending: [{ id: "0", path: [], label: "D" }],
       hasNext: true,
     };
     convert(initial);
-    const first: SubsequentIncrementalExecutionResult = {
+    const first: IncrementalPayload = {
       incremental: [{ id: "0", data: { title: "t" } }],
       hasNext: true,
     };
     expect(convert(first)).toEqual([]);
-    const second: SubsequentIncrementalExecutionResult = {
+    const second: IncrementalPayload = {
       pending: [{ id: "1", path: ["constructor"], label: "S" }],
       incremental: [{ id: "0", data: { constructor: [{ id: "a" }] } }],
       completed: [{ id: "0" }],
@@ -781,7 +777,7 @@ describe("the converter, on objects it made", () => {
     expect(convert(second)).toEqual([
       { data: { title: "t", constructor: [{ id: "a" }] }, label: "D", path: [] },
     ]);
-    const third: SubsequentIncrementalExecutionResult = {
+    const third: IncrementalPayload = {
       incremental: [{ id: "1", items: [{ id: "b" }] }],
       completed: [{ id: "1" }],
       hasNext: false,
@@ -795,13 +791,13 @@ describe("the converter, on objects it made", () => {
 describe("the converter, on deferred entries", () => {
   it("puts a deferred entry's extensions on its fragment's payload", () => {
     const converter = createRelayConverter();
-    const initial: InitialIncrementalExecutionResult = {
+    const initial: IncrementalPayload = {
       data: {},
       pending: [{ id: "0", path: [], label: "D" }],
       hasNext: true,
     };
     converter.convert(initial, true);
-    const done: SubsequentIncrementalExecutionResult = {
+    const done: IncrementalPayload = {
       incremental: [
         { id: "0", data: { a: 1 }, extensions: { trace: "x", step: 1 } },
         { id: "0", data: { b: 2 }, extensions: { step: 2 } },
@@ -823,18 +819,18 @@ describe("the converter, on deferred entries", () => {
   it("fails a fragment over many earlier field errors, replaying them all and nulling only its own", () => {
     const converter = createRelayConverter();
     const count = 20_000;
-    const initial: InitialIncrementalExecutionResult = {
+    const initial: IncrementalPayload = {
       data: { items: Array.from({ length: count }, () => ({ bad: null })) },
-      errors: Array.from(
-        { length: count },
-        (_, index) => new GraphQLError("bad", { path: ["items", index, "bad"] }),
-      ),
+      errors: Array.from({ length: count }, (_, index) => ({
+        message: "bad",
+        path: ["items", index, "bad"],
+      })),
       pending: [{ id: "0", path: [], label: "D" }],
       hasNext: true,
     };
     converter.convert(initial, true);
-    const failed: SubsequentIncrementalExecutionResult = {
-      completed: [{ id: "0", errors: [new GraphQLError("failed", { path: ["failsNonNull"] })] }],
+    const failed: IncrementalPayload = {
+      completed: [{ id: "0", errors: [{ message: "failed", path: ["failsNonNull"] }] }],
       hasNext: false,
     };
     // The earlier errors' fields are null already: only the completion's own error nulls one
@@ -849,17 +845,17 @@ describe("the converter, on many errors", () => {
   it("replays 150,000 field errors under one fragment", () => {
     const converter = createRelayConverter();
     const count = 150_000;
-    const initial: InitialIncrementalExecutionResult = {
+    const initial: IncrementalPayload = {
       data: { list: Array.from({ length: count }, () => null) },
-      errors: Array.from(
-        { length: count },
-        (_, index) => new GraphQLError("failed", { path: ["list", index] }),
-      ),
+      errors: Array.from({ length: count }, (_, index) => ({
+        message: "failed",
+        path: ["list", index],
+      })),
       pending: [{ id: "0", path: [], label: "D" }],
       hasNext: true,
     };
     converter.convert(initial, true);
-    const done: SubsequentIncrementalExecutionResult = {
+    const done: IncrementalPayload = {
       incremental: [{ id: "0", data: { title: "t" } }],
       completed: [{ id: "0" }],
       hasNext: false,
@@ -952,12 +948,28 @@ describe("what the converter keeps", () => {
     expect(last).toBe(0);
   });
 
-  it("keeps each item that holds a slow @defer, and drops them all once they complete", async () => {
-    const { most, last } = await keptWhile(
-      longStream(),
-      '{ items @stream(initialCount: 0, label: "S") { id ... @defer(label: "D") { slow } } }',
-    );
-    expect(most).toBeGreaterThan(ITEMS);
-    expect(last).toBe(0);
+  it("keeps each item that holds a slow @defer, and drops them all once they complete", () => {
+    // Fed by hand: the engine has at most 64 deferred fragments in flight.
+    const converter = createRelayConverter();
+    const initial: IncrementalPayload = {
+      data: { items: [] },
+      pending: [{ id: "S", path: ["items"], label: "S" }],
+    };
+    converter.convert(initial, true);
+    const fragments = Array.from({ length: ITEMS }, (_, index) => `D${String(index)}`);
+    for (const [index, id] of fragments.entries()) {
+      const item: IncrementalPayload = {
+        pending: [{ id, path: ["items", index], label: "D" }],
+        incremental: [{ id: "S", items: [{ id: String(index) }] }],
+      };
+      converter.convert(item, true);
+    }
+    expect(converter.retained()).toBeGreaterThan(ITEMS);
+    const done: IncrementalPayload = {
+      incremental: fragments.map((id) => ({ id, data: { slow: "slow" } })),
+      completed: [...fragments, "S"].map((id) => ({ id })),
+    };
+    expect(converter.convert(done, false)).toHaveLength(ITEMS);
+    expect(converter.retained()).toBe(0);
   });
 });

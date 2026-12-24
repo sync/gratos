@@ -12,7 +12,6 @@ describe("gratos-server's public entries", () => {
     expect(await exportsOf(() => import("../src/index.ts"))).toEqual([
       "APPLICATION_JSON",
       "CLIENT_CLOSED_REQUEST",
-      "DEFER_SPEC",
       "GRAPHQL_RESPONSE_JSON",
       "GqlError",
       "INCREMENTAL_SPEC",
@@ -43,6 +42,27 @@ describe("gratos-server's public entries", () => {
       "startOf",
       "trustedDocuments",
       "withIncrementalDirectives",
+    ]);
+  });
+
+  it("export only the listed values from the graphql entry", async () => {
+    expect(await exportsOf(() => import("../src/engine/graphql.ts"))).toEqual([
+      "Break",
+      "Kind",
+      "Next",
+      "Skip",
+      "getField",
+      "inputType",
+      "isCompositeType",
+      "isInputType",
+      "isOutputType",
+      "outputType",
+      "parse",
+      "possibleTypes",
+      "rootType",
+      "unwrapType",
+      "visit",
+      "visitAll",
     ]);
   });
 

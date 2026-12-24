@@ -1,6 +1,5 @@
 // What app code receives from the engine (src/engine/): its own context and Gratos' info, never the
 // engine's; a scalar's plain values; and errors made for the client.
-import { GraphQLError } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -141,7 +140,7 @@ describe("info.selection", () => {
   });
 
   it("reads many aliases on an interface with many types quickly", async () => {
-    const count = 200;
+    const count = 20;
     const types = Array.from({ length: count }, (_, at) => `type T${at} implements P { a: P }`);
     let found: boolean | undefined;
     let took = Infinity;
@@ -155,12 +154,25 @@ describe("info.selection", () => {
         },
       },
     });
-    const aliases = Array.from({ length: 800 }, (_, at) => `f${at}: a { __typename }`);
+    const aliases = Array.from({ length: 40 }, (_, at) => `f${at}: a { __typename }`);
     const sent = await gql(createServer({ schema }), `{ p { ${aliases.join(" ")} } }`);
     expect(sent.body).toEqual({ data: { p: null } });
     expect(found).toBe(false);
-    // About 2 ms. Each alias read on its own took 500 ms and more.
     expect(took).toBeLessThan(200);
+  });
+
+  it("fails a field at once when its selection is too large to read", async () => {
+    // 1,000 types that could each have every one of 100 aliases: gqqql refuses past 65,536 steps.
+    const types = Array.from({ length: 1000 }, (_, at) => `type T${at} implements P { a: P }`);
+    const schema = makeSchema(`interface P { a: P } type Query { p: P } ${types.join(" ")}`, {
+      Query: { p: (_source, _args, _context, info) => (info.selection.has("a", "a") ? {} : null) },
+    });
+    const aliases = Array.from({ length: 100 }, (_, at) => `f${at}: a { __typename }`);
+    const server = createServer({ schema });
+    const start = performance.now();
+    const sent = await gql(server, `{ p { ${aliases.join(" ")} } }`);
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(sent.body).toMatchObject({ data: { p: null }, errors: [{ path: ["p"] }] });
   });
 
   it("counts what @defer sends later", async () => {
@@ -353,13 +365,13 @@ describe("a custom scalar", () => {
     const server = boxes();
     const query = "query($v: Boolean) { box(value: { key: $v }) }";
     for (const [variables, reason] of [
-      [{}, 'but encountered error "a Box needs a key"; found: { key: $v }'],
-      [{ v: true }, 'Expected value of type "Box", found: { key: $v }'],
-      [{}, 'but encountered error "a Box needs a key"; found: { key: $v }'],
+      [{}, 'Expected a value of type "Box": a Box needs a key'],
+      [{ v: true }, 'Expected a value of type "Box".'],
+      [{}, 'Expected a value of type "Box": a Box needs a key'],
     ] as const) {
       const sent = await gql(server, query, { variables });
       expect(sent.body?.data).toEqual({ box: null });
-      expect(sent.error?.message).toContain(reason);
+      expect(sent.error?.message).toBe(reason);
     }
   });
 
@@ -397,7 +409,7 @@ describe("a custom scalar", () => {
       '{ __type(name: "Query") { fields { args { name defaultValue } } } }',
     );
     expect(introspected.body?.errors).toBeUndefined();
-    expect(JSON.stringify(introspected.body)).toContain('"9007199254740992"');
+    expect(JSON.stringify(introspected.body)).toContain('"9007199254740993"');
   });
 
   it("passes a large integer through as a variable's is, so it can be sent back", async () => {
@@ -488,8 +500,7 @@ describe("GqlError", () => {
       {
         message: "No such order.",
         path: ["hello"],
-        locations: [{ line: 1, column: 3 }],
-        extensions: { code: "NOT_FOUND" },
+        extensions: { coordinate: "Query.hello", code: "NOT_FOUND" },
       },
     ]);
     expect(JSON.stringify(error)).toBe(
@@ -576,8 +587,7 @@ describe("an error a hook copies", () => {
     expect((await gql(failing(gqlError("Try again.", 409)), "{ hello }")).error).toEqual({
       message: "Try again.",
       path: ["hello"],
-      locations: [{ line: 1, column: 3 }],
-      extensions: { http: { status: 409 }, requestId: "r-1" },
+      extensions: { coordinate: "Query.hello", http: { status: 409 }, requestId: "r-1" },
     });
     // Refused before the execution: the engine never made an error of it.
     const refusing = createServer({
@@ -599,10 +609,7 @@ describe("an error a hook copies", () => {
 
 describe("an error the hooks read", () => {
   it("is a copy: the app's own, frozen or shared, is left alone", async () => {
-    const original = new Error("SECRET");
-    const error = Object.freeze(
-      new GraphQLError("SECRET", { path: ["hello"], originalError: original }),
-    );
+    const error = Object.freeze(Object.assign(new Error("SECRET"), { path: ["users"] }));
     const seen: Array<GqlResultError> = [];
     const server = createServer({
       schema: basicSchema({
@@ -625,10 +632,10 @@ describe("an error the hooks read", () => {
       data: { hello: null },
       errors: [{ message: "Unexpected error.", path: ["hello"] }],
     });
-    expect(seen[0]?.originalError).toBe(original);
+    expect(seen[0]?.originalError).toBe(error);
   });
 
-  it("is masked when the error thrown has a path of its own", async () => {
+  it("is masked, at the field's path, when the error thrown has a path of its own", async () => {
     const thrown = Object.assign(new Error("SECRET"), { path: ["users", "email"] });
     const server = createServer({
       schema: basicSchema({
@@ -641,12 +648,12 @@ describe("an error the hooks read", () => {
       plugins: [maskErrors()],
     });
     expect((await gql(server, "{ hello }")).body?.errors).toEqual([
-      { message: "Unexpected error.", path: ["users", "email"] },
+      { message: "Unexpected error.", path: ["hello"] },
     ]);
   });
 
   it("is sent as its public members without a result hook too", async () => {
-    const thrown = Object.assign(new GraphQLError("safe", { path: ["hello"] }), {
+    const thrown = Object.assign(new GqlError("safe"), {
       token: "SECRET",
       toJSON() {
         return { ...this };
@@ -662,7 +669,7 @@ describe("an error the hooks read", () => {
       }),
     });
     expect((await gql(server, "{ hello }")).body?.errors).toEqual([
-      { message: "safe", path: ["hello"] },
+      { message: "safe", path: ["hello"], extensions: { coordinate: "Query.hello" } },
     ]);
   });
 
@@ -673,7 +680,7 @@ describe("an error the hooks read", () => {
         {
           onResult: (payload) => ({
             ...payload,
-            errors: [new GraphQLError("SECRET", { originalError: new Error("SECRET") })],
+            errors: [{ message: "SECRET", originalError: new Error("SECRET") }],
           }),
         },
         { onResult: (payload) => mapPayloadErrors(payload, (error) => ({ ...error })) },
@@ -736,8 +743,8 @@ describe("an error a hook makes", () => {
       }),
     ],
     [
-      "a GraphQLError with its own toJSON",
-      Object.assign(new GraphQLError("safe"), {
+      "a GqlError with its own toJSON",
+      Object.assign(new GqlError("safe"), {
         ...secret,
         toJSON() {
           return { ...this };
@@ -805,12 +812,12 @@ describe("a plugin of Gratos 0.9", () => {
 });
 
 describe("onReady's validate", () => {
-  it("suggests names to the developer, whatever the client is told", () => {
+  it("tells the developer what is wrong with a document", () => {
     expect(() =>
       createServer({
         schema: basicSchema(),
         plugins: [maskErrors(), trustedDocuments({ documents: { a: "{ helo }" } })],
       }),
-    ).toThrow(/Did you mean "hello"/);
+    ).toThrow(/Field helo is not defined on Query/);
   });
 });

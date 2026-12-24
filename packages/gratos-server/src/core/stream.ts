@@ -1,8 +1,7 @@
 // The streamed encoders (docs/plan.html M4b, D2, R1): incremental (`@defer`/`@stream`) results as
-// multipart/mixed, in the negotiated format (deferSpec=20220824, the one Apollo Client 3 reads,
-// incrementalSpec=v0.2, graphql 17's own, or incrementalSpec=relay, graphql 17's converted into
-// the payloads Relay reads, relayPayloads.ts; the framing is the same, the Content-Type names the
-// format), and subscription events as GraphQL-over-SSE "distinct connections" (`event: next` per
+// multipart/mixed, in the negotiated format (incrementalSpec=v0.2, or incrementalSpec=relay, that
+// one converted into the payloads Relay reads, relayPayloads.ts; the framing is the same, the
+// Content-Type names the format), and subscription events as GraphQL-over-SSE "distinct connections" (`event: next` per
 // payload, then `event: complete`).
 //
 // Both share one pull loop over the execution's payloads:
@@ -19,7 +18,7 @@
 //   without enqueueing would leave the reader's read() pending for ever (a high-water mark of 0
 //   starts a new pull only when a read arrives during one);
 // - once the core signal is aborted (the client left), the body ends at once, even with a payload
-//   still queued, and a rejected pull is a cancellation (graphql's AbortError, or a cancelled()
+//   still queued, and a rejected pull is a cancellation (an AbortError, or a cancelled()
 //   sentinel): it skips the hooks and nothing more is sent;
 // - closing the stream early (a body cancel, or the core signal aborting) aborts the core signal
 //   first, so cooperative sources stop (one waiting on `info.signal`), and only then
@@ -137,8 +136,7 @@ const multipartFraming = (format: MultipartFormat): Framing => {
   // Relay's payloads: each part an array of them, from one converter per response.
   const relay = format === RELAY_PAYLOADS ? createRelayConverter() : undefined;
   return {
-    // The format's own parameter (`deferSpec=20220824`, `incrementalSpec=v0.2` or
-    // `incrementalSpec=relay`) names what the parts hold.
+    // The format's own parameter names what the parts hold.
     contentType: `${MULTIPART_MIXED}; boundary="${MULTIPART_BOUNDARY}"; ${format}`,
     start: "\r\n---",
     frame:
@@ -433,7 +431,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
           if (!woken.ok) {
             const { error } = woken;
             // Once the client has left (the body already ended), a rejected pull is a cancellation
-            // (graphql's AbortError, a cancelled() sentinel), not a failure: nothing is reported.
+            // (an AbortError, a cancelled() sentinel), not a failure: nothing is reported.
             if (finished) {
               return true;
             }

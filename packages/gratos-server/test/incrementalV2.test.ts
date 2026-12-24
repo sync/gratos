@@ -1,22 +1,15 @@
-// graphql 17's incremental format beside the 2022 one (docs/plan.html D2): the Accept header picks
-// the format once, in the core; the core runs the matching graphql function; the error
-// helpers read `completed[].errors`; and a field selected both deferred and not runs once. The
-// wire shapes are checked against graphql 17.1's own output, run in the test on the same schema.
-import {
-  experimentalExecuteIncrementally,
-  GraphQLError,
-  legacyExecuteIncrementally,
-  parse,
-} from "graphql";
-import type { SubsequentIncrementalExecutionResult } from "graphql";
+// How the core negotiates the incremental format (docs/plan.html D2, "gqqql"), and that format on the
+// wire: a field selected both deferred and not runs once, the error helpers read
+// `completed[].errors`, and an abort closes what the work holds. test/comparison.test.ts compares
+// the merged results with graphql-js's.
 import { describe, expect, it } from "vitest";
 
-import { buildEngineSchema } from "../src/engine/schema.ts";
 import { abortKindOf } from "../src/core/abortReason.ts";
 import { negotiate } from "../src/core/http.ts";
-import type { IncrementalFormat } from "../src/core/http.ts";
+import type { MultipartFormat } from "../src/core/http.ts";
 import {
   createServer,
+  GqlError,
   incremental,
   mapPayloadErrors,
   maskErrors,
@@ -24,8 +17,7 @@ import {
   reportErrors,
   signalOf,
 } from "../src/index.ts";
-import type { GqlResult, GqlResultError, GratosSchema } from "../src/index.ts";
-import { FRAME } from "./support/engine.ts";
+import type { GqlResult, GqlResultError, IncrementalPayload } from "../src/index.ts";
 import { flush, gql, post } from "./support/http.ts";
 import {
   heldQuery,
@@ -36,14 +28,14 @@ import {
   recordingLogger,
 } from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
-import { parsePayload, readMultipart } from "./support/stream.ts";
-import type { WirePayload } from "./support/stream.ts";
+import { readMultipart } from "./support/stream.ts";
 
 const V02 = "multipart/mixed; incrementalSpec=v0.2";
+/** The format of graphql 17.0.0-alpha.2, which Gratos 0.10 still had. */
 const LEGACY = "multipart/mixed; deferSpec=20220824";
 const V02_TYPE = 'multipart/mixed; boundary="-"; incrementalSpec=v0.2';
-const LEGACY_TYPE = 'multipart/mixed; boundary="-"; deferSpec=20220824';
-/** Apollo Client 4's Accept for graphql 17's format, with its JSON fallbacks. */
+const V02_SPEC = "incrementalSpec=v0.2";
+/** Apollo Client 4's Accept for GraphQL's incremental format, with its JSON fallbacks. */
 const V02_ACCEPT =
   "multipart/mixed;incrementalSpec=v0.2,application/graphql-response+json,application/json;q=0.9";
 
@@ -81,108 +73,51 @@ const fixture = () => {
   return { schema, calls, hold, watched };
 };
 
-/** A payload as it travels on the wire: serialized (GraphQLError's toJSON included), then parsed. */
-const wire = (payload: GqlResult | SubsequentIncrementalExecutionResult): WirePayload =>
-  parsePayload(JSON.stringify(payload));
-
-/** Every payload graphql itself produces for `query` on `schema`, as JSON (what goes on the wire). */
-const ownOutput = async (
-  run: typeof experimentalExecuteIncrementally | typeof legacyExecuteIncrementally,
-  schema: GratosSchema,
-  query: string,
-): Promise<Array<WirePayload>> => {
-  const result = await run({
-    schema: buildEngineSchema(schema),
-    document: parse(query),
-    contextValue: FRAME,
-  });
-  const payloads: Array<GqlResult | SubsequentIncrementalExecutionResult> = [];
-  if ("initialResult" in result) {
-    payloads.push(result.initialResult);
-    for await (const payload of result.subsequentResults) {
-      payloads.push(payload);
-    }
-  } else {
-    payloads.push(result);
-  }
-  return payloads.map(wire);
-};
-
 const sendDeferred = incrementalRequest(fixture);
 
 const hasPending = (part: unknown): boolean =>
   typeof part === "object" && part !== null && "pending" in part;
 
 describe("negotiating the incremental format", () => {
-  it.each<[string, string | null, IncrementalFormat | undefined]>([
-    ["incrementalSpec=v0.2", V02, "incrementalSpec=v0.2"],
-    [
-      "incrementalSpec=v0.2, quoted",
-      'multipart/mixed;incrementalSpec="v0.2"',
-      "incrementalSpec=v0.2",
-    ],
-    [
-      "incrementalSpec=v0.2 with the boundary",
-      'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
-      "incrementalSpec=v0.2",
-    ],
-    ["Apollo Client 4's Accept", V02_ACCEPT, "incrementalSpec=v0.2"],
-    [
-      "the docs app's Accept (apps/docs/app/relay/fetchGraphQL.ts)",
-      "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json",
-      "incrementalSpec=v0.2",
-    ],
-    ["deferSpec=20220824", LEGACY, "deferSpec=20220824"],
-    ["a bare multipart/mixed", "multipart/mixed", "deferSpec=20220824"],
-    ["multipart/*", "multipart/*", "deferSpec=20220824"],
-    ["a wildcard", "*/*", "deferSpec=20220824"],
-    ["no Accept header", null, "deferSpec=20220824"],
-    ["an empty Accept header", "", "deferSpec=20220824"],
-    ["both, the 2022 one at a lower quality", `${LEGACY};q=0.5, ${V02}`, "incrementalSpec=v0.2"],
-    ["both, the new one at a lower quality", `${LEGACY}, ${V02};q=0.5`, "deferSpec=20220824"],
-    [
-      "both at the same quality (the 2022 one is the default)",
-      `${V02}, ${LEGACY}`,
-      "deferSpec=20220824",
-    ],
-    [
-      "q=0 on the new one, beside a bare range",
-      `${V02};q=0, multipart/mixed`,
-      "deferSpec=20220824",
-    ],
-    // A range that names neither format never selects graphql 17's: with the 2022 one refused
-    // and no range naming incrementalSpec=v0.2, no multipart format is negotiated.
-    ["q=0 on the 2022 one, beside a bare range", `${LEGACY};q=0, multipart/mixed`, undefined],
-    ["q=0 on the 2022 one, beside multipart/*", `${LEGACY};q=0, multipart/*`, undefined],
-    ["q=0 on the 2022 one, beside a wildcard", `${LEGACY};q=0, */*`, undefined],
-    [
-      "q=0 on the 2022 one as multipart/*, beside a wildcard",
-      "multipart/*;deferSpec=20220824;q=0, */*",
-      undefined,
-    ],
-    ["q=0 on the 2022 one, beside the new one", `${LEGACY};q=0, ${V02}`, "incrementalSpec=v0.2"],
-    // graphql 17's quality comes only from the ranges that name incrementalSpec=v0.2: a more
-    // specific bare range does not raise it above what the client gave it.
-    [
-      "the new one at a low quality as multipart/*, beside a bare range at a higher one",
-      "multipart/*;incrementalSpec=v0.2;q=0.2, multipart/mixed;deferSpec=20220824;q=0.5, multipart/mixed;q=0.8",
-      "deferSpec=20220824",
-    ],
-    ["q=0 on the new one alone, with JSON", `${V02};q=0, application/json`, undefined],
-    ["q=0 on both, beside a wildcard", `${LEGACY};q=0, ${V02};q=0, */*`, undefined],
+  it.each<[string, string | null, MultipartFormat | undefined]>([
+    ["incrementalSpec=v0.2", V02, V02_SPEC],
+    ["incrementalSpec=v0.2, quoted", 'multipart/mixed;incrementalSpec="v0.2"', V02_SPEC],
+    ["with the boundary", 'multipart/mixed; boundary="-"; incrementalSpec=v0.2', V02_SPEC],
+    ["Apollo Client 4's Accept", V02_ACCEPT, V02_SPEC],
+    ["a bare multipart/mixed", "multipart/mixed", V02_SPEC],
+    ["multipart/*", "multipart/*", V02_SPEC],
+    ["a wildcard", "*/*", V02_SPEC],
+    ["no Accept header", null, V02_SPEC],
+    ["an empty Accept header", "", V02_SPEC],
+    // The exact range is the more specific: its q=0 refuses what the bare range allows.
+    ["q=0 on it, beside a bare range", `${V02};q=0, multipart/mixed`, undefined],
+    ["q=0 on it, beside a wildcard", `${V02};q=0, */*`, undefined],
+    ["q=0 on it, with JSON", `${V02};q=0, application/json`, undefined],
+    ["the 2022 format, with JSON", `${LEGACY}, application/json`, undefined],
+    ["the 2022 format, beside it", `${LEGACY}, ${V02};q=0.5`, V02_SPEC],
+    ["the 2022 format refused, beside a wildcard", `${LEGACY};q=0, */*`, V02_SPEC],
     [
       "an unknown incrementalSpec, with JSON",
       "multipart/mixed;incrementalSpec=v0.3, application/json",
       undefined,
     ],
-    [
-      "a range that names both formats, with JSON",
-      "multipart/mixed;deferSpec=20220824;incrementalSpec=v0.2, application/json",
-      undefined,
-    ],
   ])("%s: %s", (_name, accept, format) => {
     expect(negotiate(accept)?.multipart).toBe(format);
   });
+
+  it.each([LEGACY, "multipart/mixed;deferSpec=20220824,application/json"])(
+    "a client of the 2022 format alone gets a 406 for a query that defers, and its work stops (%s)",
+    async (accept) => {
+      const { schema, hold, watched } = fixture();
+      const server = createServer({ schema, plugins: [incremental()] });
+      const query = "{ hello watched @stream(initialCount: 1) ... @defer { slow } }";
+      const sent = await gql(server, query, { accept });
+      expect(sent.status).toBe(406);
+      expect(sent.body?.data).toBeUndefined();
+      expect(watched.returns).toBe(accept === LEGACY ? 0 : 1);
+      hold.resolve();
+    },
+  );
 
   it("an unknown incrementalSpec alone accepts nothing: a 406", async () => {
     expect(negotiate("multipart/mixed;incrementalSpec=v0.3")).toBeUndefined();
@@ -233,35 +168,26 @@ describe("negotiating the incremental format", () => {
   it.each<[string | null, string]>([
     [V02, V02_TYPE],
     [V02_ACCEPT, V02_TYPE],
-    [`${LEGACY};q=0.5, ${V02}`, V02_TYPE],
-    [LEGACY, LEGACY_TYPE],
-    ["multipart/mixed", LEGACY_TYPE],
-    ["*/*", LEGACY_TYPE],
-    [null, LEGACY_TYPE],
-    [`${V02};q=0, multipart/mixed`, LEGACY_TYPE],
+    ["multipart/mixed", V02_TYPE],
+    ["*/*", V02_TYPE],
+    [null, V02_TYPE],
   ])("Accept %s: the Content-Type is %s, and the body is in that format", async (accept, type) => {
     const { response, text } = await sendDeferred("{ hello ... @defer { list } }", accept);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe(type);
     const parts = readMultipart(text);
     expect(parts.length).toBeGreaterThanOrEqual(2);
-    expect(hasPending(parts[0])).toBe(type === V02_TYPE);
+    expect(hasPending(parts[0])).toBe(true);
   });
 
-  it.each([
-    [V02, V02_TYPE],
-    [LEGACY, LEGACY_TYPE],
-  ])(
-    "a multipart-only client (%s) gets a single result as one part, typed as negotiated",
-    async (accept, type) => {
-      const { response, text } = await sendDeferred("{ hello }", accept);
-      expect(response.headers.get("content-type")).toBe(type);
-      expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: false }]);
-    },
-  );
+  it("a multipart-only client gets a single result as one part, typed as negotiated", async () => {
+    const { response, text } = await sendDeferred("{ hello }", V02);
+    expect(response.headers.get("content-type")).toBe(V02_TYPE);
+    expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: false }]);
+  });
 });
 
-describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
+describe("GraphQL's incremental format on the wire (incrementalSpec=v0.2)", () => {
   it.each([
     ["@defer", '{ hello ... @defer(label: "later") { items { id name } } }'],
     ["@stream", '{ list @stream(initialCount: 1, label: "rest") }'],
@@ -269,41 +195,32 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
       "@defer inside @stream",
       '{ items @stream(initialCount: 0, label: "items") { id ... @defer(label: "name") { name } } }',
     ],
-  ])("a %s response is graphql 17.1's own output, framed", async (_name, query) => {
-    const { response, text, schema } = await sendDeferred(query, V02);
+  ])("a %s response matches its recorded snapshot", async (_name, query) => {
+    const { response, text } = await sendDeferred(query, V02);
     expect(response.headers.get("content-type")).toBe(V02_TYPE);
     // Split on CRLF, so the snapshot records the framing too.
     expect(text.split("\r\n")).toMatchSnapshot();
-    expect(readMultipart(text)).toEqual(
-      await ownOutput(experimentalExecuteIncrementally, schema, query),
-    );
   });
 
-  it("runs a field selected both deferred and not once (the 2022 format runs it twice)", async () => {
+  it("runs a field selected both deferred and not once", async () => {
     const query = "{ counted ... @defer { counted hello } }";
     const v02 = await sendDeferred(query, V02);
     expect(v02.calls.counted).toBe(1);
     const parts = readMultipart(v02.text);
-    expect(parts).toEqual(await ownOutput(experimentalExecuteIncrementally, v02.schema, query));
     // The deferred payload holds only what the initial one did not.
     expect(parts[1]).toEqual({
       hasNext: false,
       incremental: [{ id: "0", data: { hello: "world" } }],
       completed: [{ id: "0" }],
     });
-    const legacy = await sendDeferred(query, LEGACY);
-    expect(legacy.calls.counted).toBe(2);
   });
 
-  it.each([
-    ["incrementalSpec=v0.2", V02, experimentalExecuteIncrementally],
-    ["deferSpec=20220824", LEGACY, legacyExecuteIncrementally],
-  ] as const)(
-    "a result hook that rebuilds the initial payload from its data, errors and extensions keeps graphql 17's pending (%s)",
-    async (_name, accept, run) => {
-      const query = '{ hello ... @defer(label: "later") { items { id name } } }';
-      let first = true;
-      const { text, schema } = await sendDeferred(query, accept, [
+  it("a result hook that rebuilds the initial payload from its data, errors and extensions keeps pending", async () => {
+    let first = true;
+    const { text } = await sendDeferred(
+      '{ hello ... @defer(label: "later") { items { id } } }',
+      V02,
+      [
         incremental(),
         {
           // Rebuilds the initial payload with only the members every result has: pending is left
@@ -313,25 +230,25 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
               return undefined;
             }
             first = false;
-            const { data, errors } = payload;
-            return {
-              extensions: { ...payload.extensions, rebuilt: true },
-              ...(data === undefined ? null : { data }),
-              ...(errors === undefined ? null : { errors }),
-            };
+            return { extensions: { rebuilt: true }, data: payload.data };
           },
         },
-      ]);
-      const own = await ownOutput(run, schema, query);
-      expect(own.some(hasPending)).toBe(accept === V02);
-      // graphql's own output, the initial payload with the hook's extensions.
-      expect(readMultipart(text)).toEqual(
-        own.map((payload, index) =>
-          index === 0 ? { ...payload, extensions: { rebuilt: true } } : payload,
-        ),
-      );
-    },
-  );
+      ],
+    );
+    expect(readMultipart(text)).toEqual([
+      {
+        data: { hello: "world" },
+        extensions: { rebuilt: true },
+        pending: [{ id: "0", path: [], label: "later" }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: "0", data: { items: [{ id: "1" }, { id: "2" }] } }],
+        completed: [{ id: "0" }],
+        hasNext: false,
+      },
+    ]);
+  });
 
   it("a result hook that leaves out a later payload's incremental sends it without them", async () => {
     const query = '{ hello ... @defer(label: "later") { items { id name } } }';
@@ -355,7 +272,7 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
     const reported: Array<GqlResultError> = [];
     const query =
       '{ hello ... @defer(label: "fails") { failsNonNull } ... @defer(label: "ok") { list } }';
-    const { text, schema } = await sendDeferred(query, V02, [
+    const { text } = await sendDeferred(query, V02, [
       incremental(),
       reportErrors((error) => {
         reported.push(error);
@@ -363,11 +280,6 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
       maskErrors(),
     ]);
     const parts = readMultipart(text);
-    // graphql's own output, with the error's message masked.
-    const own = await ownOutput(experimentalExecuteIncrementally, schema, query);
-    expect(JSON.stringify(parts)).toBe(
-      JSON.stringify(own).replace("secret non-null failure", "Unexpected error."),
-    );
     // The failed fragment comes as a payload with `completed` and no `incremental`.
     const failed = parts.find((part) => "completed" in part && !("incremental" in part));
     expect(failed).toMatchObject({
@@ -383,10 +295,10 @@ describe("graphql 17's format on the wire (incrementalSpec=v0.2)", () => {
   });
 });
 
-describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
-  const inIncremental = new GraphQLError("in incremental");
-  const inCompleted = new GraphQLError("in completed");
-  const own = new GraphQLError("own");
+describe("payloadErrors and mapPayloadErrors on GraphQL's incremental format", () => {
+  const inIncremental = new GqlError("in incremental");
+  const inCompleted = new GqlError("in completed");
+  const own = new GqlError("own");
   const payload: GqlResult = Object.assign(
     { errors: [own] },
     {
@@ -395,9 +307,8 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
       hasNext: true,
     },
   );
-  // A payload in graphql 17's format that only reports a failure (its type shares only
-  // `extensions` with GqlResult, which is what onResult receives).
-  const completedOnly: SubsequentIncrementalExecutionResult = {
+  // A payload that only reports a failure.
+  const completedOnly: IncrementalPayload = {
     completed: [{ id: "1", errors: [inCompleted] }],
     hasNext: false,
   };
@@ -414,15 +325,15 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
     expect(mapPayloadErrors(payload, (error) => error)).toBe(payload);
     const renamed = mapPayloadErrors(
       completedOnly,
-      (error) => new GraphQLError(`mapped ${error.message}`),
+      (error) => new GqlError(`mapped ${error.message}`),
     );
     expect(renamed).not.toBe(completedOnly);
-    expect(wire(renamed)).toEqual({
+    expect(structuredClone(renamed)).toMatchObject({
       completed: [{ id: "1", errors: [{ message: "mapped in completed" }] }],
       hasNext: false,
     });
     const onlyCompleted = mapPayloadErrors(payload, (error) =>
-      error === inCompleted ? new GraphQLError("masked") : error,
+      error === inCompleted ? new GqlError("masked") : error,
     );
     expect(payloadErrors(onlyCompleted).map((error) => error.message)).toEqual([
       "own",
@@ -436,7 +347,7 @@ describe("payloadErrors and mapPayloadErrors on graphql 17's format", () => {
   });
 });
 
-describe("aborts on graphql 17's format", () => {
+describe("aborts on GraphQL's incremental format", () => {
   it("a client that cancels after the initial payload closes the @stream source, and no later payload reaches the result hooks", async () => {
     const { schema, hold, watched } = fixture();
     const { server, reported, seen } = observeResults(schema);
@@ -460,7 +371,7 @@ describe("aborts on graphql 17's format", () => {
     await reader.cancel();
     expect(signalOf(request)?.aborted).toBe(true);
     expect(abortKindOf(signalOf(request)?.reason)).toBe("client");
-    // graphql-js closed the @stream source from its listener on the core signal.
+    // The engine closed the @stream source as the core signal aborted.
     expect(watched.returns).toBe(1);
     hold.resolve();
     await flush();

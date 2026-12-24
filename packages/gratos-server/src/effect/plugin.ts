@@ -33,7 +33,7 @@
 // pair captured once, when the span is created: nanos = clockNanos + (perf − perfMs) × 10⁶.
 import { Clock, Context, Effect, Exit, Option, Tracer } from "effect";
 import { HttpServerError } from "effect/http";
-import type { OperationDefinitionNode } from "graphql";
+import type { Operation } from "../engine/graphql.ts";
 
 import { RequestEnded } from "./errors.ts";
 
@@ -184,7 +184,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     const working = scope !== undefined && hasWork(scope.scope);
     // A query's or subscription's response is over, however it ended: its scope takes no new
     // work (a later Effect never starts), and the fibers still running are interrupted, as the
-    // client's when it left, else with the internal annotation (graphql-js has already
+    // client's when it left, else with the internal annotation (the engine has already
     // interrupted a sibling left by a non-null short-circuit).
     scope?.stop(cancelled ? HttpServerError.ClientAbort.annotation : RequestEnded.annotation);
     if (
@@ -358,7 +358,7 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
   const onExecution = (
     _ctx: unknown,
     request: Request,
-    operation: OperationDefinitionNode,
+    operation: Operation,
     execution: Execution,
   ): void => {
     const state = stateOf(request);
@@ -402,10 +402,10 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
         );
       }
     }
-    const span = createSpan(state, `graphql ${operation.name?.value ?? "anonymous"}`);
+    const span = createSpan(state, `graphql ${operation.name ?? "anonymous"}`);
     span.attribute("graphql.operation.type", type);
-    if (operation.name !== undefined) {
-      span.attribute("graphql.operation.name", operation.name.value);
+    if (operation.name !== null) {
+      span.attribute("graphql.operation.name", operation.name);
     }
     if (type === "mutation") {
       span.attribute("graphql.mutation", true);

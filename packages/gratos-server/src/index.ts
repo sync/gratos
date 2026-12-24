@@ -6,7 +6,6 @@ export { mutationOf, signalOf, startOf } from "./core/requestState.ts";
 export { cancelled, gqlError, httpStatusOf, isCancelled } from "./core/errors.ts";
 export {
   APPLICATION_JSON,
-  DEFER_SPEC,
   GRAPHQL_RESPONSE_JSON,
   INCREMENTAL_SPEC,
   INCREMENTAL_SPEC_RELAY,
@@ -51,7 +50,7 @@ export { GqlError } from "./engine/errors.ts";
 export type { GqlErrorOptions } from "./engine/errors.ts";
 export type { GqlResult, GqlResultError, IncrementalPayload } from "./engine/result.ts";
 export { apq, sha256Hex } from "./plugins/apq.ts";
-export { NoIncrementalMutationsRule } from "./engine/incremental.ts";
+export { NoIncrementalMutationsRule } from "./engine/rules.ts";
 export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";
 export type { ApqOptions, ApqStore } from "./plugins/apq.ts";
 export { isUnexpectedError, maskErrors } from "./plugins/maskErrors.ts";

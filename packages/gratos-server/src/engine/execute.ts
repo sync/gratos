@@ -1,55 +1,96 @@
-// Runs an operation on the engine (graphql-js).
-import { execute } from "graphql";
-import type { DocumentNode, ExecutionArgs, GraphQLSchema, OperationDefinitionNode } from "graphql";
+// Runs an operation on the engine (gqqql).
+import type { Document, Operation } from "@dblechoc/gqqql/ast";
+import type { IncrementalPayload as EnginePayload, GraphQLResult } from "@dblechoc/gqqql/execution";
+import {
+  defaultMethod,
+  returnedErrors,
+  validatedDocument,
+} from "@dblechoc/gqqql/execution/internal";
 
-import { hasIncrementalDirectives, incrementalExecutorOf } from "./incremental.ts";
-import type { IncrementalFormat } from "./incremental.ts";
-import type { Execution, Frame } from "./info.ts";
+import { errorResult, GqlError, hookPayload } from "./errors.ts";
+import type { Execution } from "./info.ts";
+import { isPromiseLike } from "./promise.ts";
 import type { PromiseOrValue } from "./promise.ts";
-import type { Executed } from "./result.ts";
-import { readProperty } from "./schema.ts";
-import { subscribeOnce } from "./subscribe.ts";
+import type { Executed, GqlResult, IncrementalResults } from "./result.ts";
+import { callMethod, engine } from "./schema.ts";
+import type { EngineRequest, EngineSchema } from "./schema.ts";
+import { subscribe } from "./subscribe.ts";
 
 export interface ExecuteOptions {
-  readonly schema: GraphQLSchema;
-  readonly document: DocumentNode;
-  readonly operation: OperationDefinitionNode;
+  readonly schema: EngineSchema;
+  /** Validated against `schema`. */
+  readonly document: Document;
+  readonly operation: Operation;
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- the client's, not checked yet.
   readonly variables?: Readonly<Record<string, unknown>> | undefined;
   /** What the app's resolvers receive as their context. */
   readonly context?: unknown;
   readonly execution: Execution;
   readonly rootValue?: unknown;
-  readonly hideSuggestions?: boolean;
   readonly signal?: AbortSignal | undefined;
-  readonly format?: IncrementalFormat | undefined;
 }
 
+/** An incremental result: its first payload is waited for, and the others are pulled. */
+const incrementalResults = async (
+  payloads: AsyncIterableIterator<EnginePayload>,
+): Promise<GqlResult | IncrementalResults> => {
+  const first = await payloads.next();
+  if (first.done === true) {
+    // Only an abort ends it before its first payload, and nothing is sent then.
+    return errorResult([new GqlError("The execution was aborted.")]);
+  }
+  return {
+    initialResult: hookPayload(first.value),
+    subsequentResults: {
+      next: async () => {
+        const pulled = await payloads.next();
+        return pulled.done === true
+          ? { done: true, value: undefined }
+          : {
+              done: false,
+              value: { ...hookPayload(pulled.value), hasNext: pulled.value.hasNext },
+            };
+      },
+      return: async () => {
+        await payloads.return?.();
+      },
+    },
+  };
+};
+
+const adopt = (
+  result: GraphQLResult | AsyncIterableIterator<EnginePayload>,
+): PromiseOrValue<GqlResult | IncrementalResults> =>
+  Symbol.asyncIterator in result ? incrementalResults(result) : hookPayload(result);
+
 /**
- * Runs the operation. Queries and mutations go through `execute()`, or, when the schema declares
- * @defer or @stream (`execute()` throws on such a schema, even for an operation that uses neither),
- * through the incremental executor of `format`. Subscriptions go through graphql-js' subscription
- * pipeline, with this package holding the source's iterator (subscribe.ts).
+ * Runs the operation: a subscription through subscribe.ts, and any other in the engine's
+ * incremental delivery when the schema declares @defer or @stream.
  */
 export const executeOperation = (options: ExecuteOptions): PromiseOrValue<Executed> => {
-  const { schema, document, operation, execution } = options;
-  const frame: Frame = { context: options.context, execution };
-  const args: ExecutionArgs = {
+  const { schema: engineSchema, operation } = options;
+  const { schema, scalars, resolvers, abstractResolvers } = engineSchema;
+  const request: EngineRequest = {
     schema,
-    document,
-    operationName: operation.name?.value,
-    variableValues: options.variables,
-    contextValue: frame,
-    rootValue: options.rootValue,
-    hideSuggestions: options.hideSuggestions,
-    abortSignal: options.signal,
-    fieldResolver: readProperty,
-    subscribeFieldResolver: readProperty,
+    scalars,
+    resolvers,
+    abstractResolvers,
+    document: options.document,
+    operationName: operation.name,
+    context: { context: options.context, execution: options.execution },
+    root: options.rootValue,
+    validate: false,
+    [validatedDocument]: true,
+    [returnedErrors]: true,
+    [defaultMethod]: callMethod,
+    ...(options.variables === undefined ? null : { variables: options.variables }),
+    ...(options.signal === undefined ? null : { signal: options.signal }),
   };
   if (operation.operation === "subscription") {
-    return subscribeOnce(args);
+    return subscribe(engineSchema, request);
   }
-  return hasIncrementalDirectives(schema)
-    ? incrementalExecutorOf(options.format)(args)
-    : execute(args);
+  const result = engineSchema.incremental
+    ? engine.executeIncrementally(request)
+    : engine.execute(request);
+  return isPromiseLike(result) ? Promise.resolve(result).then(adopt) : adopt(result);
 };

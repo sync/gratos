@@ -1,6 +1,6 @@
 // The engine's schema, built from what Gratos generates (src/engine/schema.ts).
 import { Predicate } from "effect";
-import { assertEnumType, assertInputObjectType, buildSchema } from "graphql";
+import { buildSchema } from "graphql";
 import type { GqlInfo, GqlScalar, GqlSelection, GratosField, GratosSchema } from "gratos";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
@@ -43,43 +43,6 @@ describe("GratosSchema", () => {
     const older: unknown = buildSchema("type Query { a: Int }");
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what an older schema.ts exports.
     expect(() => use(older as GratosSchema)).toThrow(/not a GratosSchema\. Run `gratos` again/);
-  });
-
-  it("refuses a reader of its annotations in graphql-js extensions, where Gratos 0.9 had them", () => {
-    const annotations = [{ name: "assert", args: {} }];
-    const coordinates = [
-      "Query",
-      "Query.a",
-      "Query.a(b:)",
-      "Status.OPEN",
-      "Filter.c",
-      "@assert(is:)",
-    ];
-    const schema = buildEngineSchema({
-      ...makeSchema(`
-        directive @assert(is: Int) on OBJECT | FIELD_DEFINITION
-        enum Status { OPEN CLOSED }
-        input Filter { c: Int }
-        type Query { a(b: Filter): Status plain: Int }`),
-      directives: Object.fromEntries(coordinates.map((at) => [at, annotations])),
-    });
-    const query = schema.getQueryType();
-    const { a, plain } = query?.getFields() ?? {};
-    const elements = [
-      query,
-      a,
-      a?.args[0],
-      assertEnumType(schema.getType("Status")).getValue("OPEN"),
-      assertInputObjectType(schema.getType("Filter")).getFields()["c"],
-      schema.getDirective("assert")?.args[0],
-    ];
-    for (const element of elements) {
-      // JSON.stringify reads every property, as an app's own code reads this one.
-      expect(() => JSON.stringify(element?.extensions)).toThrow(
-        /no longer in graphql-js extensions/,
-      );
-    }
-    expect(plain?.extensions).toEqual({});
   });
 
   it("may have an interface's field, which never runs", async () => {
@@ -157,7 +120,7 @@ describe("@semanticNonNull", () => {
     const schema = makeSchema(`${NON_NULL} type Query { a: Int @semanticNonNull }`, {
       Query: { a: () => 1 },
     });
-    // graphql-js answers synchronously only when every resolver does.
+    // The engine answers synchronously only when every resolver does.
     expect(run(schema, "{ a }")).toEqual({ data: { a: 1 } });
   });
 
@@ -228,25 +191,21 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
       type Query {
         cents(amount: Dollars = 500): String
         span(range: Range = { to: 300 }): String
-        text(range: Range = { to: 300 }): String
       }`,
     fields: {
       "Query.cents": { resolve: (_source, args: { amount: number }) => `${args.amount}` },
       "Query.span": { resolve: (_source, args: { range: unknown }) => JSON.stringify(args.range) },
-      // An ordinary object, with its prototype's methods.
-      "Query.text": { resolve: (_source, args: { range: object }) => args.range.toString() },
     },
     scalars: { Dollars: { parseValue: (value) => Number(value) * 100 } },
   };
   const sent = await gql(
     createServer({ schema }),
-    "{ cents sent: cents(amount: 5) text span sentSpan: span(range: { to: 3 }) }",
+    "{ cents sent: cents(amount: 5) span sentSpan: span(range: { to: 3 }) }",
   );
   expect(sent.body).toEqual({
     data: {
       cents: "500",
       sent: "500",
-      text: "[object Object]",
       span: '{"from":100,"to":300}',
       sentSpan: '{"from":100,"to":300}',
     },

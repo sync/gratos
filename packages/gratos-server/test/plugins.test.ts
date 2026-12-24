@@ -1,9 +1,9 @@
 // The core plugins (docs/plan.html M4a, "Plugins"): apq(), reportErrors(log), maskErrors(), and
 // the tested references serverTiming(), maxDepth() and readOnly(). Also the body rule: a plugin
 // that replaces the Response keeps its body, so a body wrapper ends whatever the plugin order.
-import { getOperationAST, GraphQLError, Kind, parse } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
+import { Kind, parse } from "../src/engine/graphql.ts";
 import {
   apq,
   cancelled,
@@ -140,8 +140,7 @@ describe("reportErrors(log)", () => {
     expect(log.mock.calls[0]?.[0]).toEqual({
       message: "boom",
       path: ["a"],
-      locations: [{ line: 1, column: 3 }],
-      extensions: {},
+      extensions: { coordinate: "Query.fails" },
       originalError: new Error("boom"),
     });
     expect(log.mock.calls[0]?.[1]).toBe(ctx);
@@ -184,7 +183,7 @@ describe("reportErrors(log)", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it("skips cancelled() errors, thrown as they are or located by graphql-js", async () => {
+  it("skips cancelled() errors, thrown or rejected with", async () => {
     const log = vi.fn();
     const server = createServer({
       schema: basicSchema({
@@ -212,8 +211,8 @@ describe("cancelled()", () => {
     expect(error).toBeInstanceOf(GqlError);
     expect(error.extensions).toEqual({ code: "CLIENT_CLOSED_REQUEST" });
     expect(isCancelled(error)).toBe(true);
-    expect(isCancelled(new GraphQLError("located", { originalError: error }))).toBe(true);
-    expect(isCancelled(new GraphQLError("The client closed the request."))).toBe(false);
+    expect(isCancelled({ message: "located", originalError: error })).toBe(true);
+    expect(isCancelled(new GqlError("The client closed the request."))).toBe(false);
     expect(isCancelled(undefined)).toBe(false);
   });
 });
@@ -222,20 +221,13 @@ const maskSchema = () =>
   basicSchema({
     Query: {
       hello: () => {
-        throw new GraphQLError("Deliberate", { extensions: { code: "NOPE" } });
+        throw new GqlError("Deliberate", { extensions: { code: "NOPE" } });
       },
       failsNonNull: () => {
         throw gqlError("Not signed in", 401);
       },
     },
   });
-
-/** A query with an enum argument, so a variable value can earn an execution-time suggestion. */
-const paintSchema = () =>
-  basicSchema(
-    { Query: { paint: (_s, args: { color: string }) => args.color } },
-    "enum Color { RED GREEN } extend type Query { paint(color: Color!): String }",
-  );
 
 describe("maskErrors()", () => {
   it("masks unexpected errors and keeps deliberate ones", async () => {
@@ -248,7 +240,6 @@ describe("maskErrors()", () => {
     expect(byPath["fails"]).toEqual({
       message: "Unexpected error.",
       path: ["fails"],
-      locations: [{ line: 1, column: 9 }],
     });
     expect(byPath["hello"]).toMatchObject({ message: "Deliberate", extensions: { code: "NOPE" } });
   });
@@ -266,26 +257,6 @@ describe("maskErrors()", () => {
       plugins: [maskErrors({ message: "Oops" })],
     });
     expect((await gql(server, "{ fails }")).error?.message).toBe("Oops");
-  });
-
-  it("turns on hideSuggestions for validation and execution", async () => {
-    const server = createServer({ schema: paintSchema(), plugins: [maskErrors()] });
-    const plain = createServer({ schema: paintSchema() });
-    // Validation.
-    const validation = await gql(server, "{ hell }");
-    expect(validation.error?.message).toBe('Cannot query field "hell" on type "Query".');
-    expect((await gql(plain, "{ hell }")).error?.message).toMatch(/Did you mean "hello"\?/);
-    // Execution: variable values are coerced when the operation executes, after validation.
-    const paint = "query ($color: Color!) { paint(color: $color) }";
-    const variables = { color: "REDD" };
-    const execution = await gql(server, paint, { variables });
-    expect(execution.status).toBe(400);
-    expect(execution.error?.message).toBe(
-      'Variable "$color" has invalid value: Value "REDD" does not exist in "Color" enum.',
-    );
-    expect((await gql(plain, paint, { variables })).error?.message).toBe(
-      'Variable "$color" has invalid value: Value "REDD" does not exist in "Color" enum. Did you mean the enum value "RED"?',
-    );
   });
 });
 
@@ -449,7 +420,7 @@ const doublingFragments = (count: number) => {
 const depthOf = (query: string, onFragmentRead = () => {}): number => {
   const document = parse(query);
   for (const definition of document.definitions) {
-    if (definition.kind === Kind.FRAGMENT_DEFINITION) {
+    if (definition.kind === Kind.Fragment) {
       const { selectionSet } = definition;
       Object.defineProperty(definition, "selectionSet", {
         get: () => {
@@ -459,8 +430,8 @@ const depthOf = (query: string, onFragmentRead = () => {}): number => {
       });
     }
   }
-  const operation = getOperationAST(document);
-  if (operation === null || operation === undefined) {
+  const operation = document.definitions.find(({ kind }) => kind === Kind.Operation);
+  if (operation === undefined) {
     throw new Error("no operation");
   }
   return selectionDepth(document, operation.selectionSet);

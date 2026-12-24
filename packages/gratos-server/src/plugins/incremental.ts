@@ -1,16 +1,13 @@
 // incremental(): `@defer` and `@stream` (docs/plan.html M4b, D2). Gratos does not add these
-// directives itself, so the plugin adds GraphQLDeferDirective and GraphQLStreamDirective, the ones
-// the schema lacks, to it at startup (onServer + replaceSchema). Once the schema has them, the
-// core runs queries through the incremental executor of the negotiated format (plain `execute()`
-// throws on such a schema), and incremental results go out as multipart/mixed in that format:
-// deferSpec=20220824 (`legacyExecuteIncrementally`, the default) or incrementalSpec=v0.2
-// (`experimentalExecuteIncrementally`, graphql 17's own, which runs a field selected both deferred
-// and not once).
+// directives itself, so the plugin adds the ones the schema lacks at startup (onServer +
+// replaceSchema). Once the schema has them, the core runs queries with incremental delivery, and
+// incremental results go out as multipart/mixed in the negotiated format: incrementalSpec=v0.2 (the
+// default) or incrementalSpec=relay.
 //
 // - @defer and @stream on mutation operations get a validation error (400): the core runs
 //   NoIncrementalMutationsRule on every schema that declares either directive, so the rule holds
 //   even for a schema that already had them without this plugin.
-// - A subscription always runs through graphql-js `subscribe()`.
+// - In a subscription they change nothing: each event is one whole result.
 import type { Plugin } from "../core/types.ts";
 import type { GratosSchema } from "../engine/gratosSchema.ts";
 import { addIncrementalDirectives } from "../engine/incremental.ts";

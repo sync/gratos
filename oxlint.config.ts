@@ -133,23 +133,23 @@ export default defineConfig({
       },
     },
     {
-      // The server reaches its GraphQL engine through src/engine/ only (docs/plan.html, G3): the
-      // rest names a few of the engine's types, and none of its values.
-      files: ["packages/gratos-server/src/**"],
-      excludeFiles: ["packages/gratos-server/src/engine/**"],
+      // gqqql is reached through gratos-server's src/engine/ only (docs/plan.html, G4), so replacing
+      // it changes one folder. An app gets what a rule needs from `gratos-server/graphql`.
+      files: ["**/*.{ts,tsx}"],
+      excludeFiles: [
+        "packages/gratos-server/src/engine/**",
+        // What gqqql itself does, and how it compares with graphql-js.
+        "packages/gratos-server/test/upstreamFacts.test.ts",
+      ],
       rules: {
         "typescript/no-restricted-imports": [
           "error",
           {
-            paths: [
-              {
-                name: "graphql",
-                allowTypeImports: true,
-                message: "Import graphql's values in src/engine/ only.",
-              },
-            ],
             patterns: [
-              { group: ["graphql/*"], message: "Import graphql's values in src/engine/ only." },
+              {
+                group: ["@dblechoc/gqqql", "@dblechoc/gqqql/*", "@gqqql/*"],
+                message: "Import it from gratos-server/graphql, or in gratos-server's src/engine/.",
+              },
             ],
           },
         ],

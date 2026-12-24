@@ -1,0 +1,123 @@
+// Validation rules: what a plugin's rule is given, and the ones Gratos adds to the engine's own.
+import { Kind } from "@dblechoc/gqqql/ast";
+import type { Directive, SelectionSet } from "@dblechoc/gqqql/ast";
+import type { ErrorRecord } from "@dblechoc/gqqql/errors";
+import type {
+  RuleContext as EngineRuleContext,
+  ValidationRule as EngineRule,
+} from "@dblechoc/gqqql/validation";
+import { Skip, visitAll } from "@dblechoc/gqqql/visitor";
+import type { Visitor } from "@dblechoc/gqqql/visitor";
+
+import { nesting } from "./depth.ts";
+
+/** What a validation rule reads, and how it refuses a document. */
+export interface RuleContext extends Omit<EngineRuleContext, "report"> {
+  /**
+   * Adds an error. `coordinate` is the schema element it is about (`Query.order`), and
+   * `extensions` are sent beside the message: `{ code: "TOO_MANY_ALIASES" }`.
+   */
+  readonly report: (
+    message: string,
+    coordinate?: string,
+    extensions?: ErrorRecord["extensions"],
+  ) => void;
+}
+
+/** A validation rule: it returns a visitor of the document's nodes. */
+export type ValidationRule = (context: RuleContext) => Visitor;
+
+/** The rules of one validation, as the engine runs them, and what they said beside a message. */
+export interface PreparedRules {
+  readonly rules: ReadonlyArray<EngineRule>;
+  /** The engine's error, with what the rule reported beside its message. */
+  readonly restore: (error: ErrorRecord) => ErrorRecord;
+}
+
+/**
+ * The rules for one validation. The engine keeps only an error's message and coordinate, so an
+ * error with extensions is given to it under a key, and `restore` finds it again.
+ */
+export const prepareRules = (rules: ReadonlyArray<ValidationRule>): PreparedRules => {
+  const reported = new Map<string, Required<Pick<ErrorRecord, "message" | "extensions">>>();
+  return {
+    rules: rules.map((rule) => (context) => {
+      const report: RuleContext["report"] = (message, coordinate, extensions) => {
+        if (extensions === undefined) {
+          context.report(message, coordinate);
+          return;
+        }
+        const key = `\u0000${String(reported.size)}`;
+        reported.set(key, { message, extensions });
+        context.report(key, coordinate);
+      };
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- the engine's context, with our `report`.
+      return rule(Object.create(context, { report: { value: report } }));
+    }),
+    restore: (error) => ({ ...error, ...reported.get(error.message) }),
+  };
+};
+
+/** True for a `@defer` or `@stream` directive. */
+export const isIncrementalDirective = ({ name }: Directive): boolean =>
+  name === "defer" || name === "stream";
+
+/**
+ * Rejects @defer and @stream on mutation operations, in the operation itself or in any fragment it
+ * reaches, whatever their `if` argument: a deferred write could outlive the shutdown drain. The
+ * core runs it on every document validated against a schema that declares either directive.
+ */
+export const NoIncrementalMutationsRule: ValidationRule = (context) => ({
+  enter: (operation) => {
+    if (operation.kind !== Kind.Operation || operation.operation !== "mutation") {
+      return undefined;
+    }
+    const name = operation.name === null ? "" : ` "${operation.name}"`;
+    const reached = new Set<string>();
+    const check = (selectionSet: SelectionSet): void => {
+      visitAll(selectionSet, {
+        enter: (node) => {
+          if (node.kind === Kind.Directive && isIncrementalDirective(node)) {
+            context.report(
+              `@${node.name} is not supported on mutations: remove it from mutation${name}.`,
+            );
+          } else if (node.kind === Kind.FragmentSpread && !reached.has(node.name)) {
+            reached.add(node.name);
+            const fragment = context.fragments.get(node.name);
+            if (fragment !== undefined) {
+              check(fragment.selectionSet);
+            }
+          }
+        },
+      });
+    };
+    check(operation.selectionSet);
+    return undefined;
+  },
+});
+
+const INTROSPECTION_LISTS = new Set(["fields", "interfaces", "possibleTypes", "inputFields"]);
+const MAX_INTROSPECTION_LISTS = 3;
+
+/**
+ * Refuses an introspection that nests a type's lists three deep, whose answer grows with the cube
+ * of the schema: `__schema { types { fields { type { fields { type { fields { name } } } } } } }`.
+ */
+export const IntrospectionDepthRule: ValidationRule = (context) => ({
+  enter: (node) => {
+    if (
+      node.kind !== Kind.Field ||
+      node.selectionSet === null ||
+      (node.name !== "__schema" && node.name !== "__type")
+    ) {
+      return undefined;
+    }
+    const depth = nesting(context.fragments, node.selectionSet, (name) =>
+      INTROSPECTION_LISTS.has(name),
+    );
+    if (depth >= MAX_INTROSPECTION_LISTS) {
+      context.report("Maximum introspection depth exceeded");
+    }
+    return Skip;
+  },
+});

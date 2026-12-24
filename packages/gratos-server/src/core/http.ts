@@ -1,8 +1,8 @@
 // GraphQL-over-HTTP (docs/plan.html M4a "HTTP matrix", M4b, D2): POST only, JSON bodies, and
 // Accept negotiation between application/graphql-response+json (the default) and
-// application/json for single results, multipart/mixed for incremental results (in one of three
-// formats: deferSpec=20220824, the default, incrementalSpec=v0.2, graphql 17's own, or
-// incrementalSpec=relay, the payloads Relay's network layer reads; docs/plan.html R1) and
+// application/json for single results, multipart/mixed for incremental results (in one of two
+// formats: incrementalSpec=v0.2, the default, or incrementalSpec=relay, the payloads Relay's
+// network layer reads; docs/plan.html R1) and
 // text/event-stream for subscriptions, with the status rules for each. A client that accepts
 // text/event-stream and no JSON type gets request errors (parse, validation, refusals…) as
 // GraphQL-over-SSE, one `next` event then `complete`, with a 200 (graphql-sse's protocol,
@@ -19,47 +19,26 @@ export const APPLICATION_JSON = "application/json";
 export const MULTIPART_MIXED = "multipart/mixed";
 export const TEXT_EVENT_STREAM = "text/event-stream";
 
-/** The `deferSpec` of the 2022 incremental format (the one Apollo Client 3 reads, the default). */
-export const DEFER_SPEC = "20220824";
-
 /**
- * The `incrementalSpec` of graphql 17's incremental format (`pending`, `incremental` with `id`,
- * `completed`): Apollo's incremental v0.2 media type, which that format follows.
+ * The `incrementalSpec` of GraphQL's incremental format (`pending`, `incremental` with `id`,
+ * `completed`), the default: Apollo's incremental v0.2 media type.
  */
 export const INCREMENTAL_SPEC = "v0.2";
 
 /**
- * The `incrementalSpec` of Relay's own payloads (docs/plan.html R1): graphql 17's format, run by
- * `experimentalExecuteIncrementally` and converted after the result hooks into the flat payloads
- * Relay's network layer reads (relayPayloads.ts).
+ * The `incrementalSpec` of Relay's own payloads (docs/plan.html R1): the v0.2 format, converted
+ * after the result hooks into the flat payloads Relay's network layer reads (relayPayloads.ts).
  */
 export const INCREMENTAL_SPEC_RELAY = "relay";
 
-/** The 2022 format: `deferSpec=20220824`. */
-export const DEFER_SPEC_2022 = `deferSpec=${DEFER_SPEC}` as const;
-
-/** graphql 17's format: `incrementalSpec=v0.2`. */
+/** GraphQL's incremental format: `incrementalSpec=v0.2`. */
 export const INCREMENTAL_SPEC_V02 = `incrementalSpec=${INCREMENTAL_SPEC}` as const;
 
 /** Relay's payloads on the wire: `incrementalSpec=relay`. */
 export const RELAY_PAYLOADS = `incrementalSpec=${INCREMENTAL_SPEC_RELAY}` as const;
 
-/**
- * An incremental (`@defer`/`@stream`) format graphql 17 produces, named by the media type
- * parameter that selects it: `deferSpec=20220824` (graphql 17's `legacyExecuteIncrementally`, the
- * default) or `incrementalSpec=v0.2` (`experimentalExecuteIncrementally`).
- */
-export type IncrementalFormat = typeof DEFER_SPEC_2022 | typeof INCREMENTAL_SPEC_V02;
-
-/**
- * A format the multipart encoder sends: graphql 17's own two, or Relay's payloads, which are
- * converted from graphql 17's newer format (executedFormat).
- */
-export type MultipartFormat = IncrementalFormat | typeof RELAY_PAYLOADS;
-
-/** The format an operation is executed in, for the format the client negotiated. */
-export const executedFormat = (format: MultipartFormat): IncrementalFormat =>
-  format === RELAY_PAYLOADS ? INCREMENTAL_SPEC_V02 : format;
+/** A format incremental (`@defer`/`@stream`) results are sent in. */
+export type MultipartFormat = typeof INCREMENTAL_SPEC_V02 | typeof RELAY_PAYLOADS;
 
 /** The multipart boundary the encoder uses. */
 export const MULTIPART_BOUNDARY = "-";
@@ -67,7 +46,7 @@ export const MULTIPART_BOUNDARY = "-";
 export type MediaType = typeof GRAPHQL_RESPONSE_JSON | typeof APPLICATION_JSON;
 
 /**
- * Every representation the core can send: multipart/mixed is three, one per incremental format
+ * Every representation the core can send: multipart/mixed is two, one per incremental format
  * (its single results go out in the negotiated one's framing).
  */
 type Representation =
@@ -142,15 +121,13 @@ interface MediaRange {
   readonly range: string;
   /** The `charset` parameter, lowercased and unquoted, when the range names one. */
   readonly charset: string | undefined;
-  /** The `deferSpec` parameter, unquoted, when the range names one. */
-  readonly deferSpec: string | undefined;
   /** The `incrementalSpec` parameter, unquoted and lowercased, when the range names one. */
   readonly incrementalSpec: string | undefined;
   /** The `boundary` parameter, unquoted, when the range names one. */
   readonly boundary: string | undefined;
   /**
-   * A parameter other than `charset`, `deferSpec`, `incrementalSpec`, `boundary` and `q`, which
-   * no representation of the core carries.
+   * A parameter other than `charset`, `incrementalSpec`, `boundary` and `q`, which no
+   * representation of the core carries (the `deferSpec` of the 2022 format, say).
    */
   readonly hasOtherParameters: boolean;
   readonly quality: number;
@@ -161,7 +138,6 @@ const parseRange = (part: string): MediaRange => {
     piece.trim().toLowerCase(),
   );
   let charset: string | undefined;
-  let deferSpec: string | undefined;
   let incrementalSpec: string | undefined;
   let boundary: string | undefined;
   let hasOtherParameters = false;
@@ -179,8 +155,6 @@ const parseRange = (part: string): MediaRange => {
       quality = Number.isFinite(parsed) ? parsed : 0;
     } else if (name === "charset") {
       charset = value;
-    } else if (name === "deferspec") {
-      deferSpec = value;
     } else if (name === "incrementalspec") {
       incrementalSpec = value;
     } else if (name === "boundary") {
@@ -189,7 +163,7 @@ const parseRange = (part: string): MediaRange => {
       hasOtherParameters = true;
     }
   }
-  return { range, charset, deferSpec, incrementalSpec, boundary, hasOtherParameters, quality };
+  return { range, charset, incrementalSpec, boundary, hasOtherParameters, quality };
 };
 
 /**
@@ -197,14 +171,13 @@ const parseRange = (part: string): MediaRange => {
  * the rank, tripled, plus one for each parameter the range names that the representation carries
  * (RFC 9110 §12.5.1: a more specific range takes precedence; a type always beats `type/*`,
  * whatever their parameters). The core sends its JSON and SSE types with `charset=utf-8`, and
- * multipart/mixed with `boundary="-"` and the parameter of its format (`deferSpec=20220824`,
- * `incrementalSpec=v0.2` or `incrementalSpec=relay`). A range with another charset, boundary,
- * deferSpec or incrementalSpec, with the parameter of another format, or with any other
- * parameter, does not match, so it can neither accept nor, with q=0, refuse what the core sends.
+ * multipart/mixed with `boundary="-"` and the parameter of its format (`incrementalSpec=v0.2` or
+ * `incrementalSpec=relay`). A range with another charset, boundary or incrementalSpec, or with any
+ * other parameter, does not match, so it can neither accept nor, with q=0, refuse what the core sends.
  * A multipart range that names no format matches each, equally.
  */
 const specificity = (
-  { range, charset, deferSpec, incrementalSpec, boundary, hasOtherParameters }: MediaRange,
+  { range, charset, incrementalSpec, boundary, hasOtherParameters }: MediaRange,
   representation: Representation,
 ): number => {
   const type = typeof representation === "string" ? representation : MULTIPART_MIXED;
@@ -213,27 +186,18 @@ const specificity = (
     return 0;
   }
   if (typeof representation !== "string") {
-    // The 2022 format is named by deferSpec, the others by incrementalSpec.
-    const isLegacy = representation.multipart === DEFER_SPEC_2022;
-    const spec = isLegacy ? deferSpec : incrementalSpec;
-    const value =
-      representation.multipart === DEFER_SPEC_2022
-        ? DEFER_SPEC
-        : representation.multipart === INCREMENTAL_SPEC_V02
-          ? INCREMENTAL_SPEC
-          : INCREMENTAL_SPEC_RELAY;
+    const spec =
+      representation.multipart === INCREMENTAL_SPEC_V02 ? INCREMENTAL_SPEC : INCREMENTAL_SPEC_RELAY;
     if (
       charset !== undefined ||
-      (isLegacy ? incrementalSpec : deferSpec) !== undefined ||
-      (spec !== undefined && spec !== value) ||
+      (incrementalSpec !== undefined && incrementalSpec !== spec) ||
       (boundary !== undefined && boundary !== MULTIPART_BOUNDARY)
     ) {
       return 0;
     }
-    return rank * 3 + (spec === undefined ? 0 : 1) + (boundary === undefined ? 0 : 1);
+    return rank * 3 + (incrementalSpec === undefined ? 0 : 1) + (boundary === undefined ? 0 : 1);
   }
   if (
-    deferSpec !== undefined ||
     incrementalSpec !== undefined ||
     boundary !== undefined ||
     (charset !== undefined && !UTF8.test(charset))
@@ -261,48 +225,35 @@ const qualityOf = (ranges: ReadonlyArray<MediaRange>, representation: Representa
  */
 const ACCEPT_ANY: Accepted = {
   json: GRAPHQL_RESPONSE_JSON,
-  multipart: DEFER_SPEC_2022,
+  multipart: INCREMENTAL_SPEC_V02,
   eventStream: true,
 };
 
 /**
- * The incremental format multipart/mixed results go out in: the one with the highest quality,
- * on ties the 2022 format, then graphql 17's, then Relay's payloads, and `undefined` when none is
- * acceptable. The quality of graphql 17's format and of Relay's payloads is that of the most
- * specific range among those that name an `incrementalSpec`: a bare multipart/mixed, multipart/*
- * or star/star names no format and selects the 2022 one only, so with that one refused
- * (`deferSpec=20220824;q=0`) nothing is negotiated, and it never raises another format's quality
- * above what a range naming it gave.
+ * The incremental format multipart/mixed results go out in, or `undefined` when none is
+ * acceptable: v0.2, unless the client gives Relay's payloads a higher quality. Those are asked for
+ * by a multipart range that names them only (docs/plan.html R1).
  */
 const multipartFormat = (ranges: ReadonlyArray<MediaRange>): MultipartFormat | undefined => {
-  const named = ranges.filter((range) => range.incrementalSpec !== undefined);
-  // Relay's payloads are asked for by a multipart range only (docs/plan.html R1).
-  const relay = named.filter(
-    (range) => range.range === MULTIPART_MIXED || range.range === "multipart/*",
+  const named = ranges.filter(
+    ({ range, incrementalSpec }) =>
+      incrementalSpec !== undefined && (range === MULTIPART_MIXED || range === "multipart/*"),
   );
-  // In the order ties are broken in.
-  const candidates: ReadonlyArray<readonly [MultipartFormat, number]> = [
-    [DEFER_SPEC_2022, qualityOf(ranges, { multipart: DEFER_SPEC_2022 })],
-    [INCREMENTAL_SPEC_V02, qualityOf(named, { multipart: INCREMENTAL_SPEC_V02 })],
-    [RELAY_PAYLOADS, qualityOf(relay, { multipart: RELAY_PAYLOADS })],
-  ];
-  let best: readonly [MultipartFormat, number] | undefined;
-  for (const candidate of candidates) {
-    if (candidate[1] > 0 && (best === undefined || candidate[1] > best[1])) {
-      best = candidate;
-    }
+  const v02 = qualityOf(ranges, { multipart: INCREMENTAL_SPEC_V02 });
+  const relay = qualityOf(named, { multipart: RELAY_PAYLOADS });
+  if (relay > v02) {
+    return RELAY_PAYLOADS;
   }
-  return best?.[0];
+  return v02 > 0 ? INCREMENTAL_SPEC_V02 : undefined;
 };
 
 /**
  * Reads an Accept header. The JSON type is the supported one with the highest quality (taken from
  * its most specific matching range), preferring application/graphql-response+json on ties; the
- * incremental format is chosen the same way, preferring deferSpec=20220824 on ties, and
- * incrementalSpec=v0.2 or incrementalSpec=relay only when a range names it (multipartFormat). A range asking for a
- * charset other than utf-8 does not match, nor does one asking for an unknown deferSpec or
- * incrementalSpec. No Accept header accepts everything (the JSON default for single results, the
- * 2022 format for incremental ones). `undefined` means nothing acceptable (406).
+ * incremental format is chosen the same way, preferring incrementalSpec=v0.2 on ties, and
+ * incrementalSpec=relay only when a range names it (multipartFormat). A range asking for a charset
+ * other than utf-8 does not match, nor does one asking for an unknown incrementalSpec. No Accept
+ * header accepts everything (the JSON default for single results, v0.2 for incremental ones). `undefined` means nothing acceptable (406).
  */
 export const negotiate = (accept: string | null): Accepted | undefined => {
   if (accept === null || accept.trim() === "") {

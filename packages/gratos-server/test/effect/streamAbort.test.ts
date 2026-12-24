@@ -6,10 +6,9 @@
 import { Cause, Effect, Exit, Stream } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import { GraphQLError } from "graphql";
 import { describe, expect, it } from "vitest";
 
-import { createServer } from "../../src/index.ts";
+import { createServer, GqlError } from "../../src/index.ts";
 import type { Plugin } from "../../src/index.ts";
 import { effect, effectSchema } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
@@ -86,7 +85,7 @@ const build = (
   ticks.subscribe = () => source;
   ticks.resolve = (payload: number) => payload;
   const server = createServer({
-    schema: effectSchema(schema, { failure: () => new GraphQLError("unused"), isFailure }),
+    schema: effectSchema(schema, { failure: () => new GqlError("unused"), isFailure }),
     plugins: [...(options.plugins ?? []), ...(options.bound === false ? [] : [effect()])],
     logger: { warn: () => {}, error: () => {} },
   });

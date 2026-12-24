@@ -2,8 +2,7 @@
 // GqlError, such as a plain Error thrown by a resolver) with a generic one, keeping its path
 // and locations and dropping its extensions. Errors raised on purpose (a GqlError, gqlError)
 // pass unchanged. It covers every payload: a result, each incremental entry of a subsequent
-// payload, and each subscription event. It also turns on hideSuggestions for validation and
-// execution.
+// payload, and each subscription event.
 import { mapPayloadErrors, payloadErrors } from "../core/payload.ts";
 import type { Plugin } from "../core/types.ts";
 import { isGqlError } from "../engine/errors.ts";
@@ -22,7 +21,6 @@ export const maskErrors = (options: MaskErrorsOptions = {}): Plugin => {
   const message = options.message ?? "Unexpected error.";
   return {
     name: "maskErrors",
-    hideSuggestions: true,
     onResult: (payload) => {
       if (!payloadErrors(payload).some(isUnexpectedError)) {
         return undefined;

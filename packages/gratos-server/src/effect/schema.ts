@@ -82,8 +82,8 @@ const NO_STACK_TRACE = { captureStackTrace: false } as const;
 
 /**
  * Starts tracking a running fiber in its request scope; it removes itself when it completes.
- * `signal` is its execution's (`info.signal`, graphql-js's own for the execution, which
- * graphql-js aborts with the core signal's reason, or by itself once the execution completed):
+ * `signal` is its execution's (`info.signal`, the engine's own, which aborts with the core
+ * signal, or by itself once nothing needs the field, as when a non-null sibling failed):
  * one that is not the core signal interrupts the fiber when it aborts, as the core signal does,
  * with the annotation the reasons give (stopAnnotation). A fiber whose scope has stopped already
  * (its start ran while the client left, the core stopped the execution or the response ended)
@@ -231,13 +231,11 @@ const makeRunner = <E>(options: EffectSchemaOptions<E>, spanName: string) => {
 /**
  * A Stream as a subscription source (wrapSubscribe): its failures take the same error paths as
  * fields (Stream.catchCause into Stream.die(fromCause)), it runs in the request's fork context
- * (toAsyncIterable, streamIterable.ts), and the iterable is request-local and always returns the
- * same iterator, so `return()` closes the iterator that is being read, and with it the Stream's
- * scope (acquireRelease finalizers). That close interrupts the Stream with the annotation a
+ * (toAsyncIterable, streamIterable.ts), and `return()` closes the Stream's scope (acquireRelease
+ * finalizers). That close interrupts the Stream with the annotation a
  * field resolver's fiber gets (stopAnnotation: ClientAbort once the client left, else
  * RequestEnded), so the Stream sees why it stopped. Nothing runs before the first pull: a source
- * that graphql-js drops (one that settles after the client left, a known graphql 17.1
- * limitation) never acquires anything, so it has nothing to leak.
+ * that opens after the client left is closed unread, and never acquires anything.
  */
 const streamSource = <A, E, R, F>(
   stream: Stream.Stream<A, E, R>,
@@ -250,10 +248,7 @@ const streamSource = <A, E, R, F>(
     // An unbound scope has no signal and never stops: its close is upstream's, unannotated.
     () => stopAnnotation(scope, undefined),
   );
-  let iterator: AsyncIterator<A> | undefined;
-  return {
-    [Symbol.asyncIterator]: () => (iterator ??= tracked(iterable[Symbol.asyncIterator](), scope)),
-  };
+  return { [Symbol.asyncIterator]: () => tracked(iterable[Symbol.asyncIterator](), scope) };
 };
 
 /**

@@ -201,6 +201,9 @@ catalogs:
     '@cloudflare/oxlint-config':
       specifier: 0.3.0
       version: 0.3.0
+    '@dblechoc/gqqql':
+      specifier: 0.1.0-fork.1
+      version: 0.1.0-fork.1
     '@effect/platform-node':
       specifier: 4.2.1
       version: 4.2.1
@@ -538,6 +541,10 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1))
 
   packages/gratos-server:
+    dependencies:
+      '@dblechoc/gqqql':
+        specifier: 'catalog:'
+        version: 0.1.0-fork.1
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -810,6 +817,10 @@ packages:
         optional: true
       vite-plus:
         optional: true
+
+  '@dblechoc/gqqql@0.1.0-fork.1':
+    resolution: {integrity: sha512-QLeXRSToBUU56J5dorXwm6BMy/PI8GsXdsx2BVUboskz8YmfnGtrzFMaSHHERulGZHrRUfzS+xsI4ed51A5+Dg==}
+    engines: {node: '>=22'}
 
   '@effect/platform-node-shared@4.2.1':
     resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
@@ -3232,6 +3243,8 @@ snapshots:
     transitivePeerDependencies:
       - eslint
       - eslint-plugin-perfectionist
+
+  '@dblechoc/gqqql@0.1.0-fork.1': {}
 
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:

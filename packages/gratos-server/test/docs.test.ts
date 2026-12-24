@@ -258,17 +258,15 @@ describe("server.md's HTTP claims", () => {
     const deferred = "{ count ... @defer { later } }";
     expect((await gql(server, deferred, { accept: APPLICATION_JSON })).status).toBe(406);
     expect((await read(server, post({ query: deferred }))).type).toBe(
-      'multipart/mixed; boundary="-"; deferSpec=20220824',
+      'multipart/mixed; boundary="-"; incrementalSpec=v0.2',
     );
-    // "The incremental format": incrementalSpec=v0.2 selects graphql 17's, quality values decide,
-    // and the 2022 format wins a tie.
-    const legacy = 'multipart/mixed; boundary="-"; deferSpec=20220824';
+    // "The incremental format": a range that names neither format, or both named at the same
+    // quality, gives incrementalSpec=v0.2.
     const v02 = 'multipart/mixed; boundary="-"; incrementalSpec=v0.2';
     const formats: ReadonlyArray<readonly [string, string]> = [
       ["multipart/mixed;incrementalSpec=v0.2", v02],
-      ["multipart/mixed;deferSpec=20220824;q=0.5, multipart/mixed;incrementalSpec=v0.2", v02],
-      ["multipart/mixed;incrementalSpec=v0.2;q=0, multipart/mixed", legacy],
-      ["multipart/mixed;incrementalSpec=v0.2, multipart/mixed;deferSpec=20220824", legacy],
+      ["multipart/mixed", v02],
+      ["*/*", v02],
     ];
     for (const [accept, type] of formats) {
       expect((await read(server, post({ query: deferred }, { accept }))).type, accept).toBe(type);
@@ -276,7 +274,11 @@ describe("server.md's HTTP claims", () => {
     expect(
       (await gql(server, deferred, { accept: "multipart/mixed;incrementalSpec=v0.3" })).status,
     ).toBe(406);
-    // Relay's payloads: named only, the 2022 format then graphql 17's win a tie, and a @defer
+    // The 2022 format is gone.
+    expect(
+      (await gql(server, deferred, { accept: "multipart/mixed;deferSpec=20220824" })).status,
+    ).toBe(406);
+    // Relay's payloads: named only, incrementalSpec=v0.2 wins a tie, and a @defer
     // without a label is refused before execution.
     const relay = 'multipart/mixed; boundary="-"; incrementalSpec=relay';
     const labelled = '{ count ... @defer(label: "later") { later } }';
@@ -284,7 +286,7 @@ describe("server.md's HTTP claims", () => {
       ["multipart/mixed;incrementalSpec=relay", relay],
       ["multipart/mixed;incrementalSpec=relay, multipart/mixed;incrementalSpec=v0.2;q=0.9", relay],
       ["multipart/mixed;incrementalSpec=relay, multipart/mixed;incrementalSpec=v0.2", v02],
-      ["multipart/mixed;incrementalSpec=relay, multipart/mixed", legacy],
+      ["multipart/mixed;incrementalSpec=relay, multipart/mixed", v02],
     ] as const) {
       expect((await read(server, post({ query: labelled }, { accept }))).type, accept).toBe(type);
     }
