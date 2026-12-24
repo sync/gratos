@@ -38,7 +38,13 @@
 
 import { abortAs } from "./abortReason.ts";
 import type { AbortKind } from "./abortReason.ts";
-import { MULTIPART_BOUNDARY, MULTIPART_MIXED, RELAY_PAYLOADS, TEXT_EVENT_STREAM } from "./http.ts";
+import {
+  jsonOf,
+  MULTIPART_BOUNDARY,
+  MULTIPART_MIXED,
+  RELAY_PAYLOADS,
+  TEXT_EVENT_STREAM,
+} from "./http.ts";
 import type { MultipartFormat } from "./http.ts";
 import { createRelayConverter } from "./relayPayloads.ts";
 import { errorResult, GqlError } from "../engine/errors.ts";
@@ -143,7 +149,7 @@ const multipartFraming = (format: MultipartFormat): Framing => {
     start: "\r\n---",
     frame:
       relay === undefined
-        ? ({ result, hasNext }) => part(JSON.stringify({ ...result, hasNext }))
+        ? ({ result, hasNext }) => part(jsonOf({ ...result, hasNext }))
         : ({ result, hasNext }) => {
             let payloads: ReturnType<typeof relay.convert>;
             try {
@@ -151,7 +157,7 @@ const multipartFraming = (format: MultipartFormat): Framing => {
             } catch (error) {
               throw new FramingError("The payload could not be converted.", { cause: error });
             }
-            return payloads.length === 0 ? undefined : part(JSON.stringify(payloads));
+            return payloads.length === 0 ? undefined : part(jsonOf(payloads));
           },
     end: "--\r\n",
     lastPayloadRequired: true,
@@ -162,7 +168,7 @@ const multipartFraming = (format: MultipartFormat): Framing => {
 const sseFraming: Framing = {
   contentType: `${TEXT_EVENT_STREAM}; charset=utf-8`,
   start: "",
-  frame: ({ result }) => `event: next\ndata: ${JSON.stringify(result)}\n\n`,
+  frame: ({ result }) => `event: next\ndata: ${jsonOf(result)}\n\n`,
   end: "event: complete\ndata:\n\n",
   lastPayloadRequired: false,
   // A comment line, then the blank line that ends it as an event the client ignores.
@@ -394,7 +400,7 @@ const streamResponse = (framing: Framing, options: StreamOptions): Response => {
               );
               return true;
             }
-            // JSON.stringify throws on a bigint or a cycle (in extensions a hook added, say).
+            // JSON.stringify throws on a cycle (in extensions a hook added, say).
             await fail("gratos-server: a streamed payload could not be serialized.", error);
             return true;
           }

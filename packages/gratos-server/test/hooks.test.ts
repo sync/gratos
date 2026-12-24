@@ -472,8 +472,7 @@ describe("onExecute", () => {
     const query = "query A($v: Int!) { n(value: $v) } query B { count }";
     const request = post({ query, operationName: "A", variables: { v: 3 } });
     await server.handle(request);
-    const [input, ...rest] = onExecute.mock.calls[0]!;
-    expect(rest).toEqual([]);
+    const [input] = onExecute.mock.calls[0]!;
     expect(input.operation.name.value).toBe("A");
     expect(input.operationName).toBe("A");
     expect(input.document.definitions).toHaveLength(2);

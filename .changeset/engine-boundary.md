@@ -13,15 +13,16 @@ Resolvers, custom scalars and plugins now use Gratos' own types instead of graph
 **Breaking, for plugins (`gratos-server`):**
 
 - The `wrapExecution` hook and the type `ExecutionWrapper` are gone. Put a request's state on the context value.
-- `onExecute` gets one argument. The schema and the variables are in it; **a check that read the context from the second one moves to `onContext`**, which can throw too. `createServer` refuses a plugin with a two-parameter `onExecute` or a `wrapExecution`.
-- `gqlError()`, `cancelled()` and `fromCause()` give a `GqlError`, which is not an `instanceof GraphQLError`.
+- `onExecute` gets one argument. The schema and the variables are in it; **a check that read the context from the second one moves to `onContext`**, which can throw too. Reading the second one fails the request, and `createServer` refuses a plugin with a `wrapExecution`.
+- `gqlError()` and `cancelled()`, and `fromCause()` for a typed failure, give a `GqlError`, which is not an `instanceof GraphQLError`.
 - `onReady` gets `{ schema, validate }`: `validate(query)` replaces `validationRules`.
 - `onResult` deals in `GqlResult`, and `reportErrors()`, `payloadErrors()` and `mapPayloadErrors()` in `GqlResultError`. `MappedPayload` is gone, and `wrapSubscribe` has one type parameter.
-- Of an error that `onResult` makes, only `message`, `path`, `locations` and `extensions` are sent.
+- The errors `onResult` reads are plain objects, not `GraphQLError`s. Only their `message`, `path`, `locations` and `extensions` are sent.
 - `trustedDocuments()` also checks each document against `maxTokens`, at startup and in `replaceSchema`.
 
 **New:**
 
 - `GqlError`, an error for the client: `throw new GqlError("Not found", { extensions: { code: "NOT_FOUND" } })`. `gqlError()` makes one with an HTTP status. graphql-js' `GraphQLError` still works for now.
+- A custom scalar may give a `bigint`: it is sent as a number, with all its digits.
 - `onExecute` also gets `schema`, `query` (the validated text) and `variables`.
-- The Effect layer no longer needs `AsyncLocalStorage`, and an Effect that starts after its request has ended is interrupted instead of joining a later request on the same Request object.
+- The Effect layer no longer needs `AsyncLocalStorage`, and a query's Effect that comes after its request has ended never joins a later request on the same Request object.

@@ -118,7 +118,7 @@ export const schema = getSchema(config);
 
 - an integer outside JavaScript's safe range arrives as a `bigint`, and a decimal as a number: have clients send a string to keep every digit;
 - an enum value, such as `NOW`, arrives as the string `"NOW"`;
-- a literal that holds a variable, such as `{ from: $from }`, is parsed once the variable has its value.
+- a literal that holds a variable, such as `{ from: $from }`, is parsed when it is used, with the value the variable's own type gave it.
 
 To refuse a value, throw: the client gets the error's message.
 

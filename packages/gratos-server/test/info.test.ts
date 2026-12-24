@@ -1,6 +1,7 @@
 // What app code receives from the engine (src/engine/): its own context and Gratos' info, never the
 // engine's; a scalar's plain values; and errors made for the client.
-import { describe, expect, it } from "vitest";
+import { GraphQLError } from "graphql";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createServer,
@@ -9,6 +10,7 @@ import {
   incremental,
   mapPayloadErrors,
   maskErrors,
+  reportErrors,
   trustedDocuments,
 } from "../src/index.ts";
 import type { GqlInfo, GqlResultError, GqlSelection, GratosSchema, Plugin } from "../src/index.ts";
@@ -136,6 +138,29 @@ describe("info.selection", () => {
     expect(selection?.names()).toEqual(["id", "address", "customer", "total"]);
     expect(selection?.at("customer").names()).toEqual(["id", "address"]);
     expect(selection?.at("customer", "address").names()).toEqual(["zip"]);
+  });
+
+  it("reads many aliases on an interface with many types quickly", async () => {
+    const count = 200;
+    const types = Array.from({ length: count }, (_, at) => `type T${at} implements P { a: P }`);
+    let found: boolean | undefined;
+    let took = Infinity;
+    const schema = makeSchema(`interface P { a: P } type Query { p: P } ${types.join(" ")}`, {
+      Query: {
+        p: (_source, _args, _context, info) => {
+          const start = performance.now();
+          found = info.selection.has("a", "a");
+          took = performance.now() - start;
+          return null;
+        },
+      },
+    });
+    const aliases = Array.from({ length: 800 }, (_, at) => `f${at}: a { __typename }`);
+    const sent = await gql(createServer({ schema }), `{ p { ${aliases.join(" ")} } }`);
+    expect(sent.body).toEqual({ data: { p: null } });
+    expect(found).toBe(false);
+    // About 2 ms. Each alias read on its own took 500 ms and more.
+    expect(took).toBeLessThan(200);
   });
 
   it("counts what @defer sends later", async () => {
@@ -375,6 +400,22 @@ describe("a custom scalar", () => {
     expect(JSON.stringify(introspected.body)).toContain('"9007199254740993"');
   });
 
+  it("sends a large integer it passes through with all its digits", async () => {
+    const schema: GratosSchema = {
+      typeDefs: "scalar Json type Query { json(value: Json): Json count: Json }",
+      fields: {
+        "Query.json": { resolve: (_source, args: { value: unknown }) => args.value },
+        "Query.count": { resolve: () => 1 },
+      },
+    };
+    const server = createServer({ schema });
+    const response = await server.handle(
+      post({ query: "{ json(value: { n: [9007199254740993] }) count }" }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('{"data":{"json":{"n":[9007199254740993]},"count":1}}');
+  });
+
   it("passes literals through without a parseValue", async () => {
     const schema: GratosSchema = {
       typeDefs: "scalar Json type Query { json(value: Json): Json }",
@@ -528,6 +569,57 @@ describe("an error a hook copies", () => {
   });
 });
 
+describe("an error the hooks read", () => {
+  it("is a copy: the app's own, frozen or shared, is left alone", async () => {
+    const original = new Error("SECRET");
+    const error = Object.freeze(
+      new GraphQLError("SECRET", { path: ["hello"], originalError: original }),
+    );
+    const seen: Array<GqlResultError> = [];
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: () => {
+            throw error;
+          },
+        },
+      }),
+      plugins: [
+        {
+          onResult: ({ errors = [] }) => {
+            seen.push(...errors);
+          },
+        },
+        maskErrors(),
+      ],
+    });
+    expect((await gql(server, "{ hello }")).body).toEqual({
+      data: { hello: null },
+      errors: [{ message: "Unexpected error.", path: ["hello"] }],
+    });
+    expect(seen[0]?.originalError).toBe(original);
+  });
+
+  it("is masked when a hook made it of an unexpected one, and another copies it", async () => {
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [
+        {
+          onResult: (payload) => ({
+            ...payload,
+            errors: [new GraphQLError("SECRET", { originalError: new Error("SECRET") })],
+          }),
+        },
+        { onResult: (payload) => mapPayloadErrors(payload, (error) => ({ ...error })) },
+        maskErrors(),
+      ],
+    });
+    expect((await gql(server, "{ count }")).body?.errors).toEqual([
+      { message: "Unexpected error." },
+    ]);
+  });
+});
+
 describe("an error a hook makes", () => {
   const secret = { cause: "SECRET", stack: "SECRET", token: "SECRET" };
   const made: ReadonlyArray<readonly [string, GqlResultError]> = [
@@ -536,6 +628,15 @@ describe("an error a hook makes", () => {
     [
       "one with its own toJSON",
       Object.assign(new Error("safe"), {
+        ...secret,
+        toJSON() {
+          return { ...this };
+        },
+      }),
+    ],
+    [
+      "a GraphQLError with its own toJSON",
+      Object.assign(new GraphQLError("safe"), {
         ...secret,
         toJSON() {
           return { ...this };
@@ -556,17 +657,42 @@ describe("an error a hook makes", () => {
 });
 
 describe("a plugin of Gratos 0.9", () => {
-  it("is refused when its hook would no longer run, or would miss an argument", () => {
-    const schema = basicSchema();
+  it("is refused when it has a wrapExecution, which would no longer run", () => {
     const wrapping = { name: "als", wrapExecution: (_request: Request, run: () => void) => run() };
-    expect(() => createServer({ schema, plugins: [wrapping] })).toThrow(
+    expect(() => createServer({ schema: basicSchema(), plugins: [wrapping] })).toThrow(
       /the plugin als has a wrapExecution hook, which no longer exists/,
     );
-    const guarding = { onExecute: (_input: unknown, _args: unknown) => undefined };
-    // @ts-expect-error -- as JavaScript has it: the types refuse the second parameter.
-    expect(() => createServer({ schema, plugins: [guarding] })).toThrow(
-      /the onExecute hook of the plugin \(without a name\) takes two arguments/,
-    );
+  });
+
+  it("lets no request through a check on the context onExecute no longer has", async () => {
+    type Removed = { readonly contextValue?: { readonly blocked: boolean } };
+    const refuse = (args: Removed | undefined): undefined => {
+      if (args?.contextValue?.blocked === true) {
+        throw gqlError("Blocked", 403);
+      }
+      return undefined;
+    };
+    const hooks = [
+      (_input: unknown, args?: Removed) => refuse(args),
+      (_input: unknown, args: Removed = {}) => refuse(args),
+      (...all: readonly [unknown, Removed?]) => refuse(all[1]),
+      (_input: unknown, args?: Removed) => refuse({ ...args }),
+    ];
+    for (const onExecute of hooks) {
+      const hello = vi.fn(() => "hi");
+      const reported: Array<string> = [];
+      const server = createServer<{ readonly blocked: boolean }>({
+        schema: basicSchema({ Query: { hello } }),
+        context: () => ({ blocked: true }),
+        plugins: [
+          { onExecute },
+          reportErrors((error) => reported.push(error.originalError?.message ?? "")),
+        ],
+      });
+      expect((await gql(server, "{ hello }")).status).toBe(500);
+      expect(hello).not.toHaveBeenCalled();
+      expect(reported).toEqual([expect.stringContaining("onExecute has no second argument")]);
+    }
   });
 });
 

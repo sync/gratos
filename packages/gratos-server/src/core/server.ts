@@ -25,7 +25,7 @@ import {
   TEXT_EVENT_STREAM,
 } from "./http.ts";
 import type { Accepted, MediaType } from "./http.ts";
-import { mapPayloadErrors, payloadErrors } from "./payload.ts";
+import { mapPayloadErrors } from "./payload.ts";
 import {
   beginHandling,
   endHandling,
@@ -56,8 +56,8 @@ import type {
 import { makeValidate, parseDocument, selectOperation } from "../engine/documents.ts";
 import {
   errorResult,
-  exposeOriginal,
   GqlError,
+  hookError,
   isAborted,
   isGqlError,
   sentError,
@@ -126,24 +126,37 @@ export const CLIENT_CLOSED_REQUEST = 499;
 const settle = async <T>(value: PromiseOrValue<T>): Promise<T> =>
   isPromiseLike(value) ? await value : value;
 
-/**
- * Throws for a plugin of Gratos 0.9 that would no longer do its work: one built against its types,
- * or in JavaScript, fails no type check. A check on the context in `onExecute`'s second argument
- * would let every request through.
- */
+/** Throws for a plugin of Gratos 0.9 whose `wrapExecution` would no longer run. */
 const assertCurrentPlugin = (plugin: Plugin<never>): void => {
-  const name = plugin.name ?? "(without a name)";
   if ("wrapExecution" in plugin && plugin.wrapExecution !== undefined) {
     throw new TypeError(
-      `gratos-server: the plugin ${name} has a wrapExecution hook, which no longer exists. Put the request's state on the context value.`,
-    );
-  }
-  if (plugin.onExecute !== undefined && plugin.onExecute.length > 1) {
-    throw new TypeError(
-      `gratos-server: the onExecute hook of the plugin ${name} takes two arguments, and gets only the first. That one has the schema and the variables; the context is onContext's.`,
+      `gratos-server: the plugin ${plugin.name ?? "(without a name)"} has a wrapExecution hook, which no longer exists. Put the request's state on the context value.`,
     );
   }
 };
+
+/**
+ * What `onExecute` gets where Gratos 0.9 gave it graphql-js' arguments: reading one throws. A check
+ * on the context there, in JavaScript or a plugin built before, would let every request through.
+ */
+const REMOVED_ARGS = Object.defineProperties(
+  {},
+  Object.fromEntries(
+    ["schema", "document", "rootValue", "contextValue", "variableValues", "operationName"].map(
+      (name) => [
+        name,
+        {
+          enumerable: true,
+          get: () => {
+            throw new TypeError(
+              `gratos-server: onExecute has no second argument any more, and read its ${name}. The first one has the schema and the variables; the context is onContext's.`,
+            );
+          },
+        },
+      ],
+    ),
+  ),
+);
 
 /** A hook with its plugin, so it is called with the plugin as `this`-free closure. */
 const hooksOf = <Ctx, K extends keyof Plugin<Ctx>>(
@@ -745,7 +758,8 @@ const serve = <Ctx>(
   ): Answer | Dispatched => {
     try {
       for (const hook of onExecute) {
-        const returned: unknown = hook(input);
+        const called: (input: ExecuteInput, removed: object) => void = hook;
+        const returned: unknown = called(input, REMOVED_ARGS);
         if (typeof returned === "function") {
           // An executor, which Gratos 0.9 called instead of the operation (to deny it, say).
           throw new TypeError(
@@ -814,13 +828,14 @@ const serve = <Ctx>(
     if (onResult.length === 0) {
       return payload;
     }
-    payloadErrors(payload).forEach(exposeOriginal);
-    let processed = payload;
+    let processed = mapPayloadErrors(payload, hookError);
     for (const hook of onResult) {
       const replacement = hook(processed, ctx, run.request);
-      processed = replacement === undefined ? processed : keepingPending(processed, replacement);
+      if (replacement !== undefined) {
+        processed = mapPayloadErrors(keepingPending(processed, replacement), hookError);
+      }
     }
-    return processed === payload ? payload : mapPayloadErrors(processed, sentError);
+    return mapPayloadErrors(processed, sentError);
   };
 
   const streamOptions = (

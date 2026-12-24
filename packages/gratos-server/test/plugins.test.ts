@@ -137,8 +137,13 @@ describe("reportErrors(log)", () => {
     const request = post({ query: "{ a: fails b: fails count }" });
     await server.handle(request);
     expect(log).toHaveBeenCalledTimes(2);
-    expect(log.mock.calls[0]?.[0]).toBeInstanceOf(GraphQLError);
-    expect(log.mock.calls[0]?.[0].message).toBe("boom");
+    expect(log.mock.calls[0]?.[0]).toEqual({
+      message: "boom",
+      path: ["a"],
+      locations: [{ line: 1, column: 3 }],
+      extensions: {},
+      originalError: new Error("boom"),
+    });
     expect(log.mock.calls[0]?.[1]).toBe(ctx);
     expect(log.mock.calls[0]?.[2]).toBe(request);
   });

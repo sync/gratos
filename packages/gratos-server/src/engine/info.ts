@@ -48,16 +48,20 @@ interface Part {
 
 const NONE: ReadonlyArray<Part> = [];
 
-/** The object types a value of `type` may be: none for a scalar or an enum. */
+/** The object types a value of one of `types` may be: none for a scalar or an enum. */
 const objectTypes = (
   schema: GraphQLSchema,
-  type: GraphQLOutputType,
+  types: ReadonlyArray<GraphQLOutputType>,
 ): ReadonlyArray<GraphQLObjectType> => {
-  const named = getNamedType(type);
-  if (isObjectType(named)) {
-    return [named];
-  }
-  return isAbstractType(named) ? schema.getPossibleTypes(named) : [];
+  // Each named type once: the types of an interface often share a field's type.
+  const named = new Set(types.map((type) => getNamedType(type)));
+  const found = [...named].flatMap((type) => {
+    if (isObjectType(type)) {
+      return [type];
+    }
+    return isAbstractType(type) ? schema.getPossibleTypes(type) : [];
+  });
+  return named.size === 1 ? found : [...new Set(found)];
 };
 
 class Selection implements GqlSelection {
@@ -101,9 +105,26 @@ class Selection implements GqlSelection {
     const fields = new Map<string, Array<Part>>();
     /** The types each fragment was already read for: a second spread adds only the others. */
     const read = new Map<string, Set<GraphQLObjectType>>();
+    /** The types below a field, by the types it is on: the same for each of its aliases. */
+    const below = new Map<Part["types"], Map<string, Part["types"]>>();
+    const typesBelow = (types: Part["types"], name: string): Part["types"] => {
+      const known = below.get(types) ?? new Map<string, Part["types"]>();
+      below.set(types, known);
+      const found =
+        known.get(name) ??
+        objectTypes(
+          schema,
+          types.flatMap((type) => type.getFields()[name]?.type ?? []),
+        );
+      known.set(name, found);
+      return found;
+    };
     const collect = ({ set, types }: Part): void => {
+      if (types.length === 0) {
+        return;
+      }
       for (const node of set?.selections ?? []) {
-        if (types.length === 0 || !this.#includes(node)) {
+        if (!this.#includes(node)) {
           continue;
         }
         if (node.kind === Kind.FIELD) {
@@ -111,11 +132,7 @@ class Selection implements GqlSelection {
           const parts = fields.get(name) ?? [];
           fields.set(name, parts);
           if (node.selectionSet !== undefined) {
-            const below = types.flatMap((type) => {
-              const field = type.getFields()[name];
-              return field === undefined ? [] : objectTypes(schema, field.type);
-            });
-            parts.push({ set: node.selectionSet, types: [...new Set(below)] });
+            parts.push({ set: node.selectionSet, types: typesBelow(types, name) });
           }
         } else if (node.kind === Kind.INLINE_FRAGMENT) {
           collect({ set: node.selectionSet, types: this.#narrow(types, node.typeCondition) });
@@ -124,9 +141,8 @@ class Selection implements GqlSelection {
           const fragment = fragments[name];
           const seen = read.get(name) ?? new Set();
           read.set(name, seen);
-          const rest = this.#narrow(types, fragment?.typeCondition).filter(
-            (type) => !seen.has(type),
-          );
+          const applies = this.#narrow(types, fragment?.typeCondition);
+          const rest = seen.size === 0 ? applies : applies.filter((type) => !seen.has(type));
           for (const type of rest) {
             seen.add(type);
           }
@@ -149,9 +165,11 @@ class Selection implements GqlSelection {
     }
     const { schema } = this.#info;
     const on = schema.getType(condition.name.value);
-    return types.filter(
+    const applies = types.filter(
       (type) => type === on || (isAbstractType(on) && schema.isSubType(on, type)),
     );
+    // The same array when it leaves none out: typesBelow() knows it.
+    return applies.length === types.length ? types : applies;
   }
 
   #includes(node: SelectionNode): boolean {
@@ -201,7 +219,7 @@ class FieldInfo implements GqlInfo {
 
   get selection(): GqlSelection {
     const { fieldNodes, schema, returnType } = this[ENGINE];
-    const types = objectTypes(schema, returnType);
+    const types = objectTypes(schema, [returnType]);
     return new Selection(
       this[ENGINE],
       fieldNodes.map(({ selectionSet }) => ({ set: selectionSet, types })),

@@ -165,11 +165,10 @@ hides it. What a scalar's `parseValue` or an `onParams` hook throws says why the
 refused, so its message is sent, masked or not: keep secrets out of it.
 
 Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `locations`, `extensions`, and
-`originalError`, what the resolver threw. A hook changes one by copying it:
-`{ ...error, message }`. A copy keeps its `originalError`, by which `maskErrors()` knows an
-unexpected error. Of an error a hook makes, only `message`, `path`, `locations` and `extensions` are
-sent. To tell the two kinds apart, use `isUnexpectedError(error)`: a `GqlError` a resolver threw is
-the `originalError` of the error a hook reads, not that error itself.
+`originalError`, what the resolver threw. They are plain objects, never a `GqlError` nor a
+`GraphQLError`: `isUnexpectedError(error)` tells the two kinds apart, by the `originalError`. A hook
+changes one by copying it, `{ ...error, message }`, which keeps the `originalError`. Once the hooks
+have run, only an error's `message`, `path`, `locations` and `extensions` are sent.
 
 ## The HTTP matrix
 
@@ -430,7 +429,8 @@ Resolvers, scalars and hooks no longer see graphql-js' own types, except the sch
 rule types that `onReady`, `onExecute`, `onContext`, the context factory and `validationRules` still
 use. Regenerate your schema with `gratos` first, then let the type checker find each use.
 `createServer` also refuses what would no longer work: a schema of an older Gratos, a scalar's
-`parseLiteral`, a `wrapExecution` hook, and an `onExecute` with a second parameter.
+`parseLiteral`, or a `wrapExecution` hook. An `onExecute` that still reads its old second argument
+fails the request.
 
 | Before 0.10                                                            | From 0.10                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -443,11 +443,11 @@ use. Regenerate your schema with `gratos` first, then let the type checker find 
 | `info.parentType.name`                                                 | `info.parentType`, the name                                                                                                                                 |
 | `info.schema`, `info.returnType`, `info.rootValue`                     | Gone. The schema is what you gave `createServer` (`control.schema()`)                                                                                       |
 | `{ ...info }`                                                          | Pass `info` itself on: a copy has no `path`, `signal` nor `selection`                                                                                       |
-| A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable. An enum value (`{ at: NOW }`) arrives as a string. A literal that holds a variable is parsed once the variable has its value |
+| A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable. An enum value (`{ at: NOW }`) arrives as a string. A literal that holds a variable is parsed when it is used, with the value the variable's own type gave it |
 | A large number in a literal                                            | An integer outside JavaScript's safe range (±(2^53 − 1)) arrives as a `bigint`, and a decimal as a number: send a string to keep its digits                                        |
 | `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. A `GraphQLError` you throw still works for now |
-| `gqlError()`, `cancelled()` and `fromCause()` give a `GraphQLError`    | They give a `GqlError`: `instanceof GraphQLError` is false for it |
-| `reportErrors((error: GraphQLError) => …)`, `ExecutionResult`          | `GqlResultError`, `GqlResult`                                                                                                                               |
+| `gqlError()`, `cancelled()` and `fromCause()` give a `GraphQLError`    | They give a `GqlError` (`fromCause()` a `ResolverDefect` for a defect, as before): `instanceof GraphQLError` is false for it |
+| `reportErrors((error: GraphQLError) => …)`, `ExecutionResult`          | `GqlResultError`, `GqlResult`. The errors are plain objects: no `nodes`, no `instanceof GraphQLError` |
 | `onReady({ validationRules })`, to validate documents                  | `onReady({ validate })`: `validate(query)`                                                                                                                  |
 | `onExecute(input, args)`                                               | `onExecute(input)`: `args.schema` is `input.schema`, and `args.variableValues` is `input.variables`. `args.contextValue` is gone: refuse from `onContext(ctx, request, operation)` instead, which can throw too |
 | `onExecute`: `document.loc?.source.body`                               | `query`                                                                                                                                                     |

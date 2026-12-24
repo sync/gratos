@@ -599,13 +599,24 @@ const jsonBody = (text: string, onCancel: () => void): ReadableStream<Uint8Array
   );
 };
 
+/** `value` as JSON. A bigint, which JSON.stringify refuses, is a number with all its digits. */
+export const jsonOf = (value: object): string => {
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return JSON.stringify(value, (_key, member: unknown) =>
+      typeof member === "bigint" ? JSON.rawJSON(String(member)) : member,
+    );
+  }
+};
+
 export const jsonResponse = (
   result: GqlResult,
   status: number,
   mediaType: MediaType,
   onCancel: () => void,
 ): Response =>
-  new Response(jsonBody(JSON.stringify(result), onCancel), {
+  new Response(jsonBody(jsonOf(result), onCancel), {
     status,
     headers: JSON_HEADERS[mediaType],
   });

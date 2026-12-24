@@ -26,8 +26,6 @@ export class GqlError extends Error implements GqlResultError {
   constructor(message: string, options: GqlErrorOptions = {}) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.extensions = options.extensions ?? {};
-    // As the engine's errors have it, so a copy ({ ...error }) keeps its message.
-    Object.defineProperty(this, "message", { enumerable: true });
   }
 
   toJSON(): Pick<GqlResultError, "message" | "extensions"> {
@@ -43,18 +41,27 @@ export const isGqlError = (error: unknown): error is GqlError | GraphQLError =>
 /** Whether an execution failed because its signal aborted. */
 export const isAborted = (error: unknown): boolean => error instanceof AbortedGraphQLExecutionError;
 
-/** Makes a copy (`{ ...error }`) of an engine's error keep its `originalError`. */
-export const exposeOriginal = (error: GqlResultError): void => {
-  if (error instanceof GraphQLError && error.originalError !== undefined) {
-    Object.defineProperty(error, "originalError", { enumerable: true });
-  }
-};
-
-/** The error as it is sent: of one that a hook made, only what a client may see. */
-export const sentError = (error: GqlResultError): GqlResultError => {
-  if (error instanceof GraphQLError) {
+/**
+ * An error as a result hook receives it: a plain copy, so a hook's own copy (`{ ...error }`) keeps
+ * every member, the `originalError` above all. One made for the client before the engine ran (a
+ * failed source's GqlError) is its own `originalError`.
+ */
+export const hookError = (error: GqlResultError): GqlResultError => {
+  const { message, path, locations, extensions, originalError } = error;
+  if (!(error instanceof Error)) {
     return error;
   }
+  return {
+    message,
+    path,
+    locations,
+    extensions,
+    originalError: originalError ?? (error instanceof GqlError ? error : undefined),
+  };
+};
+
+/** The error as it is sent, once the result hooks have run: only what a client may see. */
+export const sentError = (error: GqlResultError): GqlResultError => {
   const { message, path, locations } = error;
   const extensions = error.extensions ?? {};
   return {

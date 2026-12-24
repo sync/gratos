@@ -788,17 +788,19 @@ describe("a standalone handle(Request): cancelling the body", () => {
       logger: { warn: () => undefined, error: (_message, details) => errors.push(details) },
       plugins: [
         {
-          // A bigint in the extensions of the second event: JSON.stringify throws on it.
+          // A cycle in the extensions of the second event: JSON.stringify throws on it.
           onResult: (payload) => {
             events += 1;
-            return events === 2 ? { ...payload, extensions: { big: 1n } } : undefined;
+            const cycle: { self?: object } = {};
+            cycle.self = cycle;
+            return events === 2 ? { ...payload, extensions: cycle } : undefined;
           },
         },
       ],
     });
     const request = post({ query: "subscription { forever }" }, { accept: "text/event-stream" });
     const response = await server.handle(request);
-    await expect(response.text()).rejects.toThrow(/BigInt/);
+    await expect(response.text()).rejects.toThrow(/circular/);
     expect(signalOf(request)?.aborted).toBe(true);
     expect(errors).toHaveLength(1);
     await eventually(() => cleanups.includes("forever"));
