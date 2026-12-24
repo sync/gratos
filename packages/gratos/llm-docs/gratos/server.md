@@ -479,6 +479,7 @@ app unless `gratos` (its compiler still needs it) or your own code imports it.
 | --- | --- |
 | A resolver or a hook throws graphql-js' `GraphQLError` | Throw a `GqlError`, or `gqlError()` for an HTTP status. A `GraphQLError` is now an unexpected error, which `maskErrors()` hides |
 | `validationRules` from `graphql`, and hooks that walk `document` or `schema` with graphql-js | Import `parse`, `visit`, `Kind`, `getField` and the types from `gratos-server/graphql` ("Validation rules" above). A rule reports with `context.report(message, coordinate, extensions)` |
+| A hook that reads `operation.name?.value`, `field.name.value` or `node.kind === "Field"` | `operation.name`, `field.name` and `node.kind === Kind.Field`: a name is a string, and a kind a number. **The type checker finds the old ones, but in plain JavaScript they are quietly `undefined` or false: a hook that blocks an operation or a field by its name would let it through.** `operation.operation` is still `"query"`, `"mutation"` or `"subscription"` |
 | Apollo Client 4 with `Defer20220824Handler` | `GraphQL17Alpha9Handler`, also from `@apollo/client/incremental` |
 | Apollo Client 3, or any client of the 2022 format (`deferSpec=20220824`), with `@defer` or `@stream` | A 406. Remove the directives, or upgrade the client |
 | A bare `multipart/mixed`, or no Accept, gets the 2022 format | It gets the v0.2 format |

@@ -35,6 +35,8 @@ export default defineConfig({
   test: {
     passWithNoTests: false,
     testTimeout: 30_000,
+    // One loads the whole compiler bundle, while the other packages' suites run.
+    hookTimeout: 30_000,
     projects: [
       {
         extends: true,

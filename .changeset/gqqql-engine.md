@@ -22,6 +22,7 @@
 **Breaking, for plugins:**
 
 - The `schema`, `document` and `operation` that hooks receive are gqqql's, and `validationRules` are too. Import `parse`, `visit`, `Kind`, `getField` and the types from the new entry `gratos-server/graphql`. **Port every rule, a depth or cost limit above all.** One with a graphql-js visitor (`{ Field: … }`) fails the request, but one with only `enter` lets it through: `node.kind` is a number now, never `"Field"`.
+- **A name is a plain string:** `operation.name`, not `operation.name?.value`, and `field.name`, not `field.name.value`. The type checker finds the old ones, but in plain JavaScript they are quietly `undefined`, so a hook that blocks an operation or a field by its name would let it through. `operation.operation` doesn't change.
 - `DEFER_SPEC` and a plugin's `hideSuggestions` are gone.
 
 **Also different:**
