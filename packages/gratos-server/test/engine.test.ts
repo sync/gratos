@@ -294,7 +294,7 @@ describe("what the engine folder adds to gqqql", () => {
             args.ids[0]?.shift();
             args.range.of.push(3);
             Object.assign(args, { first: 9 });
-            return `${seen} ${String(Object.getPrototypeOf(args.range) === Object.prototype)}`;
+            return `${seen} ${String(Object.getPrototypeOf(args.range))}`;
           },
         },
       },
@@ -304,8 +304,78 @@ describe("what the engine folder adds to gqqql", () => {
       "query ($n: Int) { rows { take(ids: [[1, 2]], range: { of: [1] }, json: { a: 1 }, first: $n) } }",
       { variables: { n: 1 } },
     );
-    const take = '{"ids":[[1,2]],"range":{"of":[1]},"json":{"a":1},"first":1} true';
+    const take = '{"ids":[[1,2]],"range":{"of":[1]},"json":{"a":1},"first":1} null';
     expect(body).toEqual({ data: { rows: [{ take }, { take }] } });
+  });
+
+  describe("a mutation that must not start", () => {
+    const written: Array<string> = [];
+    const server = createServer({
+      schema: {
+        typeDefs: `
+          input Choice @oneOf { y: Int z: Int }
+          type Query { a: Int }
+          type Mutation { write(choice: Choice, n: Int): Int }`,
+        fields: {
+          "Mutation.write": {
+            resolve: (_source, _args, _context, info: GqlInfo) => {
+              written.push(String(info.path[0]));
+              return 1;
+            },
+          },
+        },
+      },
+      plugins: [incremental()],
+    });
+
+    it.each([
+      [
+        "a nullable variable for a @oneOf field, though it has a default",
+        "mutation ($c: Int = 2) { before: write ...F } fragment F on Mutation { after: write(choice: { y: $c }) }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "a null for @skip",
+        "mutation ($c: Boolean = true) { a: write ...F } fragment F on Mutation { b: write @skip(if: $c) }",
+        { c: null },
+        "Variable $c is null, where @skip(if:) needs a Boolean.",
+      ],
+      [
+        "a null for @include",
+        "mutation ($c: Boolean = true) { a: write ... @include(if: $c) { b: write } }",
+        { c: null },
+        "Variable $c is null, where @include(if:) needs a Boolean.",
+      ],
+    ])("%s", async (_name, query, variables, message) => {
+      written.length = 0;
+      const { status, body } = await gql(server, query, { variables });
+      expect(body).toMatchObject({ errors: [{ message }] });
+      expect(body).not.toHaveProperty("data");
+      expect(status).toBe(400);
+      expect(written).toEqual([]);
+    });
+
+    it.each([
+      ["mutation ($c: Int! = 2) { a: write(choice: { y: $c }) }", {}, ["a"]],
+      ["mutation ($c: Boolean = true) { a: write b: write @skip(if: $c) }", {}, ["a"]],
+      [
+        "mutation ($c: Boolean = true) { a: write b: write @skip(if: $c) }",
+        { c: false },
+        ["a", "b"],
+      ],
+      // Another operation's variable of that name.
+      [
+        "mutation M($c: Int) { a: write(n: $c) } query Q($c: Boolean = true) { a @skip(if: $c) }",
+        { c: null },
+        ["a"],
+      ],
+    ])("but %s with %j does", async (query, variables, expected) => {
+      written.length = 0;
+      const extra = query.startsWith("mutation M") ? { operationName: "M" } : {};
+      await gql(server, query, { variables, ...extra });
+      expect(written).toEqual(expected);
+    });
   });
 
   it("refuses an introspection that nests a type's lists three deep", async () => {

@@ -17,7 +17,8 @@ const SDL = `
   input Range { from: Int inner: Range ranges: [Range!] }
   interface Named { name: String }
   type Node implements Named { id: ID! name: String self: Node none: Node nodes: [Node!] range(in: Range): Int }
-  type Query { a: Int node: Node any(v: Anything): Int range(in: Range): Int list(of: [Int]): Int }
+  input Choice @oneOf { x: Int y: Int }
+  type Query { a: Int choose(one: Choice): Int node: Node any(v: Anything): Int range(in: Range): Int list(of: [Int]): Int }
   type Mutation { a: Int node: Node }
 `;
 
@@ -115,6 +116,12 @@ export const CASES: Readonly<Record<string, () => Request>> = {
       55,
       (index) => `fragment F${index} on __Type { ${times(55, (other) => `...F${other}`)} }`,
     )}`,
+  }),
+  "many operations over many @oneOf variables": () => ({
+    query: `${times(400, (index) => `query Q${index}($v: Int = 1) { ...F }`)} fragment F on Query { ${times(
+      200,
+      (index) => `c${index}: choose(one: {x: $v})`,
+    )} }`,
   }),
   "a fragment chain": () => ({ query: `{ node { ...F0 } } ${chain(1200)}` }),
   "a chain of fragments within fields": () => ({

@@ -8,7 +8,12 @@ import { parseCounted } from "@dblechoc/gqqql/query-parser/internal";
 import { GqlError, recordError } from "./errors.ts";
 import type { GqlErrorOptions } from "./errors.ts";
 import type { GqlResultError } from "./result.ts";
-import { IntrospectionDepthRule, NoIncrementalMutationsRule, prepareRules } from "./rules.ts";
+import {
+  IntrospectionDepthRule,
+  NoIncrementalMutationsRule,
+  OneOfVariablesRule,
+  prepareRules,
+} from "./rules.ts";
 import type { ValidationRule } from "./rules.ts";
 import { engine } from "./schema.ts";
 import type { EngineSchema } from "./schema.ts";
@@ -58,6 +63,7 @@ const MAX_ERRORS = 100;
 export const makeValidate = (rules: ReadonlyArray<ValidationRule>): Validate => {
   const all = [
     IntrospectionDepthRule,
+    OneOfVariablesRule,
     ...rules.filter((rule) => rule !== NoIncrementalMutationsRule),
   ];
   const incremental = [...all, NoIncrementalMutationsRule];

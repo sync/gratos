@@ -208,12 +208,9 @@ describe("requests written by hand", () => {
       `query ($v: ID) { id(v: $v) } {"v":1e+21}`,
       String.raw`{"id":"{\"v\":\"1000000000000000000000\"}"}`,
     ],
+    // Refused before anything runs, where graphql-js answers `data: null`.
+    ['query ($a: Boolean = true) { int @skip(if: $a) float } {"a":null}', undefined],
     ["{ id(v: -0) }", String.raw`{"id":"{\"v\":\"0\"}"}`],
-    // A null for @skip's `if` counts as false, where graphql-js fails the whole operation.
-    [
-      'query ($a: Boolean = true) { int @skip(if: $a) float } {"a":null}',
-      '{"int":"{}","float":"{}"}',
-    ],
   ]);
 
   it("are answered the same, but for the listed ones", async () => {
@@ -426,8 +423,8 @@ const outerStreams = (failed: ReadonlyArray<string>): Array<string> => {
   return streams.filter((line) => !streams.some((outer) => isWithin(line, outer)));
 };
 
-/** The data without the lists whose stream failed: what their items still waited for may differ. */
-const withoutStreams = ({ data, failed }: Merged): unknown => {
+/** A result without the lists whose stream failed: what their items still waited for may differ. */
+const withoutStreams = ({ data, errors, failed }: Merged) => {
   const rest: unknown = structuredClone(data);
   for (const line of outerStreams(failed)) {
     const path: ReadonlyArray<string | number> = JSON.parse(
@@ -441,8 +438,17 @@ const withoutStreams = ({ data, failed }: Merged): unknown => {
       delete parent[list];
     }
   }
-  return rest;
+  // Neither what failed within one, nor its items' errors.
+  const outside = (lines: ReadonlyArray<string>): Array<string> =>
+    lines.filter((line) => !outerStreams(failed).some((outer) => isWithin(line, outer)));
+  return { data: rest, errors: outside(errors), failed: outside(failed) };
 };
+
+/** Whether everything in `part` is in `whole` too. */
+const isWithinData = (part: unknown, whole: unknown): boolean =>
+  isRecord(part) && isRecord(whole)
+    ? Object.entries(part).every(([key, value]) => isWithinData(value, whole[key]))
+    : part === whole;
 
 /** Every payload of `query` on both, merged. */
 const both = async (query: string, resolvers: Resolvers) => {
@@ -500,11 +506,10 @@ describe("generated operations with @defer and @stream", () => {
       const answered = await inTime(merge(result), message);
       if (merged.failed.some((line) => line.includes(" S"))) {
         // What a failed stream's items still deferred or streamed is dropped with it (below).
-        expect(outerStreams(answered.failed), message).toEqual(outerStreams(merged.failed));
         expect(withoutStreams(answered), message).toEqual(withoutStreams(merged));
       } else if (merged.both) {
         expect(answered.failed, message).toEqual(merged.failed);
-        expect(merged.data, message).toMatchObject(Object(answered.data));
+        expect(isWithinData(answered.data, merged.data), message).toBe(true);
       } else {
         expect(answered, message).toEqual(merged);
       }

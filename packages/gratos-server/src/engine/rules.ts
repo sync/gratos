@@ -1,6 +1,6 @@
 // Validation rules: what a plugin's rule is given, and the ones Gratos adds to the engine's own.
 import { Kind } from "@dblechoc/gqqql/ast";
-import type { Directive, SelectionSet } from "@dblechoc/gqqql/ast";
+import type { Directive, Fragment, Node, SelectionSet, Variable } from "@dblechoc/gqqql/ast";
 import type { ErrorRecord } from "@dblechoc/gqqql/errors";
 import type {
   RuleContext as EngineRuleContext,
@@ -76,6 +76,30 @@ export const prepareRules = (rules: ReadonlyArray<ValidationRule>): PreparedRule
 export const isIncrementalDirective = ({ name }: Directive): boolean =>
   name === "defer" || name === "stream";
 
+/** Visits a selection set and the fragments it reaches, each once. */
+export const visitReached = (
+  fragments: ReadonlyMap<string, Fragment>,
+  selectionSet: SelectionSet,
+  enter: (node: Node) => void,
+): void => {
+  const reached = new Set<string>();
+  const walk = (set: SelectionSet): void => {
+    visitAll(set, {
+      enter: (node) => {
+        enter(node);
+        if (node.kind === Kind.FragmentSpread && !reached.has(node.name)) {
+          reached.add(node.name);
+          const fragment = fragments.get(node.name);
+          if (fragment !== undefined) {
+            walk(fragment.selectionSet);
+          }
+        }
+      },
+    });
+  };
+  walk(selectionSet);
+};
+
 /**
  * Rejects @defer and @stream on mutation operations, in the operation itself or in any fragment it
  * reaches, whatever their `if` argument: a deferred write could outlive the shutdown drain. The
@@ -87,28 +111,64 @@ export const NoIncrementalMutationsRule: ValidationRule = (context) => ({
       return undefined;
     }
     const name = operation.name === null ? "" : ` "${operation.name}"`;
-    const reached = new Set<string>();
-    const check = (selectionSet: SelectionSet): void => {
-      visitAll(selectionSet, {
-        enter: (node) => {
-          if (node.kind === Kind.Directive && isIncrementalDirective(node)) {
-            context.report(
-              `@${node.name} is not supported on mutations: remove it from mutation${name}.`,
-            );
-          } else if (node.kind === Kind.FragmentSpread && !reached.has(node.name)) {
-            reached.add(node.name);
-            const fragment = context.fragments.get(node.name);
-            if (fragment !== undefined) {
-              check(fragment.selectionSet);
-            }
-          }
-        },
-      });
-    };
-    check(operation.selectionSet);
+    visitReached(context.fragments, operation.selectionSet, (node) => {
+      if (node.kind === Kind.Directive && isIncrementalDirective(node)) {
+        context.report(
+          `@${node.name} is not supported on mutations: remove it from mutation${name}.`,
+        );
+      }
+    });
     return undefined;
   },
 });
+
+/**
+ * Refuses a nullable variable as the value of a @oneOf input's field, also when it has a default,
+ * which the engine accepts: a client may still send null for it.
+ */
+export const OneOfVariablesRule: ValidationRule = (context) => {
+  const used = new Map<Variable, string | undefined>();
+  return {
+    enter: (node) => {
+      const input = context.frame.input;
+      if (node.kind === Kind.Variable && input?.oneOf === true) {
+        used.set(node, input.coordinate);
+      }
+      return undefined;
+    },
+    leave: (document) => {
+      if (document.kind !== Kind.Document || used.size === 0) {
+        return undefined;
+      }
+      for (const operation of document.definitions) {
+        if (operation.kind !== Kind.Operation) {
+          continue;
+        }
+        const defaulted = new Set(
+          operation.variables
+            // Without a default, the engine refuses it itself.
+            .filter(
+              ({ type, defaultValue }) =>
+                type.kind !== Kind.NonNullType && (defaultValue?.kind ?? Kind.Null) !== Kind.Null,
+            )
+            .map(({ name }) => name),
+        );
+        if (defaulted.size === 0) {
+          continue;
+        }
+        visitReached(context.fragments, operation.selectionSet, (node) => {
+          if (node.kind === Kind.Variable && used.has(node) && defaulted.has(node.name)) {
+            context.report(
+              `Variable $${node.name} must be non-null, to be the value of a @oneOf input's field.`,
+              used.get(node),
+            );
+          }
+        });
+      }
+      return undefined;
+    },
+  };
+};
 
 const INTROSPECTION_LISTS = new Set(["fields", "interfaces", "possibleTypes", "inputFields"]);
 const MAX_INTROSPECTION_LISTS = 3;

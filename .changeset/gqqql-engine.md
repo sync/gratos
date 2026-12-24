@@ -16,7 +16,7 @@
 
 - **graphql-js' `GraphQLError` is no longer an error for the client:** `maskErrors()` hides its message. Throw a `GqlError`, or `gqlError()` for an HTTP status.
 - A result must already have its field's type. A numeric string for an `Int` or a `Float`, a number for a `String` or a `Boolean`, a `Date` or a `bigint` for any of them, is now an error on that field: convert it in the resolver. An `ID` may still be a number.
-- `info.variables` has no prototype: use `Object.hasOwn(variables, "x")`, not `variables.hasOwnProperty("x")`.
+- `info.variables`, and an input object that is a default of the schema, have no prototype, as other input objects had none already: use `Object.hasOwn(input, "x")`, not `input.hasOwnProperty("x")`.
 - A custom scalar's `serialize` that throws is masked like any other unexpected error, unless it throws a `GqlError`.
 
 **Breaking, for plugins:**
@@ -27,7 +27,6 @@
 **Also different:**
 
 - A document nested more than 256 levels deep is refused, and comments no longer count towards `maxTokens`.
-- A `null` variable for `@skip(if:)` or `@include(if:)` counts as false, where it failed the operation.
 - Once a non-null field has failed, the rest of its parent may not run, and its errors may be missing.
 - Streamed items that are ready together arrive in one part. A `@stream` on a list that is also selected without it, or in a `@defer`, is ignored. A failed stream drops what its items still deferred.
 - An `ID` made from a number is written out in full (`1e21` is `"1000000000000000000000"`).

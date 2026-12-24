@@ -54,7 +54,7 @@ export interface EngineSchema {
 const SEMANTIC_NON_NULL = "semanticNonNull";
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-/** A copy of an argument's lists and input objects. A custom scalar's own value stays as it is. */
+/** A copy of an argument's lists and input objects, which have no prototype. A custom scalar's own value stays as it is. */
 // oxlint-disable-next-line quality/no-unknown-returns -- the value it is given.
 const ownValue = (schema: Schema, type: TypeRef, value: unknown): unknown => {
   if (typeof value !== "object" || value === null) {
@@ -78,7 +78,7 @@ const ownInputs = (
   values: object,
 ): Arguments => {
   // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each input has its own type.
-  const own: Record<string, unknown> = { ...values };
+  const own: Record<string, unknown> = { __proto__: null, ...values };
   for (const { name, type } of inputs) {
     const value = own[name];
     if (typeof value === "object" && value !== null) {
