@@ -1,6 +1,6 @@
 // Validation rules: what a plugin's rule is given, and the ones Gratos adds to the engine's own.
 import { Kind } from "@dblechoc/gqqql/ast";
-import type { Directive, Fragment, Node, SelectionSet, Variable } from "@dblechoc/gqqql/ast";
+import type { Directive, Fragment, Node, Operation, Variable } from "@dblechoc/gqqql/ast";
 import type { ErrorRecord } from "@dblechoc/gqqql/errors";
 import type {
   RuleContext as EngineRuleContext,
@@ -76,28 +76,28 @@ export const prepareRules = (rules: ReadonlyArray<ValidationRule>): PreparedRule
 export const isIncrementalDirective = ({ name }: Directive): boolean =>
   name === "defer" || name === "stream";
 
-/** Visits a selection set and the fragments it reaches, each once. */
+/** Visits an operation and the fragments it reaches, each once, with their own directives. */
 export const visitReached = (
   fragments: ReadonlyMap<string, Fragment>,
-  selectionSet: SelectionSet,
+  operation: Operation,
   enter: (node: Node) => void,
 ): void => {
   const reached = new Set<string>();
-  const walk = (set: SelectionSet): void => {
-    visitAll(set, {
+  const walk = (definition: Operation | Fragment): void => {
+    visitAll(definition, {
       enter: (node) => {
         enter(node);
         if (node.kind === Kind.FragmentSpread && !reached.has(node.name)) {
           reached.add(node.name);
           const fragment = fragments.get(node.name);
           if (fragment !== undefined) {
-            walk(fragment.selectionSet);
+            walk(fragment);
           }
         }
       },
     });
   };
-  walk(selectionSet);
+  walk(operation);
 };
 
 /**
@@ -111,7 +111,7 @@ export const NoIncrementalMutationsRule: ValidationRule = (context) => ({
       return undefined;
     }
     const name = operation.name === null ? "" : ` "${operation.name}"`;
-    visitReached(context.fragments, operation.selectionSet, (node) => {
+    visitReached(context.fragments, operation, (node) => {
       if (node.kind === Kind.Directive && isIncrementalDirective(node)) {
         context.report(
           `@${node.name} is not supported on mutations: remove it from mutation${name}.`,
@@ -156,7 +156,7 @@ export const OneOfVariablesRule: ValidationRule = (context) => {
         if (defaulted.size === 0) {
           continue;
         }
-        visitReached(context.fragments, operation.selectionSet, (node) => {
+        visitReached(context.fragments, operation, (node) => {
           if (node.kind === Kind.Variable && used.has(node) && defaulted.has(node.name)) {
             context.report(
               `Variable $${node.name} must be non-null, to be the value of a @oneOf input's field.`,

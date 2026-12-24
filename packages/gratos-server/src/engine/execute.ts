@@ -36,8 +36,12 @@ export interface ExecuteOptions {
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 const conditions = new WeakMap<Operation, ReadonlyMap<string, string>>();
 
-/** The nullable variables of an operation that a directive's `if` reads, with the directive. */
-const conditionsOf = (operation: Operation, document: Document): ReadonlyMap<string, string> => {
+/** The nullable variables of an operation that a directive's `if: Boolean!` reads, with the directive. */
+const conditionsOf = ({
+  operation,
+  document,
+  schema: { schema },
+}: ExecuteOptions): ReadonlyMap<string, string> => {
   const nullable = operation.variables.filter(({ type }) => type.kind !== Kind.NonNullType);
   if (nullable.length === 0) {
     return NO_NAMES;
@@ -48,12 +52,15 @@ const conditionsOf = (operation: Operation, document: Document): ReadonlyMap<str
   }
   const names = new Set(nullable.map(({ name }) => name));
   const found = new Map<string, string>();
-  visitReached(fragmentsOf(document), operation.selectionSet, (node) => {
+  visitReached(fragmentsOf(document), operation, (node) => {
     if (node.kind !== Kind.Directive || !CONDITIONAL.has(node.name)) {
       return;
     }
     const value = node.arguments.find(({ name }) => name === "if")?.value;
-    if (value?.kind === Kind.Variable && names.has(value.name)) {
+    const type = schema.directives
+      .get(node.name)
+      ?.arguments.find(({ name }) => name === "if")?.type;
+    if (value?.kind === Kind.Variable && names.has(value.name) && type?.kind === Kind.NonNullType) {
       found.set(value.name, node.name);
     }
   });
@@ -67,16 +74,18 @@ const CONDITIONAL = new Set(["skip", "include", "defer", "stream"]);
  * The error of a null given to a directive's `if`, which the engine takes for false: a mutation
  * would run what the client asked to skip.
  */
-const nullCondition = ({
-  operation,
-  document,
-  variables,
-}: ExecuteOptions): GqlError | undefined => {
-  if (variables === undefined || operation.variables.length === 0) {
+const nullCondition = (options: ExecuteOptions): GqlError | undefined => {
+  const { operation, variables = {} } = options;
+  if (operation.variables.length === 0) {
     return undefined;
   }
-  for (const [name, directive] of conditionsOf(operation, document)) {
-    if (Object.hasOwn(variables, name) && variables[name] === null) {
+  for (const [name, directive] of conditionsOf(options)) {
+    // One with neither a value nor a default leaves the directive its own default.
+    const isNull = Object.hasOwn(variables, name)
+      ? variables[name] === null
+      : operation.variables.find((variable) => variable.name === name)?.defaultValue?.kind ===
+        Kind.Null;
+    if (isNull) {
       return new GqlError(`Variable $${name} is null, where @${directive}(if:) needs a Boolean.`);
     }
   }

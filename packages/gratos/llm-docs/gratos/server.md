@@ -209,7 +209,7 @@ A field's value must already be of its type, since the engine converts none: a n
 number. Convert the value in the resolver.
 
 A resolver may change its arguments: each call has its own. Only a custom scalar's value is shared, by
-the calls for a list's items, when the document has it as a literal. The error of a subscription whose
+the calls for a list's items, and with `info.variables`. The error of a subscription whose
 argument is refused has no `path`.
 
 ## The HTTP matrix

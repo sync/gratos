@@ -222,6 +222,25 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
   });
 });
 
+/** Whether a null for @stream's `if` of this type is refused, for a variable declared so. */
+const refused = async (type: string, declared: string, variables: object): Promise<boolean> => {
+  const streamed = createServer({
+    schema: {
+      typeDefs: `
+        directive @stream(if: ${type} = true, label: String, initialCount: Int! = 0) on FIELD
+        type Query { list: [Int] }`,
+      fields: { "Query.list": { resolve: () => [1, 2] } },
+    },
+  });
+  const query = `query ($x: ${declared}) { list @stream(if: $x) }`;
+  const accept = "multipart/mixed, application/json";
+  const response = await streamed.handle(post({ query, variables }, { accept }));
+  const text = await response.text();
+  const isRefused = text.includes("Variable $x is null, where @stream(if:) needs a Boolean.");
+  expect(isRefused || text.includes('"list":')).toBe(true);
+  return isRefused;
+};
+
 describe("what the engine folder adds to gqqql", () => {
   const typeDefs = `
     type Item { n: Int }
@@ -314,6 +333,7 @@ describe("what the engine folder adds to gqqql", () => {
       schema: {
         typeDefs: `
           input Choice @oneOf { y: Int z: Int }
+          directive @chosen(by: Choice) on MUTATION | FRAGMENT_DEFINITION
           type Query { a: Int }
           type Mutation { write(choice: Choice, n: Int): Int }`,
         fields: {
@@ -332,6 +352,18 @@ describe("what the engine folder adds to gqqql", () => {
       [
         "a nullable variable for a @oneOf field, though it has a default",
         "mutation ($c: Int = 2) { before: write ...F } fragment F on Mutation { after: write(choice: { y: $c }) }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "one in a directive of the operation itself",
+        "mutation ($c: Int = 2) @chosen(by: { y: $c }) { write }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "one in a directive of a fragment itself",
+        "mutation ($c: Int = 2) { ...F } fragment F on Mutation @chosen(by: { y: $c }) { write }",
         {},
         "Variable $c must be non-null, to be the value of a @oneOf input's field.",
       ],
@@ -376,6 +408,14 @@ describe("what the engine folder adds to gqqql", () => {
       await gql(server, query, { variables, ...extra });
       expect(written).toEqual(expected);
     });
+  });
+
+  it("reads a null for a directive's `if` as the schema types it", async () => {
+    expect(await refused("Boolean!", "Boolean", { x: null })).toBe(true);
+    expect(await refused("Boolean!", "Boolean = null", {})).toBe(true);
+    expect(await refused("Boolean!", "Boolean", {})).toBe(false);
+    expect(await refused("Boolean", "Boolean", { x: null })).toBe(false);
+    expect(await refused("Boolean", "Boolean = null", {})).toBe(false);
   });
 
   it("refuses an introspection that nests a type's lists three deep", async () => {
