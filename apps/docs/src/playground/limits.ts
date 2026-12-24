@@ -33,7 +33,7 @@ export const PLAYGROUND_LIMITS = {
    * is a 400, QUERY_TOO_COSTLY. A field costs 1 and a large one its size in KiB (FIELD_COSTS), so
    * 1000 keeps an answer's large fields near maxResponseBytes: the estimate refuses up front what
    * would plainly pass the cap, and the cap ends what it underestimates. The page's examples cost
-   * 302 at most, and the docs' linked operations 11 at most (test/playgroundCost.test.ts).
+   * 401 at most, and the docs' linked operations 11 at most (test/playgroundCost.test.ts).
    */
   maxCost: 1000,
   /**
@@ -63,7 +63,9 @@ export const FIELD_COSTS = {
   "CodeSample.typescript": 3,
   "CodeSample.sdlHtml": 5,
   "CodeSample.sdl": 2,
-  "ChangelogEntry.html": 5,
+  // Above its largest value (10): a version's entry is first rendered in its Version Packages PR,
+  // so a cost with no room to spare fails there, on a generated branch.
+  "ChangelogEntry.html": 16,
   "SearchHit.snippet": 4,
 } as const;
 
