@@ -153,7 +153,7 @@ const compare = (v02: ReadonlyArray<JsonValue>, relay: ReadonlyArray<JsonValue>)
 describe("the server's Relay payloads, against the app's converter of graphql 17's format", () => {
   it.each(NAMES)("%s", async (name: QueryName) => {
     const origin = recorders.originOf(name);
-    compare(await record(origin, name, "incrementalSpec=v0.2"), await recordRelay(origin, name));
+    compare(await record(origin, name), await recordRelay(origin, name));
   });
 
   it("a @defer inside a @defer, under a field that fails at once", async () => {
@@ -221,7 +221,7 @@ const OPERATIONS: ReadonlyArray<readonly [QueryName, readonly [ConcreteRequest, 
 describe("a real Relay environment, fed the server's Relay payloads", () => {
   it.each(OPERATIONS)("stores what the converter's payloads store: %s", async (name, operation) => {
     const origin = recorders.originOf(name);
-    const v02 = await record(origin, name, "incrementalSpec=v0.2");
+    const v02 = await record(origin, name);
     const relay = await recordRelay(origin, name);
     const expected = storedByConverter(operation, v02);
     for (const deduplicated of [true, false]) {

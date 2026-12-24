@@ -29,38 +29,32 @@ export const query = `
 
 ```json
 {
+  "data": {
+    "someList": null,
+    "someListOfLists": null
+  },
   "errors": [
     {
       "message": "Cannot return null for non-nullable field Query.someList.",
-      "locations": [
-        {
-          "line": 3,
-          "column": 5
-        }
-      ],
       "path": [
         "someList",
         1
-      ]
+      ],
+      "extensions": {
+        "coordinate": "Query.someList"
+      }
     },
     {
       "message": "Cannot return null for non-nullable field Query.someListOfLists.",
-      "locations": [
-        {
-          "line": 4,
-          "column": 5
-        }
-      ],
       "path": [
         "someListOfLists",
         1,
         1
-      ]
+      ],
+      "extensions": {
+        "coordinate": "Query.someListOfLists"
+      }
     }
-  ],
-  "data": {
-    "someList": null,
-    "someListOfLists": null
-  }
+  ]
 }
 ```

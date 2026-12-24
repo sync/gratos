@@ -1,14 +1,13 @@
 // incremental() (docs/plan.html M4b): @defer and @stream added at startup, the execution of a
 // query on such a schema, the multipart/mixed wire format, masking and reporting of deferred
 // errors, aborts and the mutation rule.
-import { GraphQLError } from "graphql";
-import type { LegacySubsequentIncrementalExecutionResult } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
 import {
   CLIENT_CLOSED_REQUEST,
   createServer,
+  GqlError,
   incremental,
   mapPayloadErrors,
   maskErrors,
@@ -18,7 +17,13 @@ import {
   signalOf,
   withIncrementalDirectives,
 } from "../src/index.ts";
-import type { GqlInfo, GqlResult, GqlResultError, Plugin } from "../src/index.ts";
+import type {
+  GqlInfo,
+  GqlResult,
+  GqlResultError,
+  IncrementalPayload,
+  Plugin,
+} from "../src/index.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, sleep, waitFor } from "./support/http.ts";
 import {
@@ -32,9 +37,9 @@ import {
 import { makeSchema } from "./support/schema.ts";
 import { readApolloMultipart, readMultipart, readSse, wireErrors } from "./support/stream.ts";
 
-const MULTIPART = 'multipart/mixed; boundary="-"; deferSpec=20220824';
+const MULTIPART = 'multipart/mixed; boundary="-"; incrementalSpec=v0.2';
 const APOLLO_ACCEPT =
-  "multipart/mixed;deferSpec=20220824,application/graphql-response+json,application/json;q=0.9";
+  "multipart/mixed;incrementalSpec=v0.2,application/graphql-response+json,application/json;q=0.9";
 
 const SDL = `
   type Item { id: ID! name: String fails: String }
@@ -49,6 +54,13 @@ const SDL = `
   type Created { id: ID! detail: String tags: [String] }
   type Mutation { create: Created! }
 `;
+
+/** The first part of a query that selects `hello` and defers one fragment on Query. */
+const HELLO_PENDING = {
+  data: { hello: "world" },
+  pending: [{ id: "0", path: [] }],
+  hasNext: true,
+};
 
 const PREMATURE = "The incremental result ended before its last payload.";
 
@@ -88,12 +100,12 @@ const fixture = () => {
 describe("incremental() at startup", () => {
   it("adds @defer and @stream to the schema through replaceSchema", () => {
     const { schema } = fixture();
-    expect(buildEngineSchema(schema).getDirective("defer")).toBeUndefined();
+    expect(buildEngineSchema(schema).schema.directives.get("defer")).toBeUndefined();
     const server = createServer({ schema, plugins: [incremental()] });
     expect(server.control.generation()).toBe(1);
     const added = buildEngineSchema(server.control.schema());
-    expect(added.getDirective("defer")).toBeDefined();
-    expect(added.getDirective("stream")).toBeDefined();
+    expect(added.schema.directives.get("defer")).toBeDefined();
+    expect(added.schema.directives.get("stream")).toBeDefined();
   });
 
   it("leaves a schema that already has both alone", () => {
@@ -137,7 +149,7 @@ const sendDeferred = incrementalRequest(fixture);
 const runDeferred = (query: string, plugins?: ReadonlyArray<Plugin>) =>
   sendDeferred(query, APOLLO_ACCEPT, plugins);
 
-describe("multipart/mixed; deferSpec=20220824", () => {
+describe("multipart/mixed; incrementalSpec=v0.2", () => {
   it("a @defer response matches its recorded snapshot", async () => {
     const { response, text } = await runDeferred(
       '{ hello ... @defer(label: "later") { items { id name } } }',
@@ -148,20 +160,24 @@ describe("multipart/mixed; deferSpec=20220824", () => {
     // Split on CRLF, so the snapshot records the line endings of the framing too.
     expect(text.split("\r\n")).toMatchSnapshot();
     expect(readMultipart(text)).toEqual([
-      { data: { hello: "world" }, hasNext: true },
+      {
+        data: { hello: "world" },
+        pending: [{ id: "0", path: [], label: "later" }],
+        hasNext: true,
+      },
       {
         incremental: [
           {
+            id: "0",
             data: {
               items: [
                 { id: "1", name: "one" },
                 { id: "2", name: "two" },
               ],
             },
-            path: [],
-            label: "later",
           },
         ],
+        completed: [{ id: "0" }],
         hasNext: false,
       },
     ]);
@@ -172,10 +188,11 @@ describe("multipart/mixed; deferSpec=20220824", () => {
     expect(response.headers.get("content-type")).toBe(MULTIPART);
     // Split on CRLF, so the snapshot records the line endings of the framing too.
     expect(text.split("\r\n")).toMatchSnapshot();
-    expect(readMultipart(text).map((part) => part)).toEqual([
-      { data: { list: [1] }, hasNext: true },
-      { incremental: [{ items: [2], path: ["list", 1] }], hasNext: true },
-      { incremental: [{ items: [3], path: ["list", 2] }], hasNext: false },
+    expect(readMultipart(text)).toEqual([
+      { data: { list: [1] }, pending: [{ id: "0", path: ["list"] }], hasNext: true },
+      { incremental: [{ id: "0", items: [2] }], hasNext: true },
+      { incremental: [{ id: "0", items: [3] }], hasNext: true },
+      { completed: [{ id: "0" }], hasNext: false },
     ]);
   });
 
@@ -194,7 +211,7 @@ describe("multipart/mixed; deferSpec=20220824", () => {
     const first = await reader.read();
     const head = decoder.decode(first.value, { stream: true });
     expect(readApolloMultipart(head)).toEqual({
-      parts: [{ data: { hello: "world" }, hasNext: true }],
+      parts: [HELLO_PENDING],
       closed: false,
     });
     hold.resolve();
@@ -204,8 +221,12 @@ describe("multipart/mixed; deferSpec=20220824", () => {
     }
     expect(readApolloMultipart(text)).toEqual({
       parts: [
-        { data: { hello: "world" }, hasNext: true },
-        { incremental: [{ data: { slow: "slow" }, path: [] }], hasNext: false },
+        HELLO_PENDING,
+        {
+          incremental: [{ id: "0", data: { slow: "slow" } }],
+          completed: [{ id: "0" }],
+          hasNext: false,
+        },
       ],
       closed: true,
     });
@@ -253,11 +274,11 @@ describe("multipart/mixed; deferSpec=20220824", () => {
     });
   });
 
-  it("a range with another deferSpec does not accept the multipart response", async () => {
+  it("a range with another incrementalSpec does not accept the multipart response", async () => {
     const { schema } = fixture();
     const server = createServer({ schema, plugins: [incremental()] });
     const sent = await gql(server, "{ hello ... @defer { list } }", {
-      accept: "multipart/mixed;deferSpec=99999999, application/json",
+      accept: "multipart/mixed;incrementalSpec=v99, application/json",
     });
     expect(sent.status).toBe(406);
   });
@@ -273,10 +294,10 @@ describe("multipart/mixed; deferSpec=20220824", () => {
 
   it.each([
     ["the emitted Content-Type itself", MULTIPART],
-    ["boundary=- unquoted", "multipart/mixed;boundary=-;deferSpec=20220824"],
+    ["boundary=- unquoted", "multipart/mixed;boundary=-;incrementalSpec=v0.2"],
     [
       "a refusal of the range without the boundary, outranked by one with it",
-      'multipart/mixed;deferSpec=20220824;q=0, multipart/mixed;boundary="-";deferSpec=20220824',
+      'multipart/mixed;incrementalSpec=v0.2;q=0, multipart/mixed;boundary="-";incrementalSpec=v0.2',
     ],
   ])("Accept with %s accepts it", async (_name, accept) => {
     const { response, text } = await sendDeferred("{ hello ... @defer { list } }", accept);
@@ -286,11 +307,11 @@ describe("multipart/mixed; deferSpec=20220824", () => {
   });
 
   it.each([
-    ["another boundary", 'multipart/mixed; boundary="graphql"; deferSpec=20220824'],
-    ["another parameter", 'multipart/mixed; boundary="-"; deferSpec=20220824; level=1'],
+    ["another boundary", 'multipart/mixed; boundary="graphql"; incrementalSpec=v0.2'],
+    ["another parameter", 'multipart/mixed; boundary="-"; incrementalSpec=v0.2; level=1'],
     [
       "multipart/mixed refused, even next to a multipart/* range with every parameter",
-      'multipart/*;boundary="-";deferSpec=20220824, multipart/mixed;q=0',
+      'multipart/*;boundary="-";incrementalSpec=v0.2, multipart/mixed;q=0',
     ],
   ])("Accept with %s does not accept it", async (_name, accept) => {
     const { schema } = fixture();
@@ -309,7 +330,7 @@ describe("multipart/mixed; deferSpec=20220824", () => {
   it("a multipart-only client gets a single result as one part", async () => {
     const { response, text } = await sendDeferred(
       "{ hello }",
-      "multipart/mixed;deferSpec=20220824",
+      "multipart/mixed;incrementalSpec=v0.2",
     );
     expect(response.headers.get("content-type")).toBe(MULTIPART);
     expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: false }]);
@@ -407,8 +428,8 @@ describe("errors in incremental payloads", () => {
   it("a source that fails after a payload: the core signal aborts before return(), so a cleanup waiting on it ends", async () => {
     const closed = gate();
     const controller = new AbortController();
-    const later: LegacySubsequentIncrementalExecutionResult = {
-      incremental: [{ data: { later: "later" }, path: [] }],
+    const later: IncrementalPayload = {
+      incremental: [{ id: "0", data: { later: "later" } }],
       hasNext: true,
     };
     let pulls = 0;
@@ -433,7 +454,7 @@ describe("errors in incremental payloads", () => {
           closed.resolve();
         },
       },
-      "deferSpec=20220824",
+      "incrementalSpec=v0.2",
       { controller },
     );
     const { parts, closed: ended } = readApolloMultipart(await response.text());
@@ -446,8 +467,8 @@ describe("errors in incremental payloads", () => {
 
   it("an incremental result that ends after a hasNext: true part gets a terminal error part", async () => {
     const seen: Array<GqlResult> = [];
-    const later: LegacySubsequentIncrementalExecutionResult = {
-      incremental: [{ data: { later: "later" }, path: [] }],
+    const later: IncrementalPayload = {
+      incremental: [{ id: "0", data: { later: "later" } }],
       hasNext: true,
     };
     const payloads = [{ result: later, hasNext: true }];
@@ -461,7 +482,7 @@ describe("errors in incremental payloads", () => {
         },
         return: () => Promise.resolve(),
       },
-      "deferSpec=20220824",
+      "incrementalSpec=v0.2",
       {
         process: (payload) => {
           seen.push(payload);
@@ -473,7 +494,7 @@ describe("errors in incremental payloads", () => {
     expect(closed).toBe(true);
     expect(parts).toEqual([
       { data: { hello: "world" }, hasNext: true },
-      { incremental: [{ data: { later: "later" }, path: [] }], hasNext: true },
+      { incremental: [{ id: "0", data: { later: "later" } }], hasNext: true },
       { errors: [{ message: PREMATURE }], hasNext: false },
     ]);
     // The result hooks see it too.
@@ -482,13 +503,13 @@ describe("errors in incremental payloads", () => {
 });
 
 describe("payloadErrors and mapPayloadErrors", () => {
-  const deferred = new GraphQLError("deferred");
-  const own = new GraphQLError("own");
+  const deferred = new GqlError("deferred");
+  const own = new GqlError("own");
   const payload = {
     errors: [own],
     incremental: [
-      { data: {}, path: [], errors: [deferred] },
-      { items: [1], path: ["list", 0] },
+      { id: "0", data: {}, errors: [deferred] },
+      { id: "1", items: [1] },
     ],
     hasNext: true,
   };
@@ -501,7 +522,7 @@ describe("payloadErrors and mapPayloadErrors", () => {
   it("returns the same payload when nothing changes, else a copy that keeps every field", () => {
     expect(mapPayloadErrors(payload, (error) => error)).toBe(payload);
     const renamed = mapPayloadErrors(payload, (error) =>
-      error === deferred ? new GraphQLError("renamed") : error,
+      error === deferred ? new GqlError("renamed") : error,
     );
     expect(renamed).not.toBe(payload);
     expect(renamed.hasNext).toBe(true);
@@ -586,7 +607,7 @@ describe("aborts", () => {
     const request = post({ query: "{ hello ... @defer { slow } }" }, { accept: APOLLO_ACCEPT });
     const response = await server.handle(request);
     const { text, reader } = await readInitial(response);
-    expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: true }]);
+    expect(readMultipart(text)).toEqual([HELLO_PENDING]);
     await reader.cancel();
     expect(signalOf(request)?.aborted).toBe(true);
     hold.resolve();
@@ -625,7 +646,7 @@ describe("a deferred resolver after a garbage collection", () => {
       ),
     );
     const { text, reader } = await readInitial(response);
-    expect(readMultipart(text)).toEqual([{ data: { hello: "world" }, hasNext: true }]);
+    expect(readMultipart(text)).toEqual([HELLO_PENDING]);
     // The deferred work runs as the body is pulled.
     const next = reader.read();
     await waiting.promise;
@@ -693,12 +714,20 @@ describe("regression: no @defer or @stream on mutations", () => {
     const { parts, closed } = readApolloMultipart(text);
     expect(closed).toBe(true);
     expect(parts).toEqual([
-      { data: { items: [{ id: "1" }, { id: "2" }] }, hasNext: true },
+      {
+        data: { items: [{ id: "1" }, { id: "2" }] },
+        pending: [
+          { id: "0", path: ["items", 0] },
+          { id: "1", path: ["items", 1] },
+        ],
+        hasNext: true,
+      },
       {
         incremental: [
-          { data: { name: "one" }, path: ["items", 0] },
-          { data: { name: "two" }, path: ["items", 1] },
+          { id: "0", data: { name: "one" } },
+          { id: "1", data: { name: "two" } },
         ],
+        completed: [{ id: "0" }, { id: "1" }],
         hasNext: false,
       },
     ]);

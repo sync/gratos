@@ -11,7 +11,7 @@ Every plugin comes from `gratos-server`.
 | `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation.                      |
 | `incremental()`                   | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations     |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping cancelled ones                                                                    |
-| `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error."), and turns on `hideSuggestions`                                 |
+| `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error.")                                                                 |
 | `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
 | `maxDepth(limit)`                 | Refuses an operation nested deeper than `limit` (400, `MAX_DEPTH_EXCEEDED`)                                                             |
 | `readOnly()`                      | Refuses every mutation (403, `READ_ONLY`)                                                                                               |
@@ -52,4 +52,4 @@ It has no per-route exception: a route that takes text queries (a playground) is
 
 ## Errors
 
-`maskErrors()` replaces the message of every unexpected error, one whose original error is neither a `GqlError` nor graphql-js' `GraphQLError` (a plain `Error` a resolver threw, say), with "Unexpected error.". It keeps the error's path and locations and drops its extensions. An error raised on purpose, a `GqlError` such as one from `gqlError` or a `GraphQLError`, passes with its message and extensions. It also turns on `hideSuggestions`, so validation errors do not suggest the schema's field names. `reportErrors(log)` hands each unmasked error to `log` first, skipping the cancellations the Effect layer reports when a client leaves. With the Effect layer, the typed failures your `failure` mapper turns into `gqlError`s reach the client as they are, and every other failure is masked.
+`maskErrors()` replaces the message of every unexpected error, one whose original error is not a `GqlError` (a plain `Error` a resolver threw, say), with "Unexpected error.". It keeps the error's path and locations and drops its extensions. An error raised on purpose, a `GqlError` such as one from `gqlError`, passes with its message and extensions. `reportErrors(log)` hands each unmasked error to `log` first, skipping the cancellations the Effect layer reports when a client leaves. With the Effect layer, the typed failures your `failure` mapper turns into `gqlError`s reach the client as they are, and every other failure is masked.

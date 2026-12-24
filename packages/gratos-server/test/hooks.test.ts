@@ -1,9 +1,9 @@
 // The hook contract (docs/plan.html M4a, "Contract types"): a test for each hook.
-import { GraphQLError } from "graphql";
-import type { GraphQLSchema, OperationDefinitionNode, ValidationRule } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
-import { createServer, gqlError, incremental, signalOf } from "../src/index.ts";
+import { Kind } from "../src/engine/graphql.ts";
+import type { Operation, Schema, ValidationRule } from "../src/engine/graphql.ts";
+import { createServer, GqlError, gqlError, incremental, signalOf } from "../src/index.ts";
 import type { GqlResult, GqlResultError, Phase, Plugin, Server } from "../src/index.ts";
 import { flush, gate, gql, post, send, URL_, waitFor } from "./support/http.ts";
 import type { Sent } from "./support/http.ts";
@@ -90,17 +90,34 @@ const refusingReady = (message: string): Plugin => ({
 
 /** A rule that refuses the field `missing`. */
 const refusingRule: ValidationRule = (context) => ({
-  Field: (node) => {
-    if (node.name.value === "missing") {
-      context.reportError(new GraphQLError("no fields named missing"));
+  enter: (node) => {
+    if (node.kind === Kind.Field && node.name === "missing") {
+      context.report("no fields named missing");
     }
   },
+});
+
+/** A rule with a graphql-js visitor. (The types refuse one that has nothing but `Field`.) */
+const graphqlJsRule: ValidationRule = () =>
+  Object.assign({ enter: () => undefined }, { Field: () => undefined });
+
+it("a rule written for graphql-js fails the request: its visitor would never be called", async () => {
+  const logged: Array<unknown> = [];
+  const server = createServer({
+    schema: basicSchema(),
+    plugins: [{ validationRules: [graphqlJsRule] }],
+    logger: { warn: () => {}, error: (...args) => logged.push(...args) },
+  });
+  const { status, body } = await gql(server, "{ count }");
+  expect(status).toBe(500);
+  expect(body).toMatchObject({ errors: [{ message: "Unexpected error." }] });
+  expect(logged.map(String).join(" ")).toContain('has "Field", which is never called');
 });
 
 describe("onReady", () => {
   it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
     const calls: Array<string> = [];
-    const seen: Array<{ schema: GraphQLSchema; errors: ReadonlyArray<string> }> = [];
+    const seen: Array<{ schema: Schema; errors: ReadonlyArray<string> }> = [];
     const server = createServer({
       schema: basicSchema(),
       plugins: [
@@ -135,12 +152,12 @@ describe("onReady", () => {
     expect(seen).toHaveLength(1);
     // incremental()'s replaceSchema ran no onReady; the one call has its schema.
     expect(server.control.generation()).toBe(1);
-    expect(seen[0]?.schema.getDirective("defer")).toBeDefined();
-    // graphql's rules, the plugin's own, and the core's on a schema with @defer.
+    expect(seen[0]?.schema.directives.has("defer")).toBe(true);
+    // The engine's rules, the plugin's own, and the core's on a schema with @defer.
     expect(seen[0]?.errors).toEqual([
-      'Cannot query field "missing" on type "Query". no fields named missing',
-      "Syntax Error: Expected Name, found <EOF>.",
-      'Defer directive cannot be used on root mutation type "Mutation". @defer is not supported on mutations: remove it from mutation.',
+      "Field missing is not defined on Query. no fields named missing",
+      "Syntax Error: Expected a name.",
+      "Directive @defer cannot be used on a mutation or subscription root selection. @defer is not supported on mutations: remove it from mutation.",
       "",
     ]);
   });
@@ -160,7 +177,7 @@ describe("onReady", () => {
       ],
     });
     expect(errors.map(({ message }) => message)).toEqual([
-      "Syntax Error: Document contains more than 2 tokens. Parsing aborted.",
+      "Syntax Error: The document has more than 2 tokens.",
     ]);
   });
 
@@ -333,12 +350,12 @@ describe("onParams", () => {
     expect(sent.body).toEqual({ errors: [{ message: "bad params" }] });
   });
 
-  it("a thrown GraphQLError keeps its extensions", async () => {
+  it("a thrown GqlError keeps its extensions", async () => {
     const server = createServer({
       schema: basicSchema(),
       plugins: [
         {
-          onParams: () => Promise.reject(new GraphQLError("nope", { extensions: { code: "X" } })),
+          onParams: () => Promise.reject(new GqlError("nope", { extensions: { code: "X" } })),
         },
       ],
     });
@@ -407,7 +424,7 @@ describe("onPhase", () => {
 describe("onContext", () => {
   it("gets the context, the request and the resolved operation", async () => {
     const onContext = vi.fn();
-    const context = vi.fn((_request: Request, input: { operation: OperationDefinitionNode }) => ({
+    const context = vi.fn((_request: Request, input: { operation: Operation }) => ({
       user: "ada",
       operation: input.operation,
     }));
@@ -418,7 +435,7 @@ describe("onContext", () => {
     expect(ctx).toEqual({ user: "ada", operation });
     expect(seenRequest).toBe(request);
     expect(operation.operation).toBe("mutation");
-    expect(operation.name.value).toBe("B");
+    expect(operation.name).toBe("B");
     expect(context.mock.calls[0]?.[0]).toBe(request);
   });
 
@@ -436,7 +453,7 @@ describe("onContext", () => {
     expect(order).toEqual(["context", "onContext", "resolve"]);
   });
 
-  it("a thrown GraphQLError (from the factory or onContext) answers with it", async () => {
+  it("a thrown GqlError (from the factory or onContext) answers with it", async () => {
     const server = createServer({
       schema: basicSchema(),
       context: () => {
@@ -473,7 +490,7 @@ describe("onExecute", () => {
     const request = post({ query, operationName: "A", variables: { v: 3 } });
     await server.handle(request);
     const [input] = onExecute.mock.calls[0]!;
-    expect(input.operation.name.value).toBe("A");
+    expect(input.operation.name).toBe("A");
     expect(input.operationName).toBe("A");
     expect(input.document.definitions).toHaveLength(2);
     expect(input.query).toBe(query);
@@ -515,7 +532,7 @@ describe("onExecute", () => {
   });
 
   it("fails the request when a hook returns an executor, as one that denies did before 0.10", async () => {
-    const executor = vi.fn(() => ({ errors: [new GraphQLError("denied")] }));
+    const executor = vi.fn(() => ({ errors: [new GqlError("denied")] }));
     const count = vi.fn(() => 1);
     const server = createServer({
       schema: basicSchema({ Query: { count } }),
@@ -527,14 +544,14 @@ describe("onExecute", () => {
     expect(executor).not.toHaveBeenCalled();
   });
 
-  it("a thrown GraphQLError refuses the operation with its status (else 400)", async () => {
+  it("a thrown GqlError refuses the operation with its status (else 400)", async () => {
     const server = createServer({
       schema: basicSchema(),
       plugins: [
         {
           onExecute: ({ operation }) => {
             if (operation.operation === "mutation") {
-              throw new GraphQLError("no mutations");
+              throw new GqlError("no mutations");
             }
             return undefined;
           },
@@ -930,15 +947,5 @@ describe("hook lists", () => {
     Object.assign(plugin, { onResult: late });
     await gql(server, "{ count }");
     expect(late).not.toHaveBeenCalled();
-  });
-});
-
-describe("hideSuggestions", () => {
-  it("is off by default and on when a plugin asks for it", async () => {
-    const plain = createServer({ schema: basicSchema() });
-    const hidden = createServer({ schema: basicSchema(), plugins: [{ hideSuggestions: true }] });
-    const query = "{ hell }";
-    expect((await gql(plain, query)).error?.message).toMatch(/Did you mean/);
-    expect((await gql(hidden, query)).error?.message).not.toMatch(/Did you mean/);
   });
 });

@@ -1,34 +1,14 @@
-// From gratos-server's 2022 incremental format (multipart/mixed; deferSpec=20220824, graphql-js's
-// legacyExecuteIncrementally) to the payloads Relay's network layer reads (docs/plan.html, "Facts
-// checked for this plan": Relay reads neither incremental format). The app asks for graphql 17's
-// format and reads it with app/relay/convertV02.ts; this converter is the fallback, for a server
-// that sends the 2022 one. Both share the helpers exported here.
+// What the converter of the standard incremental format (app/relay/convertV02.ts) and the fetch
+// function (app/relay/fetchGraphQL.ts) share: JSON checks, and how a payload, a failed fragment and
+// streamed items are written as the payloads Relay's network layer reads.
 //
-// A part of the 2022 format is either the initial result ({ data, errors, hasNext }) or a
-// subsequent one ({ incremental: [...], hasNext }), where each incremental entry is a deferred
-// fragment ({ data, path, label }) or streamed items ({ items, path, label }, whose path ends at
-// the first item's index). Relay wants flat payloads instead: one per deferred fragment and one
-// per streamed item, each with its label and its own path ([...listPath, index]). Relay never
-// reads hasNext: the operation ends when the Observable completes, so `hasNext: false` is
-// returned as `done`, and the caller completes.
-//
-// A field error's path is absolute on the wire, but Relay reads an incremental payload's errors
-// relative to that payload's data (its own path): an error at ["page", "readingTime"] in a
-// fragment deferred at ["page"] must be at ["readingTime"], or Relay drops it. So each error is
-// rebased onto its payload's path, and a streamed chunk's errors go to the item they belong to.
-// A null item gets no payload, and its errors go to the caller only (streamedItems).
-//
-// A deferred fragment that failed (a non-null field's error reached the fragment) comes as an
-// entry whose data is null. Relay rejects a payload that has errors and no data, which would end
-// the operation, so it becomes a payload for the fragment's label and path whose data nulls the
-// field each error names when every object above it is in the data the converter holds, or else
-// the first object above it that the data lacks: Relay keeps those errors as field errors
-// (failurePayload). This converter keeps nothing across parts, so a field that failed inside an
-// object of the fragment nulls that object, the fragment's own field. And an entry whose data
-// nulls an object above the field that failed (a non-null field's error stops at the nearest
-// nullable one) is passed on as it is. Either way the object is unlinked from what a sibling
-// fragment stored in it (docs/plan.html D2 findings); graphql 17's converter keeps the data so
-// far, so it nulls only the failed field of an object a part has sent.
+// Relay wants flat payloads: one per deferred fragment and one per streamed item, each with its
+// label and its own path ([...listPath, index]). A field error's path is absolute on the wire, but
+// Relay reads an incremental payload's errors relative to that payload's data (its own path): an
+// error at ["page", "readingTime"] in a fragment deferred at ["page"] must be at ["readingTime"],
+// or Relay drops it. So each error is rebased onto its payload's path, and a streamed chunk's
+// errors go to the item they belong to. A null item gets no payload, and its errors go to the
+// caller only (streamedItems).
 import type { GraphQLSingularResponse, PayloadError } from "relay-runtime";
 
 /** A JSON value, as `JSON.parse` returns it. */
@@ -250,50 +230,6 @@ export const streamedItems = (
   return { payloads, failures };
 };
 
-/**
- * One incremental entry as Relay payloads (a deferred fragment, or one payload per item), and the
- * null items it holds (see streamedItems).
- */
-const fromEntry = (entry: JsonValue): Payloads => {
-  if (!isJsonObject(entry) || !isPath(entry["path"])) {
-    throw new TypeError("An incremental entry has no path.");
-  }
-  const path = entry["path"];
-  const label = typeof entry["label"] === "string" ? entry["label"] : "";
-  const errors = errorsOf(entry["errors"]);
-  const extensions = objectOf(entry["extensions"], "extensions");
-  const items = entry["items"];
-  if (Array.isArray(items)) {
-    // The path ends at the first item's index.
-    const first = path.at(-1);
-    return streamedItems(
-      { label, path: path.slice(0, -1) },
-      typeof first === "number" ? first : 0,
-      items,
-      errors ?? [],
-      extensions,
-    );
-  }
-  if (entry["data"] === null && errors !== undefined) {
-    // A fragment that failed: Relay must still get data (see failurePayload).
-    return {
-      payloads: [failurePayload({ label, path }, undefined, errors, extensions)],
-      failures: [],
-    };
-  }
-  return {
-    payloads: [
-      payloadOf(
-        entry["data"],
-        errors?.map((error) => rebased(error, path)),
-        extensions,
-        { label, path: [...path] },
-      ),
-    ],
-    failures: [],
-  };
-};
-
 /** The Relay payloads of an incremental entry, and its null items (see streamedItems). */
 export interface Payloads {
   readonly payloads: Array<GraphQLSingularResponse>;
@@ -323,47 +259,3 @@ export interface Converted {
 
 /** Converts one part of a response (its parsed JSON); a converter may keep state across parts. */
 export type Converter = (part: JsonValue) => Converted;
-
-/** One part of the response (its parsed JSON) as Relay payloads, and whether it was the last. */
-export const toRelayPayloads = (part: JsonValue): Converted => {
-  if (!isJsonObject(part)) {
-    throw new TypeError("A GraphQL response part is not an object.");
-  }
-  // A single result (application/graphql-response+json) has no hasNext: it is the only part.
-  const done = part["hasNext"] !== true;
-  const incremental = part["incremental"];
-  if (isJsonList(incremental)) {
-    const failures: Array<Failure> = [];
-    const patches: Array<GraphQLSingularResponse> = [];
-    const failed: Array<GraphQLSingularResponse> = [];
-    for (const entry of incremental) {
-      const { payloads, failures: nullItems } = fromEntry(entry);
-      failures.push(...nullItems);
-      const errors =
-        isJsonObject(entry) && entry["data"] === null ? errorsOf(entry["errors"]) : undefined;
-      if (isJsonObject(entry) && errors !== undefined && isPath(entry["path"])) {
-        failed.push(...payloads);
-        const label = entry["label"];
-        failures.push({
-          label: typeof label === "string" ? label : "",
-          path: [...entry["path"]],
-          errors,
-        });
-      } else {
-        patches.push(...payloads);
-      }
-    }
-    // Every patch of the part first, then the failures (see failurePayload).
-    return { payloads: [...patches, ...failed], failures, done };
-  }
-  const errors = errorsOf(part["errors"]);
-  if ("data" in part || errors !== undefined) {
-    return {
-      payloads: [payloadOf(part["data"], errors, objectOf(part["extensions"], "extensions"))],
-      failures: [],
-      done,
-    };
-  }
-  // The closing part of a response whose last payload came earlier: { hasNext: false }.
-  return { payloads: [], failures: [], done };
-};

@@ -31,7 +31,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./effect": "./src/effect/index.ts"
+    "./effect": "./src/effect/index.ts",
+    "./graphql": "./src/engine/graphql.ts"
   },
   "publishConfig": {
     "exports": {
@@ -42,6 +43,10 @@
       "./effect": {
         "types": "./dist/effect/index.d.ts",
         "default": "./dist/effect/index.js"
+      },
+      "./graphql": {
+        "types": "./dist/engine/graphql.d.ts",
+        "default": "./dist/engine/graphql.js"
       }
     },
     "access": "public"
@@ -50,9 +55,13 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "bench:server": "node bench/server.ts",
+    "bench:startup": "node bench/startup.ts",
     "codegen": "gratos --tsconfig test/app/tsconfig.json",
     "codegen:check": "gratos --check --tsconfig test/app/tsconfig.json",
     "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@dblechoc/gqqql": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
@@ -65,8 +74,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "effect": "^4.2.1",
-    "graphql": "^17.1.0"
+    "effect": "^4.2.1"
   },
   "peerDependenciesMeta": {
     "effect": {

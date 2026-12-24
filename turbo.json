@@ -72,6 +72,17 @@
         "$TURBO_ROOT$/packages/gratos-server/src/engine/**"
       ]
     },
+    "gratos-server#test": {
+      "dependsOn": ["^transit"],
+      "env": ["GRATOS_COMPARE", "GRATOS_COMPARE_FROM"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/vitest.shared.ts",
+        "$TURBO_ROOT$/apps/docs/src/generated/schema.graphql",
+        "$TURBO_ROOT$/examples/orders/src/generated/schema.graphql"
+      ]
+    },
     "//#fmt:check": {
       "inputs": ["$TURBO_DEFAULT$"]
     },

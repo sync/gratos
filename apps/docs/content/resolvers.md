@@ -1,6 +1,6 @@
 # Resolver signature
 
-Gratos uses [`graphql-js`](https://graphql.org/graphql-js/) to execute queries, so each resolver has access to the [conventional four arguments](https://graphql.org/learn/execution/#root-fields-resolvers). But your resolvers don't have to match graphql-js's signature: as long as Gratos can tell which value each of your arguments asks for, the generated schema maps graphql-js's arguments onto yours. You are free to omit or reorder them.
+Each resolver has access to the [conventional four arguments](https://graphql.org/learn/execution/#root-fields-resolvers). But your resolvers don't have to match that signature: as long as Gratos can tell which value each of your arguments asks for, the generated schema maps the four arguments onto yours. You are free to omit or reorder them.
 
 ### `obj`
 

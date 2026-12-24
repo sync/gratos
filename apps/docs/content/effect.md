@@ -93,7 +93,7 @@ export function countdown(from: Int): Stream.Stream<Int> {
   );
 }
 
-// graphql-js serves no schema without a query type, so this one has a query field too.
+// No schema is valid without a query type, so this one has a query field too.
 /** @gqlQueryField */
 export function ping(): string {
   return "pong";

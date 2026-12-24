@@ -86,7 +86,7 @@ export interface RequestScope {
   readonly interruptOnAbort: boolean;
   /**
    * The core signal (`signalOf(req)`). A fiber whose execution has a signal of its own
-   * (graphql-js's, which it aborts once the execution completed) is interrupted when that signal
+   * (the engine's, which it aborts once nothing needs the field) is interrupted when that signal
    * aborts too.
    */
   readonly signal: AbortSignal | undefined;
@@ -128,7 +128,7 @@ export const forkContextOf = (scope: RequestScope): Context.Context<never> =>
   (scope.context ??= scope.buildContext());
 
 /**
- * The request's fork context as providing what an app's resolvers require. graphql-js hands the
+ * The request's fork context as providing what an app's resolvers require. The engine hands the
  * wrapper untyped values; the resolvers were type-checked against the app's services, which the
  * fork context carries (the route's context, or effect()'s `context`).
  */
@@ -189,12 +189,9 @@ export const hasWork = (scope: RequestScope): boolean =>
  * core recorded on it when it aborted it (abortReason.ts): its own kind for an abort it made,
  * `client` for the client's abort, forwarded with the client's reason whatever that reason is. The
  * reason's own kind is only a fallback, for a signal the core did not make.
- * graphql-js forwards that reason to an execution's signal only while the execution runs: once an
- * incremental result's initial payload is built, it aborts the signal of the deferred work with a
- * reason of its own, the client's leaving included. Otherwise the execution's signal is read, the
- * same way: graphql-js's own abort of an execution it completed (a non-null field's
- * short-circuit) is not the client leaving. Else the scope's
- * stop, once there is one.
+ * Otherwise the execution's signal is read, the same way: the engine's own abort of work nothing
+ * needs (a non-null field's short-circuit) is not the client leaving. Else the scope's stop, once
+ * there is one.
  */
 export const stopAnnotation = (
   scope: RequestScope,

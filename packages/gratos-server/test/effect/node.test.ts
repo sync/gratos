@@ -275,11 +275,10 @@ describe.each(executors)("over NodeHttpServer ($name executor)", (executor) => {
 });
 
 /**
- * The incremental formats the core negotiates (docs/plan.html D2, R1), each run by its own graphql
- * 17.1 executor (Relay's payloads by graphql 17's): the F5 abort paths hold for each.
+ * The incremental formats the core negotiates (docs/plan.html D2, R1): the F5 abort paths hold for
+ * each.
  */
 const INCREMENTAL_ACCEPTS = [
-  { format: "deferSpec=20220824", accept: "multipart/mixed" },
   { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
   { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
 ] as const;

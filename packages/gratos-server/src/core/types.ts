@@ -1,7 +1,8 @@
 // The hook contract of the server core (docs/plan.html, M4a "Contract types"). The core has no
-// Effect dependency: everything here is plain TypeScript over graphql-js and Web standards.
-import type { DocumentNode, GraphQLSchema, OperationDefinitionNode, ValidationRule } from "graphql";
+// Effect dependency: everything here is plain TypeScript over Web standards. The schema, the
+// documents and the rules are the engine's (`gratos-server/graphql`).
 
+import type { Document, Operation, Schema, ValidationRule } from "../engine/graphql.ts";
 import type { GratosSchema } from "../engine/gratosSchema.ts";
 import type { PromiseOrValue } from "../engine/promise.ts";
 import type { GqlResult, GqlResultError } from "../engine/result.ts";
@@ -45,10 +46,10 @@ export interface Phase {
 /** What `onExecute` receives, to read only. */
 export interface ExecuteInput {
   /** The engine's schema, the one the operation runs on. */
-  readonly schema: GraphQLSchema;
+  readonly schema: Schema;
   /** The selected operation, resolved by the core after the document cache and before context. */
-  readonly operation: OperationDefinitionNode;
-  readonly document: DocumentNode;
+  readonly operation: Operation;
+  readonly document: Document;
   /** The document's text, exactly as it was validated. */
   readonly query: string;
   /** The variables the client sent, not checked yet. */
@@ -74,12 +75,11 @@ export interface ServerInit {
 /** What `onReady` receives: a schema the server is about to serve, and how it validates. */
 export interface ReadySchema {
   /** The engine's schema, built from the `GratosSchema`. */
-  readonly schema: GraphQLSchema;
+  readonly schema: Schema;
   /**
    * Checks a document as the server checks a request's on that schema: its syntax, `maxTokens`,
-   * graphql's specified rules, every plugin's `validationRules`, and no @defer or @stream on a
-   * mutation. Returns no error for a document the server accepts. Its errors suggest names, also
-   * with `hideSuggestions`.
+   * GraphQL's own rules, every plugin's `validationRules`, and no @defer or @stream on a
+   * mutation. Returns no error for a document the server accepts.
    */
   readonly validate: (query: string) => ReadonlyArray<GqlResultError>;
 }
@@ -101,10 +101,8 @@ export interface ReadySchema {
  */
 export interface Plugin<Ctx = unknown> {
   readonly name?: string;
-  /** Turns on `hideSuggestions` for validation and execution (`maskErrors()` sets it). */
-  readonly hideSuggestions?: boolean;
   /**
-   * Validation rules run with graphql's specified rules on every document the cache does not hold
+   * Validation rules run with GraphQL's own rules on every document the cache does not hold
    * yet. Read once, at startup. (The core adds `NoIncrementalMutationsRule` itself on a schema that
    * declares @defer or @stream.)
    */
@@ -147,11 +145,7 @@ export interface Plugin<Ctx = unknown> {
    * precedence as an onExecute refusal: 503 SERVER_DRAINING for a mutation once the drain has
    * begun, else 499 once the client has left, else the GqlError (or a masked 500).
    */
-  readonly onContext?: (
-    ctx: Ctx,
-    request: Request,
-    operation: OperationDefinitionNode,
-  ) => PromiseOrValue<void>;
+  readonly onContext?: (ctx: Ctx, request: Request, operation: Operation) => PromiseOrValue<void>;
   /**
    * Refuses the operation by throwing, or lets it run. Synchronous. The onExecute hooks run in
    * list order until one throws, before anything executes, a subscription's source setup included.
@@ -166,7 +160,7 @@ export interface Plugin<Ctx = unknown> {
    * Every payload the execution produces: a single result, the initial result of an incremental
    * response, a subsequent incremental payload, or a subscription event (including the error a
    * failing source ends with). A subsequent payload keeps its errors in `incremental[].errors`,
-   * and, in the incrementalSpec=v0.2 format, those of a failed deferred fragment or stream in
+   * and those of a failed deferred fragment or stream in
    * `completed[].errors` (a payload may have `completed` and no `incremental`): read and rewrite
    * errors with `payloadErrors` and `mapPayloadErrors`. Returns a replacement
    * payload, or nothing (`hasNext` stays the execution's). Synchronous. Payloads that arrive
@@ -194,8 +188,8 @@ export interface Plugin<Ctx = unknown> {
 
 /** What the context factory receives besides the Request. */
 export interface ContextInput {
-  readonly operation: OperationDefinitionNode;
-  readonly document: DocumentNode;
+  readonly operation: Operation;
+  readonly document: Document;
   readonly params: Params;
 }
 
@@ -215,7 +209,7 @@ export interface BaseServerOptions {
   readonly rootValue?: unknown;
   /** Size of the validated-document LRU. Default 1000. */
   readonly documentCacheSize?: number;
-  /** Maximum lexical tokens per document (graphql's `maxLexicalTokens`). Default 10000. */
+  /** Maximum tokens per document, comments not counted. Default 10000. */
   readonly maxTokens?: number;
   /**
    * The largest request body the core reads, in bytes. Default 1 MiB (1048576). A larger body gets

@@ -68,58 +68,6 @@ export const query = `
 
 ```json
 {
-  "errors": [
-    {
-      "message": "Cannot return null for semantically non-nullable field.",
-      "locations": [
-        {
-          "line": 3,
-          "column": 5
-        }
-      ],
-      "path": [
-        "actuallyReturnsNull"
-      ]
-    },
-    {
-      "message": "Cannot return null for semantically non-nullable field.",
-      "locations": [
-        {
-          "line": 6,
-          "column": 7
-        }
-      ],
-      "path": [
-        "me",
-        "name"
-      ]
-    },
-    {
-      "message": "Cannot return null for semantically non-nullable field.",
-      "locations": [
-        {
-          "line": 7,
-          "column": 7
-        }
-      ],
-      "path": [
-        "me",
-        "notName"
-      ]
-    },
-    {
-      "message": "Cannot return null for semantically non-nullable field.",
-      "locations": [
-        {
-          "line": 4,
-          "column": 5
-        }
-      ],
-      "path": [
-        "actuallyReturnsAsyncNull"
-      ]
-    }
-  ],
   "data": {
     "actuallyReturnsNull": null,
     "actuallyReturnsAsyncNull": null,
@@ -127,6 +75,46 @@ export const query = `
       "name": null,
       "notName": null
     }
-  }
+  },
+  "errors": [
+    {
+      "message": "Cannot return null for semantically non-nullable field.",
+      "path": [
+        "actuallyReturnsNull"
+      ],
+      "extensions": {
+        "coordinate": "Query.actuallyReturnsNull"
+      }
+    },
+    {
+      "message": "Cannot return null for semantically non-nullable field.",
+      "path": [
+        "me",
+        "name"
+      ],
+      "extensions": {
+        "coordinate": "User.name"
+      }
+    },
+    {
+      "message": "Cannot return null for semantically non-nullable field.",
+      "path": [
+        "me",
+        "notName"
+      ],
+      "extensions": {
+        "coordinate": "User.notName"
+      }
+    },
+    {
+      "message": "Cannot return null for semantically non-nullable field.",
+      "path": [
+        "actuallyReturnsAsyncNull"
+      ],
+      "extensions": {
+        "coordinate": "Query.actuallyReturnsAsyncNull"
+      }
+    }
+  ]
 }
 ```

@@ -87,7 +87,7 @@ type MyClass {
 
 ## Nullable arguments
 
-When an argument is nullable in your GraphQL schema, `graphql-js` may pass an explicit `null` (when the query passes an explicit null), or leave the argument undefined (when the query omits it, or passes it a variable the operation was not given).
+When an argument is nullable in your GraphQL schema, the server may pass an explicit `null` (when the query passes an explicit null), or leave the argument undefined (when the query omits it, or passes it a variable the operation was not given).
 
 So Gratos requires an argument that is either nullable (`someArg: T | null`) or optional (`someArg?: T`) to be _both_ nullable and optional: `someArg?: T | null`. That way your resolver handles both cases.
 
@@ -110,7 +110,7 @@ The `name` argument is non-nullable in the schema: a query may not pass an expli
 
 ## Object-map style fields
 
-To match the `graphql-js` resolver signature more closely, you may also define your arguments as a single object parameter. It may be in any position, but may not be combined with positional GraphQL arguments. _It is not the recommended style, but it is fully supported_.
+To match the conventional resolver signature more closely, you may also define your arguments as a single object parameter. It may be in any position, but may not be combined with positional GraphQL arguments. _It is not the recommended style, but it is fully supported_.
 
 ```ts file=apps/docs/content/samples/arguments-object-map/MyType.ts
 /** @gqlType */

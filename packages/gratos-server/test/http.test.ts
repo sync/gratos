@@ -179,7 +179,7 @@ describe("application/graphql-response+json (the default)", () => {
   it("a validation error is a 400", async () => {
     const sent = await gql(server, "{ nope }");
     expect(sent.status).toBe(400);
-    expect(sent.error?.message).toMatch(/Cannot query field "nope"/);
+    expect(sent.error?.message).toMatch(/Field nope is not defined on Query/);
   });
 
   it("a variable error is a 400", async () => {
@@ -252,7 +252,10 @@ describe("gqlError(message, status)", () => {
     const sent = await gql(withStatus, "{ failsNonNull }");
     expect(sent.status).toBe(401);
     expect(sent.body?.data).toBeNull();
-    expect(sent.error?.extensions).toEqual({ http: { status: 401 } });
+    expect(sent.error?.extensions).toEqual({
+      coordinate: "Query.failsNonNull",
+      http: { status: 401 },
+    });
   });
 
   it("sets it under application/json too", async () => {

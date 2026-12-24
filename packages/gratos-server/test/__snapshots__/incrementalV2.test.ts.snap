@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer inside @stream response is graphql 17.1's own output, framed 1`] = `
+exports[`GraphQL's incremental format on the wire (incrementalSpec=v0.2) > a @defer inside @stream response matches its recorded snapshot 1`] = `
 [
   "",
   "---",
@@ -10,13 +10,17 @@ exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer insid
   "---",
   "content-type: application/json; charset=utf-8",
   "",
-  "{"hasNext":false,"pending":[{"id":"1","path":["items",0],"label":"name"},{"id":"2","path":["items",1],"label":"name"}],"incremental":[{"id":"0","items":[{"id":"1"},{"id":"2"}]},{"id":"1","data":{"name":"one"}},{"id":"2","data":{"name":"two"}}],"completed":[{"id":"0"},{"id":"1"},{"id":"2"}]}",
+  "{"hasNext":true,"pending":[{"id":"1","path":["items",0],"label":"name"},{"id":"2","path":["items",1],"label":"name"}],"incremental":[{"id":"0","items":[{"id":"1"},{"id":"2"}]}],"completed":[{"id":"0"}]}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":false,"incremental":[{"id":"1","data":{"name":"one"}},{"id":"2","data":{"name":"two"}}],"completed":[{"id":"1"},{"id":"2"}]}",
   "-----",
   "",
 ]
 `;
 
-exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer response is graphql 17.1's own output, framed 1`] = `
+exports[`GraphQL's incremental format on the wire (incrementalSpec=v0.2) > a @defer response matches its recorded snapshot 1`] = `
 [
   "",
   "---",
@@ -32,7 +36,7 @@ exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @defer respo
 ]
 `;
 
-exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @stream response is graphql 17.1's own output, framed 1`] = `
+exports[`GraphQL's incremental format on the wire (incrementalSpec=v0.2) > a @stream response matches its recorded snapshot 1`] = `
 [
   "",
   "---",
@@ -46,7 +50,11 @@ exports[`graphql 17's format on the wire (incrementalSpec=v0.2) > a @stream resp
   "---",
   "content-type: application/json; charset=utf-8",
   "",
-  "{"hasNext":false,"incremental":[{"id":"0","items":[3]}],"completed":[{"id":"0"}]}",
+  "{"hasNext":true,"incremental":[{"id":"0","items":[3]}]}",
+  "---",
+  "content-type: application/json; charset=utf-8",
+  "",
+  "{"hasNext":false,"completed":[{"id":"0"}]}",
   "-----",
   "",
 ]

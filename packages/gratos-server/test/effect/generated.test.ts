@@ -1,7 +1,7 @@
 // The Effect layer on a schema Gratos generated (test/app), on standalone handle(Request), once per
 // executor (docs/plan.html M5 "Done when": semantic non-null for a generated
 // strictSemanticNullability subscription, Promise-wrapped Effects and Streams from an async
-// derived context, and the graphql 17.1 late-source case).
+// derived context, and a source that opens after the client left).
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -56,8 +56,8 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
       errors: [
         {
           message: "Cannot return null for semantically non-nullable field.",
-          locations: [{ line: 1, column: 16 }],
           path: ["labels"],
+          extensions: { coordinate: "Subscription.labels" },
         },
       ],
     });
@@ -72,8 +72,8 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
       errors: [
         {
           message: "Cannot return null for semantically non-nullable field.",
-          locations: [{ line: 1, column: 3 }],
           path: ["missingLabel"],
+          extensions: { coordinate: "Query.missingLabel" },
         },
       ],
     });
@@ -115,7 +115,7 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
     });
   });
 
-  it("acquires nothing for a source that settles after the client left (graphql 17.1 drops it)", async () => {
+  it("acquires nothing for a source that settles after the client left (it is closed unread)", async () => {
     const reached = gate();
     const hold = gate();
     const { server, tracer } = build({ reached: reached.resolve, hold: hold.promise });
@@ -130,7 +130,7 @@ describe.each(executors)("a generated schema ($name executor)", (executor) => {
     await reached.promise;
     controller.abort();
     expect((await pending).status).toBe(499);
-    // The derived context settles after the abort: graphql drops the source it returns.
+    // The derived context settles after the abort: the source it returns is closed, never pulled.
     hold.resolve();
     await flush();
     await flush();

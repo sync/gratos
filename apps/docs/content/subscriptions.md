@@ -1,6 +1,6 @@
 # Subscriptions
 
-graphql-js expects a subscription field to return an `AsyncIterable`, so Gratos requires subscription fields to return an `AsyncIterable<T>`, or an Effect `Stream.Stream<A, E, R>`, which the server's Effect layer runs ([below](#effect-streams)). Beyond that, there is nothing special about subscriptions.
+Gratos requires subscription fields to return an `AsyncIterable<T>`, or an Effect `Stream.Stream<A, E, R>`, which the server's Effect layer runs ([below](#effect-streams)). Beyond that, there is nothing special about subscriptions.
 
 ## Example
 
@@ -19,7 +19,7 @@ function sleep(s: number) {
   return new Promise((resolve) => setTimeout(resolve, s * 1000));
 }
 
-// graphql-js serves no schema without a query type, so this one has a query field too.
+// No schema is valid without a query type, so this one has a query field too.
 /** @gqlQueryField */
 export function ping(): string {
   return "pong";

@@ -146,7 +146,7 @@ export default defineConfig(() => ({
       },
     },
   },
-  ssr: { external: ["gratos-server", "effect", "graphql"] },
+  ssr: { external: ["gratos-server", "effect"] },
   // Relay is CommonJS: pre-bundled up front, so the first page in dev does not wait for Vite to
   // discover it and reload.
   optimizeDeps: { include: ["react-relay", "relay-runtime"] },

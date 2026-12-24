@@ -1,13 +1,13 @@
 // End to end over real HTTP (docs/plan.html M7): the app's own wiring on NodeHttpServer (a port
 // the OS picks), driven by Apollo Client (the catalog pins it) for the query, the mutation, @defer
 // and @stream, and by fetch for the SSE subscription (Apollo's HttpLink speaks multipart
-// subscriptions, not SSE). Apollo gets Defer20220824Handler explicitly, the incremental format the
-// server speaks. Every wait is bounded: each request (its body included) has a deadline, and every
+// subscriptions, not SSE). Apollo gets GraphQL17Alpha9Handler explicitly, for the incremental format
+// the server speaks (incrementalSpec=v0.2). Every wait is bounded: each request (its body included) has a deadline, and every
 // Apollo client and SSE reader is stopped when its test ends, passed or failed.
 import { createServer } from "node:http";
 
 import { ApolloClient, gql, HttpLink, InMemoryCache } from "@apollo/client";
-import { Defer20220824Handler } from "@apollo/client/incremental";
+import { GraphQL17Alpha9Handler } from "@apollo/client/incremental";
 import { CombinedGraphQLErrors } from "@apollo/client/errors";
 import { PersistedQueryLink } from "@apollo/client/link/persisted-queries";
 import { Schema } from "effect";
@@ -92,7 +92,7 @@ const client = (
   const apollo = new ApolloClient({
     link: options.persisted === true ? new PersistedQueryLink({ sha256 }).concat(http) : http,
     cache: new InMemoryCache(),
-    incrementalHandler: new Defer20220824Handler(),
+    incrementalHandler: new GraphQL17Alpha9Handler(),
   });
   // Stops its queries when the test ends, also a failed one.
   onTestFinished(() => {
@@ -114,7 +114,7 @@ afterAll(async () => {
 /** JSON text, decoded. */
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Json));
 
-/** The parts of a multipart/mixed; deferSpec=20220824 body, parsed. */
+/** The parts of a multipart/mixed; incrementalSpec=v0.2 body, parsed. */
 const multipartParts = (body: string): Array<Schema.Json> =>
   body
     .split("\r\n---")
@@ -240,7 +240,7 @@ describe("the orders app over HTTP, with Apollo Client", () => {
       expect.objectContaining({
         message: "Forbidden",
         path: ["user"],
-        extensions: { code: "FORBIDDEN", http: { status: 403 } },
+        extensions: { code: "FORBIDDEN", http: { status: 403 }, coordinate: "Query.user" },
       }),
     ]);
 
@@ -311,17 +311,17 @@ describe("the orders app over HTTP, with Apollo Client", () => {
         customer: { __typename: "User", name: "Ada" },
       },
     });
-    expect(exchanges[0]?.contentType).toBe('multipart/mixed; boundary="-"; deferSpec=20220824');
+    expect(exchanges[0]?.contentType).toBe('multipart/mixed; boundary="-"; incrementalSpec=v0.2');
     const parts = multipartParts((await exchanges[0]?.body) ?? "");
     expect(parts).toEqual([
-      { data: { order: { id: "o-1", __typename: "Order" } }, hasNext: true },
       {
-        incremental: [
-          {
-            data: { customer: { name: "Ada", __typename: "User" }, __typename: "Order" },
-            path: ["order"],
-          },
-        ],
+        data: { order: { id: "o-1", __typename: "Order" } },
+        pending: [{ id: "0", path: ["order"], label: "ac_0" }],
+        hasNext: true,
+      },
+      {
+        incremental: [{ id: "0", data: { customer: { name: "Ada", __typename: "User" } } }],
+        completed: [{ id: "0" }],
         hasNext: false,
       },
     ]);
@@ -347,10 +347,11 @@ describe("the orders app over HTTP, with Apollo Client", () => {
         { __typename: "Order", id: "o-1" },
       ],
     });
-    expect(exchanges[0]?.contentType).toBe('multipart/mixed; boundary="-"; deferSpec=20220824');
+    expect(exchanges[0]?.contentType).toBe('multipart/mixed; boundary="-"; incrementalSpec=v0.2');
     const parts = multipartParts((await exchanges[0]?.body) ?? "");
     expect(parts[0]).toEqual({
       data: { orders: [{ id: "o-3", __typename: "Order" }] },
+      pending: [{ id: "0", path: ["orders"] }],
       hasNext: true,
     });
     expect(parts.length).toBeGreaterThan(1);
@@ -370,7 +371,7 @@ describe("the orders app over HTTP, with Apollo Client", () => {
     const client = new ApolloClient({
       link: new HttpLink({ uri, headers: { authorization: `Bearer ${userId}` } }),
       cache: new InMemoryCache(),
-      incrementalHandler: new Defer20220824Handler(),
+      incrementalHandler: new GraphQL17Alpha9Handler(),
     });
     onTestFinished(() => {
       client.stop();
@@ -400,10 +401,9 @@ describe("the orders app over HTTP, with Apollo Client", () => {
   });
 
   it("with the cache (the default policy), the pinned Apollo also keeps the whole list", async () => {
-    // The plan's reason for "no-cache" above is Apollo 4.1.0's changelog (#13078: with
-    // Defer20220824Handler the default merge truncates a streamed array to its first chunk). For
-    // a streamed root list it does not happen on the pinned 4.3.8 (nor on 4.1.9): this records
-    // that. If it starts failing, Apollo truncates again, and "no-cache" is required.
+    // The README's reason for "no-cache" is Apollo 4.1.0's changelog (#13078): the cache's default
+    // merge may truncate a streamed list to its first chunk. It does not for a streamed root list
+    // on the pinned Apollo. If this starts failing, "no-cache" is required.
     const { apollo } = client();
     const result = await apollo.query({
       query: gql`

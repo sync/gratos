@@ -30,7 +30,7 @@ export const isGuardTimeout = (defect: unknown): defect is GuardTimeout =>
   Predicate.isTagged(defect, "GuardTimeout");
 
 /**
- * A resolver's defect (a die, an interrupt that is not a client abort), as the Error graphql-js
+ * A resolver's defect (a die, an interrupt that is not a client abort), as the Error the engine
  * reports. Not a GqlError, so `maskErrors()` replaces its message for the client.
  */
 export class ResolverDefect extends Error {
@@ -57,7 +57,7 @@ export interface FromCauseOptions<E> {
   /** The app's mapper for typed failures (see `FailureMapper`). */
   readonly failure: FailureMapper<E>;
   /**
-   * Tells the app's typed failures from anything else a resolver fails with. graphql-js hands
+   * Tells the app's typed failures from anything else a resolver fails with. The engine hands
    * failures back untyped, so the mapper only ever receives a value this accepts; any other
    * failure is a defect (a ResolverDefect, which `maskErrors()` hides). Build it from the error
    * union: `Schema.is(AppErrorSchema)`, or a `_tag` check over the union's tags.
@@ -84,7 +84,7 @@ const defaultDefect = (defect: ResolverDefect): void => {
 /**
  * The annotation of an interrupt the Effect layer makes when the request no longer needs a
  * resolver's work and the client did not leave (docs/plan.html F5): the core stopped the
- * execution itself (a failed source or stream, a result never sent), graphql-js ended the execution
+ * execution itself (a failed source or stream, a result never sent), the engine ended it
  * (a non-null field's short-circuit), or the response ended with the work still running. Internal:
  * not exported from the package's entries.
  */

@@ -1,4 +1,4 @@
-// The converter of graphql 17's format (app/relay/convertV02.ts, docs/plan.html D2), on payloads
+// The converter of the standard incremental format (app/relay/convertV02.ts, docs/plan.html D2), on payloads
 // recorded from the server (test/fixtures/payloads-v0.2.json, written by test/support/record.ts)
 // and on graphql 17.1's own output for shapes the docs schema cannot produce (a field selected
 // both deferred and not, a subPath, two fragments completing in one part, a stream whose source
@@ -34,7 +34,6 @@ import { NAMES, readFixtures, record, recordAll, startRecorders } from "./suppor
 import type { QueryName, Recorders } from "./support/record.ts";
 import { feedQuery, fieldErrorsOf, runPageQuery, sectionsOf } from "./support/relay.ts";
 
-const FORMAT = "incrementalSpec=v0.2";
 const recording = process.env["RECORD_PAYLOADS"] === "1";
 
 /** Every Relay payload of a response's parts, through one converter, and what failed. */
@@ -62,7 +61,7 @@ let recorders: Recorders;
 beforeAll(async () => {
   recorders = await startRecorders();
   if (recording) {
-    await recordAll(recorders, FORMAT);
+    await recordAll(recorders);
   }
 });
 
@@ -70,7 +69,7 @@ afterAll(async () => {
   await recorders.close();
 });
 
-const fixtures = () => readFixtures(FORMAT);
+const fixtures = () => readFixtures();
 
 /** graphql 17.1's own parts for `query` on `sdl` (with `root`), as they go on the wire. */
 const ownParts = async (
@@ -150,7 +149,7 @@ const grouped = (parts: ReadonlyArray<JsonValue>, index: number): Array<JsonValu
 
 describe("the recorded payloads", () => {
   it.each(NAMES)("are what the server sends now: %s", async (name) => {
-    const live = await record(recorders.originOf(name), name, FORMAT);
+    const live = await record(recorders.originOf(name), name);
     // Timing may group the entries into parts differently. For the test's own queries the
     // payloads do not depend on it. In an app-shaped operation a fragment's payload holds the data
     // at its path so far, which includes the items its part streamed (see the next test), so
@@ -163,17 +162,19 @@ describe("the recorded payloads", () => {
 
   it("give Relay the same store, not the same payloads, when the server groups the entries into fewer parts", () => {
     const parts = fixtures().failedDetail;
-    // The page's readingTime fragment completes in one part, the second section in the next.
-    expect(parts[2]).toMatchObject({ completed: [{ id: "0" }] });
-    expect(parts[3]).toMatchObject({ incremental: [{ id: "1", items: [{ heading: "Defer" }] }] });
-    const together = grouped(parts, 2);
-    // Sent together, the fragment's payload (the data at ["fixturePage"] so far) holds that section.
+    // The page's readingTime fragment completes in one part, the sections come in the next.
+    expect(parts[1]).toMatchObject({ completed: [{ id: "0" }] });
+    expect(parts[2]).toMatchObject({
+      incremental: [{ id: "1", items: [{ heading: "Node" }, { heading: "Defer" }] }],
+    });
+    const together = grouped(parts, 1);
+    // Sent together, the fragment's payload (the data at ["fixturePage"] so far) holds them.
     expect(sortedPayloads(together)).not.toEqual(sortedPayloads(parts));
     const operation: readonly [ConcreteRequest, Variables] = [fixtureQuery, { slug: "relay" }];
     expect(storedBy(operation, together)).toEqual(storedBy(operation, parts));
   });
 
-  it.each(NAMES)("are in graphql 17's format: %s", (name) => {
+  it.each(NAMES)("are in the standard format: %s", (name) => {
     const [first, ...rest] = fixtures()[name];
     expect(first).toMatchObject({ pending: expect.any(Array), hasNext: true });
     for (const part of rest) {
@@ -260,7 +261,6 @@ describe("createConverter", () => {
       errors: [
         {
           message: "Unexpected error.",
-          locations: [{ line: 4, column: 35 }],
           path: ["readingTime"],
         },
       ],
@@ -273,9 +273,7 @@ describe("createConverter", () => {
     const { payloads } = convertAll(fixtures().streamedError);
     expect(payloads[2]).toEqual({
       data: { heading: "Defer", text: null },
-      errors: [
-        { message: "Unexpected error.", locations: [{ line: 3, column: 70 }], path: ["text"] },
-      ],
+      errors: [{ message: "Unexpected error.", path: ["text"] }],
       label: "sections",
       path: ["fixturePage", "sections", 1],
     });
@@ -292,7 +290,6 @@ describe("createConverter", () => {
           errors: [
             {
               message: "Unexpected error.",
-              locations: [{ line: 18, column: 3 }],
               path: ["fixturePage", "readingTime"],
             },
           ],
@@ -311,7 +308,6 @@ describe("createConverter", () => {
       errors: [
         {
           message: "Unexpected error.",
-          locations: [{ line: 18, column: 3 }],
           path: ["readingTime"],
         },
       ],
@@ -328,8 +324,8 @@ describe("createConverter", () => {
   });
 
   it("emits a part's patches before its failures", () => {
-    const parts = fixtures().failedDetail;
-    // One recorded part holds the first streamed section and its failed detail fragment.
+    // Sent together, one part holds the streamed sections and the first one's failed fragment.
+    const parts = grouped(fixtures().failedDetail, 2);
     const index = parts.findIndex(
       (part) =>
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
@@ -337,9 +333,10 @@ describe("createConverter", () => {
     expect(parts[index]).toMatchObject({
       pending: [
         { path: ["fixturePage", "sections", 0], label: "fixtureQuery$defer$fixture_sectionDetail" },
+        { path: ["fixturePage", "sections", 1], label: "fixtureQuery$defer$fixture_sectionDetail" },
       ],
-      incremental: [{ items: [{ heading: "Node" }] }],
-      completed: [{ errors: [{ path: ["fixturePage", "sections", 0, "detail"] }] }],
+      incremental: [{ items: [{ heading: "Node" }, { heading: "Defer" }] }],
+      completed: [{ id: "1" }, { errors: [{ path: ["fixturePage", "sections", 0, "detail"] }] }],
     });
     const convert = createConverter();
     const before = parts.slice(0, index).map((part) => convert(part));
@@ -347,9 +344,10 @@ describe("createConverter", () => {
     const { payloads, failures, done } = convert(parts[index] ?? null);
     expect(payloads.map(labelOf)).toEqual([
       "fixtureQuery$stream$sections",
+      "fixtureQuery$stream$sections",
       "fixtureQuery$defer$fixture_sectionDetail",
     ]);
-    expect(payloads[1]).toMatchObject({
+    expect(payloads[2]).toMatchObject({
       data: { heading: "Node", detail: null },
       errors: [{ message: "Unexpected error.", path: ["detail"] }],
       path: ["fixturePage", "sections", 0],
@@ -499,6 +497,48 @@ describe("createConverter", () => {
     });
   });
 
+  it("gives each error of a chunk to its item, and the others to the first item", () => {
+    const convert = createConverter();
+    convert({
+      data: { list: [{}, {}, {}] },
+      pending: [{ id: "0", path: ["list"], label: "s" }],
+      hasNext: true,
+    });
+    const { payloads } = convert({
+      incremental: [
+        {
+          id: "0",
+          items: [{ a: null }, { b: null }, { c: 1 }],
+          errors: [
+            { message: "b", path: ["list", 4, "b"] },
+            { message: "a", path: ["list", 3, "a"] },
+            { message: "no path" },
+            { message: "elsewhere", path: ["other", 0] },
+            { message: "past the chunk", path: ["list", 9, "x"] },
+          ],
+          extensions: { cost: 1 },
+        },
+      ],
+      hasNext: true,
+    });
+    expect(payloads).toEqual([
+      {
+        data: { a: null },
+        errors: [
+          { message: "a", path: ["a"] },
+          { message: "no path" },
+          { message: "elsewhere", path: ["other", 0] },
+          { message: "past the chunk", path: ["list", 9, "x"] },
+        ],
+        extensions: { cost: 1 },
+        label: "s",
+        path: ["list", 3],
+      },
+      { data: { b: null }, errors: [{ message: "b", path: ["b"] }], label: "s", path: ["list", 4] },
+      { data: { c: 1 }, label: "s", path: ["list", 5] },
+    ]);
+  });
+
   it("refuses an entry whose id is not pending", () => {
     const convert = createConverter();
     convert({ data: {}, pending: [], hasNext: true });
@@ -509,30 +549,26 @@ describe("createConverter", () => {
 });
 
 describe("converterFor", () => {
-  it("reads graphql 17's format when the Content-Type names it, else the 2022 one", () => {
-    const initial = { data: { a: 1 }, pending: [{ id: "0", path: [] }], hasNext: true };
-    const v02 = converterFor('multipart/mixed; boundary="-"; incrementalSpec=v0.2');
-    v02(initial);
+  it("reads the standard format unless the Content-Type names Relay's, and a single result", () => {
+    const convert = converterFor('multipart/mixed; boundary="-"; incrementalSpec=v0.2');
+    convert({ data: { a: 1 }, pending: [{ id: "0", path: [] }], hasNext: true });
     expect(
-      v02({ incremental: [{ id: "0", data: { b: 2 } }], completed: [{ id: "0" }], hasNext: false })
-        .payloads,
+      convert({
+        incremental: [{ id: "0", data: { b: 2 } }],
+        completed: [{ id: "0" }],
+        hasNext: false,
+      }).payloads,
     ).toEqual([{ data: { a: 1, b: 2 }, label: "", path: [] }]);
-    const legacy = converterFor('multipart/mixed; boundary="-"; deferSpec=20220824');
-    expect(
-      legacy({ incremental: [{ data: { b: 2 }, path: [] }], hasNext: false }).payloads,
-    ).toEqual([{ data: { b: 2 }, label: "", path: [] }]);
-    // A single JSON result reads the same either way.
+    const relay = converterFor('multipart/mixed; boundary="-"; incrementalSpec=relay');
+    expect(relay([{ data: { a: 1 } }]).payloads).toEqual([{ data: { a: 1 } }]);
+    // A single result is complete at once.
     expect(
       converterFor("application/graphql-response+json; charset=utf-8")({ data: { a: 1 } }),
-    ).toEqual({
-      payloads: [{ data: { a: 1 } }],
-      failures: [],
-      done: true,
-    });
+    ).toEqual({ payloads: [{ data: { a: 1 } }], failures: [], done: true });
   });
 });
 
-describe("a real Relay environment, on graphql 17's format", () => {
+describe("a real Relay environment, on the standard format", () => {
   it("keeps the field errors of a deferred fragment and of a streamed item", async () => {
     const source = await runPageQuery(recorders.originOf("deferredError"), ACCEPT_V02);
     const page = toGlobalId("FixturePage", "relay");
@@ -554,7 +590,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
   });
 
   it("fed a recorded part with a failed fragment and a successful sibling: the sibling is stored, the component sees the failure, and the operation runs on to its end", () => {
-    const parts = fixtures().failedDetail;
+    const parts = grouped(fixtures().failedDetail, 2);
     const index = parts.findIndex(
       (part) =>
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
@@ -688,7 +724,7 @@ describe("a real Relay environment, on graphql 17's format", () => {
   });
 
   it("would end the operation on the failure given as errors with no data (why the converter gives it data)", () => {
-    const parts = fixtures().failedDetail;
+    const parts = grouped(fixtures().failedDetail, 2);
     const fed = feedQuery();
     const convert = createConverter();
     for (const payload of convert(parts[0] ?? null).payloads) {

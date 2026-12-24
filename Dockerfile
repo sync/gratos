@@ -64,21 +64,19 @@ RUN mkdir /deploy \
   && if [ -f apps/docs/deploy.json ]; then cp apps/docs/deploy.json /deploy/; fi
 
 # The runtime: the same layout, with the docs app's production dependencies only, and the build.
-# `--filter docs` (not "docs...") keeps the compiler out: gratos is a devDependency, and its
-# TypeScript would come with it. gratos-server gets effect and graphql, its peers, from its
-# devDependencies in the workspace, which a production install skips: they are linked to the
-# docs app's own copies, so the host and the server share one instance of each.
+# Two `--filter`s (not "docs...") keep the compiler out: gratos is a devDependency, and its
+# TypeScript would come with it. gratos-server gets effect, its peer, from its devDependencies in
+# the workspace, which a production install skips: it is linked to the docs app's own copy, so the
+# host and the server share one instance.
 FROM node AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 WORKDIR /repo
 COPY --from=build /repo/package.json /repo/pnpm-workspace.yaml /repo/pnpm-lock.yaml ./
 COPY --from=build /repo/packages/gratos-server/package.json packages/gratos-server/
 COPY --from=build /repo/apps/docs/package.json apps/docs/
-RUN pnpm install --frozen-lockfile --prod --filter docs \
+RUN pnpm install --frozen-lockfile --prod --filter docs --filter gratos-server \
   && pnpm store prune \
-  && mkdir packages/gratos-server/node_modules \
-  && ln -s ../../../apps/docs/node_modules/effect packages/gratos-server/node_modules/effect \
-  && ln -s ../../../apps/docs/node_modules/graphql packages/gratos-server/node_modules/graphql
+  && ln -s ../../../apps/docs/node_modules/effect packages/gratos-server/node_modules/effect
 COPY --from=build /repo/packages/gratos-server/src packages/gratos-server/src
 COPY --from=build /repo/apps/docs/src apps/docs/src
 COPY --from=build /repo/apps/docs/build apps/docs/build

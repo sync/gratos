@@ -75,7 +75,7 @@ const cancellations = new WeakSet<object>();
 /**
  * The sentinel for work stopped because the client left (docs/plan.html M5): a resolver
  * interrupted on a client abort rejects with it. It is not a failure: `reportErrors()` and the
- * Effect layer's error counter skip it, wherever graphql-js puts it (as the error itself, or as
+ * Effect layer's error counter skip it, wherever the engine puts it (as the error itself, or as
  * the `originalError` of the located error it builds).
  */
 export const cancelled = (): GqlError => {

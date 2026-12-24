@@ -1,6 +1,6 @@
 // A production start (docs/plan.html D0, "Done when"): `node src/host.ts` over the build loads
-// gratos-server, effect and graphql once each (one copy of each package: the server build leaves
-// them external, ssr.external in vite.config.ts), and never loads typescript, gratos/dev or Vite.
+// gratos-server and effect once each (one copy of each package: the server build leaves them
+// external, ssr.external in vite.config.ts), and never loads graphql, typescript, gratos/dev or Vite.
 // Every module the process resolves is recorded (test/support/recordModules.ts), as in
 // examples/orders/test/production.test.ts.
 import { spawn } from "node:child_process";
@@ -85,7 +85,7 @@ const packageRoots = (urls: Array<string>, pattern: RegExp) =>
   new Set(urls.flatMap((url) => pattern.exec(url)?.[0] ?? []));
 
 describe("a production start", () => {
-  it("loads gratos-server, effect and graphql once each, and no compiler or Vite", async () => {
+  it("loads gratos-server, effect and gqqql once each, and no graphql, compiler or Vite", async () => {
     const urls = await productionModules();
     // The recording works: the host, the build and the schema were resolved.
     expect(urls.some((url) => url.endsWith("/apps/docs/src/host.ts"))).toBe(true);
@@ -95,10 +95,11 @@ describe("a production start", () => {
     // One copy of each: every module of a package comes from one directory.
     const gratosServer = packageRoots(urls, /^.*\/gratos-server\/src\//);
     const effect = packageRoots(urls, /^.*\/node_modules\/effect\//);
-    const graphql = packageRoots(urls, /^.*\/node_modules\/graphql\//);
+    const gqqql = packageRoots(urls, /^.*\/node_modules\/@dblechoc\/gqqql\//);
     expect(gratosServer.size).toBe(1);
     expect(effect.size).toBe(1);
-    expect(graphql.size).toBe(1);
+    expect(gqqql.size).toBe(1);
+    expect(urls.filter((url) => /\/node_modules\/graphql\//.test(url))).toEqual([]);
 
     expect(urls.filter((url) => /\/node_modules\/typescript\/|\/typescript@/.test(url))).toEqual(
       [],

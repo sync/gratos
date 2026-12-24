@@ -3,11 +3,10 @@
 // idempotent end (body wrapper, null body), streamed responses, mutations that outlive their
 // client, and plugin order with serverTiming.
 import { Clock, Context, Duration, Effect, Logger, Stream, Tracer } from "effect";
-import type { GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 
 import { createServer, gqlError, serverTiming } from "../../src/index.ts";
-import type { GqlResult, Plugin, Server } from "../../src/index.ts";
+import type { GqlResult, GratosResolver, Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema } from "../../src/effect/index.ts";
 import { closeRoute, registerRoute } from "../../src/effect/state.ts";
 import { flush, gate, gql, post, URL_ } from "../support/http.ts";
@@ -22,7 +21,7 @@ import {
 } from "./support.ts";
 import type { RecordedSpan, RecordingTracer } from "./support.ts";
 
-type Resolver = GraphQLFieldResolver<never, unknown>;
+type Resolver = GratosResolver;
 type Overrides = Readonly<Record<string, Readonly<Record<string, Resolver>>>>;
 
 const SDL = `
@@ -699,7 +698,6 @@ describe.each(executors)("effect() tracing ($name executor)", (executor) => {
 
 describe("effect() tracing of incremental delivery", () => {
   it.each([
-    { format: "deferSpec=20220824", accept: "multipart/mixed" },
     { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
     { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
   ])(
@@ -715,7 +713,7 @@ describe("effect() tracing of incremental delivery", () => {
         ),
       );
       const text = await response.text();
-      // The failure is where its format puts it: completed[].errors, or incremental[].errors.
+      // The failure is where its format puts it: completed[].errors, or Relay's skipped payload.
       expect(text).toContain(
         accept.includes("v0.2") ? '"completed":[{"id":"0","errors"' : '"data":null',
       );

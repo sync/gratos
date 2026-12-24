@@ -29,14 +29,17 @@ afterAll(() => {
 });
 
 describe("gratos-server core", () => {
-  it("never imports effect", () => {
+  it("never imports effect or graphql", () => {
     const { run, urls } = traced("useCore.ts");
     expect(run.stderr).toBe("");
     expect(run.status).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual({ data: { count: 1 } });
-    // The recording works: the entry, and graphql, were resolved.
+    // The recording works: the entry, and the engine, were resolved.
     expect(urls.some((url) => url.endsWith("/gratos-server/src/index.ts"))).toBe(true);
-    expect(urls.some((url) => url.includes("/node_modules/graphql/"))).toBe(true);
+    expect(urls.some((url) => url.includes("/@dblechoc/gqqql/"))).toBe(true);
+    expect(
+      urls.filter((url) => /\/graphql@|\/node_modules\/graphql\/|^graphql$/.test(url)),
+    ).toEqual([]);
     expect(urls.filter((url) => /\/effect@|\/node_modules\/effect\/|^effect$/.test(url))).toEqual(
       [],
     );

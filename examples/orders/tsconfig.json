@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // With it on, Apollo Client 4.3.9's GraphQL17Alpha9Handler does not satisfy its own Handler type.
+    "exactOptionalPropertyTypes": false
+  },
   "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "bench/**/*.ts", "*.ts"]
 }

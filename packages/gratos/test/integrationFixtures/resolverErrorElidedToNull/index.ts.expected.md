@@ -21,22 +21,19 @@ export const query = `
 
 ```json
 {
+  "data": {
+    "alwaysThrows": null
+  },
   "errors": [
     {
       "message": "This should null out the field",
-      "locations": [
-        {
-          "line": 3,
-          "column": 5
-        }
-      ],
       "path": [
         "alwaysThrows"
-      ]
+      ],
+      "extensions": {
+        "coordinate": "Query.alwaysThrows"
+      }
     }
-  ],
-  "data": {
-    "alwaysThrows": null
-  }
+  ]
 }
 ```

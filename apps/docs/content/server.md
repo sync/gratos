@@ -32,7 +32,7 @@ The options:
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, once the operation is known. Required when `Ctx` excludes `undefined`                                |
 | `plugins`           | `[]`      | The plugins, in order (see [Plugins](/docs/server-plugins))                                                                                               |
 | `documentCacheSize` | 1000      | The size of the validated-document cache, keyed by the schema's generation and the query's text                                                           |
-| `maxTokens`         | 10000     | The most lexical tokens a document may have (graphql's `maxLexicalTokens`)                                                                                |
+| `maxTokens`         | 10000     | The most lexical tokens a document may have (comments not counted)                                                                                    |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else throws a `RangeError` |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on an SSE stream that has sent nothing for this long, while the client reads. A positive integer, or `false` for none                  |
 | `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                   |
@@ -64,9 +64,11 @@ A plugin is an object of optional hooks. The hook lists are built once, at start
 | `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing                                                | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport, a streamed one too. Not a "stream ended" hook                                     | no   |
 
-Two more members are read once, at startup: `validationRules`, run with graphql's own rules on every document the cache does not hold yet, and `hideSuggestions` (which `maskErrors()` sets).
+One more member is read once, at startup: `validationRules`, run with GraphQL's own rules on every document the cache does not hold yet.
 
-`onReady({ schema, validate })` checks a schema (the graphql-js one the server built from yours) before the server serves it. `validate(query)` checks a document as the server checks a request's on that schema, and returns its errors. At startup, a refusal throws from `createServer()` when startup is synchronous, and fails the startup when an `onServer` hook is async: the error is logged once, and every request gets a 500. After startup, `replaceSchema(next)` runs every `onReady` on `next` first; when one throws, the current schema keeps serving, and `replaceSchema` rethrows.
+Operations run on [gqqql](https://github.com/kitten/gqqql), a small GraphQL engine that `gratos-server` depends on, and not on graphql-js. The schema, the documents and the rules a hook deals in are gqqql's, and `gratos-server/graphql` exports what reads them: `parse`, `visit`, `Kind`, `getField`, `unwrapType`, and types such as `ValidationRule` and `Document`. A rule returns a visitor, and refuses with `context.report(message, coordinate, extensions)`.
+
+`onReady({ schema, validate })` checks a schema (the engine's, which the server built from yours) before the server serves it. `validate(query)` checks a document as the server checks a request's on that schema, and returns its errors. At startup, a refusal throws from `createServer()` when startup is synchronous, and fails the startup when an `onServer` hook is async: the error is logged once, and every request gets a 500. After startup, `replaceSchema(next)` runs every `onReady` on `next` first; when one throws, the current schema keeps serving, and `replaceSchema` rethrows.
 
 ## Writing a plugin
 
@@ -86,7 +88,7 @@ export const readOnly = (): Plugin => ({
 
 The rules a plugin keeps:
 
-- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer the operation: the core always runs it with graphql, and a hook that returns a function (an executor, before 0.10) fails the request. To answer without executing, return a Response from `onRequest`.
+- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer the operation: the core always runs it, and a hook that returns a function (an executor, before 0.10) fails the request. To answer without executing, return a Response from `onRequest`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `response.body`, reusing it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end) depend on it. `serverTiming()` is the reference:
 
   ```ts file=packages/gratos-server/src/plugins/serverTiming.ts

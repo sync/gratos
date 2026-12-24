@@ -152,8 +152,8 @@ describe("control.closeStreams()", () => {
     expect(seen.setupSignal === undefined ? undefined : abortKindOfSignal(seen.setupSignal)).toBe(
       "shutdown",
     );
-    // Released only after the response ended. graphql 17.1 drops a setup that settles after its
-    // signal aborted (src/core/subscribe.ts), so nothing it gives is ever pulled or sent.
+    // Released only after the response ended. A source that opens after its signal
+    // aborted is closed (src/engine/subscribe.ts): nothing it gives is ever pulled or sent.
     releaseSetup.resolve();
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 20);
@@ -188,10 +188,7 @@ describe("control.closeStreams()", () => {
     expect(readSse(await invalid.text()).names).toEqual(["next", "complete"]);
     // A deferred query over multipart/mixed.
     const deferred = await server.handle(
-      post(
-        { query: "{ hello ... @defer { later } }" },
-        { accept: "multipart/mixed; deferSpec=20220824" },
-      ),
+      post({ query: "{ hello ... @defer { later } }" }, { accept: "multipart/mixed" }),
     );
     expect(deferred.status).toBe(200);
     const parts = readMultipart(await deferred.text());

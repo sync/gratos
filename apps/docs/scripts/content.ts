@@ -35,7 +35,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import { Schema } from "effect";
-import { buildSchema } from "graphql";
 import { Marked, Renderer } from "marked";
 import type { Token, Tokens } from "marked";
 import { createCssVariablesTheme, createHighlighter } from "shiki";
@@ -51,7 +50,7 @@ import type {
 } from "../src/services/Content.ts";
 
 import { codeHref } from "../app/compile/address.ts";
-import { playgroundLinkProblems } from "../src/playground/rules.ts";
+import { playgroundLinkProblems, playgroundSchema } from "../src/playground/rules.ts";
 import { anchorOf, slugify } from "./anchors.ts";
 import { describeDifference } from "./firstDifference.ts";
 import { checkJoined, sampleCode } from "./sampleCode.ts";
@@ -205,7 +204,7 @@ const fenceOf = (token: Tokens.Code, where: string): Fence => {
 const COPY_BUTTON = `<button type="button" class="code-copy" data-copy="">Copy</button>`;
 
 /** The docs schema, as the gratos CLI wrote it (the `content` task runs after codegen). */
-const docsSchema = buildSchema(read(new URL("src/generated/schema.graphql", appRoot)));
+const docsSchema = playgroundSchema(read(new URL("src/generated/schema.graphql", appRoot)));
 
 /**
  * The playground's address for a GraphQL block that is an operation the playground runs against

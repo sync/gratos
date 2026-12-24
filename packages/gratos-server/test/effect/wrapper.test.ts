@@ -4,10 +4,8 @@
 
 import { Cause, Context, Data, Effect, Match, Predicate, Stream } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { createSourceEventStream, parse, validateSubscriptionArgs } from "graphql";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { buildEngineSchema } from "../../src/engine/schema.ts";
 import {
   createServer,
   gqlError,
@@ -45,12 +43,6 @@ import { asSubscriptions, fieldOf, makeSchema } from "../support/schema.ts";
 import type { Resolvers } from "../support/schema.ts";
 import { readSse } from "../support/stream.ts";
 import { executors, expectChildOf, recordingTracer, until } from "./support.ts";
-
-const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
-  Predicate.hasProperty(value, Symbol.asyncIterator);
-
-const isIterator = (value: unknown): value is AsyncIterator<unknown> =>
-  Predicate.hasProperty(value, "next") && Predicate.isFunction(value.next);
 
 class NotFound extends Data.TaggedError("NotFound")<{ readonly id: string }> {}
 class Forbidden extends Data.TaggedError("Forbidden")<{ readonly scopes: ReadonlyArray<string> }> {}
@@ -138,7 +130,7 @@ async function* generated() {
   yield "hi";
 }
 
-/** Subscription sources that are an Effect or an Exit of what graphql-js needs. */
+/** Subscription sources that are an Effect or an Exit of what the engine needs. */
 const sources = {
   exit: () => Effect.succeed(Stream.make("hi")),
   sync: () => Effect.sync(() => Stream.make("hi")),
@@ -198,8 +190,8 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
         errors: [
           {
             message: "Cannot return null for semantically non-nullable field.",
-            locations: [{ line: 1, column: 3 }],
             path: ["marked"],
+            extensions: { coordinate: "Query.marked" },
           },
         ],
       });
@@ -224,7 +216,7 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       expect(built.tracer.named("resolve Query.value")).toEqual([]);
     });
 
-    it("returns a synchronous Effect's value, not a Promise (graphql-js stays synchronous)", () => {
+    it("returns a synchronous Effect's value, not a Promise (the engine stays synchronous)", () => {
       const built = build({ Query: { value: () => Effect.sync(() => "sync") } });
       const fork = vi.spyOn(internals, "runForkWith");
       const result = run(built.schema, "{ value }");
@@ -397,7 +389,6 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       const sent = await gql(built.server, "{ value }");
       expect(sent.error).toEqual({
         message: "Unexpected error.",
-        locations: [{ line: 1, column: 3 }],
         path: ["value"],
       });
       const original = reported.at(-1)?.originalError;
@@ -1163,7 +1154,7 @@ describe("runInRequest", () => {
 });
 
 describe("wrapSubscribe", () => {
-  it("returns a request-local iterable whose iterator is always the same one", async () => {
+  it("runs nothing before the first pull, and its close releases what a pending pull holds", async () => {
     const events: Array<string> = [];
     const schema = makeSchema("type Query { a: String } type Subscription { never: String }");
     const field = fieldOf(schema, "Subscription.never");
@@ -1182,30 +1173,15 @@ describe("wrapSubscribe", () => {
         ),
       { failure, isFailure: isAppError },
     );
-    // graphql-js hands back the source iterable the subscribe resolver returned.
-    const validated = validateSubscriptionArgs({
-      schema: buildEngineSchema(schema),
-      document: parse("subscription { never }"),
-      contextValue: { context: undefined, execution: { operationType: "subscription" } },
-    });
-    if (!("schema" in validated)) {
-      throw new Error("invalid subscription");
-    }
-    const source = await createSourceEventStream(validated);
-    if (!isAsyncIterable(source)) {
-      throw new Error("not an AsyncIterable");
+    const opened = await run(schema, "subscription { never }");
+    if (!("events" in opened)) {
+      throw new Error("no stream");
     }
     expect(events).toEqual([]);
-    const pulling: unknown = source[Symbol.asyncIterator]();
-    const closing: unknown = source[Symbol.asyncIterator]();
-    expect(closing).toBe(pulling);
-    if (!isIterator(pulling)) {
-      throw new Error("not an AsyncIterator");
-    }
-    // A pull that never settles by itself; return() on "another" iterator closes this one.
-    const pending = pulling.next();
+    // A pull that never settles by itself.
+    const pending = opened.events.next();
     await until(() => events.includes("acquired"));
-    await pulling.return?.();
+    await opened.events.return();
     expect(await pending).toEqual({ done: true, value: undefined });
     expect(events).toEqual(["acquired", "released"]);
   });

@@ -49,7 +49,7 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "incremental": [
         {
           "id": "0",
@@ -57,17 +57,7 @@
             {
               "heading": "Node",
               "text": "Every record has a global id, refetched through node(id:)."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "0",
-          "items": [
+            },
             {
               "heading": "Defer",
               "text": "Slow fields arrive after the first payload."
@@ -96,13 +86,13 @@
       "pending": [
         {
           "id": "0",
-          "path": ["fixturePage", "sections", 0],
-          "label": "detail"
+          "path": ["fixturePage", "sections"],
+          "label": "sections"
         },
         {
           "id": "1",
-          "path": ["fixturePage", "sections"],
-          "label": "sections"
+          "path": ["fixturePage", "sections", 0],
+          "label": "detail"
         }
       ],
       "hasNext": true
@@ -114,22 +104,7 @@
           "id": "2",
           "path": ["fixturePage", "sections", 1],
           "label": "detail"
-        }
-      ],
-      "incremental": [
-        {
-          "id": "1",
-          "items": [
-            {
-              "heading": "Annotate"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "hasNext": true,
-      "pending": [
+        },
         {
           "id": "3",
           "path": ["fixturePage", "sections", 2],
@@ -138,8 +113,11 @@
       ],
       "incremental": [
         {
-          "id": "1",
+          "id": "0",
           "items": [
+            {
+              "heading": "Annotate"
+            },
             {
               "heading": "Serve"
             }
@@ -148,7 +126,7 @@
       ],
       "completed": [
         {
-          "id": "1"
+          "id": "0"
         }
       ]
     },
@@ -156,7 +134,7 @@
       "hasNext": true,
       "incremental": [
         {
-          "id": "0",
+          "id": "1",
           "data": {
             "detail": "/fixture/getting-started#section-1"
           }
@@ -164,7 +142,7 @@
       ],
       "completed": [
         {
-          "id": "0"
+          "id": "1"
         }
       ]
     },
@@ -228,18 +206,13 @@
           "errors": [
             {
               "message": "No record has the id bm8tc3VjaDppZA",
-              "locations": [
-                {
-                  "line": 3,
-                  "column": 36
-                }
-              ],
               "path": ["node"],
               "extensions": {
                 "code": "NOT_FOUND",
                 "http": {
                   "status": 404
-                }
+                },
+                "coordinate": "Query.node"
               }
             }
           ]
@@ -279,12 +252,6 @@
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 4,
-                  "column": 35
-                }
-              ],
               "path": ["fixturePage", "readingTime"]
             }
           ]
@@ -314,7 +281,7 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "incremental": [
         {
           "id": "0",
@@ -322,17 +289,7 @@
             {
               "heading": "Node",
               "text": "Every record has a global id, refetched through node(id:)."
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "0",
-          "items": [
+            },
             {
               "heading": "Defer",
               "text": null
@@ -341,12 +298,6 @@
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 3,
-                  "column": 70
-                }
-              ],
               "path": ["fixturePage", "sections", 1, "text"]
             }
           ]
@@ -391,12 +342,6 @@
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 18,
-                  "column": 3
-                }
-              ],
               "path": ["fixturePage", "readingTime"]
             }
           ]
@@ -410,6 +355,11 @@
           "id": "2",
           "path": ["fixturePage", "sections", 0],
           "label": "fixtureQuery$defer$fixture_sectionDetail"
+        },
+        {
+          "id": "3",
+          "path": ["fixturePage", "sections", 1],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
         }
       ],
       "incremental": [
@@ -419,8 +369,17 @@
             {
               "heading": "Node",
               "text": "Every record has a global id, refetched through node(id:)."
+            },
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
             }
           ]
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
         }
       ]
     },
@@ -437,32 +396,6 @@
       "completed": [
         {
           "id": "2"
-        }
-      ]
-    },
-    {
-      "hasNext": true,
-      "pending": [
-        {
-          "id": "3",
-          "path": ["fixturePage", "sections", 1],
-          "label": "fixtureQuery$defer$fixture_sectionDetail"
-        }
-      ],
-      "incremental": [
-        {
-          "id": "1",
-          "items": [
-            {
-              "heading": "Defer",
-              "text": "Slow fields arrive after the first payload."
-            }
-          ]
-        }
-      ],
-      "completed": [
-        {
-          "id": "1"
         }
       ]
     },
@@ -509,44 +442,6 @@
     },
     {
       "hasNext": true,
-      "pending": [
-        {
-          "id": "2",
-          "path": ["fixturePage", "sections", 0],
-          "label": "fixtureQuery$defer$fixture_sectionDetail"
-        }
-      ],
-      "incremental": [
-        {
-          "id": "1",
-          "items": [
-            {
-              "heading": "Node",
-              "text": "Every record has a global id, refetched through node(id:)."
-            }
-          ]
-        }
-      ],
-      "completed": [
-        {
-          "id": "2",
-          "errors": [
-            {
-              "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 22,
-                  "column": 3
-                }
-              ],
-              "path": ["fixturePage", "sections", 0, "detail"]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "hasNext": true,
       "incremental": [
         {
           "id": "0",
@@ -565,6 +460,11 @@
       "hasNext": true,
       "pending": [
         {
+          "id": "2",
+          "path": ["fixturePage", "sections", 0],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
+        },
+        {
           "id": "3",
           "path": ["fixturePage", "sections", 1],
           "label": "fixtureQuery$defer$fixture_sectionDetail"
@@ -575,6 +475,10 @@
           "id": "1",
           "items": [
             {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            },
+            {
               "heading": "Defer",
               "text": "Slow fields arrive after the first payload."
             }
@@ -584,6 +488,20 @@
       "completed": [
         {
           "id": "1"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "completed": [
+        {
+          "id": "2",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "path": ["fixturePage", "sections", 0, "detail"]
+            }
+          ]
         }
       ]
     },
@@ -634,10 +552,10 @@
         },
         {
           "id": "1",
+          "subPath": ["fixturePage"],
           "data": {
             "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server."
-          },
-          "subPath": ["fixturePage"]
+          }
         }
       ],
       "completed": [
@@ -654,12 +572,6 @@
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 15,
-                  "column": 5
-                }
-              ],
               "path": ["fixturePage", "readingTime"]
             }
           ]
@@ -692,12 +604,6 @@
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 17,
-                  "column": 7
-                }
-              ],
               "path": ["node", "readingTime"]
             }
           ]
@@ -742,7 +648,7 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "incremental": [
         {
           "id": "0",
@@ -751,32 +657,16 @@
               "heading": "Install",
               "text": "Add gratos and gratos-server to your app."
             },
-            null
+            null,
+            {
+              "heading": "Serve",
+              "text": "Wrap the schema with effectSchema and serve it."
+            }
           ],
           "errors": [
             {
               "message": "Unexpected error.",
-              "locations": [
-                {
-                  "line": 4,
-                  "column": 7
-                }
-              ],
               "path": ["fixturePage", "sections", 1, "heading"]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "0",
-          "items": [
-            {
-              "heading": "Serve",
-              "text": "Wrap the schema with effectSchema and serve it."
             }
           ]
         }

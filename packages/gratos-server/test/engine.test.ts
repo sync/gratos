@@ -1,14 +1,24 @@
 // The engine's schema, built from what Gratos generates (src/engine/schema.ts).
 import { Predicate } from "effect";
-import { assertEnumType, assertInputObjectType, buildSchema } from "graphql";
+import { buildSchema } from "graphql";
 import type { GqlInfo, GqlScalar, GqlSelection, GratosField, GratosSchema } from "gratos";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
 import { effectSchema } from "../src/effect/index.ts";
-import { createServer, gqlError, withIncrementalDirectives } from "../src/index.ts";
+import {
+  createServer,
+  GqlError,
+  gqlError,
+  incremental,
+  isUnexpectedError,
+  maskErrors,
+  reportErrors,
+  withIncrementalDirectives,
+} from "../src/index.ts";
 import type {
   GqlInfo as ServerInfo,
+  GqlResultError,
   GqlScalar as ServerScalar,
   GqlSelection as ServerSelection,
   GratosField as ServerField,
@@ -43,43 +53,6 @@ describe("GratosSchema", () => {
     const older: unknown = buildSchema("type Query { a: Int }");
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what an older schema.ts exports.
     expect(() => use(older as GratosSchema)).toThrow(/not a GratosSchema\. Run `gratos` again/);
-  });
-
-  it("refuses a reader of its annotations in graphql-js extensions, where Gratos 0.9 had them", () => {
-    const annotations = [{ name: "assert", args: {} }];
-    const coordinates = [
-      "Query",
-      "Query.a",
-      "Query.a(b:)",
-      "Status.OPEN",
-      "Filter.c",
-      "@assert(is:)",
-    ];
-    const schema = buildEngineSchema({
-      ...makeSchema(`
-        directive @assert(is: Int) on OBJECT | FIELD_DEFINITION
-        enum Status { OPEN CLOSED }
-        input Filter { c: Int }
-        type Query { a(b: Filter): Status plain: Int }`),
-      directives: Object.fromEntries(coordinates.map((at) => [at, annotations])),
-    });
-    const query = schema.getQueryType();
-    const { a, plain } = query?.getFields() ?? {};
-    const elements = [
-      query,
-      a,
-      a?.args[0],
-      assertEnumType(schema.getType("Status")).getValue("OPEN"),
-      assertInputObjectType(schema.getType("Filter")).getFields()["c"],
-      schema.getDirective("assert")?.args[0],
-    ];
-    for (const element of elements) {
-      // JSON.stringify reads every property, as an app's own code reads this one.
-      expect(() => JSON.stringify(element?.extensions)).toThrow(
-        /no longer in graphql-js extensions/,
-      );
-    }
-    expect(plain?.extensions).toEqual({});
   });
 
   it("may have an interface's field, which never runs", async () => {
@@ -157,7 +130,7 @@ describe("@semanticNonNull", () => {
     const schema = makeSchema(`${NON_NULL} type Query { a: Int @semanticNonNull }`, {
       Query: { a: () => 1 },
     });
-    // graphql-js answers synchronously only when every resolver does.
+    // The engine answers synchronously only when every resolver does.
     expect(run(schema, "{ a }")).toEqual({ data: { a: 1 } });
   });
 
@@ -228,27 +201,237 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
       type Query {
         cents(amount: Dollars = 500): String
         span(range: Range = { to: 300 }): String
-        text(range: Range = { to: 300 }): String
       }`,
     fields: {
       "Query.cents": { resolve: (_source, args: { amount: number }) => `${args.amount}` },
       "Query.span": { resolve: (_source, args: { range: unknown }) => JSON.stringify(args.range) },
-      // An ordinary object, with its prototype's methods.
-      "Query.text": { resolve: (_source, args: { range: object }) => args.range.toString() },
     },
     scalars: { Dollars: { parseValue: (value) => Number(value) * 100 } },
   };
   const sent = await gql(
     createServer({ schema }),
-    "{ cents sent: cents(amount: 5) text span sentSpan: span(range: { to: 3 }) }",
+    "{ cents sent: cents(amount: 5) span sentSpan: span(range: { to: 3 }) }",
   );
   expect(sent.body).toEqual({
     data: {
       cents: "500",
       sent: "500",
-      text: "[object Object]",
       span: '{"from":100,"to":300}',
       sentSpan: '{"from":100,"to":300}',
     },
+  });
+});
+
+/** Whether a null for @stream's `if` of this type is refused, for a variable declared so. */
+const refused = async (type: string, declared: string, variables: object): Promise<boolean> => {
+  const streamed = createServer({
+    schema: {
+      typeDefs: `
+        directive @stream(if: ${type} = true, label: String, initialCount: Int! = 0) on FIELD
+        type Query { list: [Int] }`,
+      fields: { "Query.list": { resolve: () => [1, 2] } },
+    },
+  });
+  const query = `query ($x: ${declared}) { list @stream(if: $x) }`;
+  const accept = "multipart/mixed, application/json";
+  const response = await streamed.handle(post({ query, variables }, { accept }));
+  const text = await response.text();
+  const isRefused = text.includes("Variable $x is null, where @stream(if:) needs a Boolean.");
+  expect(isRefused || text.includes('"list":')).toBe(true);
+  return isRefused;
+};
+
+describe("what the engine folder adds to gqqql", () => {
+  const typeDefs = `
+    type Item { n: Int }
+    type Query { a: Int, items: [Item], failed: Int, failedItems: [Int] }`;
+
+  it("collects an async list that is not streamed", async () => {
+    const schema: GratosSchema = {
+      typeDefs,
+      fields: {
+        "Query.items": {
+          async *resolve() {
+            yield { n: 1 };
+            await Promise.resolve();
+            yield { n: 2 };
+          },
+        },
+      },
+    };
+    const query = "{ items { n } }";
+    const expected = { data: { items: [{ n: 1 }, { n: 2 }] } };
+    for (const plugins of [[], [incremental()]]) {
+      const { body } = await gql(createServer({ schema, plugins }), query);
+      expect(body).toEqual(expected);
+    }
+  });
+
+  it("takes an Error a resolver returns, or puts in a list, as that field's error", async () => {
+    const schema: GratosSchema = {
+      typeDefs,
+      fields: {
+        "Query.failed": { resolve: () => new GqlError("returned") },
+        "Query.failedItems": { resolve: () => [1, new GqlError("in a list"), 3] },
+      },
+    };
+    const { body } = await gql(createServer({ schema }), "{ failed failedItems }");
+    expect(body).toMatchObject({
+      data: { failed: null, failedItems: [1, null, 3] },
+      errors: [
+        { message: "returned", path: ["failed"] },
+        { message: "in a list", path: ["failedItems", 1] },
+      ],
+    });
+  });
+
+  it("takes a thrown undefined as an unexpected error, for maskErrors() to hide", async () => {
+    const reported: Array<GqlResultError> = [];
+    const schema: GratosSchema = {
+      typeDefs,
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- what is tested.
+      fields: { "Query.failed": { resolve: () => Promise.reject() } },
+    };
+    const plugins = [reportErrors((error) => reported.push(error)), maskErrors()];
+    const { body } = await gql(createServer({ schema, plugins }), "{ failed }");
+    expect(body).toMatchObject({ errors: [{ message: "Unexpected error.", path: ["failed"] }] });
+    expect(reported.map(isUnexpectedError)).toEqual([true]);
+  });
+
+  it("gives each call its own arguments, which it may change", async () => {
+    const schema: GratosSchema = {
+      typeDefs: `
+        scalar Json
+        input Range { of: [Int!] }
+        type Row { take(ids: [[Int]], range: Range, json: Json, first: Int): String }
+        type Query { rows: [Row] }`,
+      fields: {
+        "Query.rows": { resolve: () => [{}, {}] },
+        "Row.take": {
+          resolve: (_row, args: { ids: Array<Array<number>>; range: { of: Array<number> } }) => {
+            const seen = JSON.stringify(args);
+            args.ids[0]?.shift();
+            args.range.of.push(3);
+            Object.assign(args, { first: 9 });
+            return `${seen} ${String(Object.getPrototypeOf(args.range))}`;
+          },
+        },
+      },
+    };
+    const { body } = await gql(
+      createServer({ schema }),
+      "query ($n: Int) { rows { take(ids: [[1, 2]], range: { of: [1] }, json: { a: 1 }, first: $n) } }",
+      { variables: { n: 1 } },
+    );
+    const take = '{"ids":[[1,2]],"range":{"of":[1]},"json":{"a":1},"first":1} null';
+    expect(body).toEqual({ data: { rows: [{ take }, { take }] } });
+  });
+
+  describe("a mutation that must not start", () => {
+    const written: Array<string> = [];
+    const server = createServer({
+      schema: {
+        typeDefs: `
+          input Choice @oneOf { y: Int z: Int }
+          directive @chosen(by: Choice) on MUTATION | FRAGMENT_DEFINITION
+          type Query { a: Int }
+          type Mutation { write(choice: Choice, n: Int): Int }`,
+        fields: {
+          "Mutation.write": {
+            resolve: (_source, _args, _context, info: GqlInfo) => {
+              written.push(String(info.path[0]));
+              return 1;
+            },
+          },
+        },
+      },
+      plugins: [incremental()],
+    });
+
+    it.each([
+      [
+        "a nullable variable for a @oneOf field, though it has a default",
+        "mutation ($c: Int = 2) { before: write ...F } fragment F on Mutation { after: write(choice: { y: $c }) }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "one in a directive of the operation itself",
+        "mutation ($c: Int = 2) @chosen(by: { y: $c }) { write }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "one in a directive of a fragment itself",
+        "mutation ($c: Int = 2) { ...F } fragment F on Mutation @chosen(by: { y: $c }) { write }",
+        {},
+        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+      ],
+      [
+        "a null for @skip",
+        "mutation ($c: Boolean = true) { a: write ...F } fragment F on Mutation { b: write @skip(if: $c) }",
+        { c: null },
+        "Variable $c is null, where @skip(if:) needs a Boolean.",
+      ],
+      [
+        "a null for @include",
+        "mutation ($c: Boolean = true) { a: write ... @include(if: $c) { b: write } }",
+        { c: null },
+        "Variable $c is null, where @include(if:) needs a Boolean.",
+      ],
+    ])("%s", async (_name, query, variables, message) => {
+      written.length = 0;
+      const { status, body } = await gql(server, query, { variables });
+      expect(body).toMatchObject({ errors: [{ message }] });
+      expect(body).not.toHaveProperty("data");
+      expect(status).toBe(400);
+      expect(written).toEqual([]);
+    });
+
+    it.each([
+      ["mutation ($c: Int! = 2) { a: write(choice: { y: $c }) }", {}, ["a"]],
+      ["mutation ($c: Boolean = true) { a: write b: write @skip(if: $c) }", {}, ["a"]],
+      [
+        "mutation ($c: Boolean = true) { a: write b: write @skip(if: $c) }",
+        { c: false },
+        ["a", "b"],
+      ],
+      // Another operation's variable of that name.
+      [
+        "mutation M($c: Int) { a: write(n: $c) } query Q($c: Boolean = true) { a @skip(if: $c) }",
+        { c: null },
+        ["a"],
+      ],
+    ])("but %s with %j does", async (query, variables, expected) => {
+      written.length = 0;
+      const extra = query.startsWith("mutation M") ? { operationName: "M" } : {};
+      await gql(server, query, { variables, ...extra });
+      expect(written).toEqual(expected);
+    });
+  });
+
+  it("reads a null for a directive's `if` as the schema types it", async () => {
+    expect(await refused("Boolean!", "Boolean", { x: null })).toBe(true);
+    expect(await refused("Boolean!", "Boolean = null", {})).toBe(true);
+    expect(await refused("Boolean!", "Boolean", {})).toBe(false);
+    expect(await refused("Boolean", "Boolean", { x: null })).toBe(false);
+    expect(await refused("Boolean", "Boolean = null", {})).toBe(false);
+  });
+
+  it("refuses an introspection that nests a type's lists three deep", async () => {
+    const server = createServer({ schema: makeSchema(typeDefs) });
+    const nested = (depth: number): string =>
+      depth === 0 ? "name" : `fields { type { ${nested(depth - 1)} } }`;
+    const { body: allowed } = await gql(server, `{ __type(name: "Item") { ${nested(2)} } }`);
+    expect(allowed).not.toHaveProperty("errors");
+    const { body } = await gql(server, `{ __type(name: "Item") { ${nested(3)} } }`);
+    expect(body).toMatchObject({ errors: [{ message: "Maximum introspection depth exceeded" }] });
+  });
+
+  it("reports at most 100 validation errors", async () => {
+    const server = createServer({ schema: makeSchema(typeDefs) });
+    const unknown = Array.from({ length: 300 }, (_, index) => `x${String(index)}`).join(" ");
+    const { body } = await gql(server, `{ ${unknown} }`);
+    expect(body).toHaveProperty("errors.length", 100);
   });
 });

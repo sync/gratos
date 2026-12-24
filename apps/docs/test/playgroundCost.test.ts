@@ -12,9 +12,8 @@
 //   multipart/mixed and SSE, and the bytes sent, that error included, are never over the cap.
 import { readFileSync } from "node:fs";
 
-import type { GratosSchema } from "gratos-server";
-import { buildSchema, isObjectType, Kind, parse } from "graphql";
-import type { ExecutionArgs } from "graphql";
+import type { GratosSchema, JsonObject } from "gratos-server";
+import { Kind, parse } from "gratos-server/graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DEFAULT_QUERY, EXAMPLES } from "../app/routes/playground.tsx";
@@ -23,7 +22,7 @@ import { readParts } from "../app/relay/multipart.ts";
 import { getSchema } from "../src/generated/schema.ts";
 import { operationCost } from "../src/playground/cost.ts";
 import { FIELD_COSTS, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
-import { playgroundProblems } from "../src/playground/rules.ts";
+import { playgroundProblems, playgroundSchema } from "../src/playground/rules.ts";
 import { maxResponseBytes } from "../src/playground/server.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { withResolver } from "./support/schema.ts";
@@ -51,20 +50,18 @@ const post = (served: Served, body: unknown, accept = "application/graphql-respo
     body: JSON.stringify(body),
   });
 
-const sdl = buildSchema(
+const sdl = playgroundSchema(
   readFileSync(new URL("../src/generated/schema.graphql", import.meta.url), "utf8"),
 );
 
 /** The cost of the only operation of `text`. */
-const costOf = (text: string, variables?: ExecutionArgs["variableValues"]) => {
+const costOf = (text: string, variables?: JsonObject) => {
   const document = parse(text);
-  const operation = document.definitions.find(
-    (definition) => definition.kind === Kind.OPERATION_DEFINITION,
-  );
-  if (operation?.kind !== Kind.OPERATION_DEFINITION) {
+  const operation = document.definitions.find((definition) => definition.kind === Kind.Operation);
+  if (operation?.kind !== Kind.Operation) {
     throw new Error("no operation");
   }
-  return operationCost(sdl, document, operation, variables);
+  return operationCost(sdl.schema, document, operation, variables);
 };
 
 /** The size of the largest of `values`, as JSON, in KiB, rounded up. */
@@ -85,11 +82,11 @@ const counted = () => {
   let schema = getSchema();
   let calls = 0;
   for (const name of ["Query", "Page"]) {
-    const type = sdl.getType(name);
-    if (!isObjectType(type)) {
+    const type = sdl.schema.types.get(name);
+    if (type?.kind !== Kind.ObjectType) {
       throw new Error(`The docs schema has no ${name}`);
     }
-    for (const field of Object.keys(type.getFields())) {
+    for (const field of type.fieldMap.keys()) {
       schema = withResolver(
         schema,
         `${name}.${field}`,
@@ -175,7 +172,6 @@ describe("the playground's cost budget", () => {
       errors: [
         {
           message: `An alias is ${String(PLAYGROUND_LIMITS.maxAliasLength + 1)} characters long; the limit is ${String(PLAYGROUND_LIMITS.maxAliasLength)}.`,
-          locations: [{ line: 1, column: 37 }],
           extensions: { code: "ALIAS_TOO_LONG" },
         },
       ],
@@ -367,7 +363,7 @@ describe("the playground's response cap", () => {
       const replaced = await plugin.onResponse?.(response, new Request("http://docs.test/"), {});
       return new TextDecoder().decode(await bytesOf(replaced ?? response));
     };
-    const multipart = `multipart/mixed; boundary="-"; deferSpec=20220824`;
+    const multipart = `multipart/mixed; boundary="-"; incrementalSpec=v0.2`;
     // A first chunk a few bytes short of the cap, then one that passes it: the error must fit.
     for (const [contentType, ending] of [
       [multipart, "\r\n-----\r\n"],

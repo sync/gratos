@@ -4,12 +4,11 @@
 import { Cause, Context, Effect, Exit, Fiber, Predicate, Stream, Tracer } from "effect";
 import type { Scope } from "effect";
 import { HttpServerError } from "effect/http";
-import type { GraphQLFieldResolver } from "graphql";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { abortKindOf, abortReason } from "../../src/core/abortReason.ts";
 import { createServer, incremental, isCancelled, reportErrors, signalOf } from "../../src/index.ts";
-import type { Plugin, Server } from "../../src/index.ts";
+import type { GratosResolver, Plugin, Server } from "../../src/index.ts";
 import { effect, effectSchema, fromCause } from "../../src/effect/index.ts";
 import { RequestEnded } from "../../src/effect/errors.ts";
 import { flush, gate, post, send } from "../support/http.ts";
@@ -17,7 +16,7 @@ import { asSubscriptions, makeSchema } from "../support/schema.ts";
 import { initialOf, readMultipartJson, readSse, readUntil } from "../support/stream.ts";
 import { RecordedSpan } from "./support.ts";
 
-type Resolver = GraphQLFieldResolver<never, unknown>;
+type Resolver = GratosResolver;
 type Overrides = Readonly<Record<string, Readonly<Record<string, Resolver>>>>;
 
 const SDL = `
@@ -239,11 +238,10 @@ interface Client {
 const incrementalPlugins = (): ReadonlyArray<Plugin> => [incremental()];
 
 /**
- * The incremental formats the core negotiates (docs/plan.html D2, R1), each run by its own graphql
- * 17.1 executor (Relay's payloads by graphql 17's): the F5 abort paths hold for each.
+ * The incremental formats the core negotiates (docs/plan.html D2, R1): the F5 abort paths hold for
+ * each.
  */
 const INCREMENTAL_ACCEPTS = [
-  { format: "deferSpec=20220824", accept: "multipart/mixed" },
   { format: "incrementalSpec=v0.2", accept: "multipart/mixed; incrementalSpec=v0.2" },
   { format: "incrementalSpec=relay", accept: "multipart/mixed; incrementalSpec=relay" },
 ] as const;
@@ -410,7 +408,7 @@ describe("F5: a source aborts the request during a pull's synchronous start (sub
 });
 
 describe("F5: a non-null field fails while a sibling runs", () => {
-  it("waits for the interrupted sibling's finalizer on graphql-js (default executor), and ends with error, once", async () => {
+  it("waits for the interrupted sibling's finalizer, and ends with error, once", async () => {
     const log: Array<string> = [];
     const stops: Array<Stop> = [];
     const sibling = held(log, "slow");

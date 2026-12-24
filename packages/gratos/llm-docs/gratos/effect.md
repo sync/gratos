@@ -56,8 +56,8 @@ a `resolve` may return an Effect, an `Exit`, a plain value or a Promise of any o
 Effect it resolves to is run), and a `subscribe` may return a `Stream`, an `AsyncIterable`, or
 an Effect or Promise of either. In a model the compiler reads, keep to the table above.
 
-Every method field gets its own explicit `resolve` in the generated schema (never graphql-js'
-default resolver), and arguments are passed positionally, in your parameter order:
+Every method field gets its own explicit `resolve` in the generated schema (never a
+default one), and arguments are passed positionally, in your parameter order:
 
 ```ts file=examples/orders/src/generated/schema.ts
                     resolve(_source, args, context) {
@@ -246,27 +246,26 @@ anywhere: the `onExecute` hooks run before anything executes.
   outside any request, with no services but its `OperationType` (`"query"` unless the `info` has an
   `operationType`). An Effect of a query that comes once its request has ended never starts, even
   while the same Request object is being handled again; a mutation's still runs.
-- **Subscriptions run graphql-js's own steps in the core**: `createSourceEventStream`, then
-  `executeSubscriptionEvent` per event, with the core holding the one source iterator it reads
-  and closes (graphql 17.1's `subscribe()` may read and close different iterators of a plain
-  AsyncIterable). They go out as GraphQL over SSE (`event: next` …, then `event: complete`); a
-  source that fails sends one error event, then complete.
-- **graphql 17.1 drops a late subscription source.** A source resolver that settles after the
-  client left is dropped by graphql without `return()`. A source whose setup acquires something
-  before it returns (an async `subscribe`, an Effect that sets up and then returns a stream) must
-  watch `info.signal` and release it itself. A `guardStream` source is never late: it
-  is a Stream, returned at once, whose setup runs inside it, on the first pull, so its scope
-  closes when the core calls `return()`.
+- **The core holds a subscription's source.** It makes the source's one iterator, reads it and closes
+  it once, and closing the stream waits for the source's cleanup. The events go out as GraphQL over
+  SSE (`event: next` …, then `event: complete`); a source that fails sends one error event, then
+  complete.
+- **A late subscription source is closed.** A source resolver that settles after the client left
+  has its iterator's `return()` called, without a pull. An async generator that was never pulled runs
+  none of its code then, its `finally` included. So a source whose setup acquires something before
+  it returns (an async `subscribe`, an Effect that sets up and then returns a stream) must watch
+  `info.signal` and release it itself. A `guardStream` source is never late: it is a Stream,
+  returned at once, whose setup runs inside it, on the first pull, so its scope closes when the core
+  calls `return()`.
 - **No `@defer` or `@stream` on mutations**: `incremental()` rejects them as validation errors
   (for a JSON response a 400, or a 200 under `application/json`; an SSE-only client gets a
   200 SSE error event), so deferred work never outlives the shutdown drain.
-- **Incremental delivery speaks three formats**, chosen by the Accept header (`server.md`, "The
-  incremental format"): `deferSpec=20220824`, the default, `incrementalSpec=v0.2`, graphql 17's
-  own, and `incrementalSpec=relay`, graphql 17's converted into the payloads Relay reads.
-  Apollo Client (4.1 or later) reads the 2022 one with
-  `incrementalHandler: new Defer20220824Handler()`; run `@stream` queries with
+- **Incremental delivery speaks two formats**, chosen by the Accept header (`server.md`, "The
+  incremental format"): `incrementalSpec=v0.2`, the default, and `incrementalSpec=relay`, the same
+  payloads converted into the ones Relay reads. Apollo Client 4 reads the first with
+  `incrementalHandler: new GraphQL17Alpha9Handler()`; run `@stream` queries with
   `fetchPolicy: "no-cache"` (Apollo 4.1.0's changelog, #13078: the default merge can truncate a
-  streamed list to its first chunk with that handler). The Effect layer counts the errors of
+  streamed list to its first chunk). The Effect layer counts the errors of
   each, `completed[].errors` included.
 
 ## Testing

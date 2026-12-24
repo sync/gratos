@@ -1,10 +1,8 @@
 // The errors of a payload, wherever they sit (docs/plan.html M4b "Errors in streamed payloads",
 // D2 "Errors in completed[]"): `onResult` receives an initial result, a subsequent incremental
 // payload or a subscription event. A subsequent payload carries its errors in
-// `incremental[].errors` (in both incremental formats), and, in graphql 17's own format
-// (incrementalSpec=v0.2, `experimentalExecuteIncrementally`), the errors of a deferred fragment or
-// stream that failed in `completed[].errors`, also in a payload that has `completed` and no
-// `incremental`. A plugin that reads or rewrites errors goes through these helpers rather than
+// `incremental[].errors`, and the errors of a deferred fragment or stream that failed in
+// `completed[].errors`, also in a payload that has `completed` and no `incremental`. A plugin that reads or rewrites errors goes through these helpers rather than
 // `payload.errors` alone.
 import type {
   CompletedEntry,
@@ -15,8 +13,7 @@ import type {
 } from "../engine/result.ts";
 
 /**
- * True for a subsequent incremental payload: it has an `incremental` list, or, in graphql 17's
- * format, a `completed` one (a payload that only reports what finished, or failed).
+ * True for a subsequent incremental payload: it has an `incremental` list or a `completed` one (a payload that only reports what finished, or failed).
  */
 export const isIncrementalPayload = (payload: GqlResult): payload is IncrementalPayload =>
   ("incremental" in payload && Array.isArray(payload.incremental)) ||

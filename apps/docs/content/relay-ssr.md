@@ -242,10 +242,10 @@ const body = await renderToReadableStream(
 
 ## One copy of each module
 
-The server build leaves `gratos-server`, `effect` and `graphql` external (Vite's `ssr.external`), so the host process and the build share one instance of each, and their module state (the server's per-request maps, the Effect layer's route state) is never split:
+The server build leaves `gratos-server` and `effect` external (Vite's `ssr.external`), so the host process and the build share one instance of each, and their module state (the server's per-request maps, the Effect layer's route state) is never split:
 
 ```ts file=apps/docs/vite.config.ts
-ssr: { external: ["gratos-server", "effect", "graphql"] },
+ssr: { external: ["gratos-server", "effect"] },
 ```
 
 The site's tests check all of it: a document holds every deferred and streamed part, two concurrent renders each get only their own records, the in-process query has the document's trace id and is aborted with it, and a production start loads each of those packages once.

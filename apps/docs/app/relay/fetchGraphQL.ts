@@ -1,10 +1,9 @@
 // The app's fetch function: POSTs an operation to /graphql, accepting Relay's own payloads
 // (incrementalSpec=relay, docs/plan.html R1), which gratos-server converts for Relay itself, and
-// hands Relay each payload as it is. From a server that sends graphql 17's incremental format or
-// the 2022 one instead (the Content-Type says which), it converts each part: by
-// app/relay/convertV02.ts or app/relay/convert.ts. The response cache answers first: in the
-// browser it holds the payloads the server loader sent for hydration (app/relay/environment.ts),
-// so hydration fetches nothing.
+// hands Relay each payload as it is. From a server that sends the standard incremental format
+// instead (the Content-Type says which), it converts each part (app/relay/convertV02.ts). The
+// response cache answers first: in the browser it holds the payloads the server loader sent for
+// hydration (app/relay/environment.ts), so hydration fetches nothing.
 import { Observable } from "relay-runtime";
 import type {
   CacheConfig,
@@ -23,7 +22,6 @@ import {
   objectOf,
   parseJson,
   payloadOf,
-  toRelayPayloads,
 } from "./convert.ts";
 import type { Converter, Failure, JsonObject } from "./convert.ts";
 import { createConverter } from "./convertV02.ts";
@@ -32,25 +30,21 @@ import { readParts } from "./multipart.ts";
 
 /**
  * What a GraphQL request to gratos-server accepts: incremental delivery as Relay's own payloads
- * (gratos-server's `incrementalSpec=relay`), else, at lower qualities, for a server that does not
- * send them, graphql 17's format (`incrementalSpec=v0.2`, which runs a field selected both
- * deferred and not once) and the 2022 one, which the converters read, then JSON. The fetch
- * function and the server loader's in-process request (app/relay/preloaded.ts) both send it.
+ * (gratos-server's `incrementalSpec=relay`), else, at a lower quality, for a server that does not
+ * send them, the standard format (`incrementalSpec=v0.2`), which the converter reads, then JSON.
+ * The fetch function and the server loader's in-process request (app/relay/preloaded.ts) both
+ * send it.
  */
 export const ACCEPT =
-  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8, application/graphql-response+json, application/json";
+  "multipart/mixed; incrementalSpec=relay, multipart/mixed; incrementalSpec=v0.2; q=0.9, application/graphql-response+json, application/json";
 
 /**
- * The same, asking for graphql 17's format first (the 2022 one at a lower quality), which the
- * converters read: what the playground sends, since it shows what the server sent, and runs
- * queries whose @defer has no label, which Relay's payloads refuse.
+ * The same, asking for the standard format, which the converter reads: what the playground sends,
+ * since it shows what the server sent, and runs queries whose @defer has no label, which Relay's
+ * payloads refuse.
  */
 export const ACCEPT_V02 =
-  "multipart/mixed; incrementalSpec=v0.2, multipart/mixed; deferSpec=20220824; q=0.9, application/graphql-response+json, application/json";
-
-/** The same, asking for the 2022 format (`deferSpec=20220824`), which the fallback converter reads. */
-export const ACCEPT_2022 =
-  "multipart/mixed; deferSpec=20220824, application/graphql-response+json, application/json";
+  "multipart/mixed; incrementalSpec=v0.2, application/graphql-response+json, application/json";
 
 /**
  * One part of Relay's own payloads (incrementalSpec=relay), passed through: the part is an array
@@ -109,17 +103,12 @@ const relayPayloadOf = (payload: JsonObject): GraphQLSingularResponse => {
 
 /**
  * The converter for a response, by its Content-Type: none for Relay's own payloads
- * (`incrementalSpec=relay`), graphql 17's format's when it names `incrementalSpec=v0.2`, else the
- * 2022 one's (which also reads a single JSON result).
+ * (`incrementalSpec=relay`), else the standard format's (which also reads a single JSON result).
  */
-export const converterFor = (contentType: string | null): Converter => {
-  if (contentType !== null && /;\s*incrementalspec="?relay"?\s*(;|$)/i.test(contentType)) {
-    return fromRelayPayloads;
-  }
-  return contentType !== null && /;\s*incrementalspec="?v0\.2"?\s*(;|$)/i.test(contentType)
-    ? createConverter()
-    : toRelayPayloads;
-};
+export const converterFor = (contentType: string | null): Converter =>
+  contentType !== null && /;\s*incrementalspec="?relay"?\s*(;|$)/i.test(contentType)
+    ? fromRelayPayloads
+    : createConverter();
 
 /**
  * The JSON body of a request for `params` with `variables`: the operation's persisted id as
@@ -170,7 +159,7 @@ export interface FetchOptions {
   readonly url: string;
   readonly cache?: QueryResponseCache | undefined;
   readonly fetch?: typeof fetch | undefined;
-  /** The Accept header. Default: ACCEPT (Relay's own payloads, then the other two formats). */
+  /** The Accept header. Default: ACCEPT (Relay's own payloads, then the standard format). */
   readonly accept?: string | undefined;
   /**
    * Each deferred fragment or stream that failed. A failed fragment's errors are field errors in

@@ -1,7 +1,7 @@
-// From graphql 17's incremental format (multipart/mixed; incrementalSpec=v0.2, graphql-js's
-// experimentalExecuteIncrementally) to the payloads Relay's network layer reads, modelled on
-// robrichard/defer-relay-example (docs/plan.html D2). The app asks for this format; the 2022 one
-// (app/relay/convert.ts) is the fallback.
+// From the standard incremental format (multipart/mixed; incrementalSpec=v0.2, which graphql 17
+// sends too) to the payloads Relay's network layer reads, modelled on
+// robrichard/defer-relay-example (docs/plan.html D2). A single result, with nothing deferred, is one
+// payload.
 //
 // The format announces each deferred fragment and each stream once, in `pending: [{ id, path,
 // label }]`, then sends their data by id (`incremental: [{ id, data, subPath? }]` for a fragment,
@@ -10,8 +10,8 @@
 // the initial payload has it: Relay reads a deferred payload that lacks it only with
 // `deferDeduplicatedFields: true` on the environment (app/relay/environment.ts).
 //
-// Relay wants flat payloads instead, each with its label and path, as in the 2022 converter. So
-// the converter keeps the response's data as it grows (the initial data, each fragment's data
+// Relay wants flat payloads instead, each with its label and path (app/relay/convert.ts). So the
+// converter keeps the response's data as it grows (the initial data, each fragment's data
 // merged at its path and subPath, each streamed item appended to its list), and:
 // - each streamed item is a payload at once, at [...listPath, index], except a null one, whose
 //   errors go to the caller only (see streamedItems);
@@ -113,7 +113,7 @@ const updatedAt = (
 };
 
 /**
- * A converter for one response in graphql 17's format: it keeps the response's state (what is
+ * A converter for one response in the standard format: it keeps the response's state (what is
  * pending, the data so far, the field errors so far) across its parts, so each response gets its
  * own.
  */

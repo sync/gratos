@@ -35,23 +35,20 @@ export const query = `
 
 ```json
 {
+  "data": {
+    "me": null
+  },
   "errors": [
     {
       "message": "Cannot return null for non-nullable field User.alwaysThrowsKillsParentOnException.",
-      "locations": [
-        {
-          "line": 4,
-          "column": 7
-        }
-      ],
       "path": [
         "me",
         "alwaysThrowsKillsParentOnException"
-      ]
+      ],
+      "extensions": {
+        "coordinate": "User.alwaysThrowsKillsParentOnException"
+      }
     }
-  ],
-  "data": {
-    "me": null
-  }
+  ]
 }
 ```

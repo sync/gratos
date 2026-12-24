@@ -3,8 +3,8 @@
 // tell the client leaving from the core stopping work itself. Not exported from the package entry.
 //
 // A reason is an AbortError DOMException with the message of a default abort reason, so whatever
-// reads it (graphql-js's AbortedGraphQLExecutionError, a source that rethrows `signal.reason`)
-// sees what it saw before; only its kind, kept here, tells it apart.
+// reads it (a source that rethrows `signal.reason`, say) sees an ordinary
+// abort; only its kind, kept here, tells it apart.
 
 /**
  * What made the core abort a signal:
@@ -112,7 +112,7 @@ export const forwardAbort = (controller: AbortController, incoming: AbortSignal)
 
 /**
  * Why `signal` was aborted: its recorded origin when the core aborted it, else the kind of its
- * reason (a signal the core did not make, such as graphql-js's own, aborted with a core reason).
+ * reason (a signal the core did not make, such as an execution's own, aborted with a core reason).
  */
 export const abortKindOfSignal = (signal: AbortSignal): AbortKind | undefined =>
   origins.get(signal) ?? abortKindOf(signal.reason);

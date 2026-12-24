@@ -66,7 +66,7 @@ const idOf = ({ params }: Operation): string => params.id ?? "";
 const acceptOf = (params: RequestParameters): string =>
   params.operationKind === "subscription"
     ? "text/event-stream"
-    : "multipart/mixed; deferSpec=20220824, application/json";
+    : "multipart/mixed; incrementalSpec=v0.2, application/json";
 
 const post = (origin: string, body: unknown, accept: string) =>
   fetch(`${origin}/graphql`, {

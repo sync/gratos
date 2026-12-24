@@ -1,4 +1,4 @@
-// Relay's own payloads (docs/plan.html R1, `multipart/mixed; incrementalSpec=relay`): graphql 17's
+// Relay's own payloads (docs/plan.html R1, `multipart/mixed; incrementalSpec=relay`): GraphQL's
 // incremental format (`pending`, `incremental` with `id`, `completed`), converted after the result
 // hooks into the flat payloads Relay's network layer reads, so a Relay client needs no converter.
 // The rules are those of apps/docs/app/relay/convertV02.ts, the docs app's converter (its tests
@@ -8,7 +8,7 @@
 // - each streamed item is a payload at once, at [...listPath, index], except a null one (Relay
 //   cannot store a null there), whose errors are a failure;
 // - a deferred fragment is one payload once it is completed (its data may arrive in several
-//   entries), holding the data at its path so far: its whole selection, since graphql 17 sends a
+//   entries), holding the data at its path so far: its whole selection, since the engine sends a
 //   field two fragments share before or with each one's completion, so Relay reads it without
 //   `deferDeduplicatedFields`;
 // - a payload carries, rebased onto its path, every field error under that path from every part
@@ -64,7 +64,7 @@ interface RelayPayload {
   failures?: ReadonlyArray<Failure>;
 }
 
-/** A fragment or a stream that graphql announced in `pending`, by its id. */
+/** A fragment or a stream that the engine announced in `pending`, by its id. */
 interface Entry {
   readonly path: Path;
   readonly label: string;
@@ -149,14 +149,14 @@ class RelayConversionError extends Error {
 }
 
 /**
- * A value of a result as JSON: graphql's data is JSON once serialized (a custom scalar's value is
+ * A value of a result as JSON: the data is JSON once serialized (a custom scalar's value is
  * serialized whole, as a leaf), so a value is read as one at the boundary, as JSON.parse would
  * give it.
  */
 const isJsonValue = (value: unknown): value is JsonValue =>
   value === null || ["boolean", "number", "string", "object"].includes(typeof value);
 
-/** A plain object: an object literal's, or graphql's result objects (null prototype). */
+/** A plain object: an object literal's, or the engine's result objects (null prototype). */
 const isObject = (value: JsonValue | undefined): value is JsonObject => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;

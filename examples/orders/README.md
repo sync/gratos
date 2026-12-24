@@ -258,13 +258,13 @@ against a controlled HTTP client.
 
 ## Apollo Client
 
-`@defer` and `@stream` go out as `multipart/mixed; deferSpec=20220824`. Give Apollo Client (4.1 or
-later; this repo pins 4.3.8) the matching handler explicitly, and the session's bearer token (the
+`@defer` and `@stream` go out as `multipart/mixed; incrementalSpec=v0.2`. Give Apollo Client (4.1 or
+later; this repo pins 4.3.9) the matching handler explicitly, and the session's bearer token (the
 demo's: a seed user id), or every guarded field answers `Forbidden`:
 
 ```ts
 import { ApolloClient, gql, HttpLink, InMemoryCache } from "@apollo/client";
-import { Defer20220824Handler } from "@apollo/client/incremental";
+import { GraphQL17Alpha9Handler } from "@apollo/client/incremental";
 
 const uri = "http://127.0.0.1:4000/graphql";
 const userId = "u-1";
@@ -274,7 +274,7 @@ const userId = "u-1";
 const client = new ApolloClient({
   link: new HttpLink({ uri, headers: { authorization: `Bearer ${userId}` } }),
   cache: new InMemoryCache(),
-  incrementalHandler: new Defer20220824Handler(),
+  incrementalHandler: new GraphQL17Alpha9Handler(),
 });
 ```
 
@@ -297,9 +297,15 @@ const result = await client.query({
 
 `test/e2e.test.ts` runs this very code against the app.
 
+Under TypeScript's `exactOptionalPropertyTypes`, Apollo 4.3.9's own types refuse this handler
+(`streamInfo`), so this example's `tsconfig.json` turns that option off.
+
+Apollo Client 3 reads only the 2022 format, which `gratos-server` no longer sends: its `@defer`
+queries get a 406.
+
 Run `@stream` queries with `fetchPolicy: "no-cache"`: Apollo 4.1.0's changelog (#13078) says that
-with this handler the cache's default merge truncates a streamed list to its first chunk. On the
-pinned 4.3.8 a streamed root list arrives whole with the cache too (`test/e2e.test.ts` records
+the cache's default merge may truncate a streamed list to its first chunk. On the pinned 4.3.9 a
+streamed root list arrives whole with the cache too (`test/e2e.test.ts` records
 it), but `no-cache` stays the safe choice. Apollo's HTTP link has no SSE transport: subscribe
 over SSE with `fetch` (or an SSE client), as the end-to-end test does.
 

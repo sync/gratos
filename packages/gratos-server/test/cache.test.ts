@@ -66,7 +66,7 @@ describe("document cache", () => {
     expect((await gql(server, "{ a: count }")).status).toBe(200);
     const sent = await gql(server, "{ a: count b: count }");
     expect(sent.status).toBe(400);
-    expect(sent.error?.message).toMatch(/Document contains more than 6 tokens/);
+    expect(sent.error?.message).toMatch(/The document has more than 6 tokens/);
   });
 
   it("keys plugin state by the selected operation", async () => {
@@ -76,7 +76,7 @@ describe("document cache", () => {
       plugins: [
         {
           onExecute: ({ operation, operationKey }) =>
-            void keys.push([operation.name?.value, operationKey]),
+            void keys.push([operation.name ?? undefined, operationKey]),
         },
       ],
     });
@@ -151,7 +151,7 @@ describe("control.replaceSchema", () => {
   it("rejects an invalid schema and keeps the current one", () => {
     const server = createServer({ schema: v2 });
     expect(() => server.control.replaceSchema(makeSchema("type T { a: Int }"))).toThrow(
-      /Query root type/,
+      /must provide a query root/,
     );
     expect(server.control.schema()).toBe(v2);
     expect(server.control.generation()).toBe(0);

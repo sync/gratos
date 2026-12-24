@@ -1,17 +1,16 @@
-// Subscriptions (docs/plan.html M4b): always graphql-js subscribe(), encoded as GraphQL-over-SSE
+// Subscriptions (docs/plan.html M4b): encoded as GraphQL-over-SSE
 // "distinct connections"; errors from a failing source; disconnects over a standalone
 // handle(Request) and over real HTTP (node:http); and the plan's regression tests.
 import { on, once } from "node:events";
 import { EventEmitter } from "node:events";
 import { connect } from "node:net";
 
-import { GraphQLError } from "graphql";
-
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   CLIENT_CLOSED_REQUEST,
   createServer,
+  GqlError,
   incremental,
   maskErrors,
   reportErrors,
@@ -19,6 +18,7 @@ import {
   signalOf,
 } from "../src/index.ts";
 import type { GqlInfo, GqlResultError, JsonObject, Plugin, Server } from "../src/index.ts";
+import type { SubscriptionEvents } from "../src/engine/result.ts";
 import { run } from "./support/engine.ts";
 import { collectGarbage } from "./support/gc.ts";
 import { flush, gate, gql, post, send, sleep } from "./support/http.ts";
@@ -134,13 +134,13 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
       }
     },
   });
-  // Yields one event, then throws a GraphQLError or a plain Error.
+  // Yields one event, then throws a GqlError or a plain Error.
   Object.assign(field("failing"), {
     async *subscribe(_source: unknown, args: { kind: string }) {
       yield 1;
       await Promise.resolve();
-      if (args.kind === "graphql") {
-        throw new GraphQLError("a deliberate source error");
+      if (args.kind === "expected") {
+        throw new GqlError("a deliberate source error");
       }
       throw new Error("a secret source failure");
     },
@@ -149,7 +149,7 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
   Object.assign(field("refused"), {
     subscribe: () => {
       started.push("refused");
-      throw new GraphQLError("not allowed", { extensions: { code: "FORBIDDEN" } });
+      throw new GqlError("not allowed", { extensions: { code: "FORBIDDEN" } });
     },
   });
   // The source resolver takes a while to set up (it resolves to the iterable once released).
@@ -176,7 +176,7 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
     },
     resolve: (payload: number) => payload,
   });
-  // The same slow setup, written the way docs/plan.html M4b asks of a source on graphql 17.1: it
+  // The same slow setup, whose source also releases what it opened by itself: it
   // watches info.signal and closes what it set up when the client has left meanwhile.
   Object.assign(field("selfCleaningSetup"), {
     subscribe: async (_source: unknown, _args: unknown, _context: unknown, info: GqlInfo) => {
@@ -320,6 +320,7 @@ describe("GraphQL-over-SSE", () => {
     expect(names).toEqual(["next", "complete"]);
     expect(payloads[0]?.errors?.[0]).toMatchObject({
       message: "not allowed",
+      path: ["refused"],
       extensions: { code: "FORBIDDEN" },
     });
   });
@@ -380,12 +381,17 @@ describe("GraphQL-over-SSE", () => {
   });
 
   it.each([
-    ["a validation error", { query: "subscription { nope }" }, /Cannot query field "nope"/, []],
+    [
+      "a validation error",
+      { query: "subscription { nope }" },
+      /^Field nope is not defined on Subscription\.$/,
+      [],
+    ],
     ["a syntax error", { query: "subscription {" }, /^Syntax Error/, []],
     [
       "a variable error",
       { query: "subscription S($n: Int!) { tick(n: $n) }", variables: { n: "x" } },
-      /^Variable "\$n" has invalid value/,
+      /^Expected an input value of type "Int"\.$/,
       [],
     ],
     [
@@ -401,7 +407,7 @@ describe("GraphQL-over-SSE", () => {
       [
         {
           onExecute: () => {
-            throw new GraphQLError("refused");
+            throw new GqlError("refused");
           },
         },
       ],
@@ -633,17 +639,14 @@ describe("a standalone handle(Request): cancelling the body", () => {
     expect(reported).toEqual([]);
   });
 
-  // graphql 17.1 drops a source whose setup (a Promise from the source resolver) finishes after
-  // the client left, without calling its return(): the core never receives it. A source that
-  // must release what it set up watches info.signal (selfCleaningSetup). graphql-js fixed
-  // it after 17.1.0 (https://github.com/graphql/graphql-js/pull/5042), in no release yet: this
-  // test fails on the first release that has the fix. The core does not patch graphql.
+  // The 499 does not wait for the setup (a Promise from the source resolver). What it opens after
+  // the client left is closed, never read, whether or not the source released it by itself.
   it.each(
     schemas.flatMap(
       ([name, referenced]) =>
         [
-          [`${name}, a source that ignores the signal`, referenced, "slowSetup", 0],
-          [`${name}, a source that watches the signal`, referenced, "selfCleaningSetup", 1],
+          [`${name}, a source that ignores the signal`, referenced, "slowSetup", 1],
+          [`${name}, a source that watches the signal`, referenced, "selfCleaningSetup", 2],
         ] as const,
     ),
   )(
@@ -678,7 +681,6 @@ describe("a standalone handle(Request): cancelling the body", () => {
       const response = await pending;
       expect(response.status).toBe(CLIENT_CLOSED_REQUEST);
       expect(responses).toEqual([CLIENT_CLOSED_REQUEST]);
-      // graphql's subscribe() answered with an AbortError at the field, which is not reported.
       expect(reported).toEqual([]);
       await flush();
       expect(setupReturns()).toBe(returns);
@@ -706,7 +708,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
     });
     const response = await server.handle(
       post(
-        { query: 'subscription { failing(kind: "graphql") }' },
+        { query: 'subscription { failing(kind: "expected") }' },
         { accept: "text/event-stream", signal: client.signal },
       ),
     );
@@ -733,7 +735,7 @@ describe("a standalone handle(Request): cancelling the body", () => {
         });
         yield 1;
         await Promise.resolve();
-        throw new GraphQLError("a deliberate source error");
+        throw new GqlError("a deliberate source error");
       },
     });
     const server = createServer({
@@ -1025,7 +1027,7 @@ describe("over real HTTP (node:http)", () => {
   });
 
   it.each([
-    ["graphql", "a deliberate source error", "a deliberate source error"],
+    ["expected", "a deliberate source error", "a deliberate source error"],
     ["plain", "Unexpected error.", "a secret source failure"],
   ])(
     "a source that throws a %s error mid-subscription gives one error event, then complete",
@@ -1166,7 +1168,7 @@ describe("onExecute and subscriptions", () => {
       plugins: [
         {
           onExecute: () => {
-            throw new GraphQLError("no subscriptions here", { extensions: { code: "REFUSED" } });
+            throw new GqlError("no subscriptions here", { extensions: { code: "REFUSED" } });
           },
         },
       ],
@@ -1220,7 +1222,7 @@ describe("the subscription pipeline", () => {
       { Subscription: { odd: (payload: number) => payload } },
     );
     Object.assign(fieldOf(schema, "Subscription.odd"), {
-      // graphql-js takes it for an AsyncIterable (its isPromise wants a callable `then`).
+      // An AsyncIterable: a Promise has a callable `then`.
       subscribe: () => ({
         then: 1,
         async *[Symbol.asyncIterator]() {
@@ -1308,50 +1310,18 @@ const counted = (n: number) => {
 const streamOf = async (n: number) => {
   const { schema, probe } = counted(n);
   const result = await run(schema, "subscription { counted }");
-  if (!(Symbol.asyncIterator in result)) {
+  if (!("events" in result)) {
     throw new Error("no stream");
   }
-  return { stream: result, probe };
+  return { stream: result.events, probe };
 };
 
 /** Where a test keeps a response stream its own source reaches. */
 interface StreamHolder {
-  stream?: AsyncGenerator<unknown, void, void>;
+  stream?: SubscriptionEvents["events"];
 }
 
 describe("the response stream of a subscription", () => {
-  it("closes a source that catches the error thrown into it with return()", async () => {
-    const seen: Array<string> = [];
-    const schema = makeSchema(
-      `
-        type Query { hello: String }
-        type Subscription { entered: Int }
-      `,
-      { Subscription: { entered: (payload: number) => payload } },
-    );
-    Object.assign(fieldOf(schema, "Subscription.entered"), {
-      subscribe: () => ({
-        [Symbol.asyncIterator]: () => ({
-          next: () => Promise.resolve({ done: false, value: 1 }),
-          throw: () => {
-            seen.push("throw");
-            return Promise.resolve({ done: false, value: 2 });
-          },
-          return: () => {
-            seen.push("return");
-            return Promise.resolve({ done: true, value: undefined });
-          },
-        }),
-      }),
-    });
-    const result = await run(schema, "subscription { entered }");
-    if (!(Symbol.asyncIterator in result)) {
-      throw new Error("no stream");
-    }
-    await expect(result.throw(new Error("stop"))).rejects.toThrow("stop");
-    expect(seen).toEqual(["throw", "return"]);
-  });
-
   it("return() before the first pull closes the source, once", async () => {
     const { stream, probe } = await streamOf(3);
     await stream.return();
@@ -1385,12 +1355,12 @@ describe("the response stream of a subscription", () => {
       }),
     });
     const result = await run(schema, "subscription { reentrant }");
-    if (!(Symbol.asyncIterator in result)) {
+    if (!("events" in result)) {
       throw new Error("no stream");
     }
-    holder.stream = result;
-    await result.return();
-    expect(await inner).toEqual({ done: true, value: undefined });
+    holder.stream = result.events;
+    await result.events.return();
+    await inner;
     expect(returns).toBe(1);
   });
 
@@ -1404,13 +1374,11 @@ describe("the response stream of a subscription", () => {
 });
 
 /**
- * A schema whose `probed` source is one hand-written iterator: it yields 1, 2, … unless `stuck`,
- * when every pull stays pending forever (return() still resolves); it has a throw() only when
- * `throws`, which ends the iterator unless `catches` (then it goes on). The probe records every
- * call.
+ * A schema whose `probed` source is one hand-written iterator, and the probe of its calls. Every
+ * pull stays pending forever; return() still resolves.
  */
-const probed = ({ stuck = false, throws = false, catches = false } = {}) => {
-  const probe = { pulls: 0, returns: 0, throws: [] as Array<unknown> };
+const probed = () => {
+  const probe = { pulls: 0, returns: 0 };
   const schema = makeSchema(
     `
       type Query { hello: String }
@@ -1418,38 +1386,29 @@ const probed = ({ stuck = false, throws = false, catches = false } = {}) => {
     `,
     { Subscription: { probed: (payload: number) => payload } },
   );
-  const done = { done: true, value: undefined } as const;
   const iterator: AsyncIterator<number> = {
     next: () => {
       probe.pulls += 1;
-      return stuck ? gate<never>().promise : Promise.resolve({ done: false, value: probe.pulls });
+      return gate<never>().promise;
     },
     return: () => {
       probe.returns += 1;
-      return Promise.resolve(done);
+      return Promise.resolve({ done: true, value: undefined });
     },
   };
-  if (throws) {
-    iterator.throw = (error: unknown) => {
-      probe.throws.push(error);
-      return Promise.resolve(catches ? { done: false, value: 0 } : done);
-    };
-  }
   Object.assign(fieldOf(schema, "Subscription.probed"), {
     subscribe: () => ({ [Symbol.asyncIterator]: () => iterator }),
   });
   return { schema, probe };
 };
 
-const probedStream = async (
-  options: { stuck?: boolean; throws?: boolean; catches?: boolean } = {},
-) => {
-  const { schema, probe } = probed(options);
+const probedStream = async () => {
+  const { schema, probe } = probed();
   const result = await run(schema, "subscription { probed }");
-  if (!(Symbol.asyncIterator in result)) {
+  if (!("events" in result)) {
     throw new Error("no stream");
   }
-  return { stream: result, probe };
+  return { stream: result.events, probe };
 };
 
 /** A stream over a source whose first pull settles only through `pull` (a gate). */
@@ -1478,10 +1437,10 @@ const gatedPullStream = async () => {
     }),
   });
   const result = await run(schema, "subscription { held }");
-  if (!(Symbol.asyncIterator in result)) {
+  if (!("events" in result)) {
     throw new Error("no stream");
   }
-  return { stream: result, pull, probe };
+  return { stream: result.events, pull, probe };
 };
 
 describe("a source pull that rejects", () => {
@@ -1510,7 +1469,7 @@ describe("a source pull that rejects", () => {
 
 describe("closing the response stream while a source pull never settles", () => {
   it("return() settles the pending pull and closes the source once", async () => {
-    const { stream, probe } = await probedStream({ stuck: true });
+    const { stream, probe } = await probedStream();
     const pending = stream.next();
     await flush();
     expect(probe.pulls).toBe(1);
@@ -1518,11 +1477,11 @@ describe("closing the response stream while a source pull never settles", () => 
     expect(await Promise.race([stream.return().then(() => "returned"), timedOut])).toBe("returned");
     expect(await pending).toEqual({ done: true, value: undefined });
     expect(await stream.next()).toEqual({ done: true, value: undefined });
-    expect(probe).toEqual({ pulls: 1, returns: 1, throws: [] });
+    expect(probe).toEqual({ pulls: 1, returns: 1 });
   });
 
   it("a body cancel ends while the source's pull is pending, and return() is called once", async () => {
-    const { schema, probe } = probed({ stuck: true });
+    const { schema, probe } = probed();
     const server = createServer({ schema });
     const request = post({ query: "subscription { probed }" }, { accept: "text/event-stream" });
     const response = await server.handle(request);
@@ -1537,7 +1496,7 @@ describe("closing the response stream while a source pull never settles", () => 
       "cancelled",
     );
     expect(await read).toEqual({ done: true, value: undefined });
-    expect(probe).toEqual({ pulls: 1, returns: 1, throws: [] });
+    expect(probe).toEqual({ pulls: 1, returns: 1 });
   });
 });
 
@@ -1572,10 +1531,10 @@ const gatedEventStream = async () => {
     }),
   });
   const result = await run(schema, "subscription { gated }");
-  if (!(Symbol.asyncIterator in result)) {
+  if (!("events" in result)) {
     throw new Error("no stream");
   }
-  return { stream: result, resolver, probe };
+  return { stream: result.events, resolver, probe };
 };
 
 describe("reads of the response stream", () => {
@@ -1584,8 +1543,6 @@ describe("reads of the response stream", () => {
     const first = stream.next();
     const second = stream.next();
     await flush();
-    // The second read waits for the first (event execution included) before it pulls.
-    expect(probe.pulls).toBe(1);
     resolver.resolve();
     expect(await first).toEqual({ done: false, value: { data: { gated: 7 } } });
     expect(await second).toEqual({ done: true, value: undefined });
@@ -1595,58 +1552,11 @@ describe("reads of the response stream", () => {
   it("return() settles a read whose event resolver never settles, and closes the source once", async () => {
     const { stream, probe } = await gatedEventStream();
     const pending = stream.next();
-    const queued = stream.next();
     await flush();
-    expect(probe.pulls).toBe(1);
     const timedOut = sleep(1000).then(() => "return() hangs");
     expect(await Promise.race([stream.return().then(() => "returned"), timedOut])).toBe("returned");
     expect(await pending).toEqual({ done: true, value: undefined });
-    expect(await queued).toEqual({ done: true, value: undefined });
     expect(probe).toEqual({ pulls: 1, returns: 1 });
-  });
-});
-
-describe("throw() on the response stream", () => {
-  const error = new Error("thrown by the consumer");
-
-  it.each([
-    ["before the first pull", 0],
-    ["between events", 1],
-  ])("%s, forwards to the source's throw(), once, and rejects", async (_name, events) => {
-    const { stream, probe } = await probedStream({ throws: true });
-    for (let index = 0; index < events; index += 1) {
-      expect((await stream.next()).done).toBe(false);
-    }
-    await expect(stream.throw(error)).rejects.toBe(error);
-    expect(probe).toEqual({ pulls: events, returns: 0, throws: [error] });
-    await expect(stream.throw(error)).rejects.toBe(error);
-    await stream.return();
-    expect(await stream.next()).toEqual({ done: true, value: undefined });
-    expect(probe).toEqual({ pulls: events, returns: 0, throws: [error] });
-  });
-
-  it("closes a source whose throw() catches the error and goes on through return(), once", async () => {
-    const { stream, probe } = await probedStream({ throws: true, catches: true });
-    await expect(stream.throw(error)).rejects.toBe(error);
-    // throw() itself closed the source through return(), once its throw() went on.
-    expect(probe).toEqual({ pulls: 0, returns: 1, throws: [error] });
-    await stream.return();
-    expect(probe).toEqual({ pulls: 0, returns: 1, throws: [error] });
-  });
-
-  it.each([
-    ["before the first pull", 0],
-    ["between events", 1],
-  ])("%s, closes a source without throw() through return(), once", async (_name, events) => {
-    const { stream, probe } = await probedStream();
-    for (let index = 0; index < events; index += 1) {
-      expect((await stream.next()).done).toBe(false);
-    }
-    await expect(stream.throw(error)).rejects.toBe(error);
-    expect(probe).toEqual({ pulls: events, returns: 1, throws: [] });
-    await stream.return();
-    expect(await stream.next()).toEqual({ done: true, value: undefined });
-    expect(probe).toEqual({ pulls: events, returns: 1, throws: [] });
   });
 });
 

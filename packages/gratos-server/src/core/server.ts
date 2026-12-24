@@ -3,8 +3,6 @@
 // context, execute, encode) around the plugin hooks, plus `control` (replaceSchema, drain). The
 // encode phase sends a single result as JSON, incremental results as multipart/mixed in the
 // negotiated format (M4b, D2) and subscription events as GraphQL-over-SSE (M4b).
-import type { DocumentNode, GraphQLSchema, OperationDefinitionNode } from "graphql";
-
 import { abortAs, forwardAbort, isLinked, onCoreAbort } from "./abortReason.ts";
 import { DocumentCache, operationEntry } from "./documents.ts";
 import type { DocumentEntry } from "./documents.ts";
@@ -12,9 +10,8 @@ import { contextHooksOf } from "./contextHooks.ts";
 import { asResultError, serverDraining, serverShuttingDown } from "./errors.ts";
 import {
   APPLICATION_JSON,
-  DEFER_SPEC_2022,
-  executedFormat,
   GRAPHQL_RESPONSE_JSON,
+  INCREMENTAL_SPEC_V02,
   isJsonContentType,
   jsonResponse,
   MULTIPART_MIXED,
@@ -58,18 +55,25 @@ import {
   errorResult,
   GqlError,
   hookError,
-  isAborted,
   isGqlError,
   sentError,
   unexpectedError,
 } from "../engine/errors.ts";
 import { executeOperation } from "../engine/execute.ts";
 import { unlabelledErrors } from "../engine/incremental.ts";
+import type { Document, Operation } from "../engine/graphql.ts";
 import type { Execution } from "../engine/info.ts";
 import { isPromiseLike } from "../engine/promise.ts";
 import type { PromiseOrValue } from "../engine/promise.ts";
-import type { Executed, GqlResult, GqlResultError, IncrementalResults } from "../engine/result.ts";
+import type {
+  Executed,
+  GqlResult,
+  GqlResultError,
+  IncrementalResults,
+  SubscriptionEvents,
+} from "../engine/result.ts";
 import { buildEngineSchema } from "../engine/schema.ts";
+import type { EngineSchema } from "../engine/schema.ts";
 
 const DEFAULT_DOCUMENT_CACHE_SIZE = 1000;
 const DEFAULT_MAX_TOKENS = 10_000;
@@ -187,7 +191,7 @@ const unexpected = (error: unknown): GqlResultError =>
 type Announcing = IncrementalResults["initialResult"];
 
 /**
- * A result hook's `replacement` of `given`, keeping graphql 17's `pending` when `given` has it and
+ * A result hook's `replacement` of `given`, keeping its `pending` when `given` has it and
  * the replacement leaves it out: `pending` only announces the work to come (ids, paths, labels),
  * so a hook that rebuilds the initial payload from its data, errors and extensions never makes
  * the response refer to ids it never announced. Every other member is the hook's: one that leaves
@@ -210,16 +214,14 @@ const sourceFailure = (error: unknown): GqlResultError =>
       : unexpected(error);
 
 /** A subscription's events as stream payloads. */
-const subscriptionSource = (events: AsyncGenerator<GqlResult, void, void>): PayloadSource => ({
+const subscriptionSource = ({ events }: SubscriptionEvents): PayloadSource => ({
   next: async () => {
     const pulled = await events.next();
     return pulled.done === true
       ? pulled
       : { done: false, value: { result: pulled.value, hasNext: true } };
   },
-  return: async () => {
-    await events.return();
-  },
+  return: events.return,
 });
 
 /** The subsequent payloads of an incremental result as stream payloads. */
@@ -230,9 +232,7 @@ const incrementalSource = (results: IncrementalResults["subsequentResults"]): Pa
       ? pulled
       : { done: false, value: { result: pulled.value, hasNext: pulled.value.hasNext } };
   },
-  return: async () => {
-    await results.return();
-  },
+  return: results.return,
 });
 
 /** What a subscription's pending source setup settles with once `closeStreams()` is called. */
@@ -347,11 +347,8 @@ const serve = <Ctx>(
   const unlabelledOf = new WeakMap<object, ReadonlyArray<GqlResultError>>();
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const logger: Logger = options.logger ?? console;
-  const hideSuggestions = plugins.some((plugin) => plugin.hideSuggestions === true);
   const rules = plugins.flatMap((plugin) => plugin.validationRules ?? []);
-  const validate = makeValidate(rules, hideSuggestions);
-  /** For onReady, whose errors the developer reads: with suggestions. */
-  const validateReady = makeValidate(rules, false);
+  const validate = makeValidate(rules);
 
   // Hook lists are built once: a hook that no plugin defines costs nothing per request.
   const onServer = hooksOf(plugins, "onServer");
@@ -397,15 +394,15 @@ const serve = <Ctx>(
   };
 
   /** Runs every onReady hook on `checked`, in list order; the first throw refuses it. */
-  const checkReady = (checked: GraphQLSchema): void => {
+  const checkReady = (checked: EngineSchema): void => {
     if (onReady.length === 0) {
       return;
     }
     const ready: ReadySchema = {
-      schema: checked,
+      schema: checked.schema,
       validate: (query) => {
         try {
-          return validateReady(checked, parseDocument(query, maxTokens));
+          return validate(checked, parseDocument(query, maxTokens));
         } catch (error) {
           return [asResultError(error, "Syntax error.")];
         }
@@ -511,7 +508,7 @@ const serve = <Ctx>(
      */
     controller: AbortController;
     /** The schema generation this request pinned; it finishes on it whatever replaceSchema does. */
-    schema: GraphQLSchema;
+    schema: EngineSchema;
     generation: number;
     /** The JSON type single results and request errors use. */
     mediaType: MediaType;
@@ -537,7 +534,8 @@ const serve = <Ctx>(
    * client reading an event stream cannot read a JSON body, and a 4xx makes it fail the
    * connection without the errors.
    */
-  const respond = (run: Run, result: GqlResult, status?: number): Response => {
+  const respond = (run: Run, given: GqlResult, status?: number): Response => {
+    const result = mapPayloadErrors(given, sentError);
     const answered = status ?? statusOf(result, run.mediaType);
     // The status a JSON client would get, also for an SSE-only one's 200 (answerStatusOf).
     recordAnswer(run.request, answered);
@@ -564,8 +562,8 @@ const serve = <Ctx>(
   /** Closes a streamed result; a cleanup that fails is logged and never changes the answer. */
   const closeStreamed = async (result: Executed): Promise<void> => {
     try {
-      if (Symbol.asyncIterator in result) {
-        await result.return();
+      if ("events" in result) {
+        await result.events.return();
       } else if ("initialResult" in result) {
         await result.subsequentResults.return();
       }
@@ -576,7 +574,7 @@ const serve = <Ctx>(
 
   /**
    * Closes a streamed result that is not sent (a refusal, a client that left, a failing result
-   * hook). The core signal aborts first (graphql-js closes @stream sources from its listener on it),
+   * hook). The core signal aborts first (the engine closes @stream sources from its listener on it),
    * so a cleanup that waits on it, or on a pending pull, ends. The answer that follows (a 406, a
    * failing hook's 500) gets a controller of its own, aborted only when the client leaves: the core
    * signal no longer says whether it is there.
@@ -714,7 +712,7 @@ const serve = <Ctx>(
     if (cached !== undefined) {
       return cached;
     }
-    let document: DocumentNode;
+    let document: Document;
     const parseStart = performance.now();
     try {
       document = parseDocument(query, maxTokens);
@@ -811,7 +809,7 @@ const serve = <Ctx>(
     if (mutation !== undefined) {
       const { promise: done, resolve } = Promise.withResolvers<undefined>();
       const entry: TrackedMutation = {
-        name: input.operation.name?.value ?? "anonymous",
+        name: input.operation.name ?? "anonymous",
         start: performance.now(),
         done,
       };
@@ -884,7 +882,7 @@ const serve = <Ctx>(
     run: Run,
     dispatched: Dispatched,
     ctx: Ctx,
-    operation: OperationDefinitionNode,
+    operation: Operation,
   ): Promise<Response> => {
     const { outcome, mutationStarted } = dispatched;
     const { subscription } = run;
@@ -916,12 +914,12 @@ const serve = <Ctx>(
       // closeStreams() was called as the setup settled: its outcome is not sent, and the 503
       // goes out at once. The source closes in the background, so a held `return()` never
       // delays the answer (a failing close is logged by closeStreamed).
-      if (result !== undefined && Symbol.asyncIterator in result) {
+      if (result !== undefined && "events" in result) {
         closeUnsent(run, result).catch(() => undefined);
       }
       return shuttingDown(run);
     }
-    if (subscription !== undefined && (result === undefined || !(Symbol.asyncIterator in result))) {
+    if (subscription !== undefined && (result === undefined || !("events" in result))) {
       // A one-shot answer (a setup that failed, or an errors-only result) is no longer
       // closeStreams()'s: a call while it is processed and framed would abort its body and turn
       // its error event and `complete` into an empty 200.
@@ -933,18 +931,17 @@ const serve = <Ctx>(
       // signal, so its failure is a real one (a write that failed), processed and reported as
       // usual even when the client has left. A mutation that failed before dispatch never
       // started, so like a query it is a cancellation once the client has left.
-      if (isAborted(error) || (!mutationStarted && run.controller.signal.aborted)) {
+      if (!mutationStarted && run.controller.signal.aborted) {
         // The client left: nothing is reported, and the terminal path (onResponse) still runs.
         return new Response(null, { status: CLIENT_CLOSED_REQUEST });
       }
       result = errorResult([unexpected(error)]);
     }
-    const streamed = Symbol.asyncIterator in result || "initialResult" in result;
+    const streamed = "events" in result || "initialResult" in result;
     if (!mutationStarted && run.controller.signal.aborted) {
       // The client left before the result was encoded: a cancellation, with nothing reported or
       // sent, for a single result as for a stream. A subscription source that was still being set
-      // up comes back from subscribe() as an errors-only result (graphql's AbortError at the
-      // field); a stream that already exists is closed (the signal is aborted, so `return()`
+      // up comes back from subscribe() as an errors-only result; a stream that already exists is closed (the signal is aborted, so `return()`
       // cannot wait on a pull). A started mutation is never cancelled: its writes happened, so its
       // result is processed as usual.
       if (streamed) {
@@ -952,7 +949,7 @@ const serve = <Ctx>(
       }
       return new Response(null, { status: CLIENT_CLOSED_REQUEST });
     }
-    if (Symbol.asyncIterator in result) {
+    if ("events" in result) {
       // A subscription (process() refused one whose client does not accept text/event-stream).
       if (!run.accepted.eventStream) {
         await closeUnsent(run, result);
@@ -999,7 +996,7 @@ const serve = <Ctx>(
     const single = streamOptions(run, ctx, { result: payload, hasNext: false }, undefined);
     return run.accepted.eventStream
       ? sseResponse(single)
-      : multipartResponse(single, run.accepted.multipart ?? DEFER_SPEC_2022);
+      : multipartResponse(single, run.accepted.multipart ?? INCREMENTAL_SPEC_V02);
   };
 
   const process = async (run: Run): Promise<Response> => {
@@ -1078,7 +1075,7 @@ const serve = <Ctx>(
 
     // execute
     const input: ExecuteInput = {
-      schema: run.schema,
+      schema: run.schema.schema,
       operation,
       document,
       query,
@@ -1087,7 +1084,6 @@ const serve = <Ctx>(
       operationKey: operationEntry(entry, operation),
       request,
     };
-    const { multipart } = run.accepted;
     const dispatched = startExecution(run, input, () =>
       executeOperation({
         schema: run.schema,
@@ -1097,10 +1093,8 @@ const serve = <Ctx>(
         context: ctx,
         execution,
         rootValue: options.rootValue,
-        hideSuggestions,
         // The core's signal goes to query and subscription execution, never to mutations.
         signal: isMutation ? undefined : run.controller.signal,
-        format: multipart === undefined ? undefined : executedFormat(multipart),
       }),
     );
     if (dispatched._tag === "answer") {
