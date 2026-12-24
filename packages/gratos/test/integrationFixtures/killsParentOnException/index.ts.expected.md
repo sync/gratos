@@ -34,23 +34,20 @@ export const query = `
 
 ```json
 {
+  "data": {
+    "me": null
+  },
   "errors": [
     {
       "message": "This error should kill User",
-      "locations": [
-        {
-          "line": 4,
-          "column": 7
-        }
-      ],
       "path": [
         "me",
         "alwaysThrowsKillsParentOnException"
-      ]
+      ],
+      "extensions": {
+        "coordinate": "User.alwaysThrowsKillsParentOnException"
+      }
     }
-  ],
-  "data": {
-    "me": null
-  }
+  ]
 }
 ```

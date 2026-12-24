@@ -68,9 +68,8 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
   `extensions.grats.directives` on each graphql-js object. Coming from Grats, or from a Gratos
   before 0.10.0 (`extensions.gratos.directives`), change the code that reads them: loop over
   `schema.directives`, and replace entries in a copy of `schema.fields`; a plain property has no
-  entry, so wrap `source[name]`. In `onReady` or in a validation rule, reading
-  `extensions.gratos.directives` of an annotated element throws; reading Grats'
-  `extensions.grats` finds nothing, so a permission check that does leaves its fields unguarded.
+  entry, so wrap `source[name]`. The schema that `onReady` and validation
+  rules see has no `extensions` at all: a permission check that reads them guards nothing.
 
 - **`GqlInfo` is Gratos' own type**, where Grats' is graphql-js' `GraphQLResolveInfo`: the field's
   name, path and parent type, the operation's type and variables, `signal` and `selection` (from

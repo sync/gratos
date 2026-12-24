@@ -19,6 +19,7 @@ const round = (ms: number): number => Math.round(ms * 1000) / 1000;
 const results = [];
 for (const app of ["examples/orders", "apps/docs"]) {
   const file = join(import.meta.dirname, "../../..", app, "src/generated/schema.ts");
+  // oxlint-disable-next-line typescript/no-unsafe-assignment -- the app's generated module.
   const { getSchema }: { getSchema: () => GratosSchema } = await import(file);
   const times = Array.from({ length: calls + 20 }, () => {
     const start = performance.now();

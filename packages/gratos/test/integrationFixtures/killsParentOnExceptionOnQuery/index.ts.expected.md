@@ -30,20 +30,17 @@ export const query = `
 
 ```json
 {
+  "data": null,
   "errors": [
     {
       "message": "This error should kill Query",
-      "locations": [
-        {
-          "line": 3,
-          "column": 5
-        }
-      ],
       "path": [
         "alwaysThrowsKillsParentOnException"
-      ]
+      ],
+      "extensions": {
+        "coordinate": "Query.alwaysThrowsKillsParentOnException"
+      }
     }
-  ],
-  "data": null
+  ]
 }
 ```

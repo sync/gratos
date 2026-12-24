@@ -36,7 +36,7 @@ Options:
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, after the operation is known. Required when `Ctx` excludes `undefined`. Resolvers and hooks receive exactly this value                      |
 | `plugins`           | `[]`      | The plugins, in order (see below)                                                                                                                                                                |
 | `documentCacheSize` | 1000      | Size of the validated-document LRU, keyed by (schema generation, query text)                                                                                                                     |
-| `maxTokens`         | 10000     | Maximum lexical tokens per document (graphql's `maxLexicalTokens`)                                                                                                                               |
+| `maxTokens`         | 10000     | Maximum lexical tokens per document, comments not counted                                                                                                                               |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else (0, a negative number, a fraction, NaN) throws a RangeError |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on a GraphQL-over-SSE stream that has sent nothing for this many milliseconds, while the client reads (see "Streams" below). A positive integer, or `false` for none          |
 | `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                                                          |
@@ -92,19 +92,18 @@ and validate phases reach `onPhase` before `onContext`. A cached document report
 | `onPhase`       | A finished phase: parse and validate, on a cache miss                                                                                                       | yes  |
 | `onContext`     | After the context factory, once the operation is known, before anything executes                                                                                                                    | no   |
 | `onExecute`     | In list order until one throws, before anything executes. Throws to refuse the operation; it returns nothing                                                                             | yes  |
-| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of graphql 17's initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always graphql's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
+| `onResult`      | Every payload: a result, each incremental payload, each subscription event. Returns a replacement, or nothing; a replacement of an initial payload keeps the `pending` it leaves out, and every other member is the hook's (`hasNext` is always the engine's). Read errors with `payloadErrors` (they sit in `incremental[]` and `completed[]` too) | yes  |
 | `onResponse`    | Exactly once per request, on the Response before it goes to the transport (also a streamed one). Not a "stream ended" hook                                                                          | no   |
 
-Two more members are read once, at startup: `validationRules` (run with graphql's specified rules
-on every document the cache does not hold yet) and `hideSuggestions` (`maskErrors()` sets it).
+One more member is read once, at startup: `validationRules`, run with GraphQL's own rules on every
+document the cache does not hold yet (see "Validation rules" below).
 
 `onReady({ schema, validate })` checks a schema before the server serves it. Its `schema` is
-the graphql-js one the server built from your `GratosSchema` (which `control.schema()` and
+the engine's, which the server built from your `GratosSchema` (which `control.schema()` and
 `onServer` give). `validate(query)` checks a document as the server checks a request's on that
-schema (its syntax, `maxTokens`, graphql's specified rules, every plugin's `validationRules`, and
+schema (its syntax, `maxTokens`, GraphQL's own rules, every plugin's `validationRules`, and
 no `@defer` or `@stream` on a mutation), and returns its errors, none for a document the server
-accepts. Those errors are for the developer: they suggest names even when `hideSuggestions` is
-set. The hook is synchronous, like `onPhase`, and refuses by throwing:
+accepts. The hook is synchronous, like `onPhase`, and refuses by throwing:
 
 - **At startup** it runs once, inside the startup barrier, after every `onServer` hook has settled,
   on the schema startup leaves (with `incremental()`'s directives, wherever `incremental()` is
@@ -120,10 +119,10 @@ Rules a plugin keeps:
 
 - **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything
   executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer
-  the operation: the core always runs it with graphql, and a hook that returns a function (an
+  the operation: the core always runs it, and a hook that returns a function (an
   executor, before 0.10) fails the request. To answer without executing, return a Response from
   `onRequest`, which gets the Request only. The input of `onExecute`, to read only, is
-  `schema` (the graphql-js one the operation runs on), `operation`, `document`, `query` (the text, exactly as it was validated), `variables` (as the
+  `schema` (the engine's, which the operation runs on), `operation`, `document`, `query` (the text, exactly as it was validated), `variables` (as the
   client sent them, not checked yet), `operationName`, `operationKey` and `request`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `res.body`, reusing
   it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end)
@@ -155,20 +154,59 @@ export const readOnly = (): Plugin => ({
 });
 ```
 
+### Validation rules
+
+Operations run on [gqqql](https://github.com/kitten/gqqql), a small GraphQL engine that
+`gratos-server` depends on, and not on graphql-js. The hooks' `schema`, `document` and `operation`
+are its plain objects, and a graphql-js rule or visitor does not work on them.
+`gratos-server/graphql` has what a rule or a cost guard needs: `parse`, `visit` and `visitAll`,
+`Kind`, `getField`, `rootType`, `unwrapType`, `possibleTypes`, `isCompositeType`, and the types
+(`Document`, `Operation`, `Field`, `Schema`, `ValidationRule`…).
+
+A rule receives a context and returns a visitor. `context` has the `schema`, the `document`, its
+`fragments` by name, and `report(message, coordinate?, extensions?)`:
+
+```ts
+import { Kind } from "gratos-server/graphql";
+import type { ValidationRule } from "gratos-server/graphql";
+
+const NoSearch: ValidationRule = (context) => ({
+  enter: (node) => {
+    if (node.kind === Kind.Field && node.name === "search") {
+      context.report("Search is closed.", "Query.search", { code: "CLOSED" });
+    }
+  },
+});
+
+const plugin: Plugin = { name: "noSearch", validationRules: [NoSearch] };
+```
+
+Port a rule written for graphql-js with care, a depth or cost limit above all. A document's names are
+plain strings (`node.name`, not `node.name.value`), and `node.kind` is a number: comparing it with
+`"Field"` never matches, and so refuses nothing. A visitor has `enter` and `leave` only: one with
+graphql-js' `{ Field: … }` fails the request, since it would never be called.
+
 ## Errors
 
 An error made for the client is a `GqlError`: `new GqlError(message, { extensions, cause })`, or
 `gqlError(message, status, extensions)` for one that also sets the HTTP status. Resolvers and hooks
-throw it. Its message and `extensions` are sent as they are; its `cause` never is. graphql-js' own
-`GraphQLError` counts as one too. Any other error of an execution is unexpected: `maskErrors()`
-hides it. What a scalar's `parseValue` or an `onParams` hook throws says why the client's input is
+throw it. Its message and `extensions` are sent as they are; its `cause` never is. Any other error
+of an execution is unexpected, graphql-js' `GraphQLError` included: `maskErrors()` hides it. What a scalar's `parseValue` or an `onParams` hook throws says why the client's input is
 refused, so its message is sent, masked or not: keep secrets out of it.
 
 Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `locations`, `extensions`, and
-`originalError`, what the resolver threw. They are plain objects, never a `GqlError` nor a
-`GraphQLError`: `isUnexpectedError(error)` tells the two kinds apart, by the `originalError`. A hook
+`originalError`, what the resolver threw. They are plain objects, never a `GqlError`:
+`isUnexpectedError(error)` tells the two kinds apart, by the `originalError`. A hook
 changes one by copying it, `{ ...error, message }`, which keeps the `originalError`. Once the hooks
 have run, only an error's `message`, `path`, `locations` and `extensions` are sent.
+
+The engine's own errors, about the document or its variables, name the schema element they are about
+in `extensions.coordinate` (`"Query.orders"`), and suggest no names. Only a syntax error has
+`locations`. At most 100 validation errors are reported.
+
+A field's value must already be of its type, since the engine converts none: a numeric string for an
+`Int`, a number for a `String` or a `Date` for either is an error on that field. An `ID` may be a
+number. Convert the value in the resolver.
 
 ## The HTTP matrix
 
@@ -211,13 +249,13 @@ Beyond the matrix:
 | A subscription whose Accept does not allow `text/event-stream`                                                                                                       | 406, before its source starts                                                                                                                                                                                                                                                                                        |
 | A query whose `@defer` or `@stream` defers part of its result, when the Accept does not allow `multipart/mixed` in any format                                       | 406                                                                                                                                                                                                                                                                                                                  |
 | Under `incrementalSpec=relay`, a query with a `@defer` or `@stream` that has no label (none, `label: null` or `label: ""`, whatever its `if`)                         | A request error that points at each one, before the context and any `onExecute` hook: 400 under `application/graphql-response+json` (200 under `application/json`), JSON for a client that accepts only `multipart/mixed`                                                                                                                                                                    |
-| An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec` or `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
+| An Accept whose only `multipart/mixed` range names an unknown `incrementalSpec`, or a `deferSpec`                                                                       | 406 when nothing else in it is acceptable; beside a JSON type, single results are JSON and a query that defers gets the 406 above                                                                                                                                                                                   |
 | A mutation once `control.drain()` has begun                                                                                                                          | 503, `extensions.code: "SERVER_DRAINING"`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                                       |
 | A subscription once `control.closeStreams()` has been called, or one whose source setup is still pending when it is called                                            | 503, `extensions.code: "SERVER_SHUTTING_DOWN"`, JSON for every client (an SSE-only one included, so it subscribes again); a new one's source setup never runs, and a pending setup's signal is aborted                                                                                                               |
 | The client left while the operation was being processed (from the context factory to the answer)                                                                     | 499 (`CLIENT_CLOSED_REQUEST`), a null body nobody reads; `onResponse` still runs. A mutation that has started is not cancelled: it finishes, and its answer is built as usual. Earlier phases answer as they would anyway (an `onParams` throw is still a 400)                                             |
-| A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is neither a GqlError nor a GraphQLError from the context factory or `onContext`     | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
+| A throw from `onRequest`, a failed async startup (an `onServer` or `onReady` failure), or a throw that is not a GqlError from the context factory or `onContext`     | 500, a masked "Unexpected error." (a throwing `onResponse` is only logged)                                                                                                                                                                                                                                           |
 | An `Error` thrown by `onExecute`                                                                                                                                     | For a JSON response: 500, an "Unexpected error." that the result hooks see. `maskErrors()` drops its extensions, the status included, so the answer takes the default status: 400, or 200 under `application/json`. A subscription that accepts SSE gets it as a 200 SSE error event, with or without `maskErrors()` |
-| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; deferSpec=20220824` (the 2022 format), or `multipart/mixed; boundary="-"; incrementalSpec=v0.2` (graphql 17's format) or `…; incrementalSpec=relay` (Relay's payloads) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual |
+| A query whose `@defer` or `@stream` defers part of its result (with `incremental()`)                                                                                 | 200, `multipart/mixed; boundary="-"; incrementalSpec=v0.2`, or `…; incrementalSpec=relay` (Relay's payloads) when the Accept chose it (see below). A query that defers nothing (`@defer(if: false)`) gets a single result as usual |
 | `@defer` or `@stream` on a mutation                                                                                                                                  | A validation error: 400, or 200 under `application/json`; an SSE-only client gets it as a 200 SSE error event                                                                                                                                                                                                        |
 | A subscription                                                                                                                                                       | 200, GraphQL over SSE (`event: next` …, then `event: complete`)                                                                                                                                                                                                                                                      |
 
@@ -235,31 +273,31 @@ client must accept depends on the operation:
 - **A single result** (a query or a mutation): a JSON type. A client that accepts no JSON type gets
   the result as one SSE event when it accepts `text/event-stream`, else as one multipart part.
 - **A query whose `@defer` or `@stream` defers part of its result**: `multipart/mixed`, in one of
-  the three incremental formats below, else 406.
+  the two incremental formats below, else 406.
 - **A subscription**: `text/event-stream`, else 406.
 - **No `Accept` header** (or an empty one) allows every type: a single result uses
   `application/graphql-response+json`, a subscription gets SSE, and an incremental result the
-  2022 format.
+  v0.2 format.
 
 ### The incremental format
 
-`multipart/mixed` carries incremental results in one of three formats, and the Accept header picks
+`multipart/mixed` carries incremental results in one of two formats, and the Accept header picks
 one, once, in the core:
 
-| Format                                                  | Accept that selects it                                                                                      | graphql function                   |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| The 2022 format (`deferSpec=20220824`), the default     | `multipart/mixed; deferSpec=20220824`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or no Accept header  | `legacyExecuteIncrementally`       |
-| graphql 17's format (`incrementalSpec=v0.2`)            | `multipart/mixed; incrementalSpec=v0.2` (Apollo's incremental v0.2 media type, which that format follows)  | `experimentalExecuteIncrementally` |
-| Relay's payloads (`incrementalSpec=relay`)               | `multipart/mixed; incrementalSpec=relay`                                                                    | `experimentalExecuteIncrementally` |
+| Format                                              | Accept that selects it                                                                                       |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| The v0.2 format (`incrementalSpec=v0.2`), the default | `multipart/mixed; incrementalSpec=v0.2`, a bare `multipart/mixed`, `multipart/*`, `*/*`, or no Accept header |
+| Relay's payloads (`incrementalSpec=relay`)          | `multipart/mixed; incrementalSpec=relay`                                                                     |
 
-- **The 2022 format** is the one Apollo Client 3 and Apollo Client 4's `Defer20220824Handler`
-  read: each subsequent payload has `incremental: [{ data | items, path, label }]`.
-- **graphql 17's format** announces each deferred fragment or stream in `pending: [{ id, path,
+- **The v0.2 format** is GraphQL's own incremental format, the one graphql-js 17 writes, under
+  Apollo's media type. It announces each deferred fragment or stream in `pending: [{ id, path,
   label }]` and then sends `incremental: [{ id, data | items, subPath? }]` and
-  `completed: [{ id, errors? }]`. It runs a field that is selected both deferred and not once,
-  where the 2022 format runs it once per branch, and it reports a deferred fragment or stream that
-  failed in `completed[].errors`, possibly in a payload with no `incremental` at all.
-- **Relay's payloads** are graphql 17's format, run as above and converted once the result hooks
+  `completed: [{ id, errors? }]`. A field that is selected both deferred and not runs once, and a
+  deferred fragment or stream that failed is in `completed[].errors`, possibly in a payload with no
+  `incremental` at all. Apollo Client 4 reads it with
+  `incrementalHandler: new GraphQL17Alpha9Handler()`. Apollo Client 3 reads neither format: its
+  `@defer` queries get a 406.
+- **Relay's payloads** are the v0.2 format, converted once the result hooks
   have seen each payload, into what Relay's network layer reads as it is, so a Relay fetch
   function needs a multipart reader and no converter. Each part is a JSON array of payloads,
   which the fetch function can hand Relay as one batch (`sink.next(part)`):
@@ -287,31 +325,30 @@ one, once, in the core:
   documents; a label of your own passes the check but not Relay. Relay streams lists of objects
   only (relay-compiler refuses `@stream` on a list of scalars), and it cannot store a null
   streamed item: one gets no payload, and its errors, if it has any, are in `failures`.
-- **Both listed.** Quality values decide: `multipart/mixed;deferSpec=20220824;q=0.5,
-  multipart/mixed;incrementalSpec=v0.2` gets graphql 17's format. At equal quality the 2022
-  format wins, and `q=0` refuses one format only (`multipart/mixed;incrementalSpec=v0.2;q=0,
-  multipart/mixed` gets the 2022 one). Only a range that names `incrementalSpec=v0.2` selects
-  graphql 17's format, and only those ranges give its quality: a bare `multipart/mixed`,
-  `multipart/*` or `*/*` never does, so `multipart/mixed;deferSpec=20220824;q=0, */*` negotiates
-  no multipart format, and `multipart/*;incrementalSpec=v0.2;q=0.2, multipart/mixed;q=0.8` gives
-  graphql 17's format 0.2, not 0.8. A range with an
-  unknown `incrementalSpec` or `deferSpec`, or with both parameters, accepts no format. Relay's
-  payloads follow the same rules: only a range that names `incrementalSpec=relay` selects them,
-  and at equal quality the 2022 format, then graphql 17's, win, so a Relay client lists the
-  others at a lower `q` (the docs site sends `multipart/mixed; incrementalSpec=relay,
-  multipart/mixed; incrementalSpec=v0.2; q=0.9, multipart/mixed; deferSpec=20220824; q=0.8`,
-  then JSON).
-- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; deferSpec=20220824`,
-  `…; incrementalSpec=v0.2` or `…; incrementalSpec=relay`, also for a single result sent as one
-  part to a client that accepts no JSON type (as `[{ …result, "hasNext": false }]` for Relay's
-  payloads). The framing is the same in all three.
+- **Both listed.** Quality values decide, and at equal quality the v0.2 format wins, so a Relay
+  client lists it at a lower `q` (the docs site sends `multipart/mixed; incrementalSpec=relay,
+  multipart/mixed; incrementalSpec=v0.2; q=0.9`, then JSON). Only a range that names
+  `incrementalSpec=relay` selects Relay's payloads, and only those ranges give their quality: a
+  bare `multipart/mixed`, `multipart/*` or `*/*` never does. `q=0` refuses one format only
+  (`multipart/mixed; incrementalSpec=v0.2; q=0`). A range with an unknown `incrementalSpec`, or
+  with a `deferSpec` (the 2022 format, gone since 0.11), accepts no format.
+- **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; incrementalSpec=v0.2`
+  or `…; incrementalSpec=relay`, also for a single result sent as one part to a client that accepts
+  no JSON type (as `[{ …result, "hasNext": false }]` for Relay's payloads). The framing is the same
+  in both.
 - **No `multipart/mixed` in the Accept.** A query whose `@defer` does not apply still runs, and one
   that does defer gets the 406.
 - **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a
   payload's own errors, each `incremental[].errors` and each `completed[].errors`, so
-  `maskErrors()`, `reportErrors()` and the Effect layer's error count cover every format: the
-  result hooks see graphql's own payloads, before Relay's are made from them.
+  `maskErrors()`, `reportErrors()` and the Effect layer's error count cover both formats: the
+  result hooks see the v0.2 payloads, before Relay's are made from them.
 - **Not over SSE.** Incremental delivery is multipart only; an SSE-only client gets the 406.
+- **What arrives together.** Streamed items that are ready at the same time arrive in one part. A
+  `@stream` on a list that a deferred fragment also selects is ignored: the list arrives whole.
+  A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
+- **Defer around a list, not inside its items.** The deferred part of `rows { id ... @defer { price } }`
+  runs item by item, so a batch resolver or a loader behind `price` is called for each. With the
+  `@defer` around a second selection of the list, it is called once.
 
 Streams. A GraphQL-over-SSE stream that has sent nothing for `sseHeartbeatMs` (default 30000)
 gets a comment line (`:`), which clients ignore and which keeps a proxy that closes idle
@@ -329,7 +366,7 @@ Every plugin comes from `gratos-server`.
 | `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation                                             |
 | `incremental()`                   | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations     |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
-| `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error."); turns on `hideSuggestions`                                     |
+| `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error.")                                        |
 | `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
 | `maxDepth(limit)`                 | Refuses an operation nested deeper than `limit` (400, `MAX_DEPTH_EXCEEDED`)                                                             |
 | `readOnly()`                      | Refuses every mutation (403, `READ_ONLY`)                                                                                               |
@@ -423,11 +460,30 @@ const closeStreams = Layer.effectDiscard(
 const app = closeStreams.pipe(Layer.provide(served));
 ```
 
+## Upgrading to 0.11
+
+Operations run on gqqql instead of graphql-js. Resolvers, `GqlInfo` and `getSchema()` are as in 0.10,
+and need no regeneration. `gratos-server` no longer has `graphql` as a peer: remove it from your
+app unless `gratos` (its compiler still needs it) or your own code imports it.
+
+| Before 0.11 | From 0.11 |
+| --- | --- |
+| A resolver or a hook throws graphql-js' `GraphQLError` | Throw a `GqlError`, or `gqlError()` for an HTTP status. A `GraphQLError` is now an unexpected error, which `maskErrors()` hides |
+| `validationRules` from `graphql`, and hooks that walk `document` or `schema` with graphql-js | Import `parse`, `visit`, `Kind`, `getField` and the types from `gratos-server/graphql` ("Validation rules" above). A rule reports with `context.report(message, coordinate, extensions)` |
+| Apollo Client 4 with `Defer20220824Handler` | `GraphQL17Alpha9Handler`, also from `@apollo/client/incremental` |
+| Apollo Client 3, or any client of the 2022 format (`deferSpec=20220824`), with `@defer` or `@stream` | A 406. Remove the directives, or upgrade the client |
+| A bare `multipart/mixed`, or no Accept, gets the 2022 format | It gets the v0.2 format |
+| `DEFER_SPEC`, and a plugin's `hideSuggestions` | Gone. Errors never suggest names |
+| An error message is matched by its text | The engine words its own errors differently: `Field viewer is not defined on Query.`. They have `extensions.coordinate`, and no `locations` but a syntax error's |
+| A resolver returns a value of another type: `"5"` for an `Int`, a number for a `String`, a `Date` | An error on that field: convert it in the resolver. An `ID` may still be a number |
+| A deeply nested document | Refused past 256 levels |
+| `info.selection` on a very large document | Limited to 65,536 steps for a request; past that, the field that reads it fails |
+
 ## Upgrading to 0.10
 
 Resolvers, scalars and hooks no longer see graphql-js' own types, except the schema, document and
-rule types that `onReady`, `onExecute`, `onContext`, the context factory and `validationRules` still
-use. Regenerate your schema with `gratos` first, then let the type checker find each use.
+rule types of `onReady`, `onExecute`, `onContext`, the context factory and `validationRules`, which
+changed in 0.11 (above). Regenerate your schema with `gratos` first, then let the type checker find each use.
 `createServer` also refuses what would no longer work: a schema of an older Gratos, a scalar's
 `parseLiteral`, or a `wrapExecution` hook. An `onExecute` that still reads its old second argument
 fails the request.
@@ -445,7 +501,7 @@ fails the request.
 | `{ ...info }`                                                          | Pass `info` itself on: a copy has no `path`, `signal` nor `selection`                                                                                       |
 | A scalar's `parseLiteral(ast)`                                         | Remove it: `createServer` refuses a scalar that has one. A literal reaches `parseValue` as a plain value, so `parseValue` cannot tell it from a variable. An enum value (`{ at: NOW }`) arrives as a string. A literal that holds a variable is parsed when it is used, with the value the variable's own type gave it |
 | A large number in a literal                                            | An integer outside JavaScript's safe range (±(2^53 − 1)) reaches a `parseValue` as a `bigint`, which JSON can't send without a `serialize`, and a decimal as a number: send a string to keep its digits. A scalar without a `parseValue` gets both as numbers                                        |
-| `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. A `GraphQLError` you throw still works for now |
+| `new GraphQLError(message, { extensions })`                            | `new GqlError(message, { extensions })`. Until 0.11, a `GraphQLError` you throw still works |
 | `gqlError()`, `cancelled()` and `fromCause()` give a `GraphQLError`    | They give a `GqlError` (`fromCause()` a `ResolverDefect` for a defect, as before): `instanceof GraphQLError` is false for it |
 | `reportErrors((error: GraphQLError) => …)`, `ExecutionResult`          | `GqlResultError`, `GqlResult`. The errors are plain objects: no `nodes`, no `instanceof GraphQLError` |
 | `onReady({ validationRules })`, to validate documents                  | `onReady({ validate })`: `validate(query)`                                                                                                                  |
@@ -456,4 +512,4 @@ fails the request.
 | `wrapSubscribe<TSource, TContext, TArgs, E>`                           | `wrapSubscribe<E>`: it takes and gives a `GratosResolver` |
 | `getSchema()` returns a `GraphQLSchema`                                | It returns a `GratosSchema`, plain data: see [differences.md](./differences.md), also for directive annotations |
 | `effectSchema(schema, options)`, for its effect on `schema`            | It changes nothing: serve the copy it returns |
-| `jit()`, `gratos-server/jit`, an executor returned by `onExecute`      | Gone: every operation runs on graphql-js |
+| `jit()`, `gratos-server/jit`, an executor returned by `onExecute`      | Gone |

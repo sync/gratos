@@ -57,7 +57,7 @@
   },
   {
     "name": "subscription",
-    "source": "import type { Int } from \"gratos\";\nimport { Schedule, Stream } from \"effect\";\n\n/**\n * Counts down from `from` to 0, one number a second: each number is one event, and the\n * subscription completes after 0.\n * @gqlSubscriptionField\n */\nexport function countdown(from: Int): Stream.Stream<Int> {\n  return Stream.iterate(from, (n) => n - 1).pipe(\n    Stream.take(from + 1),\n    Stream.schedule(Schedule.spaced(\"1 second\")),\n  );\n}\n\n// graphql-js serves no schema without a query type, so this one has a query field too.\n/** @gqlQueryField */\nexport function ping(): string {\n  return \"pong\";\n}\n",
+    "source": "import type { Int } from \"gratos\";\nimport { Schedule, Stream } from \"effect\";\n\n/**\n * Counts down from `from` to 0, one number a second: each number is one event, and the\n * subscription completes after 0.\n * @gqlSubscriptionField\n */\nexport function countdown(from: Int): Stream.Stream<Int> {\n  return Stream.iterate(from, (n) => n - 1).pipe(\n    Stream.take(from + 1),\n    Stream.schedule(Schedule.spaced(\"1 second\")),\n  );\n}\n\n// No schema is valid without a query type, so this one has a query field too.\n/** @gqlQueryField */\nexport function ping(): string {\n  return \"pong\";\n}\n",
     "files": [
       {
         "path": "schema.graphql",

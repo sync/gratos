@@ -6,7 +6,13 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";
 import { effectSchema } from "../src/effect/index.ts";
-import { createServer, gqlError, withIncrementalDirectives } from "../src/index.ts";
+import {
+  createServer,
+  GqlError,
+  gqlError,
+  incremental,
+  withIncrementalDirectives,
+} from "../src/index.ts";
 import type {
   GqlInfo as ServerInfo,
   GqlScalar as ServerScalar,
@@ -209,5 +215,67 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
       span: '{"from":100,"to":300}',
       sentSpan: '{"from":100,"to":300}',
     },
+  });
+});
+
+describe("what the engine folder adds to gqqql", () => {
+  const typeDefs = `
+    type Item { n: Int }
+    type Query { a: Int, items: [Item], failed: Int, failedItems: [Int] }`;
+
+  it("collects an async list that is not streamed", async () => {
+    const schema: GratosSchema = {
+      typeDefs,
+      fields: {
+        "Query.items": {
+          async *resolve() {
+            yield { n: 1 };
+            await Promise.resolve();
+            yield { n: 2 };
+          },
+        },
+      },
+    };
+    const query = "{ items { n } }";
+    const expected = { data: { items: [{ n: 1 }, { n: 2 }] } };
+    for (const plugins of [[], [incremental()]]) {
+      const { body } = await gql(createServer({ schema, plugins }), query);
+      expect(body).toEqual(expected);
+    }
+  });
+
+  it("takes an Error a resolver returns, or puts in a list, as that field's error", async () => {
+    const schema: GratosSchema = {
+      typeDefs,
+      fields: {
+        "Query.failed": { resolve: () => new GqlError("returned") },
+        "Query.failedItems": { resolve: () => [1, new GqlError("in a list"), 3] },
+      },
+    };
+    const { body } = await gql(createServer({ schema }), "{ failed failedItems }");
+    expect(body).toMatchObject({
+      data: { failed: null, failedItems: [1, null, 3] },
+      errors: [
+        { message: "returned", path: ["failed"] },
+        { message: "in a list", path: ["failedItems", 1] },
+      ],
+    });
+  });
+
+  it("refuses an introspection that nests a type's lists three deep", async () => {
+    const server = createServer({ schema: makeSchema(typeDefs) });
+    const nested = (depth: number): string =>
+      depth === 0 ? "name" : `fields { type { ${nested(depth - 1)} } }`;
+    const { body: allowed } = await gql(server, `{ __type(name: "Item") { ${nested(2)} } }`);
+    expect(allowed).not.toHaveProperty("errors");
+    const { body } = await gql(server, `{ __type(name: "Item") { ${nested(3)} } }`);
+    expect(body).toMatchObject({ errors: [{ message: "Maximum introspection depth exceeded" }] });
+  });
+
+  it("reports at most 100 validation errors", async () => {
+    const server = createServer({ schema: makeSchema(typeDefs) });
+    const unknown = Array.from({ length: 300 }, (_, index) => `x${String(index)}`).join(" ");
+    const { body } = await gql(server, `{ ${unknown} }`);
+    expect(body).toHaveProperty("errors.length", 100);
   });
 });

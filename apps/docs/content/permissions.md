@@ -216,7 +216,7 @@ If your resolvers return Effects, wrap the guarded schema: `effectSchema(applyRo
 
 An annotation guards the field it is on. On an interface's field, it guards nothing: annotate the field on each type that implements the interface. A function field over an interface (`@gqlField` on a function whose first parameter is the interface) puts its annotations on those types' fields for you.
 
-> **Upgrading from Gratos 0.9 or earlier?** Rewrite the wrapper as above. One that reads `extensions.gratos.directives` from a graphql-js schema (in `onReady` or in a validation rule) now gets an error when it reads an annotated element, so that it cannot pass by finding nothing. After the upgrade, check that a user without the role is refused.
+> **Upgrading from Gratos 0.9 or earlier?** Rewrite the wrapper as above. One that reads `extensions.gratos.directives` from a graphql-js schema (in `onReady` or in a validation rule) no longer works: the schema those see has no `extensions`. After the upgrade, check that a user without the role is refused.
 
 ## Permission tokens with derived contexts
 

@@ -35,6 +35,20 @@ export interface PreparedRules {
 }
 
 /**
+ * The visitor, or an error for one of graphql-js' (`{ Field: … }`): the engine calls `enter` and
+ * `leave` only, so a limit written for graphql-js would let every document through.
+ */
+const checkedVisitor = (visitor: Visitor): Visitor => {
+  const unknown = Object.keys(visitor).find((name) => name !== "enter" && name !== "leave");
+  if (unknown !== undefined) {
+    throw new TypeError(
+      `gratos-server: a validation rule's visitor has "${unknown}", which is never called. It has enter and leave only: compare node.kind with a Kind of gratos-server/graphql.`,
+    );
+  }
+  return visitor;
+};
+
+/**
  * The rules for one validation. The engine keeps only an error's message and coordinate, so an
  * error with extensions is given to it under a key, and `restore` finds it again.
  */
@@ -52,7 +66,7 @@ export const prepareRules = (rules: ReadonlyArray<ValidationRule>): PreparedRule
         context.report(key, coordinate);
       };
       // oxlint-disable-next-line typescript/no-unsafe-argument -- the engine's context, with our `report`.
-      return rule(Object.create(context, { report: { value: report } }));
+      return checkedVisitor(rule(Object.create(context, { report: { value: report } })));
     }),
     restore: (error) => ({ ...error, ...reported.get(error.message) }),
   };

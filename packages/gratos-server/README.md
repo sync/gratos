@@ -11,12 +11,13 @@ top-level `documentId`. The core never imports `effect`; the Effect layer is the
 The documentation is at [gratos.dev](https://gratos.dev/docs/server).
 
 ```sh
-npm install gratos-server graphql
+npm install gratos-server
 npm install effect   # for the Effect layer (/effect)
 ```
 
-`graphql` is a peer, so the app's own copy is the one the server uses. `effect` is an optional
-peer: install it only for `gratos-server/effect`. The package is ESM only and needs Node 26.13 or
+Its GraphQL engine, a fork of [gqqql](https://github.com/kitten/gqqql), is its one dependency; it
+does not use graphql-js. `effect` is an optional peer: install it only for `gratos-server/effect`.
+`gratos-server/graphql` has what a validation rule needs to read documents and schemas. The package is ESM only and needs Node 26.13 or
 later.
 
 - [The server core](https://github.com/sync/gratos/blob/main/packages/gratos/llm-docs/gratos/server.md):

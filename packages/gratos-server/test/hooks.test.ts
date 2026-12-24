@@ -97,6 +97,23 @@ const refusingRule: ValidationRule = (context) => ({
   },
 });
 
+/** A rule with a graphql-js visitor. (The types refuse one that has nothing but `Field`.) */
+const graphqlJsRule: ValidationRule = () =>
+  Object.assign({ enter: () => undefined }, { Field: () => undefined });
+
+it("a rule written for graphql-js fails the request: its visitor would never be called", async () => {
+  const logged: Array<unknown> = [];
+  const server = createServer({
+    schema: basicSchema(),
+    plugins: [{ validationRules: [graphqlJsRule] }],
+    logger: { warn: () => {}, error: (...args) => logged.push(...args) },
+  });
+  const { status, body } = await gql(server, "{ count }");
+  expect(status).toBe(500);
+  expect(body).toMatchObject({ errors: [{ message: "Unexpected error." }] });
+  expect(logged.map(String).join(" ")).toContain('has "Field", which is never called');
+});
+
 describe("onReady", () => {
   it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
     const calls: Array<string> = [];

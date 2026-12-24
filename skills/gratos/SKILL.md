@@ -45,8 +45,8 @@ Gratos is built on Effect 4 (`effect` and `@effect/platform-node` `^4.2.1`, the 
 write Effect 4 APIs, not Effect 3's.
 
 ```sh
-npm install --save-dev gratos
-npm install gratos-server graphql effect @effect/platform-node
+npm install --save-dev gratos graphql
+npm install gratos-server effect @effect/platform-node
 ```
 
 The compiler reads its options from the `gratos` key of a `tsconfig.json`: where to write the
@@ -140,7 +140,7 @@ The tags, each on a `/** … */` docblock (two asterisks):
 
 The docblock's text becomes the description. `Int`, `Float` and `ID` are type aliases: import
 them with `import type` from `gratos`. `string` is `String`, `boolean` is `Boolean`. An optional
-argument is typed `arg?: T | null` (graphql-js may pass `null` or nothing), unless it has a
+argument is typed `arg?: T | null` (the server may pass `null` or nothing), unless it has a
 default value. A whole model, as a class:
 
 ```ts file=apps/docs/content/samples/first-type/User.ts
@@ -317,7 +317,8 @@ return createServer<Ctx>({
 ```
 
 To fail with an error the client may read, throw `gqlError(message, status, extensions)` or
-`new GqlError(message, { extensions })` from `gratos-server`: `maskErrors()` hides every other one.
+`new GqlError(message, { extensions })` from `gratos-server`: `maskErrors()` hides every other one,
+graphql-js' `GraphQLError` included.
 
 Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
 the unmasked errors. On Effect's HTTP platform, `effectRouteLayer(server)` serves `/graphql` as a
@@ -329,7 +330,12 @@ One endpoint answers everything, over POST only (any other method gets a 405). A
 needs no extra plugin or WebSocket server: it goes out as GraphQL over SSE to a client that sends
 `Accept: text/event-stream`. The `incremental()` plugin adds `@defer` and `@stream` to a
 generated schema; their results go out as `multipart/mixed`, in the format the Accept header
-asks for (`server.md`, "The incremental format").
+asks for (`server.md`, "The incremental format"). Apollo Client 4 needs
+`incrementalHandler: new GraphQL17Alpha9Handler()`.
+
+The server runs on its own engine, not on graphql-js: a validation rule, or a hook that reads a
+document or the schema, imports `parse`, `visit`, `Kind` and the types from
+`gratos-server/graphql` (`server.md`, "Validation rules").
 
 ## Test a resolver
 
@@ -373,6 +379,8 @@ To compare a typed failure that crossed a span, see "Testing" in `effect.md`.
 - The generated files are stale after a model change until `gratos` runs: `gratos --check` fails
   in CI.
 - `@defer` and `@stream` are rejected on mutations.
+- Return a field's own type: a numeric string for an `Int`, or a `Date` for a `String`, is an error
+  on the field, not a conversion.
 - Pass each `Request` object to `handle()` once. Every per-request state is keyed by it.
 - A layer that holds something exclusive (its own port, a file lock) fails on every second
   reload under `gratos dev`: run that app with `gratos dev --restart`.

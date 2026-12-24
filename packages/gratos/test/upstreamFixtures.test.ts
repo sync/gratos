@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { dirname, join } from "node:path";
 
 import { Predicate, Result, Schema } from "effect";
-import { buildASTSchema, GraphQLSchema, printSchema } from "graphql";
+import { buildASTSchema, buildSchema, GraphQLSchema, printSchema } from "graphql";
 import { createCompilerHost } from "#typescript";
 import { afterAll } from "vitest";
 
@@ -19,7 +19,7 @@ import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/compiler/publicDirectives.ts
 import { ReportableDiagnostics } from "../src/compiler/utils/DiagnosticError.ts";
 import { withUpstreamWording } from "../src/compiler/wording.ts";
 
-import { buildEngineSchema } from "../../gratos-server/src/engine/schema.ts";
+import { sentError } from "../../gratos-server/src/engine/errors.ts";
 import { run } from "../../gratos-server/test/support/engine.ts";
 
 import { defineFixtureSuite } from "./support/fixtureRunner.ts";
@@ -169,17 +169,22 @@ defineFixtureSuite({
     if (!Predicate.hasProperty(schemaModule, "getSchema") || !isGetSchema(schemaModule.getSchema)) {
       throw new Error(`Expected \`${schemaPath}\` to export getSchema()`);
     }
-    // The server's engine: what an app runs the generated schema on.
     const actualSchema = schemaModule.getSchema(server.schemaConfig);
-    const schemaDiff = compareSchemas(buildEngineSchema(actualSchema), buildASTSchema(doc));
+    const schemaDiff = compareSchemas(buildSchema(actualSchema.typeDefs), buildASTSchema(doc));
     if (schemaDiff !== null) {
       throw new Error(`The codegen schema does not match the SDL schema.\n${schemaDiff}`);
     }
 
+    // The server's engine: what an app runs the generated schema on.
     const data = await run(actualSchema, server.query, { variables: server.variables });
     const markdown = new Markdown();
     markdown.addHeader(3, "Query Result");
-    markdown.addCodeBlock(JSON.stringify(data, null, 2), "json");
+    // Its errors as a client gets them.
+    const sent =
+      "errors" in data && data.errors !== undefined
+        ? { ...data, errors: data.errors.map(sentError) }
+        : data;
+    markdown.addCodeBlock(JSON.stringify(sent, null, 2), "json");
     return ok(markdown);
   },
 });
