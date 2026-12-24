@@ -416,6 +416,63 @@ describe("a custom scalar", () => {
     expect(await response.text()).toBe('{"data":{"json":{"n":[9007199254740993]},"count":1}}');
   });
 
+  it("reads what an object sends itself once, bigint or not", async () => {
+    const toJSON = vi.fn(() => ({ sent: toJSON.mock.calls.length }));
+    const schema: GratosSchema = {
+      typeDefs: "scalar Json type Query { own: Json }",
+      fields: {
+        "Query.own": { resolve: () => ({ own: { toJSON }, big: 9_007_199_254_740_993n }) },
+      },
+    };
+    const response = await createServer({ schema }).handle(post({ query: "{ own }" }));
+    expect(await response.text()).toBe(
+      '{"data":{"own":{"own":{"sent":1},"big":9007199254740993}}}',
+    );
+  });
+
+  it("sends a large integer from a list, a promise and a property", async () => {
+    const big = 9_007_199_254_740_993n;
+    const schema: GratosSchema = {
+      typeDefs: "scalar Json type Query { list: [Json] later: Json box: Box } type Box { n: Json }",
+      fields: {
+        "Query.list": { resolve: () => [big, Promise.resolve(big)] },
+        "Query.later": { resolve: async () => await Promise.resolve({ big }) },
+        "Query.box": { resolve: () => ({ n: big }) },
+      },
+    };
+    const query = "{ list later box { n } }";
+    const response = await createServer({ schema }).handle(post({ query }));
+    const n = "9007199254740993";
+    expect(await response.text()).toBe(
+      `{"data":{"list":[${n},${n}],"later":{"big":${n}},"box":{"n":${n}}}}`,
+    );
+  });
+
+  it("refuses with a GqlError's own message, which does not quote the value", async () => {
+    const schema: GratosSchema = {
+      typeDefs: "scalar Token type Query { x(token: Token): Int }",
+      fields: { "Query.x": { resolve: () => 1 } },
+      scalars: {
+        Token: {
+          parseValue: () => {
+            throw gqlError("Invalid token", 422, { code: "TOKEN" });
+          },
+        },
+      },
+    };
+    const server = createServer({ schema, plugins: [maskErrors()] });
+    const bodies = [
+      { query: "query($x: Token) { x(token: $x) }", variables: { x: "private-input" } },
+      { query: '{ x(token: "private-input") }' },
+    ];
+    for (const body of bodies) {
+      const text = await (await server.handle(post(body))).text();
+      expect(text).toContain("Invalid token");
+      expect(text).toContain('"code":"TOKEN"');
+      expect(text).not.toContain("private-input");
+    }
+  });
+
   it("passes literals through without a parseValue", async () => {
     const schema: GratosSchema = {
       typeDefs: "scalar Json type Query { json(value: Json): Json }",
@@ -600,6 +657,44 @@ describe("an error the hooks read", () => {
     expect(seen[0]?.originalError).toBe(original);
   });
 
+  it("is masked when the error thrown has a path of its own", async () => {
+    const thrown = Object.assign(new Error("SECRET"), { path: ["users", "email"] });
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: () => {
+            throw thrown;
+          },
+        },
+      }),
+      plugins: [maskErrors()],
+    });
+    expect((await gql(server, "{ hello }")).body?.errors).toEqual([
+      { message: "Unexpected error.", path: ["users", "email"] },
+    ]);
+  });
+
+  it("is sent as its public members without a result hook too", async () => {
+    const thrown = Object.assign(new GraphQLError("safe", { path: ["hello"] }), {
+      token: "SECRET",
+      toJSON() {
+        return { ...this };
+      },
+    });
+    const server = createServer({
+      schema: basicSchema({
+        Query: {
+          hello: () => {
+            throw thrown;
+          },
+        },
+      }),
+    });
+    expect((await gql(server, "{ hello }")).body?.errors).toEqual([
+      { message: "safe", path: ["hello"] },
+    ]);
+  });
+
   it("is masked when a hook made it of an unexpected one, and another copies it", async () => {
     const server = createServer({
       schema: basicSchema(),
@@ -665,7 +760,11 @@ describe("a plugin of Gratos 0.9", () => {
   });
 
   it("lets no request through a check on the context onExecute no longer has", async () => {
-    type Removed = { readonly contextValue?: { readonly blocked: boolean } };
+    interface Removed {
+      readonly contextValue?: { readonly blocked: boolean };
+      readonly abortSignal?: AbortSignal;
+      readonly hideSuggestions?: boolean;
+    }
     const refuse = (args: Removed | undefined): undefined => {
       if (args?.contextValue?.blocked === true) {
         throw gqlError("Blocked", 403);
@@ -677,6 +776,9 @@ describe("a plugin of Gratos 0.9", () => {
       (_input: unknown, args: Removed = {}) => refuse(args),
       (...all: readonly [unknown, Removed?]) => refuse(all[1]),
       (_input: unknown, args?: Removed) => refuse({ ...args }),
+      // Each gave 0.9 a reason to go on to the check.
+      (_input: unknown, args?: Removed) => (args?.abortSignal ? refuse(args) : undefined),
+      (_input: unknown, args?: Removed) => (args?.hideSuggestions ? refuse(args) : undefined),
     ];
     for (const onExecute of hooks) {
       const hello = vi.fn(() => "hi");

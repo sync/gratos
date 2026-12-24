@@ -116,7 +116,7 @@ export const schema = getSchema(config);
 
 `parseValue` receives what the client sent, as a plain value, whether it was a variable or written in the document. In the document:
 
-- an integer outside JavaScript's safe range arrives as a `bigint`, and a decimal as a number: have clients send a string to keep every digit;
+- an integer outside JavaScript's safe range arrives as a `bigint`, and a decimal as a number: have clients send a string to keep every digit. A scalar without a `serialize` sends a `bigint` as a number, with all its digits;
 - an enum value, such as `NOW`, arrives as the string `"NOW"`;
 - a literal that holds a variable, such as `{ from: $from }`, is parsed when it is used, with the value the variable's own type gave it.
 

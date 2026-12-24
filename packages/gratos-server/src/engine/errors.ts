@@ -43,11 +43,12 @@ export const isAborted = (error: unknown): boolean => error instanceof AbortedGr
 
 /**
  * An error as a result hook receives it: a plain copy, so a hook's own copy (`{ ...error }`) keeps
- * every member, the `originalError` above all. One made for the client before the engine ran (a
- * failed source's GqlError) is its own `originalError`.
+ * every member, the `originalError` above all. An error that is not the engine's is its own
+ * `originalError`: a failed source's GqlError, or one the engine left as it was since it has a
+ * `path` of its own.
  */
 export const hookError = (error: GqlResultError): GqlResultError => {
-  const { message, path, locations, extensions, originalError } = error;
+  const { message, path, locations, extensions } = error;
   if (!(error instanceof Error)) {
     return error;
   }
@@ -56,11 +57,11 @@ export const hookError = (error: GqlResultError): GqlResultError => {
     path,
     locations,
     extensions,
-    originalError: originalError ?? (error instanceof GqlError ? error : undefined),
+    originalError: error instanceof GraphQLError ? error.originalError : error,
   };
 };
 
-/** The error as it is sent, once the result hooks have run: only what a client may see. */
+/** The error as it is sent, after any result hooks: only what a client may see. */
 export const sentError = (error: GqlResultError): GqlResultError => {
   const { message, path, locations } = error;
   const extensions = error.extensions ?? {};

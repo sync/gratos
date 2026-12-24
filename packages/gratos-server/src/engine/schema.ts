@@ -8,6 +8,8 @@ import {
   assertValidSchema,
   buildSchema,
   coerceInputLiteral,
+  getNamedType,
+  GraphQLError,
   GraphQLScalarType,
   isAbstractType,
   isInputObjectType,
@@ -30,6 +32,7 @@ import type {
   ValueNode,
 } from "graphql";
 
+import { GqlError } from "./errors.ts";
 import type { GqlScalar, GratosResolver, GratosSchema } from "./gratosSchema.ts";
 import { fieldInfo } from "./info.ts";
 import type { Frame } from "./info.ts";
@@ -171,19 +174,65 @@ const literalParser = (
   };
 };
 
-/** A custom scalar without functions: its values pass through, literals as plain values. */
-const passThrough = (scalar: GraphQLScalarType): void => {
-  scalar.parseLiteral = literalParser((value) => value);
+/**
+ * A scalar's `parseValue` as the engine calls it. A GqlError becomes the engine's own error, which
+ * it reports as it is: any other error's report quotes the value, which may be a secret.
+ */
+const refusing =
+  (parse: NonNullable<GqlScalar<unknown>["parseValue"]>): typeof parse =>
+  (value) => {
+    try {
+      return parse(value);
+    } catch (error) {
+      throw error instanceof GqlError
+        ? new GraphQLError(error.message, { originalError: error, extensions: error.extensions })
+        : error;
+    }
+  };
+
+const isPlainObject = (value: object): boolean => {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 };
 
-/** Gives a scalar built from SDL, whose functions pass values through, the app's functions. */
+/**
+ * What a field of a scalar without a `serialize` sends: the value itself, with each bigint in it,
+ * which JSON has no form for, as a number with all its digits. An object that says how it is sent
+ * (`toJSON`) is left alone. It is not the scalar's `serialize`, which also prints its defaults.
+ */
+// oxlint-disable-next-line quality/no-unknown-returns -- the app's own value.
+const sendable = (value: unknown): unknown => {
+  if (typeof value === "bigint") {
+    return JSON.rawJSON(String(value));
+  }
+  if (typeof value !== "object" || value === null || "toJSON" in value || JSON.isRawJSON(value)) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(sendable);
+  }
+  if (isPromiseLike(value)) {
+    return value.then(sendable);
+  }
+  return isPlainObject(value)
+    ? Object.fromEntries(Object.entries(value).map(([key, member]) => [key, sendable(member)]))
+    : value;
+};
+
+const sending =
+  (resolve: Resolver): Resolver =>
+  (source, args, context, info) =>
+    sendable(resolve(source, args, context, info));
+
+/** Gives a scalar built from SDL the app's functions. Without one, its values pass through. */
 const setScalar = (scalar: GraphQLScalarType, functions: GqlScalar<unknown>): void => {
   if ("parseLiteral" in functions && functions.parseLiteral !== undefined) {
     throw new TypeError(
       `gratos-server: the scalar ${scalar.name} has a parseLiteral, which no longer exists. Its parseValue receives literals too, as plain values.`,
     );
   }
-  const { serialize, parseValue = (value) => value } = functions;
+  const { serialize } = functions;
+  const parseValue = refusing(functions.parseValue ?? ((value) => value));
   const configured = new GraphQLScalarType({
     name: scalar.name,
     ...(serialize === undefined ? null : { serialize }),
@@ -270,7 +319,7 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
   types
     .filter((type) => isScalarType(type))
     .filter((type) => !isSpecifiedScalarType(type))
-    .forEach(passThrough);
+    .forEach((type) => setScalar(type, {}));
   for (const type of types) {
     if (isInputObjectType(type)) {
       Object.values(type.getFields()).forEach(settleDefault);
@@ -287,10 +336,17 @@ export const buildEngineSchema = (schema: GratosSchema): GraphQLSchema => {
         continue;
       }
       const { resolve, subscribe } = schema.fields[coordinate] ?? {};
+      const own = resolve === undefined ? readProperty : resolverOf(resolve);
+      const named = getNamedType(field.type);
+      const passes =
+        isScalarType(named) &&
+        !isSpecifiedScalarType(named) &&
+        schema.scalars?.[named.name]?.serialize === undefined;
+      const sent = passes ? sending(own) : own;
       if (isSemanticNonNull(field)) {
-        field.resolve = nonNull(resolve === undefined ? readProperty : resolverOf(resolve));
-      } else if (resolve !== undefined) {
-        field.resolve = resolverOf(resolve);
+        field.resolve = nonNull(sent);
+      } else if (sent !== readProperty) {
+        field.resolve = sent;
       }
       if (subscribe !== undefined) {
         field.subscribe = resolverOf(subscribe);

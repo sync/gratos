@@ -23,6 +23,6 @@ Resolvers, custom scalars and plugins now use Gratos' own types instead of graph
 **New:**
 
 - `GqlError`, an error for the client: `throw new GqlError("Not found", { extensions: { code: "NOT_FOUND" } })`. `gqlError()` makes one with an HTTP status. graphql-js' `GraphQLError` still works for now.
-- A custom scalar may give a `bigint`: it is sent as a number, with all its digits.
+- A custom scalar without a `serialize` may give a `bigint`, also inside an object or a list: it is sent as a number, with all its digits.
 - `onExecute` also gets `schema`, `query` (the validated text) and `variables`.
 - The Effect layer no longer needs `AsyncLocalStorage`, and a query's Effect that comes after its request has ended never joins a later request on the same Request object.

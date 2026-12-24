@@ -142,19 +142,26 @@ const assertCurrentPlugin = (plugin: Plugin<never>): void => {
 const REMOVED_ARGS = Object.defineProperties(
   {},
   Object.fromEntries(
-    ["schema", "document", "rootValue", "contextValue", "variableValues", "operationName"].map(
-      (name) => [
-        name,
-        {
-          enumerable: true,
-          get: () => {
-            throw new TypeError(
-              `gratos-server: onExecute has no second argument any more, and read its ${name}. The first one has the schema and the variables; the context is onContext's.`,
-            );
-          },
+    [
+      "schema",
+      "document",
+      "rootValue",
+      "contextValue",
+      "variableValues",
+      "operationName",
+      "hideSuggestions",
+      "abortSignal",
+    ].map((name) => [
+      name,
+      {
+        enumerable: true,
+        get: () => {
+          throw new TypeError(
+            `gratos-server: onExecute has no second argument any more, and read its ${name}. The first one has the schema and the variables; the context is onContext's.`,
+          );
         },
-      ],
-    ),
+      },
+    ]),
   ),
 );
 
@@ -826,7 +833,7 @@ const serve = <Ctx>(
   /** The result hooks (onResult), in list order, on one payload (see keepingPending). */
   const processPayload = (run: Run, ctx: Ctx, payload: GqlResult): GqlResult => {
     if (onResult.length === 0) {
-      return payload;
+      return mapPayloadErrors(payload, sentError);
     }
     let processed = mapPayloadErrors(payload, hookError);
     for (const hook of onResult) {
