@@ -32,5 +32,5 @@
 - Streamed items that are ready together arrive in one part. A `@stream` on a list that is also selected without it, or in a `@defer`, is ignored. A failed stream drops what its items still deferred.
 - An `ID` made from a number is written out in full (`1e21` is `"1000000000000000000000"`).
 - A subscription's source, or a list's AsyncIterable, that opens after its client left is now closed.
-- A failed cleanup of a list's AsyncIterable is logged, as a subscription's source already was. A response that is refused (a 406, a failing hook's 500) no longer waits for either cleanup.
+- When a result is closed early, a failed cleanup of its lists' open AsyncIterables is logged, as a subscription's source already was. A response that is refused (a 406, a failing hook's 500) no longer waits for either cleanup.
 - `info.selection` fails its field past 65,536 steps in a request.

@@ -583,7 +583,8 @@ const serve = <Ctx>(
   const closeUnsent = (run: Run, result: Executed): void => {
     abortAs(run.controller, "unsent");
     run.controller = linkedController(run.request.signal);
-    void closeStreamed(result);
+    // Only a logger that throws can make it reject.
+    closeStreamed(result).catch(() => undefined);
   };
 
   /** Whether the request is a mutation (not started yet) and the drain has begun. */

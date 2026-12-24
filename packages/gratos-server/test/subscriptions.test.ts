@@ -594,6 +594,44 @@ describe("GraphQL-over-SSE", () => {
     },
   );
 
+  it("a logger that throws for a failed cleanup leaves no unhandled rejection", async () => {
+    const unhandled: Array<unknown> = [];
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const logged = gate();
+      const server = createServer({
+        schema: makeSchema("type Query { items: [Int] }", {
+          Query: {
+            items: () => ({
+              [Symbol.asyncIterator]: () => ({
+                next: () => Promise.resolve({ done: false, value: 1 }),
+                return: () => Promise.reject(new Error("cleanup failed")),
+              }),
+            }),
+          },
+        }),
+        plugins: [incremental()],
+        logger: {
+          warn: () => undefined,
+          error: () => {
+            logged.resolve();
+            throw new Error("the logger failed");
+          },
+        },
+      });
+      const query = "{ items @stream(initialCount: 1) }";
+      expect((await gql(server, query, { accept: "application/json" })).status).toBe(406);
+      await logged.promise;
+      await sleep(10);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
   describe("a source whose cleanup never ends does not hold back", () => {
     it("the 406 of an incremental response", async () => {
       const query = "{ items @stream(initialCount: 1) }";
