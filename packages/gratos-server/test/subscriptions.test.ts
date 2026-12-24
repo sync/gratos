@@ -484,17 +484,22 @@ describe("GraphQL-over-SSE", () => {
   });
 
   it.each([
-    ["rejects", (): Promise<never> => Promise.reject(new Error("cleanup failed"))],
+    [
+      "rejects",
+      (): Promise<never> => Promise.reject(new Error("cleanup failed")),
+      ["gratos-server: closing a streamed result failed."],
+    ],
     [
       "waits on the core's signal",
       async (signal: AbortSignal | undefined) => {
         await aborted(signal);
         return { done: true, value: undefined } as const;
       },
+      [],
     ],
   ] as const)(
     "an SSE-only client gets the JSON 406 for an incremental response whose cleanup %s",
-    async (_name, close) => {
+    async (_name, close, expected) => {
       const logged: Array<string> = [];
       // Settles once the cleanup has finished (for "waits", once the signal it awaits aborted).
       const cleaned = gate();
@@ -546,7 +551,7 @@ describe("GraphQL-over-SSE", () => {
       expect(sent.error?.message).toBe(
         "This operation uses @defer or @stream, which needs Accept: multipart/mixed.",
       );
-      expect(logged).toEqual([]);
+      expect(logged).toEqual(expected);
       const timedOut = sleep(1000).then(() => "the cleanup hangs");
       expect(await Promise.race([cleaned.promise.then(() => "cleaned"), timedOut])).toBe("cleaned");
     },

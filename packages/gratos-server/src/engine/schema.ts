@@ -5,7 +5,7 @@
 // any other wrapper of `fields`, has run): a null one is a field error. The check is synchronous
 // and awaits only a promise. On a subscription it covers each event's value, never the source.
 import { Kind } from "@dblechoc/gqqql/ast";
-import type { ConstValue, TypeRef } from "@dblechoc/gqqql/ast";
+import type { ConstValue } from "@dblechoc/gqqql/ast";
 import { isSyntaxError, syntaxLocation } from "@dblechoc/gqqql/errors";
 import type {
   AbstractResolver,
@@ -54,52 +54,11 @@ export interface EngineSchema {
 const SEMANTIC_NON_NULL = "semanticNonNull";
 const NON_NULL_MESSAGE = "Cannot return null for semantically non-nullable field.";
 
-/** A copy of an argument's lists and input objects, which have no prototype. A custom scalar's own value stays as it is. */
-// oxlint-disable-next-line quality/no-unknown-returns -- the value it is given.
-const ownValue = (schema: Schema, type: TypeRef, value: unknown): unknown => {
-  if (typeof value !== "object" || value === null) {
-    return value;
-  }
-  switch (type.kind) {
-    case Kind.NonNullType:
-      return ownValue(schema, type.type, value);
-    case Kind.ListType:
-      return Array.isArray(value) ? value.map((item) => ownValue(schema, type.type, item)) : value;
-    case Kind.NamedType: {
-      const named = schema.types.get(type.name);
-      return named?.kind === Kind.InputObjectType ? ownInputs(schema, named.fields, value) : value;
-    }
-  }
-};
-
-const ownInputs = (
-  schema: Schema,
-  inputs: ReadonlyArray<{ readonly name: string; readonly type: TypeRef }>,
-  values: object,
-): Arguments => {
-  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- each input has its own type.
-  const own: Record<string, unknown> = { __proto__: null, ...values };
-  for (const { name, type } of inputs) {
-    const value = own[name];
-    if (typeof value === "object" && value !== null) {
-      own[name] = ownValue(schema, type, value);
-    }
-  }
-  return own;
-};
-
-/**
- * The arguments as a resolver receives them, to change as it likes: the engine gives the same
- * objects to the field's resolver for every item of a list.
- */
-const ownArguments = ({ schema, definition }: ResolverField, args: Arguments): Arguments =>
-  definition.arguments.length === 0 ? {} : ownInputs(schema, definition.arguments, args);
-
 /** The app's resolver as the engine calls it: it receives its own context, and Gratos' info. */
 const resolverOf =
   (resolve: GratosResolver): Resolver =>
   (source, args, frame, field) =>
-    resolve(source, ownArguments(field, args), frame.context, fieldInfo(field, frame.execution));
+    resolve(source, args, frame.context, fieldInfo(field, frame.execution));
 
 /** A field that is a method of its source: the engine's own default would pass it the Frame. */
 export const callMethod = (
@@ -112,11 +71,7 @@ export const callMethod = (
   // oxlint-disable-next-line quality/no-unknown-returns -- the engine checks a field's value.
 ): unknown =>
   // oxlint-disable-next-line quality/no-reflect-apply -- its `this` is the source.
-  Reflect.apply(method, source, [
-    ownArguments(field, args),
-    frame.context,
-    fieldInfo(field, frame.execution),
-  ]);
+  Reflect.apply(method, source, [args, frame.context, fieldInfo(field, frame.execution)]);
 
 /** A field without a resolver: its source's property of that name, called when it is a function. */
 export const readProperty: Resolver = (source, args, frame, field) => {

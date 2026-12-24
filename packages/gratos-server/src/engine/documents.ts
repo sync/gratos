@@ -8,12 +8,7 @@ import { parseCounted } from "@dblechoc/gqqql/query-parser/internal";
 import { GqlError, recordError } from "./errors.ts";
 import type { GqlErrorOptions } from "./errors.ts";
 import type { GqlResultError } from "./result.ts";
-import {
-  IntrospectionDepthRule,
-  NoIncrementalMutationsRule,
-  OneOfVariablesRule,
-  prepareRules,
-} from "./rules.ts";
+import { IntrospectionDepthRule, NoIncrementalMutationsRule, checkedRule } from "./rules.ts";
 import type { ValidationRule } from "./rules.ts";
 import { engine } from "./schema.ts";
 import type { EngineSchema } from "./schema.ts";
@@ -63,20 +58,17 @@ const MAX_ERRORS = 100;
 export const makeValidate = (rules: ReadonlyArray<ValidationRule>): Validate => {
   const all = [
     IntrospectionDepthRule,
-    OneOfVariablesRule,
-    ...rules.filter((rule) => rule !== NoIncrementalMutationsRule),
+    ...rules.flatMap((rule) => (rule === NoIncrementalMutationsRule ? [] : [checkedRule(rule)])),
   ];
   const incremental = [...all, NoIncrementalMutationsRule];
-  return (schema, document) => {
-    const prepared = prepareRules(schema.incremental ? incremental : all);
-    return engine
+  return (schema, document) =>
+    engine
       .validate(schema.schema, document, {
         scalars: schema.scalars,
         maxErrors: MAX_ERRORS,
-        additionalRules: prepared.rules,
+        additionalRules: schema.incremental ? incremental : all,
       })
-      .map((record) => recordError(prepared.restore(record)));
-  };
+      .map(recordError);
 };
 
 /** The operation of that name, or the only one. `undefined` when there is none to pick. */

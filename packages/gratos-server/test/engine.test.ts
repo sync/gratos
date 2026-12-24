@@ -25,7 +25,7 @@ import type {
   GratosSchema as ServerSchema,
 } from "../src/index.ts";
 import { run } from "./support/engine.ts";
-import { gql, post } from "./support/http.ts";
+import { gate, gql, post } from "./support/http.ts";
 import { makeSchema } from "./support/schema.ts";
 import { readSse } from "./support/stream.ts";
 
@@ -236,7 +236,7 @@ const refused = async (type: string, declared: string, variables: object): Promi
   const accept = "multipart/mixed, application/json";
   const response = await streamed.handle(post({ query, variables }, { accept }));
   const text = await response.text();
-  const isRefused = text.includes("Variable $x is null, where @stream(if:) needs a Boolean.");
+  const isRefused = text.includes("Expected a non-null input value.");
   expect(isRefused || text.includes('"list":')).toBe(true);
   return isRefused;
 };
@@ -265,6 +265,37 @@ describe("what the engine folder adds to gqqql", () => {
       const { body } = await gql(createServer({ schema, plugins }), query);
       expect(body).toEqual(expected);
     }
+  });
+
+  it("closes a list's source that opens after the client left", async () => {
+    const opened = gate<AsyncIterable<number>>();
+    const closed = gate();
+    const called = gate();
+    const schema = makeSchema("type Query { items: [Int] }", {
+      Query: {
+        items: () => {
+          called.resolve();
+          return opened.promise;
+        },
+      },
+    });
+    const client = new AbortController();
+    const answer = createServer({ schema }).handle(
+      new Request(post({ query: "{ items }" }), { signal: client.signal }),
+    );
+    await called.promise;
+    client.abort();
+    expect((await answer).status).toBe(499);
+    opened.resolve({
+      [Symbol.asyncIterator]: () => ({
+        next: () => gate<never>().promise,
+        return: () => {
+          closed.resolve();
+          return Promise.resolve({ done: true, value: undefined });
+        },
+      }),
+    });
+    await closed.promise;
   });
 
   it("takes an Error a resolver returns, or puts in a list, as that field's error", async () => {
@@ -353,38 +384,37 @@ describe("what the engine folder adds to gqqql", () => {
         "a nullable variable for a @oneOf field, though it has a default",
         "mutation ($c: Int = 2) { before: write ...F } fragment F on Mutation { after: write(choice: { y: $c }) }",
         {},
-        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+        "Variable $c is not compatible with its input position.",
       ],
       [
         "one in a directive of the operation itself",
         "mutation ($c: Int = 2) @chosen(by: { y: $c }) { write }",
         {},
-        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+        "Variable $c is not compatible with its input position.",
       ],
       [
         "one in a directive of a fragment itself",
         "mutation ($c: Int = 2) { ...F } fragment F on Mutation @chosen(by: { y: $c }) { write }",
         {},
-        "Variable $c must be non-null, to be the value of a @oneOf input's field.",
+        "Variable $c is not compatible with its input position.",
       ],
       [
         "a null for @skip",
         "mutation ($c: Boolean = true) { a: write ...F } fragment F on Mutation { b: write @skip(if: $c) }",
         { c: null },
-        "Variable $c is null, where @skip(if:) needs a Boolean.",
+        "Expected a non-null input value.",
       ],
       [
         "a null for @include",
         "mutation ($c: Boolean = true) { a: write ... @include(if: $c) { b: write } }",
         { c: null },
-        "Variable $c is null, where @include(if:) needs a Boolean.",
+        "Expected a non-null input value.",
       ],
     ])("%s", async (_name, query, variables, message) => {
       written.length = 0;
-      const { status, body } = await gql(server, query, { variables });
+      const { body } = await gql(server, query, { variables });
       expect(body).toMatchObject({ errors: [{ message }] });
-      expect(body).not.toHaveProperty("data");
-      expect(status).toBe(400);
+      expect(body?.data ?? null).toBeNull();
       expect(written).toEqual([]);
     });
 

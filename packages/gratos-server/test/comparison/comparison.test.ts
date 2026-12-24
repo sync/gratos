@@ -208,8 +208,6 @@ describe("requests written by hand", () => {
       `query ($v: ID) { id(v: $v) } {"v":1e+21}`,
       String.raw`{"id":"{\"v\":\"1000000000000000000000\"}"}`,
     ],
-    // Refused before anything runs, where graphql-js answers `data: null`.
-    ['query ($a: Boolean = true) { int @skip(if: $a) float } {"a":null}', undefined],
     ["{ id(v: -0) }", String.raw`{"id":"{\"v\":\"0\"}"}`],
   ]);
 

@@ -31,5 +31,6 @@
 - Once a non-null field has failed, the rest of its parent may not run, and its errors may be missing.
 - Streamed items that are ready together arrive in one part. A `@stream` on a list that is also selected without it, or in a `@defer`, is ignored. A failed stream drops what its items still deferred.
 - An `ID` made from a number is written out in full (`1e21` is `"1000000000000000000000"`).
-- A subscription source that opens after its client left is now closed.
+- A subscription's source, or a list's AsyncIterable, that opens after its client left is now closed.
+- A streamed result is closed only once its lists' sources are, and one whose cleanup fails is logged.
 - `info.selection` fails its field past 65,536 steps in a request.

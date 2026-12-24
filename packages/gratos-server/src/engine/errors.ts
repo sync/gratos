@@ -2,6 +2,7 @@
 // GqlResultErrors.
 import { formatError, responseErrorCause } from "@dblechoc/gqqql/errors";
 import type { ErrorRecord, ResponseError } from "@dblechoc/gqqql/errors";
+import { hasResponseErrorCause } from "@dblechoc/gqqql/errors/internal";
 import type { GraphQLResult, IncrementalPayload as EnginePayload } from "@dblechoc/gqqql/execution";
 
 import type { GqlResult, GqlResultError, IncrementalEntry, IncrementalPayload } from "./result.ts";
@@ -51,9 +52,6 @@ const extensionsOf = (thrown: unknown): GqlResultError["extensions"] =>
     ? { ...thrown.extensions }
     : undefined;
 
-/** The engine's message for a thrown value that has none, such as `undefined`. */
-const NO_MESSAGE = "A resolver raised an execution error.";
-
 /** Whether what made the engine report an error is its own record of a leaf value it refused. */
 const isRefusedLeaf = (cause: unknown): cause is { readonly cause: Error } =>
   typeof cause === "object" &&
@@ -80,9 +78,9 @@ const resultError = (error: ResponseError): GqlResultError => {
     ...(locations === undefined ? null : { locations }),
     ...(path === undefined ? null : { path }),
     ...(extensions === undefined ? null : { extensions }),
-    ...(cause === undefined && message !== NO_MESSAGE
-      ? null
-      : { originalError: cause instanceof Error ? cause : new Error(message, { cause }) }),
+    ...(hasResponseErrorCause(error)
+      ? { originalError: cause instanceof Error ? cause : new Error(message, { cause }) }
+      : null),
   };
 };
 
