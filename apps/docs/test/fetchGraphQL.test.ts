@@ -1,5 +1,5 @@
 // The fetch function (app/relay/fetchGraphQL.ts) on multipart bodies: it asks for Relay's own
-// payloads, then graphql 17's format, then the 2022 one, reads whichever format the Content-Type
+// payloads, then the standard format, reads whichever format the Content-Type
 // names (Relay's payloads passed through), reports a failed stream, completes after the last
 // part, and fails a response whose body ends before a part says it is the last (a truncated
 // response).
@@ -19,7 +19,7 @@ const part = (json: unknown) =>
   `\r\n---\r\ncontent-type: application/json; charset=utf-8\r\n\r\n${JSON.stringify(json)}`;
 
 /** A fetch that answers with `body` as a multipart/mixed response in `format`, keeping each request. */
-const multipart = (body: string, format = "deferSpec=20220824") => {
+const multipart = (body: string, format = "incrementalSpec=v0.2") => {
   const requests: Array<RequestInit | undefined> = [];
   const doFetch = (_url: string | URL | Request, init?: RequestInit) => {
     requests.push(init);
@@ -52,9 +52,14 @@ const run = (doFetch: typeof fetch, onFailure?: (failure: Failure) => void) =>
     });
   });
 
-const first = { data: { fixturePage: { title: "Relay" } }, hasNext: true };
+const first = {
+  data: { fixturePage: { title: "Relay" } },
+  pending: [{ id: "0", path: ["fixturePage"], label: "time" }],
+  hasNext: true,
+};
 const last = {
-  incremental: [{ data: { readingTime: "1 min read" }, path: ["fixturePage"], label: "time" }],
+  incremental: [{ id: "0", data: { readingTime: "1 min read" } }],
+  completed: [{ id: "0" }],
   hasNext: false,
 };
 
@@ -127,7 +132,7 @@ describe("the fetch function", () => {
     expect(result.error).toBeUndefined();
   });
 
-  it("reads graphql 17's format, reporting a failed stream", async () => {
+  it("reads the standard format, reporting a failed stream", async () => {
     const doFetch = multipart(
       [
         part({
@@ -164,24 +169,26 @@ describe("the fetch function", () => {
     ]);
   });
 
-  it("also offers graphql 17's and the 2022 formats, at lower qualities, and reads the 2022 one with its converter", async () => {
-    // A server that does not know graphql 17's format (an older gratos-server) picks the 2022 one.
-    const doFetch = multipart(`${part(first)}${part(last)}\r\n-----\r\n`, "deferSpec=20220824");
+  it("also offers the standard format, at a lower quality, and reads it with its converter", async () => {
+    // A server that does not send Relay's payloads.
+    const doFetch = multipart(`${part(first)}${part(last)}\r\n-----\r\n`);
     const result = await run(doFetch);
     const accept = new Headers(doFetch.requests[0]?.headers).get("accept") ?? "";
     expect(accept).toBe(ACCEPT);
     expect(accept.split(/\s*,\s*/)).toEqual([
       "multipart/mixed; incrementalSpec=relay",
       "multipart/mixed; incrementalSpec=v0.2; q=0.9",
-      "multipart/mixed; deferSpec=20220824; q=0.8",
       "application/graphql-response+json",
       "application/json",
     ]);
     expect(result.error).toBeUndefined();
-    // Converted from the 2022 format: the deferred fragment's payload has its own label and path.
     expect(result.payloads).toEqual([
       { data: { fixturePage: { title: "Relay" } } },
-      { data: { readingTime: "1 min read" }, label: "time", path: ["fixturePage"] },
+      {
+        data: { title: "Relay", readingTime: "1 min read" },
+        label: "time",
+        path: ["fixturePage"],
+      },
     ]);
   });
 

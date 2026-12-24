@@ -6,10 +6,12 @@
 // the mean requests a second and median latency. It prints the result as JSON; `--out <file>`
 // also writes it there, and with GITHUB_STEP_SUMMARY set, a summary is appended to it.
 //
-// The bound is the Effect variant's speed as a share of the plain one's, which holds across
-// runners: at least BOUND_EFFECT_VERSUS_PLAIN (0.15 locally after S5, 0.10 before). Below it, the
-// bench exits 1; with `--warn-only` (CI's informational bench job) it prints a `::warning::` and
-// exits 0.
+// The bounds are each variant's speed as a share of a yardstick's, which holds across runners:
+// graphql-js running the plain variant's schema and query in the same process, without a server
+// (docs/plan.html, "gqqql", G4). Compared with each other, one variant would fail its bound when
+// only the other gets faster. Below a bound (BOUNDS: about 0.8 of what was measured when it was
+// set), the bench exits 1; with `--warn-only` (CI's informational bench job) it prints a
+// `::warning::` and exits 0.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
@@ -18,9 +20,10 @@ import { Effect } from "effect";
 import { createServer, GqlError } from "../src/index.ts";
 import type { GratosResolver, GratosSchema } from "../src/index.ts";
 import { effect, effectSchema } from "../src/effect/index.ts";
+import { graphqlJsSchema, runGraphqlJs } from "../test/comparison/graphqlJs.ts";
 
-/** The Effect variant's requests a second, as a share of the plain variant's, at least. */
-export const BOUND_EFFECT_VERSUS_PLAIN = 0.12;
+/** Each variant's requests a second, as a share of the yardstick's, at least. */
+export const BOUNDS = { plain: 1.6, effect: 0.22 } as const;
 
 const ORDERS = 200;
 const FIELDS = ["id", "total", "status", "customer", "note", "currency", "placedAt"] as const;
@@ -32,8 +35,9 @@ type Order { ${FIELDS.map((field) => `${field}: String!`).join(" ")} }
 const QUERY = `query Large { orders(first: ${String(ORDERS)}) { ${FIELDS.join(" ")} } }`;
 
 type Variant = "effect" | "plain";
+type Measured = Variant | "graphql-js";
 
-const schemaFor = (variant: Variant): GratosSchema => {
+const schemaFor = (variant: Measured): GratosSchema => {
   const schema: GratosSchema = {
     typeDefs: SDL,
     fields: {
@@ -71,20 +75,35 @@ const median = (values: ReadonlyArray<number>): number => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
-const measure = async (variant: Variant, requests: number) => {
+/** One request, answered and checked. */
+const answerer = (variant: Measured): (() => Promise<void>) => {
+  const schema = schemaFor(variant);
+  if (variant === "graphql-js") {
+    const built = graphqlJsSchema(schema);
+    return async () => {
+      const text = JSON.stringify(await runGraphqlJs(built, { query: QUERY }));
+      if (text.includes('"errors"')) {
+        throw new Error(`${variant}: ${text.slice(0, 200)}`);
+      }
+    };
+  }
   const server = createServer({
-    schema: schemaFor(variant),
+    schema,
     context: () => ({}),
     plugins: variant === "effect" ? [effect()] : [],
     logger: { warn: () => {}, error: () => {} },
   });
-  const once = async () => {
+  return async () => {
     const response = await server.handle(request());
     const text = await response.text();
     if (response.status !== 200 || text.includes('"errors"')) {
       throw new Error(`${variant}: ${String(response.status)} ${text.slice(0, 200)}`);
     }
   };
+};
+
+const measure = async (variant: Measured, requests: number) => {
+  const once = answerer(variant);
   for (let i = 0; i < Math.min(100, requests); i++) {
     await once();
   }
@@ -117,12 +136,15 @@ const requests = Number(values.requests);
 if (!Number.isSafeInteger(requests) || requests <= 0) {
   throw new Error(`--requests must be a positive whole number, not ${values.requests}`);
 }
-// Each variant runs twice, in both orders (plain then Effect, Effect then plain), so neither gets
-// the process's warm-up alone; each variant's result is the mean of its two runs.
-const first = [await measure("plain", requests), await measure("effect", requests)];
-const second = [await measure("effect", requests), await measure("plain", requests)];
-const mean = (variant: Variant) => {
-  const both = [...first, ...second].filter((run) => run.variant === variant);
+// Each runs twice, in both orders, so none gets the process's warm-up alone; its result is the mean
+// of its two runs.
+const order = ["graphql-js", "plain", "effect"] as const;
+const measured: Array<Awaited<ReturnType<typeof measure>>> = [];
+for (const variant of [...order, ...order.toReversed()]) {
+  measured.push(await measure(variant, requests));
+}
+const mean = (variant: Measured) => {
+  const both = measured.filter((run) => run.variant === variant);
   const exactPerSecond = both.reduce((sum, run) => sum + run.exactPerSecond, 0) / both.length;
   return {
     variant,
@@ -133,17 +155,22 @@ const mean = (variant: Variant) => {
       Math.round((both.reduce((sum, run) => sum + run.medianMs, 0) / both.length) * 1000) / 1000,
   };
 };
-const [plain, effectRun] = [mean("plain"), mean("effect")];
-const runs = [plain, effectRun];
-const ratio = effectRun.exactPerSecond / plain.exactPerSecond;
-// Rounded for the report only: the bound is checked on the ratio itself.
-const effectVersusPlain = Math.round(ratio * 100) / 100;
+const yardstick = mean("graphql-js");
+const runs = (["plain", "effect"] as const).map((variant) => {
+  const run = mean(variant);
+  const versusGraphqlJs = run.exactPerSecond / yardstick.exactPerSecond;
+  return {
+    ...run,
+    // Rounded for the report only: the bound is checked on the ratio itself.
+    versusGraphqlJs: Math.round(versusGraphqlJs * 100) / 100,
+    bound: BOUNDS[variant],
+    withinBound: versusGraphqlJs >= BOUNDS[variant],
+  };
+});
 const result = {
   query: `${String(ORDERS)} orders x ${String(FIELDS.length)} fields`,
+  yardstick,
   runs,
-  effectVersusPlain,
-  bound: BOUND_EFFECT_VERSUS_PLAIN,
-  withinBound: ratio >= BOUND_EFFECT_VERSUS_PLAIN,
 };
 const json = `${JSON.stringify(result, null, 2)}\n`;
 process.stdout.write(json);
@@ -159,20 +186,20 @@ if (summaryFile !== undefined) {
       "",
       `${result.query}, ${String(requests)} requests one after the other.`,
       "",
-      `Effect against plain: ${String(effectVersusPlain)} (bound: at least ${String(BOUND_EFFECT_VERSUS_PLAIN)}).`,
+      `graphql-js alone, with plain resolvers: ${String(yardstick.requestsPerSecond)} req/s.`,
       "",
-      "| Resolvers | req/s | median |",
-      "| --- | --: | --: |",
+      "| Resolvers | req/s | median | against graphql-js | bound |",
+      "| --- | --: | --: | --: | --: |",
       ...runs.map(
         (run) =>
-          `| ${run.variant} | ${String(run.requestsPerSecond)} | ${String(run.medianMs)} ms |`,
+          `| ${run.variant} | ${String(run.requestsPerSecond)} | ${String(run.medianMs)} ms | ${String(run.versusGraphqlJs)} | ${String(run.bound)} |`,
       ),
       "",
     ].join("\n"),
   );
 }
-if (!result.withinBound) {
-  const message = `Effect resolvers ran at ${String(effectVersusPlain)} of plain ones, under the bound of ${String(BOUND_EFFECT_VERSUS_PLAIN)}`;
+for (const run of runs.filter(({ withinBound }) => !withinBound)) {
+  const message = `${run.variant} resolvers ran at ${String(run.versusGraphqlJs)} of graphql-js, under the bound of ${String(run.bound)}`;
   if (values["warn-only"]) {
     process.stdout.write(`::warning::${message}\n`);
   } else {

@@ -6,6 +6,8 @@
 // or server, resolves at once from the store, with no request; any other is fetched again. The
 // wait is bounded, and a load is released when its navigation is aborted, or when its route has
 // not taken it in time.
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { Predicate } from "effect";
 import type { PreloadedQuery } from "react-relay";
 import {
@@ -21,7 +23,7 @@ import type {
   OperationType,
   Variables,
 } from "relay-runtime";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { cacheOf, createBrowserEnvironment } from "../app/relay/environment.ts";
 import { cacheKeyOf } from "../app/relay/fetchGraphQL.ts";
@@ -42,9 +44,11 @@ import homeQuery from "../src/generated/relay/homeQuery.graphql.ts";
 import type { homeQuery as HomeQuery } from "../src/generated/relay/homeQuery.graphql.ts";
 import pageQuery from "../src/generated/relay/pageQuery.graphql.ts";
 import type { pageQuery as PageQuery } from "../src/generated/relay/pageQuery.graphql.ts";
+import { getSchema } from "../src/generated/schema.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { failedStreamSchema } from "./support/failing.ts";
 import { preloadedOf } from "./support/html.ts";
+import { withResolver } from "./support/schema.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
@@ -74,6 +78,21 @@ const environmentOver = (doFetch: typeof fetch = globalThis.fetch, origin = serv
   });
   return { environment, requests };
 };
+
+/** The docs schema with the changelog's entries read one at a time, so each streams in its own part. */
+const slowChangelog = () =>
+  withResolver(
+    getSchema(),
+    "ChangelogEntryConnection.edges",
+    (resolve) =>
+      async function* slowly(source, args, context, info) {
+        const edges = resolve(source, args, context, info);
+        for (const edge of Predicate.isIterable(edges) ? edges : []) {
+          await sleep(5);
+          yield edge;
+        }
+      },
+  );
 
 /** A fetch that records each request's abort, and answers from the served /graphql. */
 const recordingAborts = () => {
@@ -340,8 +359,10 @@ describe("loadInitial", () => {
   });
 
   it("fetches a query again, whole, after a load of it was left before its stream completed", async () => {
+    const slow = await serve({ schema: slowChangelog() });
+    onTestFinished(() => slow.close());
     const held = holdingLastPart();
-    const { environment, requests } = environmentOver(held.doFetch);
+    const { environment, requests } = environmentOver(held.doFetch, slow.origin);
     const signal = new AbortController().signal;
     const first = await loadInitial<ChangelogQuery>(
       environment,

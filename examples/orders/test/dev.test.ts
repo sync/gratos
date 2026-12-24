@@ -567,7 +567,7 @@ describe("pnpm dev, in place", () => {
       },
     });
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
-    await answerMentioning(dev, { query: "{ hidden }" }, String.raw`Cannot query field \"hidden\"`);
+    await answerMentioning(dev, { query: "{ hidden }" }, "Field hidden is not defined on Query.");
 
     // A new file.
     const addedAt = save(
@@ -580,7 +580,7 @@ describe("pnpm dev, in place", () => {
 
     // Deleted.
     rmSync(app.path("src/models/Extra.ts"));
-    await answerMentioning(dev, { query: "{ extra }" }, String.raw`Cannot query field \"extra\"`);
+    await answerMentioning(dev, { query: "{ extra }" }, "Field extra is not defined on Query.");
 
     // The tsconfig alone: the excluded file is now part of the program.
     save(app, "src/tsconfig.json", (source) =>
@@ -618,7 +618,7 @@ describe("pnpm dev, in place", () => {
       },
     });
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
-    await answerMentioning(dev, { query: "{ hidden }" }, String.raw`Cannot query field \"hidden\"`);
+    await answerMentioning(dev, { query: "{ hidden }" }, "Field hidden is not defined on Query.");
 
     save(app, "tsconfig.base.json", () => '{ "exclude": ["src/generated/**"] }\n');
     await firstGood(dev, { query: "{ hidden }" }, { hidden: "hidden" }, BOOT_MS);
@@ -657,7 +657,7 @@ describe("pnpm dev, in place", () => {
       },
     });
     await firstGood(dev, ORDER, OPEN, BOOT_MS);
-    await answerMentioning(dev, { query: "{ hidden }" }, String.raw`Cannot query field \"hidden\"`);
+    await answerMentioning(dev, { query: "{ hidden }" }, "Field hidden is not defined on Query.");
 
     save(
       app,
@@ -694,7 +694,7 @@ describe("pnpm dev, in place", () => {
     await firstGood(dev, { query: "{ extra }" }, { extra: "replaced" }, BOOT_MS);
 
     rmSync(app.path("src/models/extra"), { recursive: true });
-    await answerMentioning(dev, { query: "{ extra }" }, String.raw`Cannot query field \"extra\"`);
+    await answerMentioning(dev, { query: "{ extra }" }, "Field extra is not defined on Query.");
   });
 
   it("takes an extended config restored with its folder", async () => {

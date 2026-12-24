@@ -24,13 +24,13 @@ import { connect } from "node:net";
 import type { Socket } from "node:net";
 
 import { Predicate } from "effect";
-import { buildSchema, GraphQLError, parse } from "graphql";
+import { Kind, parse } from "gratos-server/graphql";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { DEPTH_MARGIN, PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
-import { playgroundProblems } from "../src/playground/rules.ts";
+import { playgroundProblems, playgroundSchema } from "../src/playground/rules.ts";
 import { boundErrors, makeLimiter } from "../src/playground/server.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { readIndex } from "../src/services/Content.ts";
@@ -144,9 +144,7 @@ describe("the playground's limits", () => {
     expect(response.status).toBe(400);
     const body = await jsonOf(response);
     expect(body.data).toBeUndefined();
-    expect(body.errors?.[0]?.message).toBe(
-      "The mutation operation is not supported by the schema.",
-    );
+    expect(body.errors?.[0]?.message).toBe("The schema has no mutation root.");
   });
 
   it("refuses a subscription (400, QUERIES_ONLY) for a JSON client and an SSE-only one, and never starts it", async () => {
@@ -189,7 +187,7 @@ describe("the playground's limits", () => {
     const over = await post(served, { query: fields(333) }); // 1001 tokens
     expect(over.status).toBe(400);
     expect((await jsonOf(over)).errors?.[0]?.message).toBe(
-      `Syntax Error: Document contains more than ${String(PLAYGROUND_LIMITS.maxTokens)} tokens. Parsing aborted.`,
+      `Syntax Error: The document has more than ${String(PLAYGROUND_LIMITS.maxTokens)} tokens.`,
     );
   });
 
@@ -243,31 +241,16 @@ describe("the playground's limits", () => {
     const served = await open();
     const long = "7".repeat(30 * 1024);
     const limit = PLAYGROUND_LIMITS.maxMessageLength;
-    for (const [body, accept, start] of [
-      // A variable that does not coerce (executed: the result hooks see it).
-      [
-        {
-          query: `query Q($n: Int) { pages(first: $n) { edges { cursor } } }`,
-          variables: { n: long },
-        },
-        undefined,
-        `Variable "$n" has invalid value: Int cannot represent non-integer value: "777`,
-      ],
-      // An unknown operation name, a syntax error and a validation error (answered before
-      // execution), for a JSON client and an SSE-only one.
-      [{ query: "{ __typename }", operationName: long }, undefined, `Unknown operation named "777`],
-      [
-        { query: "{ __typename }", operationName: long },
-        "text/event-stream",
-        `Unknown operation named "777`,
-      ],
-      [{ query: `{ "${long}" }` }, undefined, `Syntax Error: Expected Name, found String "777`],
-      [
-        { query: `{ pages(first: "${long}") { edges { cursor } } }` },
-        "text/event-stream",
-        `Int cannot represent non-integer value: "777`,
-      ],
-    ] as const) {
+    // An unknown operation name and a validation error (answered before execution), for a JSON
+    // client and an SSE-only one: the errors that quote what the client sent.
+    const cases = [
+      [{ query: "{ __typename }", operationName: long }, `Unknown operation named "777`],
+      [{ query: `{ x${long} }` }, "Field x777"],
+    ] as const;
+    for (const [[body, start], accept] of cases.flatMap((each) => [
+      [each, undefined] as const,
+      [each, "text/event-stream"] as const,
+    ])) {
       const response = await post(served, body, { accept });
       const text = await response.text();
       const json = accept === undefined ? text : (/^data: (.+)$/m.exec(text)?.[1] ?? "");
@@ -309,10 +292,11 @@ describe("the playground's limits", () => {
 
   it("keeps a bounded error's path, locations and code", () => {
     const plugin = boundErrors(PLAYGROUND_LIMITS.maxMessageLength);
-    const error = new GraphQLError("x".repeat(1000), {
+    const error = {
+      message: "x".repeat(1000),
       path: ["page", "title"],
       extensions: { code: "SOMETHING" },
-    });
+    };
     const replaced = plugin.onResult?.(
       { data: null, errors: [error] },
       {},
@@ -360,7 +344,7 @@ describe("the depth limit", () => {
     const depths = Object.values(persistedDocuments()).flatMap((text) => {
       const document = parse(text);
       return document.definitions.flatMap((definition) =>
-        definition.kind === "OperationDefinition"
+        definition.kind === Kind.Operation
           ? [selectionDepth(document, definition.selectionSet)]
           : [],
       );
@@ -369,7 +353,7 @@ describe("the depth limit", () => {
   });
 
   it("playgroundProblems says what the server would refuse, and nothing for a query it runs", () => {
-    const schema = buildSchema(
+    const schema = playgroundSchema(
       readFileSync(new URL("../src/generated/schema.graphql", import.meta.url), "utf8"),
     );
     expect(
@@ -383,7 +367,7 @@ describe("the depth limit", () => {
       "The playground runs queries only, not a subscription.",
     ]);
     expect(playgroundProblems(schema, "{ viewer { feed { id } } }")).toEqual([
-      'Cannot query field "viewer" on type "Query".',
+      "Field viewer is not defined on Query.",
     ]);
     expect(playgroundProblems(schema, `{ ${"__typename ".repeat(1000)}}`)).toHaveLength(1);
   });

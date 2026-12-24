@@ -1,8 +1,7 @@
-// The responses the converter tests are built from, and how they are recorded, in both incremental
-// formats: graphql 17's (incrementalSpec=v0.2, what the app asks for: test/fixtures/payloads-v0.2.json,
-// read by app/relay/convertV02.ts) and the 2022 one (deferSpec=20220824, the fallback:
-// test/fixtures/payloads.json, read by app/relay/convert.ts). Each query is POSTed to a served
-// /graphql (test/support/serve.ts) by its id, and its multipart body read part by part.
+// The responses the converter tests are built from, and how they are recorded, in the standard
+// incremental format (incrementalSpec=v0.2: test/fixtures/payloads-v0.2.json, read by
+// app/relay/convertV02.ts). Each query is POSTed to a served /graphql (test/support/serve.ts) by its
+// id, and its multipart body read part by part.
 // - The RECORDED queries are the test's own: the server runs trusted documents only, so the test
 //   serves them as documents of its own (`recorded:<name>`, beside the app's persisted ones).
 // - The PAGE ones are fixtureQuery (test/relay/fixture.ts, D0's page query), by the id
@@ -14,8 +13,8 @@
 //   (test/relay/nullItem.ts).
 // Each name is served by the schema SCHEMAS gives it (the fixture schema by default:
 // test/support/fixtures.ts).
-// `RECORD_PAYLOADS=1 pnpm exec vitest run test/convert.test.ts test/convertV02.test.ts` writes
-// both files (then `pnpm fmt`).
+// `RECORD_PAYLOADS=1 pnpm exec vitest run test/convertV02.test.ts` writes the file (then
+// `pnpm fmt`).
 import { readFileSync, writeFileSync } from "node:fs";
 
 import type { GratosSchema } from "gratos-server";
@@ -23,7 +22,7 @@ import { getRequest } from "relay-runtime";
 
 import { isJsonObject, parseJson } from "../../app/relay/convert.ts";
 import type { JsonValue } from "../../app/relay/convert.ts";
-import { ACCEPT, ACCEPT_2022, ACCEPT_V02, requestBody } from "../../app/relay/fetchGraphQL.ts";
+import { ACCEPT, ACCEPT_V02, requestBody } from "../../app/relay/fetchGraphQL.ts";
 import { readParts } from "../../app/relay/multipart.ts";
 import fixtureQuery from "../../src/generated/relay-test/fixtureQuery.graphql.ts";
 import abstractQuery from "../../src/generated/relay-test/abstractQuery.graphql.ts";
@@ -121,32 +120,20 @@ const bodyOf = (name: QueryName): string => {
   return requestBody(getRequest(persisted(fixtureQuery)).params, { slug: "relay" });
 };
 
-/** The two incremental formats, each with the Accept that asks for it and its fixtures file. */
-export const FORMATS = {
-  "incrementalSpec=v0.2": {
-    accept: ACCEPT_V02,
-    file: new URL("../fixtures/payloads-v0.2.json", import.meta.url),
-  },
-  "deferSpec=20220824": {
-    accept: ACCEPT_2022,
-    file: new URL("../fixtures/payloads.json", import.meta.url),
-  },
-} as const;
-
-export type Format = keyof typeof FORMATS;
+const FILE = new URL("../fixtures/payloads-v0.2.json", import.meta.url);
 
 export type Fixtures = Record<QueryName, Array<JsonValue>>;
 
-/** The recorded parts of every name, in `format`. */
-export const readFixtures = (format: Format): Fixtures => {
-  const parsed = parseJson(readFileSync(FORMATS[format].file, "utf8"));
+/** The recorded parts of every name. */
+export const readFixtures = (): Fixtures => {
+  const parsed = parseJson(readFileSync(FILE, "utf8"));
   if (!isJsonObject(parsed)) {
-    throw new Error(`${FORMATS[format].file.pathname} is not an object`);
+    throw new Error(`${FILE.pathname} is not an object`);
   }
   const partsOf = (name: QueryName): Array<JsonValue> => {
     const parts = parsed[name];
     if (!Array.isArray(parts)) {
-      throw new Error(`${FORMATS[format].file.pathname} has no ${name}`);
+      throw new Error(`${FILE.pathname} has no ${name}`);
     }
     return parts.map((part: JsonValue) => part);
   };
@@ -165,20 +152,16 @@ export const readFixtures = (format: Format): Fixtures => {
   };
 };
 
-/** The parts of the response to `name`, in `format`, sent by its id, parsed. */
-export const record = async (
-  origin: string,
-  name: QueryName,
-  format: Format,
-): Promise<Array<JsonValue>> => {
+/** The parts of the response to `name`, sent by its id, parsed. */
+export const record = async (origin: string, name: QueryName): Promise<Array<JsonValue>> => {
   const response = await fetch(`${origin}/graphql`, {
     method: "POST",
-    headers: { "content-type": "application/json", accept: FORMATS[format].accept },
+    headers: { "content-type": "application/json", accept: ACCEPT_V02 },
     body: bodyOf(name),
   });
   const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes(format)) {
-    throw new Error(`${name} came as ${contentType}, not ${format}`);
+  if (!contentType.includes("incrementalSpec=v0.2")) {
+    throw new Error(`${name} came as ${contentType}, not incrementalSpec=v0.2`);
   }
   const parts: Array<JsonValue> = [];
   for await (const text of readParts(response)) {
@@ -190,7 +173,7 @@ export const record = async (
 /**
  * The parts of the response to `name` as Relay's own payloads (incrementalSpec=relay, the app's
  * Accept), each an array of payloads: never recorded to a file, since the tests compare them with
- * what the converter makes of graphql 17's parts.
+ * what the converter makes of the standard format's parts.
  */
 export const recordRelay = async (origin: string, name: QueryName): Promise<Array<JsonValue>> => {
   const response = await fetch(`${origin}/graphql`, {
@@ -237,11 +220,11 @@ export const startRecorders = async (): Promise<Recorders> => {
   };
 };
 
-/** Records every name in `format` and writes its fixtures file. */
-export const recordAll = async (recorders: Recorders, format: Format): Promise<void> => {
+/** Records every name and writes the fixtures file. */
+export const recordAll = async (recorders: Recorders): Promise<void> => {
   const fixtures: Record<string, Array<JsonValue>> = {};
   for (const name of NAMES) {
-    fixtures[name] = await record(recorders.originOf(name), name, format);
+    fixtures[name] = await record(recorders.originOf(name), name);
   }
-  writeFileSync(FORMATS[format].file, `${JSON.stringify(fixtures, null, 2)}\n`);
+  writeFileSync(FILE, `${JSON.stringify(fixtures, null, 2)}\n`);
 };

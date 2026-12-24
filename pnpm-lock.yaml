@@ -371,9 +371,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      graphql:
-        specifier: 'catalog:'
-        version: 17.1.0
       gratos-server:
         specifier: workspace:*
         version: link:../../packages/gratos-server
@@ -432,6 +429,9 @@ importers:
       babel-plugin-relay:
         specifier: 'catalog:'
         version: 21.0.1
+      graphql:
+        specifier: 'catalog:'
+        version: 17.1.0
       gratos:
         specifier: workspace:*
         version: link:../../packages/gratos

@@ -24,7 +24,7 @@
 // --peers picks what the project installs beside the packages:
 //   min     both packages, and each peer at the catalog's pin, the minimum its range allows
 //   newest  both packages, and each peer at the newest version its range allows
-//   core    gratos-server and graphql only: no effect, no typescript
+//   core    gratos-server only: no effect, no graphql, no typescript
 //
 // It first inspects the tarballs (their manifests, their contents, llm-docs/gratos), then
 // runs the CLI, tsc, the server and its entries, and the dev boot step in the project, recording
@@ -70,6 +70,9 @@ const PACKAGE_DIRS = new Map([
 
 /** The peers the project installs in `min` and `newest`: every peer of either package. */
 const PEERS = ["effect", "@effect/platform-node", "graphql"] as const;
+
+/** What gratos-server runs GraphQL with: its own dependency, at the catalog's exact version. */
+const ENGINE = "@dblechoc/gqqql";
 
 const MODES = ["min", "newest", "core"] as const;
 type Mode = (typeof MODES)[number];
@@ -138,7 +141,7 @@ const CARET_RANGE = /^\^(\d+\.\d+\.\d+)$/;
 /** Each package's peers, and whether each one is optional. */
 const EXPECTED_PEERS = new Map([
   ["gratos", { effect: false, "@effect/platform-node": false, graphql: false }],
-  ["gratos-server", { graphql: false, effect: true }],
+  ["gratos-server", { effect: true }],
 ]);
 
 /** The catalog's exact pin of `name`, from pnpm-workspace.yaml. */
@@ -172,6 +175,14 @@ const inspect = (packed: Packed): void => {
     `${name}: the peers are exactly ${Object.keys(expectedPeers).join(", ")}`,
     JSON.stringify(peers.map(([peer]) => peer)),
   );
+  if (name === SERVER) {
+    expect(
+      JSON.stringify(recordAt(manifest, "dependencies")) ===
+        JSON.stringify({ [ENGINE]: catalogVersion(ENGINE) }),
+      `${name}: its only dependency is ${ENGINE}, at the catalog's exact version`,
+      JSON.stringify(recordAt(manifest, "dependencies")),
+    );
+  }
   const meta = recordAt(manifest, "peerDependenciesMeta");
   for (const [peer, optional] of Object.entries(expectedPeers)) {
     const flag = isRecord(meta[peer]) ? meta[peer]["optional"] === true : false;
@@ -742,7 +753,7 @@ const main = (): void => {
     relative(root, project).startsWith(".."),
     `the project ${project} is outside the workspace`,
   );
-  const peers = mode === "core" ? ["graphql"] : PEERS;
+  const peers = mode === "core" ? [] : PEERS;
   const peerSpec = (name: string) =>
     mode !== "newest"
       ? catalogVersion(name)
@@ -781,6 +792,14 @@ const main = (): void => {
   }
   // Where npm took each package from, as its lockfile records it.
   const lock = parseJson(readFileSync(join(project, "package-lock.json"), "utf8"));
+  const engines = Object.keys(recordAt(lock, "packages")).filter((path) => path.includes("gqqql"));
+  expect(
+    engines.length === 1 && engines[0] === `node_modules/${ENGINE}`,
+    `the project has one copy of ${ENGINE}, and nothing else of gqqql's`,
+    engines.join("\n"),
+  );
+  const signatures = run(project, "npm", ["audit", "signatures"]);
+  expect(signatures.status === 0, "npm audit signatures passes", show(signatures));
   for (const { name, from, spec } of sources) {
     const resolved = stringAt(
       recordAt(recordAt(lock, "packages"), `node_modules/${name}`),
@@ -830,7 +849,7 @@ const main = (): void => {
   };
 
   if (mode === "core") {
-    for (const name of ["effect", "typescript", COMPILER]) {
+    for (const name of ["effect", "graphql", "typescript", COMPILER]) {
       expect(installed(name) === undefined, `${name} is not installed`);
     }
     write("src/core.ts", CORE);
@@ -841,7 +860,7 @@ const main = (): void => {
       show(core.result),
     );
     expect(!loads(core.urls, "effect"), "the core loads no effect");
-    expect(copiesOf(core.urls, "graphql").size === 1, "the core loads one copy of graphql");
+    expect(copiesOf(core.urls, ENGINE).size === 1, `the core loads one copy of ${ENGINE}`);
   } else {
     write("tsconfig.json", `${JSON.stringify(TSCONFIG, null, 2)}\n`);
     write("src/models.ts", MODELS);
@@ -942,7 +961,8 @@ const main = (): void => {
     expect(!loads(started.urls, "typescript"), "a production start never loads typescript");
     expect(!loads(started.urls, COMPILER), `a production start never loads ${COMPILER}`);
     expect(copiesOf(started.urls, "effect").size === 1, "the server loads one copy of effect");
-    expect(copiesOf(started.urls, "graphql").size === 1, "the server loads one copy of graphql");
+    expect(copiesOf(started.urls, ENGINE).size === 1, `the server loads one copy of ${ENGINE}`);
+    expect(!loads(started.urls, "graphql"), "a production start never loads graphql");
 
     // The dev boot step, from scratch: it regenerates the schema the CLI wrote.
     const cliSchema = ts;

@@ -37,6 +37,11 @@ jobs:
           - name: graphql@latest
             tag: latest
             packages: graphql
+          # What gratos-server runs GraphQL with. `pnpm check` compares it with graphql-js
+          # (packages/gratos-server/test/comparison).
+          - name: gqqql@latest
+            tag: latest
+            packages: "@dblechoc/gqqql"
     env:
       CANARY_TAG: ${{ matrix.tag }}
       CANARY_PACKAGES: ${{ matrix.packages }}
@@ -54,3 +59,13 @@ jobs:
         run: node scripts/canary.ts verify $CANARY_PACKAGES
       # --continue: one broken task must not hide the others' results.
       - run: pnpm check --continue
+
+  # @dblechoc/gqqql is a fork (docs/plan.html, "gqqql"): red when upstream has a release it lacks.
+  gqqql-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - run: node scripts/canary.ts upstream @dblechoc/gqqql @gqqql/execution

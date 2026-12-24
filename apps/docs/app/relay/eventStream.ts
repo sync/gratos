@@ -12,7 +12,8 @@ import { Observable } from "relay-runtime";
 import type { GraphQLResponse, RequestParameters, Variables } from "relay-runtime";
 
 import { isStaleDocument } from "../reload.ts";
-import { parseJson, toRelayPayloads } from "./convert.ts";
+import { parseJson } from "./convert.ts";
+import { createConverter } from "./convertV02.ts";
 import { requestBody } from "./fetchGraphQL.ts";
 
 export interface EventStreamOptions {
@@ -190,7 +191,7 @@ export const createSubscribe =
                     // The page is reloading: nothing more reaches Relay.
                     return;
                   }
-                  for (const payload of toRelayPayloads(parsed).payloads) {
+                  for (const payload of createConverter()(parsed).payloads) {
                     sink.next(payload);
                   }
                 }

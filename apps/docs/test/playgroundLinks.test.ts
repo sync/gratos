@@ -7,19 +7,22 @@
 // operation that needs a variable, or an operation for another schema, has no link.
 import { readFileSync } from "node:fs";
 
-import { buildSchema } from "graphql";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ACCEPT_V02 } from "../app/relay/fetchGraphQL.ts";
 import { readParts } from "../app/relay/multipart.ts";
 import { PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../src/playground/limits.ts";
-import { playgroundLinkProblems, playgroundProblems } from "../src/playground/rules.ts";
+import {
+  playgroundLinkProblems,
+  playgroundProblems,
+  playgroundSchema,
+} from "../src/playground/rules.ts";
 import { readIndex } from "../src/services/Content.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 
 const repoRoot = new URL("../../../", import.meta.url);
-const schema = buildSchema(
+const schema = playgroundSchema(
   readFileSync(new URL("../src/generated/schema.graphql", import.meta.url), "utf8"),
 );
 
@@ -104,7 +107,7 @@ describe("Open in playground", () => {
     ]);
     // A schema, or fragments alone, are not an operation to link.
     expect(playgroundLinkProblems(schema, "type Query { a: Int }")).toEqual([
-      "it is not an operation",
+      expect.stringMatching(/^Syntax Error: /),
     ]);
     expect(playgroundLinkProblems(schema, "fragment F on Page { title }")).toEqual([
       "it has 0 operations; a link runs its only one, and sends no operationName",
