@@ -200,8 +200,8 @@ Hooks read a result's errors as `GqlResultError`s: `message`, `path`, `locations
 changes one by copying it, `{ ...error, message }`, which keeps the `originalError`. Once the hooks
 have run, only an error's `message`, `path`, `locations` and `extensions` are sent.
 
-The engine's own errors, about the document or its variables, name the schema element they are about
-in `extensions.coordinate` (`"Query.orders"`), and suggest no names. Only a syntax error has
+An error about a schema element has its name in `extensions.coordinate` (`"Query.orders"`), one a
+resolver throws included. The engine's own errors suggest no names. Only a syntax error has
 `locations`. At most 100 validation errors are reported.
 
 A field's value must already be of its type, since the engine converts none: a numeric string for an
@@ -343,6 +343,10 @@ one, once, in the core:
   `maskErrors()`, `reportErrors()` and the Effect layer's error count cover both formats: the
   result hooks see the v0.2 payloads, before Relay's are made from them.
 - **Not over SSE.** Incremental delivery is multipart only; an SSE-only client gets the 406.
+- **Limit the `@defer`s of ad hoc queries.** Under `incrementalSpec=relay`, a fragment that completes
+  sends all of its object's data so far, so hundreds of `@defer`s side by side in one selection cost
+  seconds. An endpoint that takes any query needs a rule that limits them, as it needs one for depth
+  and cost; `trustedDocuments()` needs none.
 - **What arrives together.** Streamed items that are ready at the same time arrive in one part. A
   `@stream` on a list that a deferred fragment also selects is ignored: the list arrives whole.
   A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
@@ -476,6 +480,7 @@ app unless `gratos` (its compiler still needs it) or your own code imports it.
 | `DEFER_SPEC`, and a plugin's `hideSuggestions` | Gone. Errors never suggest names |
 | An error message is matched by its text | The engine words its own errors differently: `Field viewer is not defined on Query.`. They have `extensions.coordinate`, and no `locations` but a syntax error's |
 | A resolver returns a value of another type: `"5"` for an `Int`, a number for a `String`, a `Date` | An error on that field: convert it in the resolver. An `ID` may still be a number |
+| `input.hasOwnProperty("x")` on an input object or on `info.variables` | They have no prototype: `Object.hasOwn(input, "x")` |
 | A deeply nested document | Refused past 256 levels |
 | `info.selection` on a very large document | Limited to 65,536 steps for a request; past that, the field that reads it fails |
 
@@ -494,7 +499,7 @@ fails the request.
 | `info.fieldNodes` and `info.fragments`, to find what is selected       | `info.selection`: `has("customer", "name")`, `names()` and `at("customer")`. By schema name, across fragments and aliases, without what `@skip` or `@include` leaves out, nor a fragment that cannot apply |
 | `info.operation.operation`                                             | `info.operationType`                                                                                                                                        |
 | The rest of `info.operation`                                           | The context factory receives `{ operation, document, params }`: put what resolvers need on the context value                                                |
-| `info.variableValues`                                                  | `info.variables`: a plain object of the variables' values                                                                                                   |
+| `info.variableValues`                                                  | `info.variables`: an object of the variables' values                                                                                                   |
 | `info.path`, a linked list (`responsePathAsArray(info.path)`)          | `info.path`, an array: `["orders", 0, "total"]`                                                                                                             |
 | `info.parentType.name`                                                 | `info.parentType`, the name                                                                                                                                 |
 | `info.schema`, `info.returnType`, `info.rootValue`                     | Gone. The schema is what you gave `createServer` (`control.schema()`)                                                                                       |

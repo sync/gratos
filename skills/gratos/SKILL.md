@@ -23,7 +23,8 @@ installed version. Read it before you change anything it covers:
   its contracts, testing, and the dev loop. Read it before writing an Effect resolver.
 - `node_modules/gratos/llm-docs/gratos/server.md`: `createServer` and its options, the plugin
   hooks in call order, errors, the HTTP matrix, the incremental formats, the shipped plugins and
-  their order, trusted documents, shutdown, and what to change when upgrading to 0.10.
+  their order, trusted documents, shutdown, and what to change when upgrading to 0.10 and
+  0.11.
 - `node_modules/gratos/llm-docs/gratos/differences.md`: what Gratos renamed, removed and added
   relative to Grats.
 

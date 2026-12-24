@@ -21,13 +21,9 @@ export const nesting = (
   selectionSet: SelectionSet,
   counts: (field: string) => boolean,
 ): number => {
-  // Fragment depths already measured. A depth is remembered only when its measure cut no cycle:
-  // a cut depends on the fragments on the current path, so that depth may differ elsewhere.
-  // (Validation rejects fragment cycles, so under the core every depth is remembered, and a
-  // fragment spread many times is measured once instead of once per spread.)
+  // Each fragment is measured once, however often it is spread. A cycle, which validation refuses,
+  // ends at the fragment being measured, which counts as 0 there.
   const measured = new Map<string, number>();
-  const path = new Set<string>();
-  let cuts = 0;
   const depthOf = (set: SelectionSet): number => {
     let deepest = 0;
     for (const selection of set.selections) {
@@ -53,17 +49,9 @@ export const nesting = (
           if (fragment === undefined) {
             break;
           }
-          if (path.has(name)) {
-            cuts += 1;
-            break;
-          }
-          const cutsBefore = cuts;
-          path.add(name);
+          measured.set(name, 0);
           const depth = depthOf(fragment.selectionSet);
-          path.delete(name);
-          if (cuts === cutsBefore) {
-            measured.set(name, depth);
-          }
+          measured.set(name, depth);
           deepest = Math.max(deepest, depth);
           break;
         }

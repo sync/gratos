@@ -88,7 +88,7 @@ export const readOnly = (): Plugin => ({
 
 The rules a plugin keeps:
 
-- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer the operation: the core always runs it with graphql, and a hook that returns a function (an executor, before 0.10) fails the request. To answer without executing, return a Response from `onRequest`.
+- **`onExecute` can only refuse.** The `onExecute` hooks run in list order, before anything executes, until one throws. A thrown `GqlError` refuses the operation. A hook cannot answer the operation: the core always runs it, and a hook that returns a function (an executor, before 0.10) fails the request. To answer without executing, return a Response from `onRequest`.
 - **The body rule.** A plugin that replaces the Response in `onResponse` keeps `response.body`, reusing it or wrapping it in a pass-through stream, because body wrappers (the Effect layer's span end) depend on it. `serverTiming()` is the reference:
 
   ```ts file=packages/gratos-server/src/plugins/serverTiming.ts

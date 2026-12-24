@@ -34,13 +34,11 @@ export interface PendingEntry {
   readonly label?: string | undefined;
 }
 
-/** What a later part of an incremental result adds: at `path`, or to the announced `id`. */
+/** What a later part of an incremental result adds to the announced `id`. */
 export interface IncrementalEntry {
   readonly errors?: ReadonlyArray<GqlResultError> | undefined;
   readonly data?: unknown;
   readonly items?: ReadonlyArray<unknown> | null | undefined;
-  readonly path?: ReadonlyArray<string | number> | undefined;
-  readonly label?: string | undefined;
   readonly id?: string | undefined;
   readonly subPath?: ReadonlyArray<string | number> | undefined;
   readonly extensions?: GqlResult["extensions"];

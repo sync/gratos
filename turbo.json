@@ -74,6 +74,7 @@
     },
     "gratos-server#test": {
       "dependsOn": ["^transit"],
+      "env": ["GRATOS_COMPARE", "GRATOS_COMPARE_FROM"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",

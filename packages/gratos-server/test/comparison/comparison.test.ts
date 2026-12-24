@@ -152,9 +152,13 @@ const outcomes = async (
 ) => {
   const js = mockSchema(typeDefs, built, seed, extra);
   const ours = mockSchema(typeDefs, built, seed, extra);
-  const { body } = await gql(createServer({ schema: ours.schema }), request.query, {
-    variables: request.variables ?? {},
-  });
+  const server = createServer({ schema: ours.schema });
+  const send = () => gql(server, request.query, { variables: request.variables ?? {} });
+  const { body: first } = await send();
+  const calls = ours.calls.splice(0);
+  // Again, now that the document is in the cache.
+  const { body } = await send();
+  expect(outcomeOf(first, calls)).toEqual(outcomeOf(body, ours.calls));
   const expected = await runGraphqlJs(graphqlJsSchema(js.schema), request);
   return { js: outcomeOf(expected, js.calls), ours: outcomeOf(body, ours.calls) };
 };

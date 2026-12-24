@@ -110,6 +110,12 @@ export const CASES: Readonly<Record<string, () => Request>> = {
       (index) => `fragment F${index} on Node { ${times(55, (other) => `...F${other}`)} }`,
     )}`,
   }),
+  "every introspection fragment spreads every other": () => ({
+    query: `{ __type(name: "Node") { ...F0 } } ${times(
+      55,
+      (index) => `fragment F${index} on __Type { ${times(55, (other) => `...F${other}`)} }`,
+    )}`,
+  }),
   "a fragment chain": () => ({ query: `{ node { ...F0 } } ${chain(1200)}` }),
   "a chain of fragments within fields": () => ({
     query: `{ node { ...F0 } } ${times(

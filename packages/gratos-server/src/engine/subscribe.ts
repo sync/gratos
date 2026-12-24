@@ -9,7 +9,7 @@ import { errorResult, GqlError, hookPayload } from "./errors.ts";
 import type { Frame } from "./info.ts";
 import { isPromiseLike } from "./promise.ts";
 import type { PromiseOrValue } from "./promise.ts";
-import type { GqlResult, SubscriptionEvents } from "./result.ts";
+import type { GqlResult, GqlResultError, SubscriptionEvents } from "./result.ts";
 import { engine, readProperty } from "./schema.ts";
 import type { EngineRequest, EngineSchema } from "./schema.ts";
 
@@ -90,6 +90,7 @@ export const subscribe = (
   request: EngineRequest,
 ): PromiseOrValue<GqlResult | SubscriptionEvents> => {
   let source: Source | undefined;
+  let path: GqlResultError["path"];
   const hold = (value: unknown): PromiseOrValue<unknown> => {
     if (isPromiseLike(value)) {
       return value.then(hold);
@@ -98,12 +99,21 @@ export const subscribe = (
   };
   const opened = engine.subscribe<Frame>({
     ...request,
-    fallbackSubscribeResolver: (root: unknown, args: Arguments, frame, field: ResolverField) =>
-      hold((subscribeResolvers[field.coordinate ?? ""] ?? readProperty)(root, args, frame, field)),
+    fallbackSubscribeResolver: (root: unknown, args: Arguments, frame, field: ResolverField) => {
+      path = field.path();
+      return hold(
+        (subscribeResolvers[field.coordinate ?? ""] ?? readProperty)(root, args, frame, field),
+      );
+    },
+  });
+  /** The engine leaves out where a source failed to open: it is the operation's one field. */
+  const failure = (result: GqlResult): GqlResult => ({
+    ...result,
+    errors: result.errors?.map((error) => (path === undefined ? error : { path, ...error })),
   });
   const adopt = (events: SubscriptionResult): GqlResult | SubscriptionEvents =>
     "errors" in events
-      ? hookPayload(events)
+      ? failure(hookPayload(events))
       : {
           events: {
             next: async () => {

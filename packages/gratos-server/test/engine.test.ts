@@ -11,10 +11,14 @@ import {
   GqlError,
   gqlError,
   incremental,
+  isUnexpectedError,
+  maskErrors,
+  reportErrors,
   withIncrementalDirectives,
 } from "../src/index.ts";
 import type {
   GqlInfo as ServerInfo,
+  GqlResultError,
   GqlScalar as ServerScalar,
   GqlSelection as ServerSelection,
   GratosField as ServerField,
@@ -260,6 +264,19 @@ describe("what the engine folder adds to gqqql", () => {
         { message: "in a list", path: ["failedItems", 1] },
       ],
     });
+  });
+
+  it("takes a thrown undefined as an unexpected error, for maskErrors() to hide", async () => {
+    const reported: Array<GqlResultError> = [];
+    const schema: GratosSchema = {
+      typeDefs,
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- what is tested.
+      fields: { "Query.failed": { resolve: () => Promise.reject() } },
+    };
+    const plugins = [reportErrors((error) => reported.push(error)), maskErrors()];
+    const { body } = await gql(createServer({ schema, plugins }), "{ failed }");
+    expect(body).toMatchObject({ errors: [{ message: "Unexpected error.", path: ["failed"] }] });
+    expect(reported.map(isUnexpectedError)).toEqual([true]);
   });
 
   it("refuses an introspection that nests a type's lists three deep", async () => {

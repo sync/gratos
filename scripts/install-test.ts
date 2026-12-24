@@ -422,6 +422,14 @@ export function greeting(): Effect.Effect<string> {
 const APP = `import { createServer, GqlError } from "gratos-server";
 import type { GratosSchema, Server } from "gratos-server";
 import { effect, effectSchema } from "gratos-server/effect";
+import { Kind } from "gratos-server/graphql";
+import type { ValidationRule } from "gratos-server/graphql";
+
+const NoMutations: ValidationRule = (context) => ({
+  enter: (node) => {
+    if (node.kind === Kind.Operation && node.operation === "mutation") context.report("No.");
+  },
+});
 
 export const QUERY = "{ item { id count price } operation greeting }";
 
@@ -431,7 +439,7 @@ export const makeServer = (schema: GratosSchema): Server =>
       failure: (error: never) => new GqlError(String(error)),
       isFailure: (_error: unknown): _error is never => false,
     }),
-    plugins: [effect()],
+    plugins: [effect(), { validationRules: [NoMutations] }],
   });
 
 export const ask = async (server: Server, query: string): Promise<string> => {
@@ -607,7 +615,9 @@ const CORE = `import {
   reportErrors,
   serverTiming,
 } from "gratos-server";
+import { parse } from "gratos-server/graphql";
 
+parse("{ count }");
 const server = createServer({
   schema: { typeDefs: "type Query { count: Int }", fields: {} },
   rootValue: { count: 1 },

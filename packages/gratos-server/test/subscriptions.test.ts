@@ -320,6 +320,7 @@ describe("GraphQL-over-SSE", () => {
     expect(names).toEqual(["next", "complete"]);
     expect(payloads[0]?.errors?.[0]).toMatchObject({
       message: "not allowed",
+      path: ["refused"],
       extensions: { code: "FORBIDDEN" },
     });
   });

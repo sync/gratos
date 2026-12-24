@@ -1,6 +1,6 @@
 // A production start (docs/plan.html D0, "Done when"): `node src/host.ts` over the build loads
-// gratos-server, effect and graphql once each (one copy of each package: the server build leaves
-// them external, ssr.external in vite.config.ts), and never loads typescript, gratos/dev or Vite.
+// gratos-server and effect once each (one copy of each package: the server build leaves them
+// external, ssr.external in vite.config.ts), and never loads graphql, typescript, gratos/dev or Vite.
 // Every module the process resolves is recorded (test/support/recordModules.ts), as in
 // examples/orders/test/production.test.ts.
 import { spawn } from "node:child_process";

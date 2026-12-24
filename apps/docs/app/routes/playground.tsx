@@ -106,8 +106,8 @@ const plural = (count: number, one: string) => `${String(count)} ${one}${count =
 /** The format a Content-Type names, for the status line. */
 const formatOf = (contentType: string): string => {
   const type = contentType.split(";")[0]?.trim() ?? "";
-  const spec = /(incrementalSpec|deferSpec)=("?)([^";]+)\2/i.exec(contentType);
-  return spec === null ? type : `${type}, ${spec[1] ?? ""}=${spec[3] ?? ""}`;
+  const spec = /incrementalSpec=("?)([^";]+)\1/i.exec(contentType);
+  return spec === null ? type : `${type}, incrementalSpec=${spec[2] ?? ""}`;
 };
 
 const headText = (head: Head) => `${String(head.status)} · ${formatOf(head.contentType)}`;
