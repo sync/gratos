@@ -61,7 +61,16 @@
     "prepack": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@dblechoc/gqqql": "catalog:"
+    "@gqqql/ast": "catalog:",
+    "@gqqql/errors": "catalog:",
+    "@gqqql/execution": "catalog:",
+    "@gqqql/query-parser": "catalog:",
+    "@gqqql/runtime": "catalog:",
+    "@gqqql/schema": "catalog:",
+    "@gqqql/schema-parser": "catalog:",
+    "@gqqql/validation": "catalog:",
+    "@gqqql/values": "catalog:",
+    "@gqqql/visitor": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",

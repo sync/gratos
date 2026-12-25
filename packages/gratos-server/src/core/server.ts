@@ -1101,10 +1101,6 @@ const serve = <Ctx>(
         rootValue: options.rootValue,
         // The core's signal goes to query and subscription execution, never to mutations.
         signal: isMutation ? undefined : run.controller.signal,
-        onSourceCleanup: (cleanup) => {
-          // Only a logger that throws can make it reject.
-          cleanedUp(cleanup).catch(() => undefined);
-        },
       }),
     );
     if (dispatched._tag === "answer") {

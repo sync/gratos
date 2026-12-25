@@ -1,5 +1,5 @@
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { Document, Fragment, SelectionSet } from "@dblechoc/gqqql/ast";
+import { Kind } from "@gqqql/ast";
+import type { Document, Fragment, SelectionSet } from "@gqqql/ast";
 
 /** The document's fragments, by name. */
 export const fragmentsOf = (document: Document): ReadonlyMap<string, Fragment> => {

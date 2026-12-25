@@ -62,7 +62,7 @@ describe("a production start", () => {
     // The recording works: the server, its generated schema and gqqql were resolved.
     expect(urls.some((url) => url.endsWith("/src/server.ts"))).toBe(true);
     expect(urls.some((url) => url.endsWith("/src/generated/schema.ts"))).toBe(true);
-    expect(urls.some((url) => url.includes("/node_modules/@dblechoc/gqqql/"))).toBe(true);
+    expect(urls.some((url) => url.includes("/node_modules/@gqqql/execution/"))).toBe(true);
     expect(urls.filter((url) => url.includes("/node_modules/graphql/"))).toEqual([]);
     expect(urls.filter(isTypescript)).toEqual([]);
     expect(urls.filter(isDevEntry)).toEqual([]);

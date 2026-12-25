@@ -1,13 +1,11 @@
 // Runs an operation on the engine (gqqql).
-import type { Document, Operation } from "@dblechoc/gqqql/ast";
-import type { IncrementalPayload as EnginePayload, GraphQLResult } from "@dblechoc/gqqql/execution";
+import type { Document, Operation } from "@gqqql/ast";
+import type { IncrementalPayload as EnginePayload, GraphQLResult } from "@gqqql/execution";
 import {
   defaultMethod,
-  ownedArguments,
   returnedErrors,
-  sourceCleanup,
   validatedDocument,
-} from "@dblechoc/gqqql/execution/internal";
+} from "@gqqql/execution/internal";
 
 import { errorResult, GqlError, hookPayload } from "./errors.ts";
 import type { Execution } from "./info.ts";
@@ -30,11 +28,6 @@ export interface ExecuteOptions {
   readonly execution: Execution;
   readonly rootValue?: unknown;
   readonly signal?: AbortSignal | undefined;
-  /**
-   * Receives the cleanup of a subscription's source that the engine closes itself, because the
-   * signal aborted before it opened: no result is left to say whether it failed.
-   */
-  readonly onSourceCleanup?: ((cleanup: Promise<void>) => void) | undefined;
 }
 
 /** An incremental result: its first payload is waited for, and the others are pulled. */
@@ -88,14 +81,10 @@ export const executeOperation = (options: ExecuteOptions): PromiseOrValue<Execut
     root: options.rootValue,
     validate: false,
     [validatedDocument]: true,
-    [ownedArguments]: true,
     [returnedErrors]: true,
     [defaultMethod]: callMethod,
     ...(options.variables === undefined ? null : { variables: options.variables }),
     ...(options.signal === undefined ? null : { signal: options.signal }),
-    ...(options.onSourceCleanup === undefined
-      ? null
-      : { [sourceCleanup]: options.onSourceCleanup }),
   };
   if (operation.operation === "subscription") {
     return subscribe(engineSchema, request);

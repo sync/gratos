@@ -1,11 +1,11 @@
 // What the compiler asks of gqqql: to read the GraphQL syntax in a docblock, and whether the
 // server's engine accepts the schema. gqqql is imported in this file only.
-import { Kind as EngineKind } from "@dblechoc/gqqql/ast";
-import type { ConstValue, SchemaDocument, TypeSystemDefinition } from "@dblechoc/gqqql/ast";
-import { isSyntaxError } from "@dblechoc/gqqql/errors";
-import { schemaFromSDL, schemaValidationRules, validateSchema } from "@dblechoc/gqqql/schema";
-import type { SchemaError } from "@dblechoc/gqqql/schema";
-import { parseSchema } from "@dblechoc/gqqql/schema-parser";
+import { Kind as EngineKind } from "@gqqql/ast";
+import type { ConstValue, SchemaDocument, TypeSystemDefinition } from "@gqqql/ast";
+import { isSyntaxError } from "@gqqql/errors";
+import { schemaFromSDL, schemaValidationRules, validateSchema } from "@gqqql/schema";
+import type { SchemaError } from "@gqqql/schema";
+import { parseSchema } from "@gqqql/schema-parser";
 
 import { Kind } from "./ast.ts";
 import type {
@@ -16,7 +16,7 @@ import type {
   TsIdentifier,
 } from "./ast.ts";
 
-export type { SchemaError } from "@dblechoc/gqqql/schema";
+export type { SchemaError } from "@gqqql/schema";
 
 /** Text that is not the GraphQL syntax expected of it. */
 export class GraphQLSyntaxError extends Error {}

@@ -1,13 +1,18 @@
 // Validation rules: what a plugin's rule is given, and the ones Gratos adds to the engine's own.
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { Directive, Fragment, Node, Operation } from "@dblechoc/gqqql/ast";
-import type { RuleContext } from "@dblechoc/gqqql/validation";
-import { Skip, visitAll } from "@dblechoc/gqqql/visitor";
-import type { Visitor } from "@dblechoc/gqqql/visitor";
+import { Kind } from "@gqqql/ast";
+import type { Directive, Fragment, Node, Operation } from "@gqqql/ast";
+import type { ErrorRecord } from "@gqqql/errors";
+import type { RuleContext as EngineRuleContext } from "@gqqql/validation";
+import { Skip, visitAll } from "@gqqql/visitor";
+import type { Visitor } from "@gqqql/visitor";
 
 import { nesting } from "./depth.ts";
 
-export type { RuleContext };
+/** What a validation rule is given: the schema, the document, where the visit is, and `report`. */
+export interface RuleContext extends EngineRuleContext {
+  /** Refuses the document. The error's extensions hold `extensions`, and the `coordinate` if any. */
+  report(message: string, coordinate?: string, extensions?: ErrorRecord["extensions"]): void;
+}
 
 /** A validation rule: it returns a visitor of the document's nodes. */
 export type ValidationRule = (context: RuleContext) => Visitor;
@@ -26,11 +31,38 @@ const checkedVisitor = (visitor: Visitor): Visitor => {
   return visitor;
 };
 
-/** The rule as the engine runs it. */
+/** What a rule reported with extensions, by the coordinate the engine was given in their place. */
+export type Reported = Map<string, ErrorRecord>;
+
+/**
+ * The rule as the engine runs it. The engine's own `report` takes no extensions, and keeps the
+ * coordinate as it is: one that no schema has (`#0`) stands for an error with some, kept in
+ * `reported` until `reportedError` puts it back.
+ */
 export const checkedRule =
-  (rule: ValidationRule): ValidationRule =>
-  (context) =>
-    checkedVisitor(rule(context));
+  (rule: ValidationRule, reported: Reported) =>
+  (context: EngineRuleContext): Visitor => {
+    const report: RuleContext["report"] = (message, coordinate, extensions) => {
+      if (extensions === undefined) {
+        context.report(message, coordinate);
+        return;
+      }
+      const key = `#${String(reported.size)}`;
+      reported.set(key, {
+        message,
+        extensions,
+        ...(coordinate === undefined ? null : { coordinate }),
+      });
+      context.report(message, key);
+    };
+    // The engine moves its own context through the document: this one reads it.
+    const extended: RuleContext = Object.create(context, { report: { value: report } });
+    return checkedVisitor(rule(extended));
+  };
+
+/** An error of the engine's, or the one a rule reported with extensions. */
+export const reportedError = (error: ErrorRecord, reported: Reported): ErrorRecord =>
+  reported.get(error.coordinate ?? "") ?? error;
 
 /** True for a `@defer` or `@stream` directive. */
 export const isIncrementalDirective = ({ name }: Directive): boolean =>

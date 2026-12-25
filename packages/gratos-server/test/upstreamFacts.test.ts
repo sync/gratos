@@ -1,10 +1,10 @@
 // Upstream facts (docs/plan.html F3): the raw gqqql behaviour behind each workaround in the engine
 // folder. Each test fails when gqqql changes the behaviour, and its message names the workaround to
 // review then. Run them after every upgrade (AGENTS.md, "Upgrading a pinned dependency").
-import { Kind } from "@dblechoc/gqqql/ast";
-import { parse } from "@dblechoc/gqqql/query-parser";
-import { createGraphQL } from "@dblechoc/gqqql/runtime";
-import { parseSchema } from "@dblechoc/gqqql/schema-parser";
+import { Kind } from "@gqqql/ast";
+import { parse } from "@gqqql/query-parser";
+import { createGraphQL } from "@gqqql/runtime";
+import { parseSchema } from "@gqqql/schema-parser";
 import { describe, expect, it } from "vitest";
 
 import { buildEngineSchema } from "../src/engine/schema.ts";

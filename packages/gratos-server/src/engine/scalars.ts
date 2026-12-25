@@ -1,10 +1,10 @@
 // Custom scalars: the app's `serialize` and `parseValue` as the engine calls them. A literal goes
 // through `parseValue` as the value a client would have sent in a variable, and a scalar without a
 // function passes its values through.
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { ConstValue, Value } from "@dblechoc/gqqql/ast";
-import type { Schema } from "@dblechoc/gqqql/schema";
-import type { ScalarHooks } from "@dblechoc/gqqql/values";
+import { Kind } from "@gqqql/ast";
+import type { ConstValue, Value } from "@gqqql/ast";
+import type { Schema } from "@gqqql/schema";
+import type { ScalarHooks } from "@gqqql/values";
 
 import { GqlError } from "./errors.ts";
 import type { GqlScalar } from "./gratosSchema.ts";

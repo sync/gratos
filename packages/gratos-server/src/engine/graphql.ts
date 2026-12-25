@@ -1,7 +1,7 @@
 // gratos-server/graphql: what a validation rule or a cost guard needs to read a document and a
 // schema. The syntax tree, the visitor and the type lookups are gqqql's: they work with the
 // documents and schemas the hooks receive, and with nothing graphql-js made.
-export { Kind } from "@dblechoc/gqqql/ast";
+export { Kind } from "@gqqql/ast";
 export type {
   Argument,
   Directive,
@@ -17,7 +17,7 @@ export type {
   TypeRef,
   Value,
   VariableDefinition,
-} from "@dblechoc/gqqql/ast";
+} from "@gqqql/ast";
 export {
   getField,
   inputType,
@@ -28,7 +28,7 @@ export {
   possibleTypes,
   rootType,
   unwrapType,
-} from "@dblechoc/gqqql/schema";
+} from "@gqqql/schema";
 export type {
   CompositeType,
   Field as SchemaField,
@@ -36,8 +36,8 @@ export type {
   NamedType,
   OutputType,
   Schema,
-} from "@dblechoc/gqqql/schema";
-export { Break, Next, Skip, visit, visitAll } from "@dblechoc/gqqql/visitor";
-export type { VisitFlow, VisitInfo, Visitor } from "@dblechoc/gqqql/visitor";
+} from "@gqqql/schema";
+export { Break, Next, Skip, visit, visitAll } from "@gqqql/visitor";
+export type { VisitFlow, VisitInfo, Visitor } from "@gqqql/visitor";
 export { parseDocument as parse } from "./documents.ts";
 export type { RuleContext, ValidationRule } from "./rules.ts";

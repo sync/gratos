@@ -2,8 +2,8 @@
 // context beside the identity of the execution. App code only ever receives the first; each GqlInfo
 // holds the second privately, so the Effect layer finds its scope from `info`, wherever and
 // whenever a resolver runs.
-import { getSelection } from "@dblechoc/gqqql/execution";
-import type { ResolverField } from "@dblechoc/gqqql/execution";
+import { getSelection } from "@gqqql/execution";
+import type { ResolverField } from "@gqqql/execution";
 
 import type { GqlInfo, GqlSelection } from "./gratosSchema.ts";
 
