@@ -4868,6 +4868,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.12.2",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p><code>gratos-server</code> logs a subscription source&#39;s failed cleanup again when the client leaves, or <code>closeStreams()</code> is called, while the source is still opening. 0.12.1 stopped logging it. A source whose setup answers later is now covered too: its failure was never logged since 0.11.0. What clients receive doesn&#39;t change.</p>\n<p>Both packages move to <code>@dblechoc/gqqql</code> 0.1.1-fork.2, which makes this possible.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/147\">#147</a> · <a href=\"https://github.com/sync/gratos/commit/431ad44a7e43a19691b6fd80157bcc1ab1de3c0a\"><code>431ad44</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.12.2",
+      "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p><code>gratos-server</code> logs a subscription source&#39;s failed cleanup again when the client leaves, or <code>closeStreams()</code> is called, while the source is still opening. 0.12.1 stopped logging it. A source whose setup answers later is now covered too: its failure was never logged since 0.11.0. What clients receive doesn&#39;t change.</p>\n<p>Both packages move to <code>@dblechoc/gqqql</code> 0.1.1-fork.2, which makes this possible.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/147\">#147</a> · <a href=\"https://github.com/sync/gratos/commit/431ad44a7e43a19691b6fd80157bcc1ab1de3c0a\"><code>431ad44</code></a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.12.1",
       "html": "<h3>Patch Changes</h3>\n<ul>\n<li><p>Update the GraphQL engine to <code>@dblechoc/gqqql</code> 0.1.1-fork.1, which takes in the fixes of <a href=\"https://github.com/kitten/gqqql\">gqqql</a> 0.1.1. Nothing changes in how your schema compiles or how requests are answered.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/143\">#143</a> · <a href=\"https://github.com/sync/gratos/commit/42ccbc33bf21f22f9895f46e8302aff962b0cf6c\"><code>42ccbc3</code></a></p></li>\n</ul>\n"
     },
