@@ -1,4 +1,5 @@
-import { type DefinitionNode, Kind, type NamedTypeNode } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DefinitionNode, NamedTypeNode } from "../../graphql/ast.ts";
 import { TypeContext } from "../TypeContext.ts";
 
 type InterfaceHaver = {

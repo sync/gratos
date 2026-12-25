@@ -1,18 +1,14 @@
-import {
-  type ConstDirectiveNode,
-  type GraphQLAbstractType,
-  type GraphQLArgument,
-  type GraphQLField,
-  GraphQLObjectType,
-  GraphQLScalarType,
-  GraphQLSchema,
-  isAbstractType,
-  isEnumType,
-  isInputObjectType,
-  isInterfaceType,
-  isObjectType,
-  valueFromASTUntyped,
-} from "graphql";
+import { isBuiltInScalar, isTypeDefinition, Kind } from "../../graphql/ast.ts";
+import type {
+  ConstDirectiveNode,
+  ConstValueNode,
+  DocumentNode,
+  FieldDefinitionNode,
+  InputValueDefinitionNode,
+  InterfaceTypeDefinitionNode,
+  UnionTypeDefinitionNode,
+} from "../../graphql/ast.ts";
+import { possibleTypes } from "../possibleTypes.ts";
 import * as ts from "#typescript";
 import { nullThrows } from "../utils/helpers.ts";
 import type { GratsConfig } from "../config/config.ts";
@@ -32,7 +28,6 @@ const ENGINE_DIRECTIVES = new Set([
   SEMANTIC_NON_NULL_DIRECTIVE,
 ]);
 
-const BUILT_IN_SCALARS = new Set(["String", "Int", "Float", "Boolean", "ID"]);
 const GQL_SCALAR_TYPE_NAME = "GqlScalar";
 const SCHEMA_TYPE_NAME = "GratosSchema";
 
@@ -44,13 +39,13 @@ const F = ts.factory;
  * imports only the app's code, and types.
  */
 export function codegen(
-  schema: GraphQLSchema,
+  doc: DocumentNode,
   typeDefs: string,
   resolvers: Metadata,
   config: GratsConfig,
   destination: string,
 ): string {
-  const codegen = new Codegen(schema, typeDefs, resolvers, config, destination);
+  const codegen = new Codegen(doc, typeDefs, resolvers, config, destination);
 
   codegen.schemaDeclarationExport();
 
@@ -62,17 +57,17 @@ class Codegen {
   resolvers: ResolverCodegen;
   _typeNameMappings: Map<string, string> = new Map();
 
-  public _schema: GraphQLSchema;
+  private _doc: DocumentNode;
   private _typeDefs: string;
   private _libraryImport: string;
   constructor(
-    _schema: GraphQLSchema,
+    _doc: DocumentNode,
     _typeDefs: string,
     _resolvers: Metadata,
     config: GratsConfig,
     destination: string,
   ) {
-    this._schema = _schema;
+    this._doc = _doc;
     this._typeDefs = _typeDefs;
     this._libraryImport = config.libraryImport;
     this.ts = new TSAstBuilder(destination, config.importModuleSpecifierEnding);
@@ -84,14 +79,15 @@ class Codegen {
       { name: SCHEMA_TYPE_NAME, isTypeOnly: true },
     ]);
     const scalars = this.types()
-      .filter((type) => type instanceof GraphQLScalarType)
+      .filter((type) => type.kind === Kind.SCALAR_TYPE_DEFINITION)
       .map((type) => {
+        const name = type.name.value;
         this.ts.import(this._libraryImport, [
           { name: GQL_SCALAR_TYPE_NAME, isTypeOnly: true },
         ]);
-        const exported = nullThrows(type.astNode?.exported);
+        const exported = nullThrows(type.exported);
 
-        const localName = `${type.name}Internal`;
+        const localName = `${name}Internal`;
 
         this.ts.importUserConstruct(
           exported.tsModulePath,
@@ -102,7 +98,7 @@ class Codegen {
 
         return F.createPropertySignature(
           undefined,
-          type.name,
+          name,
           undefined,
           F.createTypeReferenceNode(GQL_SCALAR_TYPE_NAME, [
             F.createTypeReferenceNode(localName),
@@ -162,9 +158,9 @@ class Codegen {
 
   // The app's types, in the schema's order.
   types() {
-    return Object.values(this._schema.getTypeMap()).filter(
-      (type) => !type.name.startsWith("__") && !BUILT_IN_SCALARS.has(type.name),
-    );
+    return this._doc.definitions
+      .filter(isTypeDefinition)
+      .filter((type) => !isBuiltInScalar(type.name.value));
   }
 
   // Each custom scalar by name: `config.scalars` may hold others, or give one by a getter.
@@ -174,11 +170,11 @@ class Codegen {
       F.createIdentifier("scalars"),
     );
     const entries = this.types()
-      .filter((type) => type instanceof GraphQLScalarType)
+      .filter((type) => type.kind === Kind.SCALAR_TYPE_DEFINITION)
       .map(({ name }) =>
         F.createPropertyAssignment(
-          name,
-          F.createPropertyAccessExpression(config, F.createIdentifier(name)),
+          name.value,
+          F.createPropertyAccessExpression(config, F.createIdentifier(name.value)),
         ),
       );
     return entries.length === 0
@@ -190,14 +186,17 @@ class Codegen {
   fields(): ts.ObjectLiteralExpression {
     const entries: ts.PropertyAssignment[] = [];
     for (const type of this.types()) {
-      if (!(type instanceof GraphQLObjectType)) {
+      if (type.kind !== Kind.OBJECT_TYPE_DEFINITION) {
         continue;
       }
-      for (const field of Object.values(type.getFields())) {
-        const methods = this.fieldMethods(type.name, field);
+      for (const field of type.fields ?? []) {
+        const methods = this.fieldMethods(type.name.value, field);
         if (methods.length > 0) {
           entries.push(
-            this.keyed(`${type.name}.${field.name}`, this.ts.objectLiteral(methods)),
+            this.keyed(
+              `${type.name.value}.${field.name.value}`,
+              this.ts.objectLiteral(methods),
+            ),
           );
         }
       }
@@ -207,12 +206,13 @@ class Codegen {
 
   fieldMethods(
     typeName: string,
-    field: GraphQLField<unknown, unknown>,
+    field: FieldDefinitionNode,
   ): ts.MethodDeclaration[] {
+    const fieldName = field.name.value;
     // Note: We assume the default name is used here. When custom operation types are supported
     // we'll need to update this.
     if (typeName === "Subscription") {
-      const subscribe = this.resolvers.resolveMethod(field.name, "subscribe", typeName);
+      const subscribe = this.resolvers.resolveMethod(fieldName, "subscribe", typeName);
       // Each event is the field's value.
       const resolve = this.ts.method(
         "resolve",
@@ -221,35 +221,39 @@ class Codegen {
       );
       return subscribe === null ? [resolve] : [subscribe, resolve];
     }
-    const resolve = this.resolvers.resolveMethod(field.name, "resolve", typeName, field);
+    const resolve = this.resolvers.resolveMethod(fieldName, "resolve", typeName, field);
     return resolve === null ? [] : [resolve];
   }
 
   // The abstract types whose values need their class to tell their type.
   resolveTypes(): ts.PropertyAssignment | null {
     const entries = this.types()
-      .filter(isAbstractType)
+      .filter(
+        (type) =>
+          type.kind === Kind.INTERFACE_TYPE_DEFINITION ||
+          type.kind === Kind.UNION_TYPE_DEFINITION,
+      )
       .filter((type) => this.needsResolveType(type))
       .map((type) =>
-        F.createPropertyAssignment(type.name, F.createIdentifier("resolveType")),
+        F.createPropertyAssignment(type.name.value, F.createIdentifier("resolveType")),
       );
     return entries.length === 0
       ? null
       : F.createPropertyAssignment("resolveType", this.ts.objectLiteral(entries));
   }
 
-  needsResolveType(obj: GraphQLAbstractType): boolean {
+  needsResolveType(type: InterfaceTypeDefinitionNode | UnionTypeDefinitionNode): boolean {
     let needsResolveType = false;
-    for (const t of this._schema.getPossibleTypes(obj)) {
-      const ast = nullThrows(t.astNode);
-      if (ast.hasTypeNameField) {
+    for (const possible of possibleTypes(this._doc, type)) {
+      if (possible.hasTypeNameField) {
         continue;
       }
 
-      const exportedMetadata = ast.exported;
+      const name = possible.name.value;
+      const exportedMetadata = possible.exported;
       if (exportedMetadata != null) {
-        if (!this._typeNameMappings.has(t.name)) {
-          const localName = `${t.name}Class`;
+        if (!this._typeNameMappings.has(name)) {
+          const localName = `${name}Class`;
           this.ts.importUserConstruct(
             exportedMetadata.tsModulePath,
             exportedMetadata.exportName,
@@ -257,7 +261,7 @@ class Codegen {
             false,
           );
 
-          this._typeNameMappings.set(t.name, localName);
+          this._typeNameMappings.set(name, localName);
         }
         needsResolveType = true;
       }
@@ -281,34 +285,41 @@ class Codegen {
       }
     };
     const addArgs = (
-      args: ReadonlyArray<GraphQLArgument>,
-      coordinateOf: (name: string) => string,
+      args: ReadonlyArray<InputValueDefinitionNode> | undefined,
+      coordinate: string,
     ): void => {
-      for (const arg of args) {
-        add(coordinateOf(arg.name), arg.astNode?.directives);
+      for (const arg of args ?? []) {
+        add(`${coordinate}(${arg.name.value}:)`, arg.directives);
       }
     };
-    for (const directive of this._schema.getDirectives()) {
-      if (!ENGINE_DIRECTIVES.has(directive.name)) {
-        addArgs(directive.args, (name) => `@${directive.name}(${name}:)`);
+    for (const definition of this._doc.definitions) {
+      const name = definition.name.value;
+      if (definition.kind === Kind.DIRECTIVE_DEFINITION && !ENGINE_DIRECTIVES.has(name)) {
+        addArgs(definition.arguments, `@${name}`);
       }
     }
     for (const type of this.types()) {
-      add(type.name, type.astNode?.directives);
-      if (isObjectType(type) || isInterfaceType(type)) {
-        const fields: GraphQLField<unknown, unknown>[] = Object.values(type.getFields());
-        for (const field of fields) {
-          add(`${type.name}.${field.name}`, field.astNode?.directives);
-          addArgs(field.args, (name) => `${type.name}.${field.name}(${name}:)`);
-        }
-      } else if (isInputObjectType(type)) {
-        for (const field of Object.values(type.getFields())) {
-          add(`${type.name}.${field.name}`, field.astNode?.directives);
-        }
-      } else if (isEnumType(type)) {
-        for (const value of type.getValues()) {
-          add(`${type.name}.${value.name}`, value.astNode?.directives);
-        }
+      const name = type.name.value;
+      add(name, type.directives);
+      switch (type.kind) {
+        case Kind.OBJECT_TYPE_DEFINITION:
+        case Kind.INTERFACE_TYPE_DEFINITION:
+          for (const field of type.fields ?? []) {
+            const coordinate = `${name}.${field.name.value}`;
+            add(coordinate, field.directives);
+            addArgs(field.arguments, coordinate);
+          }
+          break;
+        case Kind.INPUT_OBJECT_TYPE_DEFINITION:
+          for (const field of type.fields ?? []) {
+            add(`${name}.${field.name.value}`, field.directives);
+          }
+          break;
+        case Kind.ENUM_TYPE_DEFINITION:
+          for (const value of type.values ?? []) {
+            add(`${name}.${value.name.value}`, value.directives);
+          }
+          break;
       }
     }
     return entries.length === 0
@@ -504,7 +515,26 @@ class Codegen {
 function annotationOf(directive: ConstDirectiveNode): JsonValue {
   const args: JsonValue = {};
   for (const arg of directive.arguments ?? []) {
-    args[arg.name.value] = valueFromASTUntyped(arg.value) as JsonValue;
+    args[arg.name.value] = jsonOf(arg.value);
   }
   return { name: directive.name.value, args };
+}
+
+function jsonOf(value: ConstValueNode): JsonValue {
+  switch (value.kind) {
+    case Kind.NULL:
+      return null;
+    case Kind.INT:
+      return parseInt(value.value, 10);
+    case Kind.FLOAT:
+      return parseFloat(value.value);
+    case Kind.LIST:
+      return value.values.map(jsonOf);
+    case Kind.OBJECT:
+      return Object.fromEntries(
+        value.fields.map((field) => [field.name.value, jsonOf(field.value)]),
+      );
+    default:
+      return value.value;
+  }
 }

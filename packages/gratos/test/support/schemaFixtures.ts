@@ -5,7 +5,6 @@
 import { join } from "node:path";
 
 import { Result, Schema } from "effect";
-import { print, specifiedScalarTypes } from "graphql";
 import {
   createCompilerHost,
   ModuleKind,
@@ -17,7 +16,12 @@ import {
 import { decodeGratsConfig } from "../../src/compiler/config/config.ts";
 import type { ParsedCommandLineGrats } from "../../src/compiler/config/config.ts";
 import { buildSchemaAndDocResultWithHost } from "../../src/compiler/lib.ts";
-import { applySDLHeader, printExecutableSchema } from "../../src/compiler/printSchema.ts";
+import {
+  applySDLHeader,
+  printExecutableSchema,
+  withoutBuiltInScalars,
+} from "../../src/compiler/printSchema.ts";
+import { print } from "../../src/graphql/print.ts";
 import { ReportableDiagnostics } from "../../src/compiler/utils/DiagnosticError.ts";
 import { withUnchangedFiles } from "../../src/ts/session.ts";
 
@@ -129,26 +133,17 @@ export const schemaFixtureTransformer =
         formatDiagnosticsWithContext(code, ReportableDiagnostics.fromDiagnostics(schemaResult.err)),
       );
     }
-    const { schema, doc, resolvers } = schemaResult.value;
+    const { doc, resolvers } = schemaResult.value;
 
     // Run codegen here to make sure it doesn't throw.
     const executableSchema = printExecutableSchema(
-      schema,
       doc,
       resolvers,
       parsedOptions.raw.grats,
       join(dir, fileName),
     );
 
-    const docSansDirectives = {
-      ...doc,
-      definitions: doc.definitions.filter(
-        (def) =>
-          def.kind !== "ScalarTypeDefinition" ||
-          !specifiedScalarTypes.some((scalar) => scalar.name === def.name.value),
-      ),
-    };
-    const sdl = applySDLHeader(parsedOptions.raw.grats, print(docSansDirectives));
+    const sdl = applySDLHeader(parsedOptions.raw.grats, print(withoutBuiltInScalars(doc)));
 
     const markdown = new Markdown();
     markdown.addHeader(3, "SDL");

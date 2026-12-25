@@ -46,7 +46,7 @@ Gratos is built on Effect 4 (`effect` and `@effect/platform-node` `^4.2.1`, the 
 write Effect 4 APIs, not Effect 3's.
 
 ```sh
-npm install --save-dev gratos graphql
+npm install --save-dev gratos
 npm install gratos-server effect @effect/platform-node
 ```
 

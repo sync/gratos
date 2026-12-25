@@ -1,5 +1,6 @@
-import type { DocumentNode, GraphQLSchema } from "graphql";
-import { Kind, print, specifiedScalarTypes } from "graphql";
+import { isBuiltInScalar, Kind } from "../graphql/ast.ts";
+import type { DocumentNode } from "../graphql/ast.ts";
+import { print } from "../graphql/print.ts";
 import type { GratsConfig } from "./config/config.ts";
 import { codegen } from "./codegen/schemaCodegen.ts";
 import type { Metadata } from "./metadata.ts";
@@ -10,14 +11,13 @@ import { codegenEnums } from "./codegen/enumCodegen.ts";
  * Includes the user-defined (or default) header comment if provided.
  */
 export function printExecutableSchema(
-  schema: GraphQLSchema,
   doc: DocumentNode,
   resolvers: Metadata,
   config: GratsConfig,
   destination: string,
 ): string {
   const typeDefs = printGratsSDL(doc, { ...config, schemaHeader: null });
-  const code = codegen(schema, typeDefs, resolvers, config, destination);
+  const code = codegen(doc, typeDefs, resolvers, config, destination);
   return applyTypeScriptHeader(config, code);
 }
 
@@ -25,14 +25,16 @@ export function applyTypeScriptHeader(config: GratsConfig, code: string): string
   return formatHeader(config.tsSchemaHeader, code);
 }
 
-/** Print custom scalars and references to built-in scalars, omitting built-in definitions. */
-export function printGratsSDL(doc: DocumentNode, config: GratsConfig): string {
+/** Leaves out the definitions of the built-in scalars: a schema refers to them undefined. */
+export function withoutBuiltInScalars(doc: DocumentNode): DocumentNode {
   const definitions = doc.definitions.filter(
-    (node) =>
-      node.kind !== Kind.SCALAR_TYPE_DEFINITION ||
-      !specifiedScalarTypes.some((scalar) => scalar.name === node.name.value),
+    (node) => node.kind !== Kind.SCALAR_TYPE_DEFINITION || !isBuiltInScalar(node.name.value),
   );
-  return applySDLHeader(config, print({ ...doc, definitions })) + "\n";
+  return { ...doc, definitions };
+}
+
+export function printGratsSDL(doc: DocumentNode, config: GratsConfig): string {
+  return applySDLHeader(config, print(withoutBuiltInScalars(doc))) + "\n";
 }
 
 export function applySDLHeader(config: GratsConfig, sdl: string): string {
@@ -44,11 +46,11 @@ export function applySDLHeader(config: GratsConfig, sdl: string): string {
  * Includes the user-defined (or default) header comment if provided.
  */
 export function printEnumsModule(
-  schema: GraphQLSchema,
+  doc: DocumentNode,
   config: GratsConfig,
   destination: string,
 ): string {
-  const code = codegenEnums(schema, config, destination);
+  const code = codegenEnums(doc, config, destination);
   return formatHeader(config.tsClientEnumsHeader, code);
 }
 

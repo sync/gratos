@@ -1,4 +1,4 @@
-import { type GraphQLField } from "graphql";
+import type { FieldDefinitionNode } from "../../graphql/ast.ts";
 import * as ts from "#typescript";
 import { type ResolverArgument, type ResolverDefinition, type Metadata } from "../metadata.ts";
 import TSAstBuilder from "./TSAstBuilder.ts";
@@ -28,7 +28,7 @@ export default class ResolverCodegen {
     fieldName: string,
     methodName: string,
     parentTypeName: string,
-    field?: GraphQLField<unknown, unknown>,
+    field?: FieldDefinitionNode,
   ): ts.MethodDeclaration | null {
     const { resolver } = this._resolvers.types[parentTypeName][fieldName];
     if (

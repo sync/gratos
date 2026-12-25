@@ -20,12 +20,12 @@ export const outputs = (
     { path: sdlPath, content: printGratsSDL(build.doc, config) },
     {
       path: tsPath,
-      content: printExecutableSchema(build.schema, build.doc, build.resolvers, config, tsPath),
+      content: printExecutableSchema(build.doc, build.resolvers, config, tsPath),
     },
   ];
   if (config.tsClientEnums !== null) {
     const enumsPath = resolve(directory, config.tsClientEnums);
-    files.push({ path: enumsPath, content: printEnumsModule(build.schema, config, enumsPath) });
+    files.push({ path: enumsPath, content: printEnumsModule(build.doc, config, enumsPath) });
   }
   if (config.EXPERIMENTAL__emitMetadata) {
     files.push({

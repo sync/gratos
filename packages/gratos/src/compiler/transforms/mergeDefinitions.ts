@@ -1,5 +1,10 @@
-import { Kind } from "graphql";
-import type { DefinitionNode, DocumentNode, FieldDefinitionNode, Location } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type {
+  DefinitionNode,
+  DocumentNode,
+  FieldDefinitionNode,
+  Location,
+} from "../../graphql/ast.ts";
 
 import { OPERATION_TYPES } from "../Extractor.ts";
 import { extend, nullThrows } from "../utils/helpers.ts";
@@ -32,10 +37,6 @@ export function mergeDefinitions(doc: DocumentNode): DocumentNode {
         }
         break;
       }
-      case Kind.SCALAR_TYPE_EXTENSION:
-      case Kind.ENUM_TYPE_EXTENSION:
-      case Kind.SCHEMA_EXTENSION:
-        throw new Error(`Unexpected ${node.kind}`);
       default:
         if (node.kind === Kind.OBJECT_TYPE_DEFINITION && OPERATION_TYPES.has(node.name.value)) {
           explicit.add(node.name.value);

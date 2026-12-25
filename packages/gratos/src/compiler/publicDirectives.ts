@@ -1,11 +1,11 @@
-import {
-  type ConstDirectiveNode,
-  type DefinitionNode,
-  type DocumentNode,
-  Kind,
+import { Kind } from "../graphql/ast.ts";
+import type {
+  ConstDirectiveNode,
+  DefinitionNode,
+  DirectiveDefinitionNode,
+  NameNode,
   Location,
-  parse,
-} from "graphql";
+} from "../graphql/ast.ts";
 import { uniqueId } from "./utils/helpers.ts";
 
 /**
@@ -17,9 +17,7 @@ import { uniqueId } from "./utils/helpers.ts";
 export const SEMANTIC_NON_NULL_DIRECTIVE = "semanticNonNull";
 
 // Copied from https://github.com/apollographql/specs/blob/2a22ccf054994392a1b14d8810787cb27baee040/nullability/v0.2/nullability-v0.2.graphql#L1C1-L33C68
-const DIRECTIVES_AST: DocumentNode = parse(`
-"""
-Indicates that a position is semantically non null: it is only null if there is a matching error in the \`errors\` array.
+const DESCRIPTION = `Indicates that a position is semantically non null: it is only null if there is a matching error in the \`errors\` array.
 In all other cases, the position is non-null.
 
 Tools doing code generation may use this information to generate the position as non-null if field errors are handled out of band:
@@ -47,15 +45,31 @@ type User {
 \`\`\`
 
 \`levels\` are zero indexed.
-Passing a negative level or a level greater than the list dimension is an error.
-"""
-directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
-`);
+Passing a negative level or a level greater than the list dimension is an error.`;
+
+const name = (value: string): NameNode => ({ kind: Kind.NAME, value, tsIdentifier: uniqueId() });
+
+/** `directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION` */
+const SEMANTIC_NON_NULL_DEFINITION: DirectiveDefinitionNode = {
+  kind: Kind.DIRECTIVE_DEFINITION,
+  description: { kind: Kind.STRING, value: DESCRIPTION, block: true },
+  name: name(SEMANTIC_NON_NULL_DIRECTIVE),
+  arguments: [
+    {
+      kind: Kind.INPUT_VALUE_DEFINITION,
+      name: name("levels"),
+      type: { kind: Kind.LIST_TYPE, type: { kind: Kind.NAMED_TYPE, name: name("Int") } },
+      defaultValue: { kind: Kind.LIST, values: [{ kind: Kind.INT, value: "0" }] },
+    },
+  ],
+  repeatable: false,
+  locations: [name("FIELD_DEFINITION")],
+};
 
 export function addSemanticNonNullDirective(
   definitions: readonly DefinitionNode[],
 ): Array<DefinitionNode> {
-  return [...DIRECTIVES_AST.definitions, ...definitions];
+  return [SEMANTIC_NON_NULL_DEFINITION, ...definitions];
 }
 
 export function makeSemanticNonNullDirective(

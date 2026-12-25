@@ -1,14 +1,14 @@
 import * as ts from "#typescript";
-import {
-  type ConstDirectiveNode,
-  type ConstValueNode,
-  type InputValueDefinitionNode,
-  Kind,
+import { Kind } from "../graphql/ast.ts";
+import type {
+  ConstDirectiveNode,
+  ConstValueNode,
+  InputValueDefinitionNode,
   Location,
-  type NameNode,
-  type StringValueNode,
-  type TypeNode,
-} from "graphql";
+  NameNode,
+  StringValueNode,
+  TypeNode,
+} from "../graphql/ast.ts";
 import { type DiagnosticResult } from "./utils/DiagnosticError.ts";
 
 /**
@@ -103,7 +103,7 @@ export type ResolverArgument =
  * have a name e.g. (destructured).
  */
 export interface InputValueDefinitionNodeOrResolverArg {
-  readonly kind: Kind.INPUT_VALUE_DEFINITION;
+  readonly kind: typeof Kind.INPUT_VALUE_DEFINITION;
   readonly loc: Location;
   readonly description?: StringValueNode;
   // This is the only property that is different.

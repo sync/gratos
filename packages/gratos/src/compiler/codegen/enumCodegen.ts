@@ -1,4 +1,5 @@
-import { GraphQLEnumType, GraphQLSchema, isEnumType } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DocumentNode, EnumTypeDefinitionNode } from "../../graphql/ast.ts";
 import * as ts from "#typescript";
 import type { GratsConfig } from "../config/config.ts";
 import { nullThrows } from "../utils/helpers.ts";
@@ -6,14 +7,14 @@ import TSAstBuilder from "./TSAstBuilder.ts";
 
 const F = ts.factory;
 
-// Given a GraphQL schema, returns TypeScript code that exports all enums
+// Given the schema's definitions, returns TypeScript code that exports all enums
 // as a single object mapping enum names to their TypeScript values.
 export function codegenEnums(
-  schema: GraphQLSchema,
+  doc: DocumentNode,
   config: GratsConfig,
   destination: string,
 ): string {
-  const codegen = new EnumCodegen(schema, config, destination);
+  const codegen = new EnumCodegen(doc, config, destination);
   return codegen.generate();
 }
 
@@ -24,21 +25,19 @@ class EnumCodegen {
     { tsModulePath: string; exportName: string | null; localName: string }
   > = new Map();
 
-  public _schema: GraphQLSchema;
+  private _doc: DocumentNode;
   constructor(
-    _schema: GraphQLSchema,
+    _doc: DocumentNode,
     config: GratsConfig,
     destination: string,
   ) {
-    this._schema = _schema;
+    this._doc = _doc;
     this.ts = new TSAstBuilder(destination, config.importModuleSpecifierEnding);
   }
 
   generate(): string {
-    // Collect all user-defined enum types (filter out built-in/introspection enums)
-    const enumTypes = Object.values(this._schema.getTypeMap()).filter(
-      (type): type is GraphQLEnumType =>
-        isEnumType(type) && !type.name.startsWith("__"), // Filter out introspection types
+    const enumTypes = this._doc.definitions.filter(
+      (node) => node.kind === Kind.ENUM_TYPE_DEFINITION,
     );
 
     // Collect enum export information and import statements
@@ -52,13 +51,12 @@ class EnumCodegen {
     return this.ts.print();
   }
 
-  private collectEnumExports(enumType: GraphQLEnumType): void {
-    // Assert that astNode and exported info are present - this should be guaranteed by validation
-    const astNode = nullThrows(enumType.astNode);
-    const exported = nullThrows(astNode.exported);
+  private collectEnumExports(enumType: EnumTypeDefinitionNode): void {
+    // Validation guarantees that each enum is exported.
+    const exported = nullThrows(enumType.exported);
 
-    const localName = `${enumType.name}Enum`;
-    this._enumImports.set(enumType.name, {
+    const localName = `${enumType.name.value}Enum`;
+    this._enumImports.set(enumType.name.value, {
       tsModulePath: exported.tsModulePath,
       exportName: exported.exportName,
       localName,
@@ -73,12 +71,12 @@ class EnumCodegen {
     );
   }
 
-  private generateEnumsObject(enumTypes: GraphQLEnumType[]): void {
+  private generateEnumsObject(enumTypes: EnumTypeDefinitionNode[]): void {
     // All enums should have import information at this point
     const enumProperties = enumTypes.map((enumType) => {
-      const { localName } = nullThrows(this._enumImports.get(enumType.name));
+      const { localName } = nullThrows(this._enumImports.get(enumType.name.value));
       return F.createPropertyAssignment(
-        enumType.name,
+        enumType.name.value,
         F.createIdentifier(localName),
       );
     });
@@ -103,13 +101,13 @@ class EnumCodegen {
 
     // Also export individual enums for convenience
     for (const enumType of enumTypes) {
-      const { localName } = nullThrows(this._enumImports.get(enumType.name));
+      const { localName } = nullThrows(this._enumImports.get(enumType.name.value));
       this.ts.addStatement(
         F.createExportDeclaration(
           undefined,
           false,
           F.createNamedExports([
-            F.createExportSpecifier(false, localName, enumType.name),
+            F.createExportSpecifier(false, localName, enumType.name.value),
           ]),
         ),
       );

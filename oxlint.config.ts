@@ -17,7 +17,6 @@ export default defineConfig({
     "apps/docs/content/compile-examples/*/schema.ts",
     "packages/gratos/llm-docs/**",
     "packages/gratos/src/compiler/Extractor.ts",
-    "packages/gratos/src/compiler/GraphQLAstExtensions.ts",
     "packages/gratos/src/compiler/GraphQLConstructor.ts",
     "packages/gratos/src/compiler/InterfaceGraph.ts",
     "packages/gratos/src/compiler/TypeContext.ts",
@@ -48,11 +47,9 @@ export default defineConfig({
     "packages/gratos/src/compiler/utils/helpers.ts",
     "packages/gratos/src/compiler/utils/naturalCompare.ts",
     "packages/gratos/src/compiler/validations/customSpecValidations.ts",
-    "packages/gratos/src/compiler/validations/validateDirectiveArguments.ts",
     "packages/gratos/src/compiler/validations/validateDuplicateContextOrInfo.ts",
     "packages/gratos/src/compiler/validations/validateMergedInterfaces.ts",
     "packages/gratos/src/compiler/validations/validateSemanticNullability.ts",
-    "packages/gratos/src/compiler/validations/validateSomeTypesAreDefined.ts",
     "packages/gratos/src/compiler/validations/validateTypenames.ts",
     "packages/gratos/test/fixtures/**",
     "packages/gratos/test/integrationFixtures/**",
@@ -133,11 +130,13 @@ export default defineConfig({
       },
     },
     {
-      // gqqql is reached through gratos-server's src/engine/ only (docs/plan.html, G4), so replacing
-      // it changes one folder. An app gets what a rule needs from `gratos-server/graphql`.
+      // gqqql is reached through gratos-server's src/engine/ and the compiler's src/graphql/ only
+      // (docs/plan.html, G4 and G5), so replacing it changes one folder of each. An app gets what a
+      // rule needs from `gratos-server/graphql`.
       files: ["**/*.{ts,tsx}"],
       excludeFiles: [
         "packages/gratos-server/src/engine/**",
+        "packages/gratos/src/graphql/**",
         // What gqqql itself does, and how it compares with graphql-js.
         "packages/gratos-server/test/upstreamFacts.test.ts",
       ],

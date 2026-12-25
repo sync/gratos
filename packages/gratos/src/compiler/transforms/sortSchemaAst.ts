@@ -1,4 +1,6 @@
-import { type DefinitionNode, type DocumentNode, Kind, type NameNode, visit } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DefinitionNode, DocumentNode, NameNode } from "../../graphql/ast.ts";
+import { visit } from "../../graphql/visit.ts";
 import { naturalCompare } from "../utils/naturalCompare.ts";
 
 /*
@@ -75,7 +77,7 @@ export function sortSchemaAst(doc: DocumentNode): DocumentNode {
   });
 }
 
-type Named = { kind: Kind; name?: NameNode };
+type Named = { readonly kind: string; readonly name?: NameNode };
 
 // Given an optional array of AST nodes, sort them by name or kind.
 function sortNamed<T extends Named>(arr?: readonly T[]): T[] | undefined {
@@ -112,28 +114,18 @@ function kindSortOrder(def: DefinitionNode): number {
   switch (def.kind) {
     case Kind.DIRECTIVE_DEFINITION:
       return 1;
-    case Kind.SCHEMA_DEFINITION:
-      return 2;
     case Kind.SCALAR_TYPE_DEFINITION:
       return 3;
-    case Kind.SCALAR_TYPE_EXTENSION:
-      return 3.5;
     case Kind.ENUM_TYPE_DEFINITION:
       return 4;
-    case Kind.ENUM_TYPE_EXTENSION:
-      return 4.5;
     case Kind.UNION_TYPE_DEFINITION:
       return 5;
-    case Kind.UNION_TYPE_EXTENSION:
-      return 5.5;
     case Kind.INTERFACE_TYPE_DEFINITION:
       return 6;
     case Kind.INTERFACE_TYPE_EXTENSION:
       return 6.5;
     case Kind.INPUT_OBJECT_TYPE_DEFINITION:
       return 7;
-    case Kind.INPUT_OBJECT_TYPE_EXTENSION:
-      return 7.5;
     case Kind.OBJECT_TYPE_DEFINITION:
       return 8;
     case Kind.OBJECT_TYPE_EXTENSION:

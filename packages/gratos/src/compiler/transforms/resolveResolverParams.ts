@@ -1,11 +1,11 @@
 import * as ts from "#typescript";
-import {
-  type DefinitionNode,
-  type FieldDefinitionNode,
-  type InputValueDefinitionNode,
-  Kind,
-  visit,
-} from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type {
+  DefinitionNode,
+  FieldDefinitionNode,
+  InputValueDefinitionNode,
+} from "../../graphql/ast.ts";
+import { visit } from "../../graphql/visit.ts";
 import {
   type DerivedResolverDefinition,
   type ITypeContext,

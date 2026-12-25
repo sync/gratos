@@ -168,10 +168,8 @@ describe("the engine on a real tsconfig", () => {
         ReportableDiagnostics.fromDiagnostics(result.err).formatDiagnosticsWithContext(),
       );
     }
-    const order = result.value.schema.getType("Order");
-    expect(order?.toString()).toBe("Order");
-    expect(result.value.schema.getType("Int")?.name).toBe("Int");
-    expect(result.value.schema.getType("ID")?.name).toBe("ID");
+    const names = result.value.doc.definitions.map((definition) => definition.name.value);
+    expect(names).toEqual(expect.arrayContaining(["Order", "Int", "ID"]));
   });
 });
 

@@ -1,16 +1,16 @@
-import {
-  type ConstObjectFieldNode,
-  type ConstValueNode,
-  type DefinitionNode,
-  type EnumTypeDefinitionNode,
-  type InputObjectTypeDefinitionNode,
-  isTypeDefinitionNode,
-  Kind,
-  type ListTypeNode,
-  type NamedTypeNode,
-  type TypeNode,
-  visit,
-} from "graphql";
+import { isTypeDefinition, Kind } from "../../graphql/ast.ts";
+import type {
+  ConstObjectFieldNode,
+  ConstValueNode,
+  DefinitionNode,
+  EnumTypeDefinitionNode,
+  InputObjectTypeDefinitionNode,
+  ListTypeNode,
+  NamedTypeNode,
+  TypeNode,
+} from "../../graphql/ast.ts";
+import { enumValueNameProblem } from "../../graphql/names.ts";
+import { visit } from "../../graphql/visit.ts";
 
 /**
  * This transform visits argument default values checking for values used in
@@ -74,7 +74,7 @@ class Coercer {
   constructor(definitions: DefinitionNode[]) {
     this.types = new Map();
     for (const def of definitions) {
-      if (isTypeDefinitionNode(def)) {
+      if (isTypeDefinition(def)) {
         this.types.set(def.name.value, def);
       }
     }
@@ -162,7 +162,10 @@ class Coercer {
         }
         return value;
       case Kind.STRING:
-        return { ...value, kind: Kind.ENUM, value: value.value };
+        // A string that no enum value can be named stays one, which validateSpec rejects.
+        return enumValueNameProblem(value.value) === undefined
+          ? { ...value, kind: Kind.ENUM, value: value.value }
+          : value;
       default:
         return value;
     }

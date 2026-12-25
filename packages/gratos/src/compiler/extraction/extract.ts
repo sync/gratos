@@ -11,12 +11,11 @@ import {
   SyntaxKind,
 } from "#typescript";
 import type { Node, TypeNode, TypeReferenceNode } from "#typescript";
-import type { TypeNode as GraphQLTypeNode } from "graphql";
+import type { TypeNode as GraphQLTypeNode } from "../../graphql/ast.ts";
 
 import { questionTokenOf } from "../../ts/compat.ts";
 import type { GraphQLConstructor } from "../GraphQLConstructor.ts";
 import type { ResolverSignature } from "../resolverSignature.ts";
-import "../fieldExtensions.ts";
 import {
   effectDerivedContext,
   effectInInputPosition,
@@ -109,9 +108,10 @@ export const effectTypeReference = (
   if (element === null) {
     return null;
   }
-  const listType = extractor.gql.listType(node, element);
-  listType.isAsyncIterable = true;
-  listType.isEffectStream = true;
+  const listType = extractor.gql.listType(node, element, {
+    isAsyncIterable: true,
+    isEffectStream: true,
+  });
   return extractor.gql.nonNullType(node, listType);
 };
 

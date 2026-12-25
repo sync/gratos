@@ -474,9 +474,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.2.1
-      graphql:
-        specifier: 'catalog:'
-        version: 17.1.0
       gratos:
         specifier: workspace:*
         version: link:../../packages/gratos
@@ -493,6 +490,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      graphql:
+        specifier: 'catalog:'
+        version: 17.1.0
       rxjs:
         specifier: 'catalog:'
         version: 7.8.2
@@ -508,6 +508,9 @@ importers:
 
   packages/gratos:
     dependencies:
+      '@dblechoc/gqqql':
+        specifier: 'catalog:'
+        version: 0.1.0-fork.3
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1

@@ -528,10 +528,6 @@ export function typeWithNoFields(kind: string, typeName: string) {
   return `${kind} \`${typeName}\` must define one or more fields.\n\nDefine a field by adding \`/** @${FIELD_TAG} */\` above a field, property, attribute or method of this type, or above a function that has \`${typeName}\` as its first argument.`;
 }
 
-export function noTypesDefined() {
-  return `${wording().name} could not find any GraphQL types defined in this project.\n\nDeclare a type by adding a \`/** @${TYPE_TAG} */\` docblock above a class, interface, or type alias declaration.\n${wording().name} looks for docblock tags in any TypeScript file included in your TypeScript project.`;
-}
-
 export function cyclicDerivedContext() {
   return `Cyclic dependency detected in derived context. This derived context value depends upon itself.`;
 }

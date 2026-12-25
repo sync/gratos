@@ -1,39 +1,37 @@
-import {
-  Kind,
-  type ListTypeNode,
-  type NamedTypeNode,
-  Location as GraphQLLocation,
-  type NameNode,
-  Source,
-  Token,
-  TokenKind,
-  type TypeNode,
-  type NonNullTypeNode,
-  type StringValueNode,
-  type ConstValueNode,
-  type ConstDirectiveNode,
-  type ConstArgumentNode,
-  type UnionTypeDefinitionNode,
-  type FieldDefinitionNode,
-  type InputValueDefinitionNode,
-  type FloatValueNode,
-  type IntValueNode,
-  type NullValueNode,
-  type BooleanValueNode,
-  type ConstListValueNode,
-  type ConstObjectValueNode,
-  type ConstObjectFieldNode,
-  type ObjectTypeDefinitionNode,
-  type EnumValueDefinitionNode,
-  type ScalarTypeDefinitionNode,
-  type InputObjectTypeDefinitionNode,
-  type EnumTypeDefinitionNode,
-  type InterfaceTypeDefinitionNode,
-  type ASTNode,
-  type ObjectTypeExtensionNode,
-  type DirectiveDefinitionNode,
-  type EnumValueNode,
-} from "graphql";
+import { Kind } from "../graphql/ast.ts";
+import type {
+  ListTypeNode,
+  NamedTypeNode,
+  Location,
+  NameNode,
+  TypeNode,
+  NonNullTypeNode,
+  StringValueNode,
+  ConstValueNode,
+  ConstDirectiveNode,
+  ConstArgumentNode,
+  UnionTypeDefinitionNode,
+  FieldDefinitionNode,
+  InputValueDefinitionNode,
+  FloatValueNode,
+  IntValueNode,
+  NullValueNode,
+  BooleanValueNode,
+  ConstListValueNode,
+  ConstObjectValueNode,
+  ConstObjectFieldNode,
+  ObjectTypeDefinitionNode,
+  EnumValueDefinitionNode,
+  ScalarTypeDefinitionNode,
+  InputObjectTypeDefinitionNode,
+  EnumTypeDefinitionNode,
+  InterfaceTypeDefinitionNode,
+  ASTNode,
+  ObjectTypeExtensionNode,
+  DirectiveDefinitionNode,
+  EnumValueNode,
+  ExportDefinition,
+} from "../graphql/ast.ts";
 import * as ts from "#typescript";
 import { uniqueId } from "./utils/helpers.ts";
 import { type DiagnosticResult, type TsLocatableNode } from "./utils/DiagnosticError.ts";
@@ -41,7 +39,6 @@ import {
   type InputValueDefinitionNodeOrResolverArg,
   type ResolverSignature,
 } from "./resolverSignature.ts";
-import { type ExportDefinition } from "./GraphQLAstExtensions.ts";
 import { returnsEffect } from "./extraction/wrappers.ts";
 import { isOptionalMethod } from "./extraction/extract.ts";
 
@@ -324,8 +321,12 @@ export class GraphQLConstructor {
     }
     return inner;
   }
-  listType(node: ts.Node, type: TypeNode): ListTypeNode {
-    return { kind: Kind.LIST_TYPE, loc: loc(node), type };
+  listType(
+    node: ts.Node,
+    type: TypeNode,
+    source: Pick<ListTypeNode, "isAsyncIterable" | "isEffectStream"> = {},
+  ): ListTypeNode {
+    return { kind: Kind.LIST_TYPE, loc: loc(node), type, ...source };
   }
 
   list(node: ts.Node, values: ConstValueNode[]): ConstListValueNode {
@@ -390,18 +391,15 @@ export class GraphQLConstructor {
   }
 }
 
-// TODO: This is potentially quite expensive, and we only need it if we report
-// an error at one of these locations. We could consider some trick to return a
-// proxy object that would lazily compute the line/column info.
-export function loc(node: TsLocatableNode): GraphQLLocation {
-  const sourceFile = node.getSourceFile();
-  const source = new Source(sourceFile.text, sourceFile.fileName);
-  const startToken = _dummyToken(sourceFile, node.getStart());
-  const endToken = _dummyToken(sourceFile, node.getEnd());
-  return new GraphQLLocation(startToken, endToken, source);
-}
+const sources = new WeakMap<ts.SourceFile, Location["source"]>();
 
-function _dummyToken(sourceFile: ts.SourceFile, pos: number): Token {
-  const { line, character } = sourceFile.getLineAndCharacterOfPosition(pos);
-  return new Token(TokenKind.SOF, pos, pos, line, character, undefined);
+/** Where a TypeScript node is, for an error at the GraphQL node made from it. */
+export function loc(node: TsLocatableNode): Location {
+  const sourceFile = node.getSourceFile();
+  let source = sources.get(sourceFile);
+  if (source === undefined) {
+    source = { name: sourceFile.fileName, body: sourceFile.text };
+    sources.set(sourceFile, source);
+  }
+  return { start: node.getStart(), end: node.getEnd(), source };
 }

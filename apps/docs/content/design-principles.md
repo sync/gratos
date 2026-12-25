@@ -26,7 +26,7 @@ Gratos avoids introducing new concepts to the GraphQL ecosystem. Docblock tags r
 
 ## A few dependencies well leveraged
 
-Gratos has a small number of dependencies, and uses them to their fullest. For example, it uses [`graphql-js`](https://graphql.org/graphql-js/) to construct, print and validate GraphQL schemas, rather than its own schema construction and validation. Likewise, it uses TypeScript's own AST parsing, type inference and code printing rather than its own. Gratos adds one dependency to these: [Effect](https://effect.website), which its CLI is built on, and whose types it reads.
+Gratos has a small number of dependencies, and uses them to their fullest. For example, the engine that runs your schema, [gqqql](https://github.com/kitten/gqqql), is also what validates it when it compiles, rather than validation rules of Gratos' own. Likewise, it uses TypeScript's own AST parsing, type inference and code printing rather than its own. Gratos adds one dependency to these: [Effect](https://effect.website), which its CLI is built on, and whose types it reads.
 
 In its public APIs, Gratos exposes the types and concepts of these dependencies, rather than new concepts that would be redundant or confusing.
 
