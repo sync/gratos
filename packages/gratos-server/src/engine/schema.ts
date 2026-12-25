@@ -4,23 +4,18 @@
 // `@semanticNonNull` is checked here, on the value a field finally has (after the Effect layer, or
 // any other wrapper of `fields`, has run): a null one is a field error. The check is synchronous
 // and awaits only a promise. On a subscription it covers each event's value, never the source.
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { ConstValue } from "@dblechoc/gqqql/ast";
-import { isSyntaxError, syntaxLocation } from "@dblechoc/gqqql/errors";
-import type {
-  AbstractResolver,
-  Arguments,
-  FieldResolver,
-  ResolverField,
-} from "@dblechoc/gqqql/execution";
-import type { ExecutionIntegrationOptions } from "@dblechoc/gqqql/execution/internal";
-import { parseSchemaCoordinate } from "@dblechoc/gqqql/query-parser";
-import { createGraphQL } from "@dblechoc/gqqql/runtime";
-import { resolveCoordinate } from "@dblechoc/gqqql/schema";
-import type { Field, Schema, SourceSchema } from "@dblechoc/gqqql/schema";
-import { selectDirectives } from "@dblechoc/gqqql/schema/internal";
-import { parseSchemaExtension } from "@dblechoc/gqqql/schema-parser";
-import type { ScalarHooks } from "@dblechoc/gqqql/values";
+import { Kind } from "@gqqql/ast";
+import type { ConstValue } from "@gqqql/ast";
+import { isSyntaxError, syntaxLocation } from "@gqqql/errors";
+import type { AbstractResolver, Arguments, FieldResolver, ResolverField } from "@gqqql/execution";
+import type { ExecutionIntegrationOptions } from "@gqqql/execution/internal";
+import { parseSchemaCoordinate } from "@gqqql/query-parser";
+import { createGraphQL } from "@gqqql/runtime";
+import { resolveCoordinate } from "@gqqql/schema";
+import type { Field, Schema, SourceSchema } from "@gqqql/schema";
+import { selectDirectives } from "@gqqql/schema/internal";
+import { parseSchemaExtension } from "@gqqql/schema-parser";
+import type { ScalarHooks } from "@gqqql/values";
 
 import type { GratosResolver, GratosSchema } from "./gratosSchema.ts";
 import { fieldInfo } from "./info.ts";

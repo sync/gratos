@@ -15,8 +15,8 @@ npm install gratos-server
 npm install effect   # for the Effect layer (/effect)
 ```
 
-Its GraphQL engine, a fork of [gqqql](https://github.com/kitten/gqqql), is its one dependency; it
-does not use graphql-js. `effect` is an optional peer: install it only for `gratos-server/effect`.
+Its GraphQL engine, [gqqql](https://github.com/kitten/gqqql), is its only dependency (the `@gqqql/*`
+packages); it does not use graphql-js. `effect` is an optional peer: install it only for `gratos-server/effect`.
 `gratos-server/graphql` has what a validation rule needs to read documents and schemas. The package is ESM only and needs Node 26.13 or
 later.
 

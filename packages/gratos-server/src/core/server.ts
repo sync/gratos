@@ -560,7 +560,7 @@ const serve = <Ctx>(
   };
 
   /** Waits for the cleanup of a streamed result; one that fails is logged. */
-  const cleanedUp = async (cleanup: Promise<void> | undefined): Promise<void> => {
+  const cleanedUp = async (cleanup: Promise<unknown> | undefined): Promise<void> => {
     try {
       await cleanup;
     } catch (error) {

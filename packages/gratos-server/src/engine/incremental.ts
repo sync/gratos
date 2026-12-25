@@ -1,10 +1,10 @@
 // What the core knows about @defer and @stream (docs/plan.html M4b, D2). A schema that declares
 // either directive runs queries through the engine's incremental executor, and every document
 // validated against it must pass NoIncrementalMutationsRule (rules.ts).
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { Directive, Document, Operation, SelectionSet } from "@dblechoc/gqqql/ast";
-import { parseSchemaExtension } from "@dblechoc/gqqql/schema-parser";
-import { visitAll } from "@dblechoc/gqqql/visitor";
+import { Kind } from "@gqqql/ast";
+import type { Directive, Document, Operation, SelectionSet } from "@gqqql/ast";
+import { parseSchemaExtension } from "@gqqql/schema-parser";
+import { visitAll } from "@gqqql/visitor";
 
 import { MULTIPART_MIXED, RELAY_PAYLOADS } from "../core/http.ts";
 import { fragmentsOf } from "./depth.ts";

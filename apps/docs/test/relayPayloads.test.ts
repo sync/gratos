@@ -53,7 +53,7 @@ const OWN = {
       readingTime
       ... @defer(label: "outer") {
         title
-        ... @defer(label: "inner") { readingTime body }
+        ... @defer(label: "inner") { body }
       }
     }
   }`,
@@ -161,7 +161,8 @@ describe("the server's Relay payloads, against the app's converter of graphql 17
     const v02 = await partsFrom(failing.origin, body, ACCEPT_V02);
     const relay = await partsFrom(failing.origin, body, ACCEPT);
     compare(v02, relay);
-    // The inner fragment resends readingTime's null, with its error.
+    // The inner fragment resends readingTime's null, with its error: a payload has the data at its
+    // path so far.
     const inner = relay
       .flatMap((part) => (isJsonList(part) ? [...part] : []))
       .find((payload) => isJsonObject(payload) && payload["label"] === "inner");

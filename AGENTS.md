@@ -50,7 +50,8 @@ devDependencies.
   The package's `test` script runs the fixture suites twice, at the same time, as two Vitest projects:
   on TypeScript 7, and on TypeScript 5.9.2 through `vitest.parity.config.ts` (parity bar (b)). Both
   must stay green with the same snapshots. One project alone: `vitest run --project ts7` or `--project ts5`.
-- `gratos-server` runs on gqqql, as `@dblechoc/gqqql` (our fork, https://github.com/sync/gqqql, until upstream has what we need).
+- `gratos-server` runs on gqqql (https://github.com/kitten/gqqql): the `@gqqql/*` packages, which pin each other exactly and share
+  private state, so the catalog moves them together. We carry no fork: what gqqql does on purpose, Gratos does too.
   The compiler checks a schema with it too. Only `packages/gratos-server/src/engine/` and `packages/gratos/src/graphql/`
   import it (a lint rule); everything else, the docs site included, uses `gratos-server/graphql`. `test/comparison/` runs the same operations on graphql-js and must stay green: a difference is
   either fixed in the engine folder or listed there and in `server.md`. `GRATOS_COMPARE=<count>` and
@@ -73,7 +74,7 @@ Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekl
    `@effect/tsgo` has its own versions: each release supports exact `typescript`, `oxlint` and `tsrs` versions (the table at the top of its README), so moving one of those may need a newer `@effect/tsgo` in the same PR.
 2. Run both parity runs with `pnpm --filter gratos test` (TypeScript 7 and 5.9.2, same snapshots), then `npx turbo run check --force`.
 3. Run the bench: `pnpm --filter gratos bench` and `pnpm --filter orders-example bench:compiler`. If the file count changes, `test/filesLoaded.test.ts` fails: record it with `bench --record`.
-4. For `@dblechoc/gqqql`, run `pnpm --filter gratos-server test`: `test/upstreamFacts.test.ts` fails when a workaround of the engine
+4. For the `@gqqql/*` packages, moved together, run `pnpm --filter gratos-server test`: `test/upstreamFacts.test.ts` fails when a workaround of the engine
    folder is no longer needed (the failure names it), and the comparison when an answer changed. Soak it once with
    `GRATOS_COMPARE=20000`, run `pnpm --filter gratos test` for the compiler's comparison, and run `pnpm --filter gratos-server bench:server`, which bounds each variant against graphql-js.
 

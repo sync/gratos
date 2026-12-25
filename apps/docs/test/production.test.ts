@@ -95,7 +95,7 @@ describe("a production start", () => {
     // One copy of each: every module of a package comes from one directory.
     const gratosServer = packageRoots(urls, /^.*\/gratos-server\/src\//);
     const effect = packageRoots(urls, /^.*\/node_modules\/effect\//);
-    const gqqql = packageRoots(urls, /^.*\/node_modules\/@dblechoc\/gqqql\//);
+    const gqqql = packageRoots(urls, /^.*\/node_modules\/@gqqql\/execution\//);
     expect(gratosServer.size).toBe(1);
     expect(effect.size).toBe(1);
     expect(gqqql.size).toBe(1);

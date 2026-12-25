@@ -2,18 +2,14 @@
 // committed: it runs inside the job's checkout.
 //
 //   node scripts/canary.ts pin <tag> <package>...
-//     Resolves the first package's <tag> on npm (`npm view`), sets every named package's catalog:
-//     entry in pnpm-workspace.yaml to that exact version (effect and its @effect/* packages share
-//     one), and sets minimumReleaseAge: 0, so a release younger than the default age installs.
+//     Sets each named package's catalog: entry in pnpm-workspace.yaml to the exact version its own
+//     <tag> has on npm (`npm view`), and sets minimumReleaseAge: 0, so a release younger than the
+//     default age installs.
 //
 //   node scripts/canary.ts verify <package>...
 //     Fails unless every workspace package that takes a named package from the catalog has the
 //     catalog's version installed, and prints each resolved version: the log shows that the
 //     override took effect.
-//
-//   node scripts/canary.ts upstream <fork> <package>
-//     Fails when npm's latest <package> is a release the pinned <fork> lacks: the fork's version is
-//     the upstream version it holds, then `-fork.<n>`.
 //
 // Each fails loudly when it finds nothing to change or check, so an entry can never pass by
 // testing the pins it was meant to move.
@@ -55,17 +51,15 @@ const npmVersion = (name: string, tag: string): string => {
 };
 
 const pin = (tag: string, names: ReadonlyArray<string>): void => {
-  const [first] = names;
-  if (first === undefined) {
+  if (names.length === 0) {
     fail("pin needs a tag and at least one package");
-    return;
   }
-  const version = npmVersion(first, tag);
   let workspace = readFileSync(workspaceFile, "utf8");
   for (const name of names) {
     const before = catalogVersion(workspace, name);
+    const version = npmVersion(name, tag);
     workspace = workspace.replace(catalogLine(name), `$1${version}`);
-    process.stdout.write(`canary: ${name} ${before} -> ${version} (${first}@${tag})\n`);
+    process.stdout.write(`canary: ${name} ${before} -> ${version} (${tag})\n`);
   }
   workspace = /^minimumReleaseAge:.*$/m.test(workspace)
     ? workspace.replace(/^minimumReleaseAge:.*$/m, "minimumReleaseAge: 0")
@@ -147,17 +141,6 @@ const verify = (names: ReadonlyArray<string>): void => {
   }
 };
 
-/** Whether the pinned `fork` holds the newest release of the package it forks. */
-const upstream = (fork: string, name: string): void => {
-  const pinned = catalogVersion(readFileSync(workspaceFile, "utf8"), fork);
-  const base = /^(\d+\.\d+\.\d+)-fork\.\d+$/.exec(pinned)?.[1];
-  const latest = npmVersion(name, "latest");
-  if (base !== latest) {
-    fail(`${name}@${latest} is out, and ${fork} is at ${pinned}: update the fork`);
-  }
-  process.stdout.write(`canary: ${fork}@${pinned} holds ${name}@${latest}, the newest\n`);
-};
-
 const [command, ...rest] = process.argv.slice(2);
 if (command === "pin") {
   const [tag, ...names] = rest;
@@ -168,11 +151,6 @@ if (command === "pin") {
   }
 } else if (command === "verify") {
   verify(rest);
-} else if (command === "upstream") {
-  const [fork = "", name = ""] = rest;
-  upstream(fork, name);
 } else {
-  fail(
-    "usage: node scripts/canary.ts pin <tag> <package>... | verify <package>... | upstream <fork> <package>",
-  );
+  fail("usage: node scripts/canary.ts pin <tag> <package>... | verify <package>...");
 }

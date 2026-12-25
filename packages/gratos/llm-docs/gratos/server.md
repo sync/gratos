@@ -208,9 +208,12 @@ A field's value must already be of its type, since the engine converts none: a n
 `Int`, a number for a `String` or a `Date` for either is an error on that field. An `ID` may be a
 number. Convert the value in the resolver.
 
-A resolver may change its arguments, and the lists and input objects the document writes out: each
-call has its own. Those that come from a variable or a default are shared by the calls for a list's
-items, and with `info.variables`: copy one before you change it.
+Arguments are read-only. The calls for a list's items share one arguments object, with its lists and
+input objects, so a resolver that changes one changes it for the next item. Copy what you need to
+change: `const ids = [...args.ids]`.
+
+A null variable in `@skip(if: $v)` or `@include(if: $v)` counts as `false`. A `@oneOf` input field
+takes a nullable variable that has a non-null default.
 
 ## The HTTP matrix
 
@@ -355,6 +358,18 @@ one, once, in the core:
   `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
   list arrives whole.
   A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
+- **What waits for what.** A slow `@defer` at the list's object or above it can hold back the items
+  after `initialCount`, wherever the query writes it. Do not count on either order: where the slow
+  field is decides it, and whether the `@defer` is nested in another. When two deferred fragments
+  select the same object, and the first payload does not have it, what both select in it arrives at
+  once, when all of it is ready: select the object (its `id`) outside them. And when a `@defer`
+  nested in another repeats a field that is selected outside both
+  (`{ a ... @defer { b ... @defer { a c } } }`), neither defers: the first payload has it all.
+- **A non-null field that fails ends what is beside it.** In a deferred fragment, it fails the nearest
+  object above it that can be null, so every unfinished `@defer` and `@stream` in that object ends
+  too. Theirs are in `completed` with no `errors`, and their data never comes: a client has only the
+  failed one's error. Gratos types fields as nullable unless you use `@killsParentOnException`, and a
+  nullable field that fails is `null` with its error, and ends nothing.
 - **Defer around a list, not inside its items.** The deferred part of `rows { id ... @defer { price } }`
   runs item by item, so a batch resolver or a loader behind `price` is called for each. With the
   `@defer` around a second selection of the list, it is called once.
@@ -468,6 +483,26 @@ const closeStreams = Layer.effectDiscard(
 // for the requests that end on their own (queries, multipart responses, page renders).
 const app = closeStreams.pipe(Layer.provide(served));
 ```
+
+## Upgrading to 0.13
+
+Gratos runs on gqqql's own packages (`@gqqql/*`) instead of a fork of it, and no longer changes how
+gqqql delivers `@defer` and `@stream`. No code or schema has to be regenerated.
+
+| Before 0.13 | From 0.13 |
+| --- | --- |
+| A resolver may change its arguments | They are read-only: the calls for a list's items share them |
+| `@stream`ed items arrive beside a slow `@defer` | A slow `@defer` at the list's object or above it can hold them back |
+| A `@defer` nested in another defers its other fields, though one is already selected outside both | Neither fragment is deferred |
+| Two deferred fragments that select the same new object each bring their own part of it | The whole object arrives at once, when all of it is ready |
+| Past a limit of overlapping `@defer`s in one selection, everything is in one answer | They are deferred, however many: a client that accepts only JSON gets a 406 |
+| When a non-null field fails a deferred fragment, the fragments and streams beside it still arrive | Those in the same nullable object end without their data, and without an error |
+| A null variable in `@skip` or `@include` fails the fields beside it | It counts as `false` |
+| A nullable variable with a non-null default is refused for a `@oneOf` field | It is accepted |
+| A subscription's argument error has the field's `path` | It has `extensions.inputPath` only |
+| A list's source (an async iterable), streamed or not, that fails as it closes is logged, and one that opens after the client left is closed | It is not logged, and the late one is never opened: a resolver that acquires something before it returns the source releases it itself when `info.signal` aborts. A subscription's source is still closed, and logged |
+
+"The incremental format" above explains the `@defer` and `@stream` ones.
 
 ## Upgrading to 0.11
 

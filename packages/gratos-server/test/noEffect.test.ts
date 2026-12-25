@@ -36,7 +36,7 @@ describe("gratos-server core", () => {
     expect(JSON.parse(run.stdout)).toEqual({ data: { count: 1 } });
     // The recording works: the entry, and the engine, were resolved.
     expect(urls.some((url) => url.endsWith("/gratos-server/src/index.ts"))).toBe(true);
-    expect(urls.some((url) => url.includes("/@dblechoc/gqqql/"))).toBe(true);
+    expect(urls.some((url) => url.includes("/@gqqql/"))).toBe(true);
     expect(
       urls.filter((url) => /\/graphql@|\/node_modules\/graphql\/|^graphql$/.test(url)),
     ).toEqual([]);

@@ -909,13 +909,30 @@ describe("what the converter keeps", () => {
     expect(last).toBe(0);
   });
 
-  it("keeps the items under a slow enclosing @defer until it completes, then drops them", async () => {
-    const { most, last } = await keptWhile(
-      longStream(),
-      '{ ... @defer(label: "D") { slow } items @stream(initialCount: 0, label: "S") { id } }',
-    );
-    expect(most).toBeGreaterThan(ITEMS);
-    expect(last).toBe(0);
+  it("keeps the items under a slow enclosing @defer until it completes, then drops them", () => {
+    // Fed by hand: the engine sends no item while a @defer above the list is pending.
+    const converter = createRelayConverter();
+    const initial: IncrementalPayload = {
+      data: { items: [] },
+      pending: [
+        { id: "D", path: [], label: "D" },
+        { id: "S", path: ["items"], label: "S" },
+      ],
+    };
+    converter.convert(initial, true);
+    for (let index = 0; index < ITEMS; index += 1) {
+      const item: IncrementalPayload = {
+        incremental: [{ id: "S", items: [{ id: String(index) }] }],
+      };
+      converter.convert(item, true);
+    }
+    expect(converter.retained()).toBeGreaterThan(ITEMS);
+    const slow: IncrementalPayload = {
+      incremental: [{ id: "D", data: { slow: "slow" } }],
+      completed: [{ id: "D" }],
+    };
+    converter.convert(slow, true);
+    expect(converter.retained()).toBe(0);
   });
 
   it("keeps each item that holds a pending @defer until it completes, and no longer", async () => {

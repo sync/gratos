@@ -1,15 +1,20 @@
 // Documents: parsing and validating them, and finding the operation to run.
-import { Kind } from "@dblechoc/gqqql/ast";
-import type { Document, Operation } from "@dblechoc/gqqql/ast";
-import { isSyntaxError, syntaxLocation } from "@dblechoc/gqqql/errors";
-import { ParserLimitError } from "@dblechoc/gqqql/query-parser";
-import { parseCounted } from "@dblechoc/gqqql/query-parser/internal";
+import { Kind } from "@gqqql/ast";
+import type { Document, Operation } from "@gqqql/ast";
+import { isSyntaxError, syntaxLocation } from "@gqqql/errors";
+import { ParserLimitError } from "@gqqql/query-parser";
+import { parseCounted } from "@gqqql/query-parser/internal";
 
 import { GqlError, recordError } from "./errors.ts";
 import type { GqlErrorOptions } from "./errors.ts";
 import type { GqlResultError } from "./result.ts";
-import { IntrospectionDepthRule, NoIncrementalMutationsRule, checkedRule } from "./rules.ts";
-import type { ValidationRule } from "./rules.ts";
+import {
+  IntrospectionDepthRule,
+  NoIncrementalMutationsRule,
+  checkedRule,
+  reportedError,
+} from "./rules.ts";
+import type { Reported, ValidationRule } from "./rules.ts";
 import { engine } from "./schema.ts";
 import type { EngineSchema } from "./schema.ts";
 
@@ -56,19 +61,21 @@ const MAX_ERRORS = 100;
  * @defer or @stream also gets NoIncrementalMutationsRule, with or without incremental().
  */
 export const makeValidate = (rules: ReadonlyArray<ValidationRule>): Validate => {
-  const all = [
-    IntrospectionDepthRule,
-    ...rules.flatMap((rule) => (rule === NoIncrementalMutationsRule ? [] : [checkedRule(rule)])),
-  ];
-  const incremental = [...all, NoIncrementalMutationsRule];
-  return (schema, document) =>
-    engine
+  const own = rules.filter((rule) => rule !== NoIncrementalMutationsRule);
+  return (schema, document) => {
+    const reported: Reported = new Map();
+    return engine
       .validate(schema.schema, document, {
         scalars: schema.scalars,
         maxErrors: MAX_ERRORS,
-        additionalRules: schema.incremental ? incremental : all,
+        additionalRules: [
+          IntrospectionDepthRule,
+          ...own.map((rule) => checkedRule(rule, reported)),
+          ...(schema.incremental ? [NoIncrementalMutationsRule] : []),
+        ],
       })
-      .map(recordError);
+      .map((error) => recordError(reportedError(error, reported)));
+  };
 };
 
 /** The operation of that name, or the only one. `undefined` when there is none to pick. */

@@ -1,9 +1,9 @@
 // The errors a server deals in: Gratos' own, and the engine's (gqqql's), which hooks read as
 // GqlResultErrors.
-import { formatError, responseErrorCause } from "@dblechoc/gqqql/errors";
-import type { ErrorRecord, ResponseError } from "@dblechoc/gqqql/errors";
-import { hasResponseErrorCause } from "@dblechoc/gqqql/errors/internal";
-import type { GraphQLResult, IncrementalPayload as EnginePayload } from "@dblechoc/gqqql/execution";
+import { formatError, responseErrorCause } from "@gqqql/errors";
+import type { ErrorRecord, ResponseError } from "@gqqql/errors";
+import { hasResponseErrorCause } from "@gqqql/errors/internal";
+import type { GraphQLResult, IncrementalPayload as EnginePayload } from "@gqqql/execution";
 
 import type { GqlResult, GqlResultError, IncrementalEntry, IncrementalPayload } from "./result.ts";
 

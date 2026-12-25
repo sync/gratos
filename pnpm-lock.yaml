@@ -201,9 +201,6 @@ catalogs:
     '@cloudflare/oxlint-config':
       specifier: 0.3.0
       version: 0.3.0
-    '@dblechoc/gqqql':
-      specifier: 0.1.1-fork.2
-      version: 0.1.1-fork.2
     '@effect/platform-node':
       specifier: 4.2.1
       version: 4.2.1
@@ -222,6 +219,36 @@ catalogs:
     '@fontsource/victor-mono':
       specifier: 5.3.1
       version: 5.3.1
+    '@gqqql/ast':
+      specifier: 0.1.0
+      version: 0.1.0
+    '@gqqql/errors':
+      specifier: 0.1.0
+      version: 0.1.0
+    '@gqqql/execution':
+      specifier: 0.1.2
+      version: 0.1.2
+    '@gqqql/query-parser':
+      specifier: 0.1.0
+      version: 0.1.0
+    '@gqqql/runtime':
+      specifier: 0.1.2
+      version: 0.1.2
+    '@gqqql/schema':
+      specifier: 0.1.1
+      version: 0.1.1
+    '@gqqql/schema-parser':
+      specifier: 0.1.0
+      version: 0.1.0
+    '@gqqql/validation':
+      specifier: 0.1.1
+      version: 0.1.1
+    '@gqqql/values':
+      specifier: 0.1.1
+      version: 0.1.1
+    '@gqqql/visitor':
+      specifier: 0.1.0
+      version: 0.1.0
     '@playwright/test':
       specifier: 1.65.2
       version: 1.65.2
@@ -508,9 +535,18 @@ importers:
 
   packages/gratos:
     dependencies:
-      '@dblechoc/gqqql':
+      '@gqqql/ast':
         specifier: 'catalog:'
-        version: 0.1.1-fork.2
+        version: 0.1.0
+      '@gqqql/errors':
+        specifier: 'catalog:'
+        version: 0.1.0
+      '@gqqql/schema':
+        specifier: 'catalog:'
+        version: 0.1.1
+      '@gqqql/schema-parser':
+        specifier: 'catalog:'
+        version: 0.1.0
       jsonc-parser:
         specifier: 'catalog:'
         version: 3.3.1
@@ -545,9 +581,36 @@ importers:
 
   packages/gratos-server:
     dependencies:
-      '@dblechoc/gqqql':
+      '@gqqql/ast':
         specifier: 'catalog:'
-        version: 0.1.1-fork.2
+        version: 0.1.0
+      '@gqqql/errors':
+        specifier: 'catalog:'
+        version: 0.1.0
+      '@gqqql/execution':
+        specifier: 'catalog:'
+        version: 0.1.2
+      '@gqqql/query-parser':
+        specifier: 'catalog:'
+        version: 0.1.0
+      '@gqqql/runtime':
+        specifier: 'catalog:'
+        version: 0.1.2
+      '@gqqql/schema':
+        specifier: 'catalog:'
+        version: 0.1.1
+      '@gqqql/schema-parser':
+        specifier: 'catalog:'
+        version: 0.1.0
+      '@gqqql/validation':
+        specifier: 'catalog:'
+        version: 0.1.1
+      '@gqqql/values':
+        specifier: 'catalog:'
+        version: 0.1.1
+      '@gqqql/visitor':
+        specifier: 'catalog:'
+        version: 0.1.0
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -821,10 +884,6 @@ packages:
       vite-plus:
         optional: true
 
-  '@dblechoc/gqqql@0.1.1-fork.2':
-    resolution: {integrity: sha512-4cZ+kRaDBx5nMgrDv/MIIjG9zKyt0xICuJJWVvlrn5bGggT313VrToA9jcU5GX86rgWXcGpY/RYCEc2M2OdaVQ==}
-    engines: {node: '>=22'}
-
   '@effect/platform-node-shared@4.2.1':
     resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
     engines: {node: '>=22.19.0'}
@@ -900,6 +959,39 @@ packages:
 
   '@formatjs/icu-skeleton-parser@2.1.13':
     resolution: {integrity: sha512-IdAJ9NrHn7AF0zqncD9UpxQozTYyJtbwwrZnJMEKVxTcOOXtVkUb2XYTpNOGTAv58NCsk0rjRB9G+i2SvBmGAQ==}
+
+  '@gqqql/ast@0.1.0':
+    resolution: {integrity: sha512-e3vAQdmWgdY1sZpNdj/9hQE6vYkd202NVxjibwSJpg3oU3teyfpBTdt3xON90yBlefaFEOI6XHy6ZvE+b/i0gw==}
+
+  '@gqqql/errors@0.1.0':
+    resolution: {integrity: sha512-hwB/OlE1KDGhiK1YXbMHJH7zdS44PsmvwZrxsZIarruFjhk/Pp++9iNkH5qMQbKFducy63t0cCVyHM4PMWOnzw==}
+
+  '@gqqql/execution@0.1.2':
+    resolution: {integrity: sha512-sJTtQ03zoBSjJadabqx+shR/SWlSzgjtSexHWAkwjDhLU5J/Fl1qPqCYSmYVFToW+H2FNwOJaS6dIKPDW+O3GA==}
+
+  '@gqqql/printer@0.1.1':
+    resolution: {integrity: sha512-K4ZOkGhfzqB1YQj6d5If1Y8Tu/+VPFP64YvuLgIKR1WzkC7bJgPej8BkYF6yD1yyzmgNWpR+09GwHwRTLyS8iQ==}
+
+  '@gqqql/query-parser@0.1.0':
+    resolution: {integrity: sha512-9GmWGgpZD1RLMasDCC9E3e/j7iLY/Mx0NhfOye/238u5w+CViqHknjQ70wyCKjYGX9oxfadd1aZIwuwhQ/i8yA==}
+
+  '@gqqql/runtime@0.1.2':
+    resolution: {integrity: sha512-ehGnLpO5QZEMN73nzZR2hPZ1gqcTfrC3xQAlnXn+hikZ5vngIoVp4TZavy66lMDaBt6vsRAXY8j5v6upCN+pnw==}
+
+  '@gqqql/schema-parser@0.1.0':
+    resolution: {integrity: sha512-HEJE1Kpw1rmG9oEzphadrKmU3aRKTD3JqnIdPmojSc22tdiMAdk3hIy3MZX6Ayf+tDG0bgNsukThmGH2FOz51Q==}
+
+  '@gqqql/schema@0.1.1':
+    resolution: {integrity: sha512-WVVeC/I4psWFexVLhD3aCYGh9bzEbAWcQe0NZyIy9v1vGPYZDebweIGyEeV529kUCvLm8hFdQZoL+mDvpBWdNA==}
+
+  '@gqqql/validation@0.1.1':
+    resolution: {integrity: sha512-L6w0l3CV77dSgutFFWAfz05W0cNum62Ognh401W7ejxzkfl+e5L8Wy1Zt7avpNZ1trmUMVI/iKWqTc/T1S5g6Q==}
+
+  '@gqqql/values@0.1.1':
+    resolution: {integrity: sha512-ByzqxfeECcD9QqprGj4/SM4Hvrcw0Lc+KV9wPXL36NyvbB9ED65RHjzrC4tqc+U6ZRzxXd3OulYv79aVMwsRyg==}
+
+  '@gqqql/visitor@0.1.0':
+    resolution: {integrity: sha512-AtU1sbsH0WFIgVE8R52D5BJrJf5Bcul1Z/tBaj5h36EAaTM739d1bMAkMf05YMQ6ad80xF/G8JxrhtENOunY0Q==}
 
   '@graphql-typed-document-node/core@3.2.0':
     resolution: {integrity: sha512-mB9oAsNCm9aM3/SOv4YtBMqZbYj10R7dkq8byBqxGY/ncFwhf2oQzMV+LCRlWoDSEBJ3COiR1yeDvMtsoOsuFQ==}
@@ -3247,8 +3339,6 @@ snapshots:
       - eslint
       - eslint-plugin-perfectionist
 
-  '@dblechoc/gqqql@0.1.1-fork.2': {}
-
   '@effect/platform-node-shared@4.2.1(effect@4.2.1)':
     dependencies:
       '@types/ws': 8.18.2
@@ -3317,6 +3407,71 @@ snapshots:
       '@formatjs/icu-skeleton-parser': 2.1.13
 
   '@formatjs/icu-skeleton-parser@2.1.13': {}
+
+  '@gqqql/ast@0.1.0': {}
+
+  '@gqqql/errors@0.1.0': {}
+
+  '@gqqql/execution@0.1.2':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+      '@gqqql/schema': 0.1.1
+      '@gqqql/validation': 0.1.1
+      '@gqqql/values': 0.1.1
+
+  '@gqqql/printer@0.1.1':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+
+  '@gqqql/query-parser@0.1.0':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+
+  '@gqqql/runtime@0.1.2':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+      '@gqqql/execution': 0.1.2
+      '@gqqql/query-parser': 0.1.0
+      '@gqqql/schema': 0.1.1
+      '@gqqql/schema-parser': 0.1.0
+      '@gqqql/validation': 0.1.1
+      '@gqqql/values': 0.1.1
+
+  '@gqqql/schema-parser@0.1.0':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+
+  '@gqqql/schema@0.1.1':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+      '@gqqql/printer': 0.1.1
+      '@gqqql/query-parser': 0.1.0
+      '@gqqql/schema-parser': 0.1.0
+
+  '@gqqql/validation@0.1.1':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+      '@gqqql/printer': 0.1.1
+      '@gqqql/query-parser': 0.1.0
+      '@gqqql/schema': 0.1.1
+      '@gqqql/values': 0.1.1
+      '@gqqql/visitor': 0.1.0
+
+  '@gqqql/values@0.1.1':
+    dependencies:
+      '@gqqql/ast': 0.1.0
+      '@gqqql/errors': 0.1.0
+      '@gqqql/schema': 0.1.1
+
+  '@gqqql/visitor@0.1.0':
+    dependencies:
+      '@gqqql/ast': 0.1.0
 
   '@graphql-typed-document-node/core@3.2.0(graphql@16.15.0)':
     dependencies:

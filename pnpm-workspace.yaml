@@ -10,13 +10,22 @@ catalog:
   "@changesets/changelog-github": 2.0.1
   "@changesets/cli": 3.1.0
   "@cloudflare/oxlint-config": 0.3.0
-  "@dblechoc/gqqql": 0.1.1-fork.2
   "@effect/platform-node": 4.2.1
   "@effect/tsgo": 0.79.0
   "@effect/vitest": 4.2.1
   "@fontsource-variable/bricolage-grotesque": 5.3.1
   "@fontsource-variable/instrument-sans": 5.3.1
   "@fontsource/victor-mono": 5.3.1
+  "@gqqql/ast": 0.1.0
+  "@gqqql/errors": 0.1.0
+  "@gqqql/execution": 0.1.2
+  "@gqqql/query-parser": 0.1.0
+  "@gqqql/runtime": 0.1.2
+  "@gqqql/schema": 0.1.1
+  "@gqqql/schema-parser": 0.1.0
+  "@gqqql/validation": 0.1.1
+  "@gqqql/values": 0.1.1
+  "@gqqql/visitor": 0.1.0
   "@playwright/test": 1.65.2
   "@react-router/dev": 8.5.3
   "@rolldown/plugin-babel": 0.3.2
@@ -50,7 +59,8 @@ catalog:
   yaml: 2.9.1
 
 minimumReleaseAgeExclude:
-  - "@dblechoc/gqqql@0.1.1-fork.2"
+  - "@gqqql/execution@0.1.2"
+  - "@gqqql/runtime@0.1.2"
   - "@typescript/typescript-aix-ppc64@7.1.2"
   - "@typescript/typescript-android-arm64@7.1.2"
   - "@typescript/typescript-darwin-arm64@7.1.2"

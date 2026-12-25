@@ -30,7 +30,14 @@ import siblingsQuery from "../src/generated/relay-test/siblingsQuery.graphql.ts"
 import siblings_body from "../src/generated/relay-test/siblings_body.graphql.ts";
 import siblings_readingTime from "../src/generated/relay-test/siblings_readingTime.graphql.ts";
 import { toGlobalId } from "../src/schema/Node.ts";
-import { NAMES, readFixtures, record, recordAll, startRecorders } from "./support/record.ts";
+import {
+  NAMES,
+  readFixtures,
+  readSiblings,
+  record,
+  recordAll,
+  startRecorders,
+} from "./support/record.ts";
 import type { QueryName, Recorders } from "./support/record.ts";
 import { feedQuery, fieldErrorsOf, runPageQuery, sectionsOf } from "./support/relay.ts";
 
@@ -280,7 +287,7 @@ describe("createConverter", () => {
   });
 
   it("gives a fragment that failed as a whole (completed[].errors, no incremental) data, its errors as field errors", () => {
-    const parts = fixtures().failedFragment;
+    const parts = readSiblings().failedFragment;
     // On the wire: a part with `completed` and no `incremental`.
     expect(parts[1]).toEqual({
       hasNext: true,
@@ -325,7 +332,7 @@ describe("createConverter", () => {
 
   it("emits a part's patches before its failures", () => {
     // Sent together, one part holds the streamed sections and the first one's failed fragment.
-    const parts = grouped(fixtures().failedDetail, 2);
+    const parts = grouped(readSiblings().failedDetail, 2);
     const index = parts.findIndex(
       (part) =>
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
@@ -590,7 +597,7 @@ describe("a real Relay environment, on the standard format", () => {
   });
 
   it("fed a recorded part with a failed fragment and a successful sibling: the sibling is stored, the component sees the failure, and the operation runs on to its end", () => {
-    const parts = grouped(fixtures().failedDetail, 2);
+    const parts = grouped(readSiblings().failedDetail, 2);
     const index = parts.findIndex(
       (part) =>
         isJsonObject(part) && "incremental" in part && JSON.stringify(part).includes('"errors"'),
@@ -636,7 +643,7 @@ describe("a real Relay environment, on the standard format", () => {
     // page: siblings_body arrives first, then siblings_readingTime fails at page.readingTime.
     const fed = feedQuery(siblingsQuery, {});
     const convert = createConverter();
-    for (const part of fixtures().failedSibling) {
+    for (const part of readSiblings().failedSibling) {
       for (const payload of convert(part).payloads) {
         fed.next(payload);
       }
@@ -665,7 +672,7 @@ describe("a real Relay environment, on the standard format", () => {
     // fragment; abstract_body arrives in a later part.
     const fed = feedQuery(abstractQuery, {});
     const convert = createConverter();
-    for (const part of fixtures().failedAbstract) {
+    for (const part of readSiblings().failedAbstract) {
       for (const payload of convert(part).payloads) {
         fed.next(payload);
       }
@@ -724,7 +731,7 @@ describe("a real Relay environment, on the standard format", () => {
   });
 
   it("would end the operation on the failure given as errors with no data (why the converter gives it data)", () => {
-    const parts = grouped(fixtures().failedDetail, 2);
+    const parts = grouped(readSiblings().failedDetail, 2);
     const fed = feedQuery();
     const convert = createConverter();
     for (const payload of convert(parts[0] ?? null).payloads) {
@@ -735,12 +742,14 @@ describe("a real Relay environment, on the standard format", () => {
     expect(fed.active()).toBe(false);
   });
 
-  it("keeps running past a deferred fragment that failed, over the app's fetch function", async () => {
+  it("keeps running past a deferred fragment that failed, which ends the one beside it, over the app's fetch function", async () => {
     const source = await runPageQuery(recorders.originOf("failedDetail"), ACCEPT_V02);
     const page = toGlobalId("FixturePage", "relay");
     expect(fieldErrorsOf(source, `client:${page}:sections:0`)).toEqual({
       detail: [expect.objectContaining({ message: "Unexpected error." })],
     });
-    expect(source.get(`client:${page}:sections:1`)?.["detail"]).toBe("/fixture/relay#section-2");
+    // The server ends the other row's fragment too, with neither its data nor an error.
+    expect(source.get(`client:${page}:sections:1`)?.["heading"]).toBe("Defer");
+    expect(source.get(`client:${page}:sections:1`)).not.toHaveProperty("detail");
   });
 });

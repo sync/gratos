@@ -269,6 +269,43 @@ describe("control.closeStreams()", () => {
     },
   );
 
+  it.each(["closeStreams()", "the client leaving"])(
+    "logs a late source that cannot give its iterator, after %s",
+    async (cause) => {
+      const failure = new Error("no iterator");
+      const logged: Array<ReadonlyArray<unknown>> = [];
+      const client = new AbortController();
+      const setup = gate();
+      const source = {
+        [Symbol.asyncIterator]: () => {
+          throw failure;
+        },
+      };
+      const schema = makeSchema(`type Query { hello: String } type Subscription { late: Int }`, {
+        Query: { hello: () => "world" },
+      });
+      Object.assign(fieldOf(schema, "Subscription.late"), {
+        subscribe: () => {
+          if (cause === "closeStreams()") {
+            server.control.closeStreams();
+          } else {
+            client.abort();
+          }
+          return setup.promise.then(() => source);
+        },
+      });
+      const server: Server = createServer({
+        schema,
+        logger: { warn: () => {}, error: (...entry) => logged.push(entry) },
+      });
+      const request = post({ query: "subscription { late }" }, SSE);
+      await server.handle(new Request(request, { signal: client.signal }));
+      setup.resolve();
+      await waitFor(() => logged.length > 0, "the failure in the log");
+      expect(logged).toEqual([["gratos-server: closing a streamed result failed.", failure]]);
+    },
+  );
+
   it("answers with the 503 at once when the call lands as the setup resolves, without waiting for the source's return()", async () => {
     // The setup resolves with a source whose return() is held, and closeStreams() is called as it
     // resolves: the race in encode still picks the result, and the call lands before encode
