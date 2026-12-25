@@ -148,6 +148,34 @@ it("a rule's report keeps its coordinate and extensions, beside the engine's own
   );
 });
 
+/** A rule that refuses mutations, and takes its context apart. */
+const readOnly: ValidationRule = (context) => ({
+  enter: (node) => {
+    const { report, ...state } = context;
+    if (
+      node.kind === Kind.Field &&
+      state.definition?.kind === Kind.Operation &&
+      state.definition.operation === "mutation"
+    ) {
+      report("Read only.", undefined, { code: "CLOSED" });
+    }
+  },
+});
+
+it("a rule may take its context apart, where the visit is", async () => {
+  let writes = 0;
+  const schema = makeSchema("type Query { a: Int } type Mutation { write: Int }", {
+    Query: { a: () => 1 },
+    Mutation: { write: () => (writes += 1) },
+  });
+  const server = createServer({ schema, plugins: [{ validationRules: [readOnly] }] });
+  expect((await gql(server, "{ a }")).body).toEqual({ data: { a: 1 } });
+  const { status, body } = await gql(server, "mutation { write }");
+  expect(status).toBe(400);
+  expect(body).toEqual({ errors: [{ message: "Read only.", extensions: { code: "CLOSED" } }] });
+  expect(writes).toBe(0);
+});
+
 describe("onReady", () => {
   it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
     const calls: Array<string> = [];

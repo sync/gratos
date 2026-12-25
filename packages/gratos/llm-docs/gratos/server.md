@@ -358,13 +358,13 @@ one, once, in the core:
   `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
   list arrives whole.
   A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
-- **What waits for what.** The items after `initialCount` wait for each `@defer` at the list's
-  object or above it that is announced (in `pending`) with the list or before it, wherever the query
-  writes it: a slow `@defer` beside a `@stream` holds the stream back. One nested in another `@defer`
-  is announced later, and may not. When two deferred fragments select the same object, and the first payload does not
-  have it, what both select in it arrives at once, when all of it is ready: select the object (its
-  `id`) outside them. And when a `@defer` nested in another repeats a field that is selected outside
-  both (`{ a ... @defer { b ... @defer { a c } } }`), neither defers: the first payload has it all.
+- **What waits for what.** A slow `@defer` at the list's object or above it can hold back the items
+  after `initialCount`, wherever the query writes it. Do not count on either order: where the slow
+  field is decides it, and whether the `@defer` is nested in another. When two deferred fragments
+  select the same object, and the first payload does not have it, what both select in it arrives at
+  once, when all of it is ready: select the object (its `id`) outside them. And when a `@defer`
+  nested in another repeats a field that is selected outside both
+  (`{ a ... @defer { b ... @defer { a c } } }`), neither defers: the first payload has it all.
 - **A non-null field that fails ends what is beside it.** In a deferred fragment, it fails the nearest
   object above it that can be null, so every unfinished `@defer` and `@stream` in that object ends
   too. Theirs are in `completed` with no `errors`, and their data never comes: a client has only the
@@ -492,7 +492,7 @@ gqqql delivers `@defer` and `@stream`. No code or schema has to be regenerated.
 | Before 0.13 | From 0.13 |
 | --- | --- |
 | A resolver may change its arguments | They are read-only: the calls for a list's items share them |
-| `@stream`ed items arrive beside a slow `@defer` | They wait for each `@defer` at the list's object or above it that is announced with the list or before it |
+| `@stream`ed items arrive beside a slow `@defer` | A slow `@defer` at the list's object or above it can hold them back |
 | A `@defer` nested in another defers its other fields, though one is already selected outside both | Neither fragment is deferred |
 | Two deferred fragments that select the same new object each bring their own part of it | The whole object arrives at once, when all of it is ready |
 | Past a limit of overlapping `@defer`s in one selection, everything is in one answer | They are deferred, however many: a client that accepts only JSON gets a 406 |

@@ -56,9 +56,14 @@ export const checkedRule =
       });
       context.report(message, key);
     };
-    // The engine moves its own context through the document: this one reads it.
-    // oxlint-disable-next-line typescript/no-unsafe-assignment -- Object.create gives an `any`.
-    const extended: RuleContext = Object.create(context, { report: { value: report } });
+    // The engine moves its own context through the document, so this is a view of it, not a copy. A
+    // rule may spread it: every member is there, as its own.
+    const extended = new Proxy(context, {
+      // oxlint-disable-next-line quality/no-unknown-returns -- any member of the engine's.
+      get: (target, key): unknown =>
+        // oxlint-disable-next-line quality/no-reflect-get -- as above.
+        key === "report" ? report : Reflect.get(target, key),
+    });
     return checkedVisitor(rule(extended));
   };
 

@@ -7,7 +7,7 @@ Gratos runs on [gqqql](https://github.com/kitten/gqqql)'s own packages (`@gqqql/
 
 **Breaking, for queries with `@defer` or `@stream`:**
 
-- The later items of a `@stream` wait for each `@defer` at the list's object or above it that is announced with the list or before it.
+- A slow `@defer` at the list's object or above it can hold back the later items of a `@stream`.
 - When a non-null (`!`) field fails in a deferred fragment, the unfinished `@defer`s and `@stream`s in the same nullable object end without their data and without an error. Fields are nullable in Gratos unless you use `@killsParentOnException`, and a nullable one that fails still ends nothing.
 - When two deferred fragments select the same object, and the first payload does not have it, the whole object arrives at once, when all of it is ready.
 - When a `@defer` nested in another repeats a field that is selected outside both, neither defers.

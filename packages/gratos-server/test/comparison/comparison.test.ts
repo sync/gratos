@@ -688,7 +688,7 @@ describe("incremental delivery that differs", () => {
     expect(sentParts(again.ours)).toEqual(sentParts(again.js));
   });
 
-  it("a stream's later items wait for every unfinished fragment at its object or above", async () => {
+  it("a stream's later items wait for a slow fragment beside it", async () => {
     const release = gate();
     const { typeDefs, fields } = withIncrementalDirectives(
       makeSchema("type Query { items: [Int] slow: Int }", {
