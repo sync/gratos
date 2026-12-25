@@ -43,9 +43,15 @@ import type { Served } from "./support/serve.ts";
 
 const opened: Array<Served> = [];
 const clients: Array<AbortController> = [];
+/**
+ * The answers the clients hold. Node closes the connection of a response that is garbage collected
+ * before its body is read, which would free its slot.
+ */
+const answers: Array<Promise<Response | undefined>> = [];
 const sockets: Array<{ readonly destroy: () => void }> = [];
 
 afterEach(async () => {
+  answers.length = 0;
   for (const client of clients.splice(0)) {
     client.abort();
   }
@@ -435,6 +441,7 @@ const startHeld = async (
     (response) => response,
     () => undefined,
   );
+  answers.push(answered);
   const outcome = await Promise.race([
     answered.then((response) =>
       response === undefined || response.status === 200 ? undefined : response.status,
