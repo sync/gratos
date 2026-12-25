@@ -21,15 +21,17 @@ export type { SchemaError } from "@dblechoc/gqqql/schema";
 /** Text that is not the GraphQL syntax expected of it. */
 export class GraphQLSyntaxError extends Error {}
 
-/** The one definition `sdl` holds, which embeds text of the app's: more than one is an error. */
-const parseDefinition = (sdl: string, text: string): TypeSystemDefinition => {
-  let document: SchemaDocument;
+const parse = (sdl: string): SchemaDocument => {
   try {
-    document = parseSchema(sdl);
+    return parseSchema(sdl);
   } catch (error) {
     throw isSyntaxError(error) ? new GraphQLSyntaxError(`Syntax Error: ${error.message}`) : error;
   }
-  const [definition, extra] = document.definitions;
+};
+
+/** The one definition `sdl` holds, which embeds text of the app's: more than one is an error. */
+const parseDefinition = (sdl: string, text: string): TypeSystemDefinition => {
+  const [definition, extra] = parse(sdl).definitions;
   if (definition === undefined || extra !== undefined) {
     throw new GraphQLSyntaxError(`Syntax Error: Expected one directive, found: ${text}`);
   }
@@ -100,6 +102,12 @@ export const parseDirective = (text: string, options: NodeOptions): ConstDirecti
   };
 };
 
+/** What GraphQL ignores between two words: spaces, commas and comments. */
+const IGNORED = String.raw`(?:[\s,]|#[^\n\r]*(?:[\n\r]|$))*`;
+
+/** The start of a definition without a name. After `repeatable`, the "on" may be left out too. */
+const UNNAMED = new RegExp(String.raw`^${IGNORED}(?:on\b|(repeatable)\b${IGNORED}(?:on\b)?)`);
+
 /** Reads what follows a directive's `@` in its definition; the name may be left out. */
 export const parseDirectiveDefinition = (
   text: string,
@@ -109,8 +117,13 @@ export const parseDirectiveDefinition = (
   readonly repeatable: boolean;
   readonly locations: ReadonlyArray<NameNode>;
 } => {
-  const isUnnamed = /^\s*(?:on|repeatable)\b/.test(text);
-  const definition = parseDefinition(`directive @${isUnnamed ? "_ " : ""}${text}`, text);
+  const unnamed = UNNAMED.exec(text);
+  const definition = parseDefinition(
+    unnamed === null
+      ? `directive @${text}`
+      : `directive @_ ${unnamed[1] ?? ""} on ${text.slice(unnamed[0].length)}`,
+    text,
+  );
   if (
     definition.kind !== EngineKind.DirectiveDefinition ||
     definition.arguments.length > 0 ||
@@ -119,7 +132,7 @@ export const parseDirectiveDefinition = (
     throw new GraphQLSyntaxError('Syntax Error: Expected only `repeatable` before "on".');
   }
   return {
-    name: isUnnamed ? null : nameNode(definition.name, options),
+    name: unnamed === null ? nameNode(definition.name, options) : null,
     repeatable: definition.repeatable,
     locations: definition.locations.map((location) => nameNode(location, options)),
   };
@@ -131,4 +144,4 @@ const RULES = schemaValidationRules.filter((rule) => rule !== "queryRootProvided
 /** Why the server's engine would refuse `sdl`: the rule and the schema coordinate of each error. */
 export const schemaErrors = (sdl: string): ReadonlyArray<SchemaError> =>
   // A document has at least one definition, so no definitions is not one it can parse.
-  sdl === "" ? [] : validateSchema(schemaFromSDL(parseSchema(sdl)), RULES);
+  sdl === "" ? [] : validateSchema(schemaFromSDL(parse(sdl)), RULES);

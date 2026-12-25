@@ -4,6 +4,7 @@ import { isBuiltInScalar, isTypeDefinition, Kind, namedTypeOf } from "../../grap
 import type {
   ConstDirectiveNode,
   ConstValueNode,
+  DefinitionNode,
   DirectiveDefinitionNode,
   DocumentNode,
   EnumValueDefinitionNode,
@@ -17,9 +18,11 @@ import type {
   TypeDefinitionNode,
   TypeNode,
 } from "../../graphql/ast.ts";
-import { schemaErrors } from "../../graphql/engine.ts";
+import { GraphQLSyntaxError, schemaErrors } from "../../graphql/engine.ts";
 import type { SchemaError } from "../../graphql/engine.ts";
+import { enumValueNameProblem, nameProblem } from "../../graphql/names.ts";
 import { print, printType, printValue } from "../../graphql/print.ts";
+import { visit } from "../../graphql/visit.ts";
 import { withoutBuiltInScalars } from "../printSchema.ts";
 import { gqlErr, gqlRelated, locationlessErr } from "../utils/DiagnosticError.ts";
 import type { DiagnosticsWithoutLocationResult } from "../utils/DiagnosticError.ts";
@@ -36,12 +39,95 @@ import { DefaultMap } from "../utils/helpers.ts";
  * its coordinate, so none is ever lost.
  */
 export function validateSpec(doc: DocumentNode): DiagnosticsWithoutLocationResult<DocumentNode> {
-  const errors = schemaErrors(print(withoutBuiltInScalars(doc)));
-  if (errors.length === 0) {
-    return ok(doc);
+  // First, because text that is not a name could be read as more than one, or as other syntax.
+  const names = nameProblems(doc);
+  if (names.length > 0) {
+    return err(distinct(names).map(diagnosticOf));
   }
-  return err(new Explainer(doc, errors).diagnostics());
+  const repeats = repeatedInLiterals(doc);
+  let errors: ReadonlyArray<SchemaError>;
+  try {
+    errors = [...schemaErrors(print(withoutBuiltInScalars(doc))), ...builtInScalarErrors(doc)];
+  } catch (error) {
+    if (error instanceof GraphQLSyntaxError) {
+      return err([diagnosticOf({ message: error.message, nodes: [unreadable(doc)?.name] })]);
+    }
+    throw error;
+  }
+  return errors.length === 0 && repeats.length === 0
+    ? ok(doc)
+    : err(new Explainer(doc, errors).diagnostics(repeats));
 }
+
+/** Names and enum literals that GraphQL cannot write. */
+const nameProblems = (doc: DocumentNode): ReadonlyArray<Problem> => {
+  const problems: Array<Problem> = [];
+  const check = (node: Located, message: string | undefined): void => {
+    if (message !== undefined) {
+      problems.push({ message, nodes: [node] });
+    }
+  };
+  visit(doc, {
+    [Kind.ENUM_VALUE_DEFINITION]: ({ name }) => check(name, enumValueNameProblem(name.value)),
+    [Kind.ENUM]: (node) => check(node, enumValueNameProblem(node.value)),
+    [Kind.NAME]: (node) => check(node, nameProblem(node.value)),
+  });
+  return problems;
+};
+
+/**
+ * Names given twice in an object literal or in a directive's arguments. The engine looks for them
+ * only where it knows which names to expect: not in the value of a custom scalar.
+ */
+const repeatedInLiterals = (doc: DocumentNode): ReadonlyArray<Problem> => {
+  const problems: Array<Problem> = [];
+  visit(doc, {
+    [Kind.OBJECT]: ({ fields }) => {
+      for (const { name, nodes } of byName(fields)) {
+        problems.push(...duplicates(nodes, `There can be only one input field named "${name}".`));
+      }
+    },
+    [Kind.DIRECTIVE]: (directive) => {
+      for (const nodes of repeated(directive.arguments ?? [])) {
+        problems.push({
+          message: `There can be only one argument named "${nodes[0].name.value}".`,
+          nodes: nodes.map(({ name }) => name),
+        });
+      }
+    },
+  });
+  return problems.map((problem) => ({ ...problem, isStructural: true }));
+};
+
+/**
+ * What is wrong with the app's definitions of built-in scalars. Gratos leaves them out of the SDL,
+ * so they are only checked for their names and directives.
+ */
+const builtInScalarErrors = (doc: DocumentNode): ReadonlyArray<SchemaError> => {
+  const scalars = doc.definitions.filter(
+    (node) => node.kind === Kind.SCALAR_TYPE_DEFINITION && isBuiltInScalar(node.name.value),
+  );
+  return repeated(scalars).length === 0 &&
+    scalars.every(({ directives = [] }) => !directives.length)
+    ? []
+    : schemaErrors(print(doc)).filter(
+        ({ code, coordinate = "" }) =>
+          isBuiltInScalar(coordinate) &&
+          code !== "typeNameNotBuiltin" &&
+          code !== "specifiedByNotBuiltin",
+      );
+};
+
+/** The first definition that the engine cannot read. */
+const unreadable = (doc: DocumentNode): DefinitionNode | undefined =>
+  doc.definitions.find((node) => {
+    try {
+      schemaErrors(print({ ...doc, definitions: [node] }));
+      return false;
+    } catch {
+      return true;
+    }
+  });
 
 /** While one of these is broken, what the others find can mislead, so it is not reported. */
 const STRUCTURAL_RULES = new Set([
@@ -161,20 +247,16 @@ class Explainer {
     this.errors = errors.toSorted((a, b) => orderOf(a) - orderOf(b));
   }
 
-  diagnostics(): Array<Diagnostic> {
-    // An explanation may cover several errors: all that one coordinate has of a rule, say.
-    const problems = new Map<string, Problem>();
-    for (const error of this.errors) {
+  /** The diagnostics of the errors, and of the problems the engine does not look for. */
+  diagnostics(others: ReadonlyArray<Problem>): Array<Diagnostic> {
+    const explained = this.errors.flatMap((error) => {
       const isStructural = STRUCTURAL_RULES.has(error.code);
-      for (const problem of this.explain(error)) {
-        const places = problem.nodes.map((node) => [node?.loc?.source.name, node?.loc?.start]);
-        const key = JSON.stringify([problem.message, places]);
-        if (!problems.has(key)) {
-          problems.set(key, isStructural ? { ...problem, isStructural } : problem);
-        }
-      }
-    }
-    const all = [...problems.values()];
+      return this.explain(error).map((problem) =>
+        isStructural ? { ...problem, isStructural } : problem,
+      );
+    });
+    // An explanation may cover several errors: all that one coordinate has of a rule, say.
+    const all = distinct([...explained, ...others]);
     const structural = all.filter(({ isStructural }) => isStructural);
     return (structural.length > 0 ? structural : all).map(diagnosticOf);
   }
@@ -256,12 +338,14 @@ class Explainer {
         return this.directiveProblems(site, error);
 
       case "typeNameNotBuiltin":
-        return [
-          {
-            message: `Type "${coordinate}" cannot be defined, because GraphQL already has a type of that name.`,
-            nodes: [type],
-          },
-        ];
+        return type?.kind === Kind.SCALAR_TYPE_DEFINITION
+          ? []
+          : [
+              {
+                message: `Type "${coordinate}" cannot be defined, because GraphQL already has a type of that name.`,
+                nodes: [type],
+              },
+            ];
       case "rootTypesAreObjects":
         return [
           {
@@ -327,14 +411,10 @@ class Explainer {
       case "inputFieldDefaultCompatible":
         return (
           input?.defaultValue &&
-          this.valueProblems(input.type, input.defaultValue).map((problem) =>
-            problem.isStructural
-              ? problem
-              : {
-                  ...problem,
-                  message: `${coordinate} has invalid default value${printPath(problem.path)}: ${problem.message}`,
-                },
-          )
+          this.valueProblems(input.type, input.defaultValue).map((problem) => ({
+            ...problem,
+            message: `${coordinate} has invalid default value${printPath(problem.path)}: ${problem.message}`,
+          }))
         );
       case "oneOfFieldNullable":
         return (
@@ -646,13 +726,11 @@ class Explainer {
 
   private argumentProblems(use: ConstDirectiveNode): Array<Problem> {
     const name = use.name.value;
-    const definitions = this.directives.get(name)[0]?.arguments ?? BUILT_IN_ARGUMENTS[name] ?? [];
+    const [directive] = this.directives.get(name);
+    const definitions =
+      (directive === undefined ? BUILT_IN_ARGUMENTS.get(name) : directive.arguments) ?? [];
     const given = use.arguments ?? [];
-    const problems: Array<Problem> = repeated(given).map((nodes) => ({
-      message: `There can be only one argument named "${nodes[0].name.value}".`,
-      nodes: nodes.map((node) => node.name),
-      isStructural: true,
-    }));
+    const problems: Array<Problem> = [];
     for (const definition of definitions) {
       const argument = definition.name.value;
       if (isRequired(definition) && named(given, argument).length === 0) {
@@ -731,12 +809,7 @@ class Explainer {
     if (value.kind !== Kind.OBJECT) {
       return problem(`Expected value of type "${name}" to be an object, found: ${found}.`);
     }
-    const problems: Array<ValueProblem> = repeated(value.fields).map((nodes) => ({
-      message: `There can be only one input field named "${nodes[0].name.value}".`,
-      nodes: nodes.map((node) => node.name),
-      path,
-      isStructural: true,
-    }));
+    const problems: Array<ValueProblem> = [];
     for (const field of definition.fields ?? []) {
       const fieldName = field.name.value;
       const given = named(value.fields, fieldName).at(-1);
@@ -784,8 +857,24 @@ const diagnosticOf = ({ message, nodes, related = [] }: Problem): Diagnostic => 
   if (first === undefined) {
     return locationlessErr(message);
   }
-  const all = [...rest.map((node) => gqlRelated(node, "Related location")), ...related];
+  // What is written in one docblock tag is all at the tag.
+  const elsewhere = rest.filter(
+    ({ loc }) => loc?.start !== first.loc?.start || loc?.source.name !== first.loc?.source.name,
+  );
+  const all = [...elsewhere.map((node) => gqlRelated(node, "Related location")), ...related];
   return gqlErr(first, message, all.length === 0 ? undefined : all);
+};
+
+const distinct = (problems: ReadonlyArray<Problem>): ReadonlyArray<Problem> => {
+  const byKey = new Map<string, Problem>();
+  for (const problem of problems) {
+    const places = problem.nodes.map((node) => [node?.loc?.source.name, node?.loc?.start]);
+    const key = JSON.stringify([problem.message, places]);
+    if (!byKey.has(key)) {
+      byKey.set(key, problem);
+    }
+  }
+  return [...byKey.values()];
 };
 
 /** An error at each node after the first. */
@@ -810,10 +899,14 @@ const repeated = <T extends { readonly name: { readonly value: string } }>(
     .map((group) => group.nodes)
     .filter(({ length }) => length > 1);
 
-const stringArgument = (name: string, isNonNull: boolean): InputValueDefinitionNode => {
+const builtInArgument = (
+  name: string,
+  typeName: string,
+  isNonNull: boolean,
+): InputValueDefinitionNode => {
   const type: NamedTypeNode = {
     kind: Kind.NAMED_TYPE,
-    name: { kind: Kind.NAME, value: "String", tsIdentifier: -1 },
+    name: { kind: Kind.NAME, value: typeName, tsIdentifier: -1 },
   };
   return {
     kind: Kind.INPUT_VALUE_DEFINITION,
@@ -822,10 +915,12 @@ const stringArgument = (name: string, isNonNull: boolean): InputValueDefinitionN
   };
 };
 
-const BUILT_IN_ARGUMENTS: Readonly<Record<string, ReadonlyArray<InputValueDefinitionNode>>> = {
-  deprecated: [stringArgument("reason", false)],
-  specifiedBy: [stringArgument("url", true)],
-};
+const BUILT_IN_ARGUMENTS: ReadonlyMap<string, ReadonlyArray<InputValueDefinitionNode>> = new Map([
+  ["deprecated", [builtInArgument("reason", "String", false)]],
+  ["specifiedBy", [builtInArgument("url", "String", true)]],
+  ["skip", [builtInArgument("if", "Boolean", true)]],
+  ["include", [builtInArgument("if", "Boolean", true)]],
+]);
 
 const MAX_INT = 2_147_483_647;
 

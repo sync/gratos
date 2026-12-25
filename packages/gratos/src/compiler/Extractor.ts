@@ -50,6 +50,7 @@ import {
   type ResolverArgument,
 } from "./resolverSignature.ts";
 import { GraphQLSyntaxError, parseDirective, parseDirectiveDefinition } from "../graphql/engine.ts";
+import { enumValueNameProblem, nameProblem } from "../graphql/names.ts";
 import { effectTypeReference, rejectEffectDerivedContext } from "./extraction/extract.ts";
 
 export const LIBRARY_IMPORT_NAME = "gratos";
@@ -2061,9 +2062,7 @@ class Extractor {
         continue;
       }
 
-      const errorMessage = graphQLNameValidationMessage(
-        member.initializer.text,
-      );
+      const errorMessage = enumValueNameProblem(member.initializer.text);
       if (errorMessage != null) {
         this.report(member.initializer, errorMessage);
       }
@@ -2112,7 +2111,7 @@ class Extractor {
           trimTrailingCommentLines(tag.getText()),
         );
         const hasInternalWhitespace = /\s/.test(commentName);
-        const validationMessage = graphQLNameValidationMessage(commentName);
+        const validationMessage = nameProblem(commentName);
 
         if (hasLeadingNewlines && validationMessage == null) {
           // TODO: Offer quick fix.
@@ -2135,7 +2134,7 @@ class Extractor {
         // NOTE: We can't let GraphQL validation handle this, because it throws rather
         // than returning a validation message. Presumably because it expects token
         // validation to be done during lexing/parsing.
-        if (validationMessage !== null) {
+        if (validationMessage != null) {
           return this.report(locNode, validationMessage);
         }
         return this.gql.name(locNode, commentName);
@@ -2613,19 +2612,6 @@ class Extractor {
     }
     return null;
   }
-}
-
-function graphQLNameValidationMessage(name: string): string | null {
-  if (name === "") {
-    return "Expected name to be a non-empty string.";
-  }
-  if (!/^\w*$/.test(name.slice(1))) {
-    return `Names must only contain [_a-zA-Z0-9] but "${name}" does not.`;
-  }
-  if (!/^[_a-zA-Z]/.test(name)) {
-    return `Names must start with [_a-zA-Z] but "${name}" does not.`;
-  }
-  return null;
 }
 
 // Trims any number of whitespace-only lines including any lines that simply

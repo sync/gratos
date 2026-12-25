@@ -101,6 +101,12 @@ describe("parseDirectiveDefinition", () => {
     ["cost on\n | OBJECT\n | ENUM", "cost", false, ["OBJECT", "ENUM"]],
     ["cost repeatable on QUERY", "cost", true, ["QUERY"]],
     ["once on QUERY", "once", false, ["QUERY"]],
+    ["once_on on QUERY", "once_on", false, ["QUERY"]],
+    ["# the name\n , cost on QUERY", "cost", false, ["QUERY"]],
+    [", on QUERY", null, false, ["QUERY"]],
+    ["# no name\n# at all\r\non QUERY", null, false, ["QUERY"]],
+    ["repeatable QUERY", null, true, ["QUERY"]],
+    ["repeatable # often\n on, | QUERY", null, true, ["QUERY"]],
     [`all on ${LOCATIONS.join("|")}`, "all", false, LOCATIONS],
   ])("reads `%s`", (text, name, repeatable, locations) => {
     const definition = parseDirectiveDefinition(text, options);
@@ -121,6 +127,11 @@ describe("parseDirectiveDefinition", () => {
     "cost @other on OBJECT",
     "cost on OBJECT type Injected { a: ID }",
     "two names on OBJECT",
+    "on on OBJECT",
+    "on repeatable OBJECT",
+    "repeatable",
+    "# on OBJECT",
+    `${"#".repeat(50_000)}`,
   ])("refuses `%s`", (text) => {
     expect(() => parseDirectiveDefinition(text, options)).toThrow(GraphQLSyntaxError);
   });

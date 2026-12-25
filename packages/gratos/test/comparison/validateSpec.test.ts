@@ -49,6 +49,27 @@ describe("each rule", () => {
     ["a missing directive argument", "directive @d(x: ID!) on OBJECT type T @d { a: ID }"],
     ["a directive argument twice", "directive @d(x: ID) on OBJECT type T @d(x: 1, x: 2) { a: ID }"],
     ["a built-in directive's arguments", "scalar S @specifiedBy(link: 1) type T { a: S }"],
+    [
+      "the arguments of @skip and @include",
+      "type T @skip(if: 1) { a: ID @include b: ID @skip(x: 1) }",
+    ],
+    ["an argument of an unknown directive twice", "type T @nope(x: 1, x: 2, x: 3) { a: ID }"],
+    [
+      "an argument of a directive that has none",
+      "directive @constructor on OBJECT type T @constructor(x: 3) { a: ID }",
+    ],
+    [
+      "an argument of a redefined built-in directive",
+      'directive @deprecated on OBJECT type T @deprecated(reason: "") { a: ID }',
+    ],
+    [
+      "a field twice in the value of a custom scalar",
+      "scalar J type T { a(x: J = [{ a: 1, a: { b: 1, b: 2 }, a: 3 }]): ID } input I { a: J = { a: 1, a: 1 } }",
+    ],
+    [
+      "a field twice where another value is expected",
+      "directive @d(x: ID) on OBJECT type T @d(x: { a: 1, a: 2 }) { a(x: Int = { a: 1, a: 2 }): ID }",
+    ],
     ["a reserved type", "type __T { a: ID }"],
     ["a reserved directive", "directive @__d on OBJECT"],
     ["reserved members", "type T { __a(__x: ID): ID } input I { __a: ID } enum E { __A }"],
@@ -173,9 +194,6 @@ const DIRECTIVE_CYCLE = /^Directive ".*" cannot be applied within its own defini
 // gqqql names the fields and types that lead to a cycle, and graphql-js each way around one.
 const INPUT_CYCLE =
   /^Invalid circular reference\. The default value|cannot be provided a finite value/;
-// graphql-js also looks into the arguments of an unknown directive, and into objects where another
-// value is expected, and then reports nothing but the repeated name.
-const REPEATED_IN_VALUE = /^There can be only one (?:argument|input field) named/;
 
 const withoutCycles = (findings: ReadonlyArray<Finding>): ReadonlyArray<Finding> =>
   findings.filter(({ message }) => !DIRECTIVE_CYCLE.test(message) && !INPUT_CYCLE.test(message));
@@ -195,10 +213,6 @@ it(`agrees with graphql-js on ${COUNT} generated schemas, and prints them the sa
       expected = graphqlJsFindings(sdl);
     } catch {
       // Building its schema evaluates some values before it checks them.
-      expect(found.length, `seed ${seed}`).toBeGreaterThan(0);
-      continue;
-    }
-    if (has(expected, REPEATED_IN_VALUE)) {
       expect(found.length, `seed ${seed}`).toBeGreaterThan(0);
       continue;
     }

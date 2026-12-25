@@ -1,3 +1,4 @@
+import { parse, visit as graphqlJsVisit } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { subscriptionFieldNotAsyncIterable } from "../src/compiler/Errors.ts";
@@ -10,7 +11,27 @@ import { Kind } from "../src/graphql/ast.ts";
 import type { DocumentNode } from "../src/graphql/ast.ts";
 import { print } from "../src/graphql/print.ts";
 import { visit } from "../src/graphql/visit.ts";
+import { generateSchema } from "./comparison/generateSchema.ts";
 import { parseSdl } from "./support/parseSdl.ts";
+
+const enter = (kinds: Array<string>) => (node: { readonly kind: string }) => {
+  kinds.push(node.kind + ("value" in node ? String(node.value) : ""));
+};
+
+describe("visit", () => {
+  it("visits what is beneath a node in graphql-js' order", () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const doc = parseSdl(generateSchema(seed));
+      const expected: Array<string> = [];
+      graphqlJsVisit(parse(print(doc), { noLocation: true }), {
+        enter: (node, key) => (key === "description" ? undefined : enter(expected)(node)),
+      });
+      const found: Array<string> = [];
+      visit(doc, Object.fromEntries(Object.values(Kind).map((kind) => [kind, enter(found)])));
+      expect(found, `seed ${seed}`).toEqual(expected);
+    }
+  });
+});
 
 describe("mergeDefinitions", () => {
   it("retains duplicates, field order, and the last extension location for each implicit root", () => {

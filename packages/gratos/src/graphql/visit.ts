@@ -57,13 +57,10 @@ export const visit = <N extends ASTNode>(root: N, visitor: Visitor): N => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a kind's handler takes that kind.
     const enter = visitor[node.kind] as Handler | undefined;
     const entered = enter?.(node) ?? node;
-    const children = CHILDREN[entered.kind];
     const replaced = new Map<string, ASTNode | ReadonlyArray<ASTNode>>();
-    for (const [key, value] of Object.entries(entered)) {
-      if (!children.includes(key)) {
-        continue;
-      }
-      const child: unknown = value;
+    const properties = new Map<string, unknown>(Object.entries(entered));
+    for (const key of CHILDREN[entered.kind]) {
+      const child = properties.get(key);
       if (isNode(child)) {
         const walked = walk(child);
         if (walked !== child) {

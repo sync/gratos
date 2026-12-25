@@ -9,6 +9,7 @@ import type {
   NamedTypeNode,
   TypeNode,
 } from "../../graphql/ast.ts";
+import { enumValueNameProblem } from "../../graphql/names.ts";
 import { visit } from "../../graphql/visit.ts";
 
 /**
@@ -161,7 +162,10 @@ class Coercer {
         }
         return value;
       case Kind.STRING:
-        return { ...value, kind: Kind.ENUM, value: value.value };
+        // A string that no enum value can be named stays one, which validateSpec rejects.
+        return enumValueNameProblem(value.value) === undefined
+          ? { ...value, kind: Kind.ENUM, value: value.value }
+          : value;
       default:
         return value;
     }
