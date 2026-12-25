@@ -177,6 +177,14 @@ describe("each rule", () => {
     expect(findingsOf("type T { a(x: Float = 1e400): ID }")).toEqual([
       { message: "This number is too large.", at: [22] },
     ]);
+    expect(findingsOf(`type T { a(x: ID = ${"9".repeat(309)}): ID }`)).toEqual([
+      { message: "This number is too large.", at: [19] },
+    ]);
+    // The engine reads a value of at most 256 levels.
+    const nested = `${"[".repeat(257)}1${"]".repeat(257)}`;
+    expect(findingsOf(`scalar J type T { a(x: J = ${nested}): ID }`)).toEqual([
+      { message: expect.stringMatching(/^Syntax Error: .*nesting limit/), at: [] },
+    ]);
   });
 
   it("allows a schema without a Query type, or without any type", () => {

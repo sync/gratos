@@ -8,16 +8,18 @@ import type {
   DocumentNode,
   EnumValueDefinitionNode,
   FieldDefinitionNode,
+  FloatValueNode,
   InputObjectTypeDefinitionNode,
   InputValueDefinitionNode,
   InterfaceTypeDefinitionNode,
+  IntValueNode,
   Location,
   NamedTypeNode,
   ObjectTypeDefinitionNode,
   TypeDefinitionNode,
   TypeNode,
 } from "../../graphql/ast.ts";
-import { schemaErrors } from "../../graphql/engine.ts";
+import { GraphQLSyntaxError, schemaErrors } from "../../graphql/engine.ts";
 import type { SchemaError } from "../../graphql/engine.ts";
 import { enumValueNameProblem, nameProblem } from "../../graphql/names.ts";
 import { print, printType, printValue } from "../../graphql/print.ts";
@@ -44,7 +46,16 @@ export function validateSpec(doc: DocumentNode): DiagnosticsWithoutLocationResul
     return err(distinct(unprintable).map(diagnosticOf));
   }
   const repeats = repeatedInLiterals(doc);
-  const errors = [...schemaErrors(print(withoutBuiltInScalars(doc))), ...builtInScalarErrors(doc)];
+  let errors: ReadonlyArray<SchemaError>;
+  try {
+    errors = [...schemaErrors(print(withoutBuiltInScalars(doc))), ...builtInScalarErrors(doc)];
+  } catch (error) {
+    // The engine has limits of its own, such as how deep a value may be nested.
+    if (error instanceof GraphQLSyntaxError) {
+      return err([locationlessErr(error.message)]);
+    }
+    throw error;
+  }
   return errors.length === 0 && repeats.length === 0
     ? ok(doc)
     : err(new Explainer(doc, errors).diagnostics(repeats));
@@ -58,12 +69,14 @@ const unprintableProblems = (doc: DocumentNode): ReadonlyArray<Problem> => {
       problems.push({ message, nodes: [node] });
     }
   };
+  const checkNumber = (node: FloatValueNode | IntValueNode): void =>
+    check(node, Number.isFinite(Number(node.value)) ? undefined : "This number is too large.");
   visit(doc, {
     [Kind.ENUM_VALUE_DEFINITION]: ({ name }) => check(name, enumValueNameProblem(name.value)),
     [Kind.ENUM]: (node) => check(node, enumValueNameProblem(node.value)),
     [Kind.NAME]: (node) => check(node, nameProblem(node.value)),
-    [Kind.FLOAT]: (node) =>
-      check(node, Number.isFinite(Number(node.value)) ? undefined : "This number is too large."),
+    [Kind.INT]: checkNumber,
+    [Kind.FLOAT]: checkNumber,
     [Kind.STRING]: (node) =>
       check(
         node,
@@ -927,8 +940,7 @@ const scalarProblem = (name: string, value: ConstValueNode): string | undefined 
         : undefined;
     }
     case "Float":
-      return (value.kind === Kind.INT || value.kind === Kind.FLOAT) &&
-        Number.isFinite(Number(value.value))
+      return value.kind === Kind.INT || value.kind === Kind.FLOAT
         ? undefined
         : `Float cannot represent non numeric value: ${found}`;
     case "String":
