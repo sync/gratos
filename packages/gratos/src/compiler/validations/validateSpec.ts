@@ -34,10 +34,10 @@ import { DefaultMap } from "../utils/helpers.ts";
  * Checks the schema against the GraphQL specification.
  *
  * The server's engine decides: it validates the very SDL that Gratos writes, so a schema that
- * passes here is one the server accepts. It names a rule and a schema coordinate, which for some
- * rules is only the container of what is wrong. `Explainer` finds the nodes, and words each error
- * as graphql-js does. An error it has no explanation for is reported as the engine words it, at
- * its coordinate, so none is ever lost.
+ * passes here is one the server accepts, if it has a `Query` type. It names a rule and a schema
+ * coordinate, which for some rules is only the container of what is wrong. `Explainer` finds the
+ * nodes, and words each error as graphql-js does. An error it has no explanation for is reported
+ * as the engine words it, at its coordinate, so none is ever lost.
  */
 export function validateSpec(doc: DocumentNode): DiagnosticsWithoutLocationResult<DocumentNode> {
   // First, because what is not a name, say, could be read as more than one, or as other syntax.

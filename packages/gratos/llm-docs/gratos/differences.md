@@ -76,7 +76,8 @@ and the shipped plugins). Code blocks tagged `file=` are compared with that file
   0.10.0). [server.md](./server.md), "Upgrading to 0.10", says what replaces the rest.
 
 - **`graphql` is not a dependency** (from 0.12.0). The compiler checks the schema with the engine
-  `gratos-server` runs it on, so a schema that compiles is one the server accepts. The messages are
+  `gratos-server` runs it on, so a schema that compiles is one the server accepts, once it has a
+  `Query` type: Gratos compiles a schema without one, and the server refuses it. The messages are
   graphql-js', without "Did you mean", and point at your TypeScript. Remove `graphql` from your
   `package.json` unless your own code, or another package such as Apollo Client, needs it.
 
