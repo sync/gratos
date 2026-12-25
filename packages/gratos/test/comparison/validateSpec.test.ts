@@ -175,11 +175,7 @@ describe("each rule", () => {
     );
     // Not a number that a Float holds.
     expect(findingsOf("type T { a(x: Float = 1e400): ID }")).toEqual([
-      {
-        message:
-          "T.a(x:) has invalid default value: Float cannot represent non numeric value: 1e400",
-        at: [22],
-      },
+      { message: "This number is too large.", at: [22] },
     ]);
   });
 

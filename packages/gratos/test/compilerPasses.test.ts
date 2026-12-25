@@ -24,7 +24,7 @@ describe("visit", () => {
       const doc = parseSdl(generateSchema(seed));
       const expected: Array<string> = [];
       graphqlJsVisit(parse(print(doc), { noLocation: true }), {
-        enter: (node, key) => (key === "description" ? undefined : enter(expected)(node)),
+        enter: enter(expected),
       });
       const found: Array<string> = [];
       visit(doc, Object.fromEntries(Object.values(Kind).map((kind) => [kind, enter(found)])));

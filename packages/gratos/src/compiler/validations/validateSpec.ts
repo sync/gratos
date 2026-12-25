@@ -4,7 +4,6 @@ import { isBuiltInScalar, isTypeDefinition, Kind, namedTypeOf } from "../../grap
 import type {
   ConstDirectiveNode,
   ConstValueNode,
-  DefinitionNode,
   DirectiveDefinitionNode,
   DocumentNode,
   EnumValueDefinitionNode,
@@ -18,7 +17,7 @@ import type {
   TypeDefinitionNode,
   TypeNode,
 } from "../../graphql/ast.ts";
-import { GraphQLSyntaxError, schemaErrors } from "../../graphql/engine.ts";
+import { schemaErrors } from "../../graphql/engine.ts";
 import type { SchemaError } from "../../graphql/engine.ts";
 import { enumValueNameProblem, nameProblem } from "../../graphql/names.ts";
 import { print, printType, printValue } from "../../graphql/print.ts";
@@ -39,28 +38,20 @@ import { DefaultMap } from "../utils/helpers.ts";
  * its coordinate, so none is ever lost.
  */
 export function validateSpec(doc: DocumentNode): DiagnosticsWithoutLocationResult<DocumentNode> {
-  // First, because text that is not a name could be read as more than one, or as other syntax.
-  const names = nameProblems(doc);
-  if (names.length > 0) {
-    return err(distinct(names).map(diagnosticOf));
+  // First, because what is not a name, say, could be read as more than one, or as other syntax.
+  const unprintable = unprintableProblems(doc);
+  if (unprintable.length > 0) {
+    return err(distinct(unprintable).map(diagnosticOf));
   }
   const repeats = repeatedInLiterals(doc);
-  let errors: ReadonlyArray<SchemaError>;
-  try {
-    errors = [...schemaErrors(print(withoutBuiltInScalars(doc))), ...builtInScalarErrors(doc)];
-  } catch (error) {
-    if (error instanceof GraphQLSyntaxError) {
-      return err([diagnosticOf({ message: error.message, nodes: [unreadable(doc)?.name] })]);
-    }
-    throw error;
-  }
+  const errors = [...schemaErrors(print(withoutBuiltInScalars(doc))), ...builtInScalarErrors(doc)];
   return errors.length === 0 && repeats.length === 0
     ? ok(doc)
     : err(new Explainer(doc, errors).diagnostics(repeats));
 }
 
-/** Names and enum literals that GraphQL cannot write. */
-const nameProblems = (doc: DocumentNode): ReadonlyArray<Problem> => {
+/** Names and literals that TypeScript can write, and GraphQL cannot. */
+const unprintableProblems = (doc: DocumentNode): ReadonlyArray<Problem> => {
   const problems: Array<Problem> = [];
   const check = (node: Located, message: string | undefined): void => {
     if (message !== undefined) {
@@ -71,6 +62,15 @@ const nameProblems = (doc: DocumentNode): ReadonlyArray<Problem> => {
     [Kind.ENUM_VALUE_DEFINITION]: ({ name }) => check(name, enumValueNameProblem(name.value)),
     [Kind.ENUM]: (node) => check(node, enumValueNameProblem(node.value)),
     [Kind.NAME]: (node) => check(node, nameProblem(node.value)),
+    [Kind.FLOAT]: (node) =>
+      check(node, Number.isFinite(Number(node.value)) ? undefined : "This number is too large."),
+    [Kind.STRING]: (node) =>
+      check(
+        node,
+        node.value.isWellFormed()
+          ? undefined
+          : "GraphQL cannot represent this text: it contains half of a surrogate pair.",
+      ),
   });
   return problems;
 };
@@ -117,17 +117,6 @@ const builtInScalarErrors = (doc: DocumentNode): ReadonlyArray<SchemaError> => {
           code !== "specifiedByNotBuiltin",
       );
 };
-
-/** The first definition that the engine cannot read. */
-const unreadable = (doc: DocumentNode): DefinitionNode | undefined =>
-  doc.definitions.find((node) => {
-    try {
-      schemaErrors(print({ ...doc, definitions: [node] }));
-      return false;
-    } catch {
-      return true;
-    }
-  });
 
 /** While one of these is broken, what the others find can mislead, so it is not reported. */
 const STRUCTURAL_RULES = new Set([

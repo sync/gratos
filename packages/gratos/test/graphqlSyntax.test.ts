@@ -131,6 +131,7 @@ describe("parseDirectiveDefinition", () => {
     "on repeatable OBJECT",
     "repeatable",
     "# on OBJECT",
+    "repeatable\u00A0on OBJECT",
     `${"#".repeat(50_000)}`,
   ])("refuses `%s`", (text) => {
     expect(() => parseDirectiveDefinition(text, options)).toThrow(GraphQLSyntaxError);

@@ -103,7 +103,7 @@ export const parseDirective = (text: string, options: NodeOptions): ConstDirecti
 };
 
 /** What GraphQL ignores between two words: spaces, commas and comments. */
-const IGNORED = String.raw`(?:[\s,]|#[^\n\r]*(?:[\n\r]|$))*`;
+const IGNORED = String.raw`(?:[\uFEFF\t\n\r ,]|#[^\n\r]*(?:[\n\r]|$))*`;
 
 /** The start of a definition without a name. After `repeatable`, the "on" may be left out too. */
 const UNNAMED = new RegExp(String.raw`^${IGNORED}(?:on\b|(repeatable)\b${IGNORED}(?:on\b)?)`);

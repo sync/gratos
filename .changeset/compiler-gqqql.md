@@ -11,7 +11,7 @@
 
 - a type with the name of a built-in one, such as a `@gqlType` named `String`;
 - a directive applied within its own definition, or within the types of its arguments;
-- a `Float` literal too large for a `Float`, such as `1e400`;
+- a number too large for a `Float`, such as `1e400`, in any default value or `@gqlAnnotate` tag;
 - a `@gqlDirective` on `FRAGMENT_VARIABLE_DEFINITION`, which is not in the GraphQL specification.
 - a description or a default value with half of a surrogate pair, such as `"\ud800"`, which GraphQL cannot read.
 

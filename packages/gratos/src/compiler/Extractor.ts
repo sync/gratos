@@ -1729,9 +1729,11 @@ class Extractor {
     } else if (ts.isNoSubstitutionTemplateLiteral(node)) {
       return this.gql.string(node, node.text);
     } else if (ts.isNumericLiteral(node)) {
-      return node.text.includes(".")
-        ? this.gql.float(node, node.text)
-        : this.gql.int(node, node.text);
+      // TypeScript has normalized the text: `1e-7` and `1e+21` still have an exponent, and a
+      // number that is too large is `Infinity`, which validateSpec rejects.
+      return /^\d+$/.test(node.text)
+        ? this.gql.int(node, node.text)
+        : this.gql.float(node, node.text);
     } else if (this.isNullish(node)) {
       return this.gql.null(node);
     } else if (node.kind === ts.SyntaxKind.TrueKeyword) {
