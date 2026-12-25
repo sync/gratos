@@ -6,19 +6,18 @@ Gratos is [Grats](https://grats.capt.dev) (its last TypeScript release, v0.0.36)
 
 ## Install
 
-Add `gratos` as a development dependency: it is the compiler and the `gratos` CLI, and nothing of it runs in production. Add `gratos-server` and `effect` as dependencies, and `graphql` as a development dependency, for the compiler. Both packages need Node 26.13 or later, and they share one version.
+Add `gratos` as a development dependency: it is the compiler and the `gratos` CLI, and nothing of it runs in production. Add `gratos-server` and `effect` as dependencies. Neither package needs `graphql`. Both packages need Node 26.13 or later, and they share one version.
 
-The compiler's peers are the Effect and GraphQL versions it was built against:
+The compiler's peers are the Effect versions it was built against:
 
 ```json file=packages/gratos/package.json
 "peerDependencies": {
   "@effect/platform-node": "^4.2.1",
-  "effect": "^4.2.1",
-  "graphql": "^17.1.0"
+  "effect": "^4.2.1"
 },
 ```
 
-`gratos-server` brings its own GraphQL engine. Its Effect layer, `gratos-server/effect`, needs `effect` 4:
+Both packages bring the GraphQL engine they share. The server's Effect layer, `gratos-server/effect`, needs `effect` 4:
 
 ```json file=packages/gratos-server/package.json
 "peerDependencies": {

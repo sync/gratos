@@ -39,7 +39,6 @@
     "packages/gratos/src/compiler/utils/Result.ts",
     "packages/gratos/src/compiler/utils/helpers.ts",
     "packages/gratos/src/compiler/validations/customSpecValidations.ts",
-    "packages/gratos/src/compiler/validations/validateDirectiveArguments.ts",
     "packages/gratos/src/compiler/validations/validateDuplicateContextOrInfo.ts",
     "packages/gratos/src/compiler/validations/validateMergedInterfaces.ts",
     "packages/gratos/src/compiler/validations/validateSemanticNullability.ts",

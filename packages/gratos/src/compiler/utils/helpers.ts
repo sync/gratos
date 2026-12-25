@@ -1,4 +1,4 @@
-import type { TsIdentifier } from "../fieldExtensions.ts";
+import type { TsIdentifier } from "../../graphql/ast.ts";
 import { wording } from "../wording.ts";
 
 export class DefaultMap<K, V> {
@@ -21,13 +21,6 @@ export function extend<T>(a: T[], b: readonly T[]) {
   for (const item of b) {
     a.push(item);
   }
-}
-
-export function astNode<T>(item: { astNode?: T | undefined | null }): T {
-  if (item.astNode == null) {
-    throw new Error("Expected item to have astNode");
-  }
-  return item.astNode;
 }
 
 let i = 0;

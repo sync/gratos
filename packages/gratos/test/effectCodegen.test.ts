@@ -1,14 +1,14 @@
 // The generated `directives`, which no fixture covers for every kind of element.
 import { join } from "node:path";
 
-import { buildASTSchema, parse } from "graphql";
 import { expect, it } from "vitest";
 
 import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
 import { printExecutableSchema } from "../src/compiler/printSchema.ts";
+import { parseSdl } from "./support/parseSdl.ts";
 
 it("keys each annotation by its element's coordinate, and leaves out the engine's own directives", () => {
-  const doc = parse(`
+  const doc = parseSdl(`
     directive @tag(name: String) on OBJECT | FIELD_DEFINITION | ARGUMENT_DEFINITION | ENUM_VALUE | INPUT_FIELD_DEFINITION
     directive @semanticNonNull(levels: [Int] = [0]) on FIELD_DEFINITION
     type Query @tag(name: "type") {
@@ -18,7 +18,6 @@ it("keys each annotation by its element's coordinate, and leaves out the engine'
     input By { name: String @tag(name: "input") }
     enum Mood { HAPPY @tag(name: "value") SAD }`);
   const ts = printExecutableSchema(
-    buildASTSchema(doc),
     doc,
     {
       types: {

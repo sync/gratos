@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { printSchema } from "graphql";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { createProgram, getParsedCommandLineOfConfigFile, sys } from "#typescript";
@@ -14,6 +13,7 @@ import { withUpstreamWording } from "../src/compiler/wording.ts";
 import { withParseSession } from "../src/ts/program.ts";
 import { closeDefaultSessions, defaultSession } from "../src/ts/session.ts";
 import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
+import { print } from "../src/graphql/print.ts";
 import { extractSnapshotsFromProgram } from "../src/compiler/transforms/snapshotsFromProgram.ts";
 import { traverseJSDocTags } from "../src/compiler/utils/JSDoc.ts";
 
@@ -83,7 +83,7 @@ describe("per-SourceFile extraction cache", () => {
     });
     expect(first.kind).toBe("OK");
     if (first.kind === "OK") {
-      expect(printSchema(first.value.schema)).not.toContain("email");
+      expect(print(first.value.doc)).not.toContain("email");
     }
 
     writeFileSync(
@@ -115,7 +115,7 @@ describe("per-SourceFile extraction cache", () => {
     });
     expect(second.kind).toBe("OK");
     if (second.kind === "OK") {
-      expect(printSchema(second.value.schema)).toContain("email: String");
+      expect(print(second.value.doc)).toContain("email: String");
     }
   });
 
@@ -326,7 +326,7 @@ describe("traverseJSDocTags subtree pruning", () => {
     });
     expect(result.kind).toBe("OK");
     if (result.kind === "OK") {
-      const sdl = printSchema(result.value.schema);
+      const sdl = print(result.value.doc);
       expect(sdl).toContain("f: String");
       expect(sdl).toContain("greet(name: String!): String");
       expect(sdl).toContain("value: String");

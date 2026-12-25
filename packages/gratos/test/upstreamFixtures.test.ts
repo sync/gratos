@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { dirname, join } from "node:path";
 
 import { Predicate, Result, Schema } from "effect";
-import { buildASTSchema, buildSchema, GraphQLSchema, printSchema } from "graphql";
+import { buildSchema, GraphQLSchema, printSchema } from "graphql";
 import { createCompilerHost } from "#typescript";
 import { afterAll } from "vitest";
 
@@ -15,6 +15,7 @@ import type { ParsedCommandLineGrats } from "../src/compiler/config/config.ts";
 import type { GratosSchema } from "../src/compiler/Types.ts";
 import { buildSchemaAndDocResultWithHost } from "../src/compiler/lib.ts";
 import { printEnumsModule, printExecutableSchema } from "../src/compiler/printSchema.ts";
+import { print } from "../src/graphql/print.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/compiler/publicDirectives.ts";
 import { ReportableDiagnostics } from "../src/compiler/utils/DiagnosticError.ts";
 import { withUpstreamWording } from "../src/compiler/wording.ts";
@@ -148,17 +149,17 @@ defineFixtureSuite({
           ReportableDiagnostics.fromDiagnostics(schemaResult.err).formatDiagnosticsWithContext(),
         );
       }
-      const { schema, doc, resolvers } = schemaResult.value;
+      const { doc, resolvers } = schemaResult.value;
 
       writeFileSync(
         schemaPath,
-        printExecutableSchema(schema, doc, resolvers, parsedOptions.raw.grats, schemaPath),
+        printExecutableSchema(doc, resolvers, parsedOptions.raw.grats, schemaPath),
       );
       expectCommitted(schemaPath, join(committedDir, "schema.ts"));
       const enumsFile = parsedOptions.raw.grats.tsClientEnums;
       if (enumsFile !== null) {
         const enumsPath = join(dirname(filePath), enumsFile);
-        writeFileSync(enumsPath, printEnumsModule(schema, parsedOptions.raw.grats, enumsPath));
+        writeFileSync(enumsPath, printEnumsModule(doc, parsedOptions.raw.grats, enumsPath));
         expectCommitted(enumsPath, join(committedDir, enumsFile));
       }
       return { doc };
@@ -170,7 +171,7 @@ defineFixtureSuite({
       throw new Error(`Expected \`${schemaPath}\` to export getSchema()`);
     }
     const actualSchema = schemaModule.getSchema(server.schemaConfig);
-    const schemaDiff = compareSchemas(buildSchema(actualSchema.typeDefs), buildASTSchema(doc));
+    const schemaDiff = compareSchemas(buildSchema(actualSchema.typeDefs), buildSchema(print(doc)));
     if (schemaDiff !== null) {
       throw new Error(`The codegen schema does not match the SDL schema.\n${schemaDiff}`);
     }

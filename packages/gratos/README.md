@@ -8,11 +8,12 @@ ships the JavaScript and declarations its release build emits (`prepack`).
 The documentation is at [gratos.dev](https://gratos.dev/docs/getting-started).
 
 ```sh
-npm install gratos effect @effect/platform-node graphql
+npm install gratos effect @effect/platform-node
 ```
 
-`effect`, `@effect/platform-node` and `graphql` are peers, so the app's own copies are the ones
-the compiler's `/dev` entry and the generated schema use. `typescript` is an exact dependency
+`effect` and `@effect/platform-node` are peers, so the app's own copies are the ones the
+compiler's `/dev` entry uses. It reads and checks GraphQL with the engine `gratos-server` runs on,
+so a project needs no `graphql` package. `typescript` is an exact dependency
 (7.1.2): the compiler uses TypeScript 7's API (`typescript/sync`, `typescript/ast`), which
 can change in any release, so an app on another TypeScript 7 version gets a second copy for the compiler, on
 purpose. The package is ESM only and needs Node 26.13 or later.

@@ -51,11 +51,13 @@ devDependencies.
   on TypeScript 7, and on TypeScript 5.9.2 through `vitest.parity.config.ts` (parity bar (b)). Both
   must stay green with the same snapshots. One project alone: `vitest run --project ts7` or `--project ts5`.
 - `gratos-server` runs on gqqql, as `@dblechoc/gqqql` (our fork, https://github.com/sync/gqqql, until upstream has what we need).
-  Only `packages/gratos-server/src/engine/` imports it (a lint rule); everything else, the docs site included, uses
-  `gratos-server/graphql`. `test/comparison/` runs the same operations on graphql-js and must stay green: a difference is
+  The compiler checks a schema with it too. Only `packages/gratos-server/src/engine/` and `packages/gratos/src/graphql/`
+  import it (a lint rule); everything else, the docs site included, uses `gratos-server/graphql`. `test/comparison/` runs the same operations on graphql-js and must stay green: a difference is
   either fixed in the engine folder or listed there and in `server.md`. `GRATOS_COMPARE=<count>` and
   `GRATOS_COMPARE_FROM=<seed>` run more generated operations. `test/hostile.test.ts` runs hostile requests in 256 MB.
-  The compiler still uses graphql-js.
+- The compiler's GraphQL nodes, printer and docblock syntax are its own, in `packages/gratos/src/graphql/`. gqqql decides whether
+  a schema is valid, and `src/compiler/validations/validateSpec.ts` finds the TypeScript behind each error and words it.
+  `packages/gratos/test/comparison/` checks both against graphql-js, a devDependency for tests only, with the same two variables.
 - Never use `--preserve-symlinks`, injected dependencies or `pnpm deploy`: they break type stripping of workspace packages.
 - Only erasable TypeScript syntax (`erasableSyntaxOnly`): no enums, namespaces or parameter properties.
 - Gratos' own docs live under `packages/gratos/llm-docs/gratos/`: `effect.md` (Effect resolvers, the server's Effect layer and its contracts — read it before writing an Effect resolver), `differences.md` (what Gratos removed or renamed from Grats: the `gratos` binary, the `gratos` import, no `--watch`, `--fix` or `locate`), and `server.md` (`createServer` and its options, the hooks in call order, the HTTP matrix, the plugins and their order).
@@ -73,7 +75,7 @@ Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekl
 3. Run the bench: `pnpm --filter gratos bench` and `pnpm --filter orders-example bench:compiler`. If the file count changes, `test/filesLoaded.test.ts` fails: record it with `bench --record`.
 4. For `@dblechoc/gqqql`, run `pnpm --filter gratos-server test`: `test/upstreamFacts.test.ts` fails when a workaround of the engine
    folder is no longer needed (the failure names it), and the comparison when an answer changed. Soak it once with
-   `GRATOS_COMPARE=20000`, and run `pnpm --filter gratos-server bench:server`, which bounds each variant against graphql-js.
+   `GRATOS_COMPARE=20000`, run `pnpm --filter gratos test` for the compiler's comparison, and run `pnpm --filter gratos-server bench:server`, which bounds each variant against graphql-js.
 
 ## Releasing
 

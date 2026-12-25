@@ -1,4 +1,6 @@
-import { type DocumentNode, Kind, visit } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DocumentNode } from "../../graphql/ast.ts";
+import { visit } from "../../graphql/visit.ts";
 import { type DiagnosticsResult, gqlErr } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";
 import * as ts from "#typescript";
@@ -39,7 +41,7 @@ export function applyDefaultNullability(
           );
         }
         // Set the location of the NON_NULL_TYPE wrapper to the location of the
-        // `@killsParentOnException` directive so that type errors created by graphql-js
+        // `@killsParentOnException` directive so that type errors found by validateSpec
         // are reported at the correct location.
         return { ...t, type: { ...t.type, loc: killsParent.loc } };
       }

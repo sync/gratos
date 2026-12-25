@@ -1,17 +1,17 @@
-import {
-  type ASTNode,
-  type DefinitionNode,
-  type InputObjectTypeDefinitionNode,
-  type InterfaceTypeDefinitionNode,
-  Kind,
+import { Kind } from "../../graphql/ast.ts";
+import type {
+  ASTNode,
+  DefinitionNode,
+  InputObjectTypeDefinitionNode,
+  InterfaceTypeDefinitionNode,
   Location,
-  type NameNode,
-  type NamedTypeNode,
-  type ObjectTypeDefinitionNode,
-  type TypeDefinitionNode,
-  type UnionTypeDefinitionNode,
-  visit,
-} from "graphql";
+  NameNode,
+  NamedTypeNode,
+  ObjectTypeDefinitionNode,
+  TypeDefinitionNode,
+  UnionTypeDefinitionNode,
+} from "../../graphql/ast.ts";
+import { visit } from "../../graphql/visit.ts";
 import { loc } from "../GraphQLConstructor.ts";
 import { TypeContext } from "../TypeContext.ts";
 import * as ts from "#typescript";

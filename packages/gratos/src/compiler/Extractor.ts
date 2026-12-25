@@ -1,23 +1,22 @@
-import {
-  type FieldDefinitionNode,
-  type InputValueDefinitionNode,
-  Kind,
-  type NamedTypeNode,
-  type NameNode,
-  type TypeNode,
-  type StringValueNode,
-  type ConstValueNode,
-  type ConstDirectiveNode,
-  type ConstArgumentNode,
-  type EnumValueDefinitionNode,
-  type ConstObjectFieldNode,
-  type ConstObjectValueNode,
-  type ConstListValueNode,
-  assertName,
-  type DefinitionNode,
-  TokenKind,
-  GraphQLError,
-} from "graphql";
+import { Kind } from "../graphql/ast.ts";
+import type {
+  FieldDefinitionNode,
+  InputValueDefinitionNode,
+  NamedTypeNode,
+  NameNode,
+  TypeNode,
+  StringValueNode,
+  ConstValueNode,
+  ConstDirectiveNode,
+  ConstArgumentNode,
+  EnumValueDefinitionNode,
+  ConstObjectFieldNode,
+  ConstObjectValueNode,
+  ConstListValueNode,
+  DefinitionNode,
+  ExportDefinition,
+  TsIdentifier,
+} from "../graphql/ast.ts";
 import {
   tsErr,
   tsRelated,
@@ -45,14 +44,12 @@ import { relativePath } from "./gratsRoot.ts";
 import { issueUrl } from "./Errors.ts";
 import { wording } from "./wording.ts";
 import { detectInvalidComments } from "./comments.ts";
-import { extend, invariant } from "./utils/helpers.ts";
-import type { TsIdentifier } from "./fieldExtensions.ts";
+import { extend, invariant, uniqueId } from "./utils/helpers.ts";
 import {
   type InputValueDefinitionNodeOrResolverArg,
   type ResolverArgument,
 } from "./resolverSignature.ts";
-import { Parser } from "graphql/language/parser.js";
-import { type ExportDefinition } from "./GraphQLAstExtensions.ts";
+import { GraphQLSyntaxError, parseDirective, parseDirectiveDefinition } from "../graphql/engine.ts";
 import { effectTypeReference, rejectEffectDerivedContext } from "./extraction/extract.ts";
 
 export const LIBRARY_IMPORT_NAME = "gratos";
@@ -477,28 +474,9 @@ class Extractor {
     const comment = this.extractDocblockTagComment(tagComment);
     if (comment == null) return;
 
-    const tagData = this.parseGql<{
-      name: NameNode | null;
-      repeatable: boolean;
-      locations: NameNode[];
-    }>(tag, comment, (parser) => {
-      let name: NameNode | null = null;
-      let repeatable = parser.expectOptionalKeyword("repeatable");
-      const on = parser.expectOptionalKeyword("on");
-
-      // If the first identifier was neither `repeatable` nor `on`, then
-      // we expect it to be the directive name.
-      if (!on && !repeatable) {
-        name = { ...parser.parseName(), loc: loc(tag) };
-        repeatable = parser.expectOptionalKeyword("repeatable");
-        parser.expectKeyword("on");
-      }
-
-      const locations = parser
-        .delimitedMany(TokenKind.PIPE, () => parser.parseDirectiveLocation())
-        .map((location) => ({ ...location, loc: loc(tag) }));
-      return { name, repeatable, locations };
-    });
+    const tagData = this.parseGql(tag, () =>
+      parseDirectiveDefinition(comment, { loc: loc(tag), identifier: uniqueId }),
+    );
 
     if (tagData == null) return;
 
@@ -835,34 +813,17 @@ class Extractor {
     this.collectAbstractField(node, exportName, methodName, name, parentType);
   }
 
-  /**
-   * Runs the parser code in `cb` over the source text and reports any errors at
-   * `node`.
-   *
-   * Ideally we could use GraphQL `Source` with a `locationOffset`, but for
-   * parsing text in docblocks which might span multiple lines, it's not as
-   * simple as providing an offset since the lines in the source text might be
-   * prefixed with indentation and `*`s.
-   */
-  parseGql<T>(
-    node: ts.Node,
-    source: string,
-    cb: (parser: Parser) => T,
-  ): T | null {
-    const parser = new Parser(source);
+  /** Reads GraphQL from the text of a docblock tag, and reports a syntax error at the tag. */
+  parseGql<T>(tag: ts.Node, parse: () => T): T | null {
     try {
-      parser.expectToken(TokenKind.SOF);
-      const result = cb(parser);
-      parser.expectToken(TokenKind.EOF);
-      return result;
-    } catch (err) {
-      if (err instanceof GraphQLError) {
-        this.report(node, err.message);
-      } else {
-        throw err;
+      return parse();
+    } catch (error) {
+      if (error instanceof GraphQLSyntaxError) {
+        this.report(tag, error.message);
+        return null;
       }
+      throw error;
     }
-    return null;
   }
 
   collectDirectives(node: ts.Node): ConstDirectiveNode[] {
@@ -875,12 +836,11 @@ class Extractor {
         this.report(tag, "Expected docblock tag to have a value.");
         continue;
       }
-      const directiveText = `@${jsDocComment(tag)}`;
-      const directive = this.parseGql(tag, directiveText, (parser) => {
-        return parser.parseDirective(true);
-      });
+      const directive = this.parseGql(tag, () =>
+        parseDirective(`${jsDocComment(tag)}`, { loc: loc(tag), identifier: uniqueId }),
+      );
       if (directive != null) {
-        directives.push({ ...directive, loc: loc(tag) });
+        directives.push(directive);
       }
     }
 
@@ -2560,10 +2520,11 @@ class Extractor {
         }
         const element = this.collectType(node.typeArguments[0], ctx);
         if (element == null) return null;
-        const listType = this.gql.listType(node, element);
-        if (typeName === "AsyncIterable") {
-          listType.isAsyncIterable = true;
-        }
+        const listType = this.gql.listType(
+          node,
+          element,
+          typeName === "AsyncIterable" ? { isAsyncIterable: true } : {},
+        );
         return this.gql.nonNullType(node, listType);
       }
       case "Promise": {
@@ -2655,12 +2616,16 @@ class Extractor {
 }
 
 function graphQLNameValidationMessage(name: string): string | null {
-  try {
-    assertName(name);
-    return null;
-  } catch (e) {
-    return e.message;
+  if (name === "") {
+    return "Expected name to be a non-empty string.";
   }
+  if (!/^\w*$/.test(name.slice(1))) {
+    return `Names must only contain [_a-zA-Z0-9] but "${name}" does not.`;
+  }
+  if (!/^[_a-zA-Z]/.test(name)) {
+    return `Names must start with [_a-zA-Z] but "${name}" does not.`;
+  }
+  return null;
 }
 
 // Trims any number of whitespace-only lines including any lines that simply

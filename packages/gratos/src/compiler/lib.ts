@@ -1,21 +1,10 @@
-import {
-  buildASTSchema,
-  type DocumentNode,
-  GraphQLError,
-  GraphQLSchema,
-  Kind,
-  validateSchema,
-} from "graphql";
-import {
-  type DiagnosticsWithoutLocationResult,
-  graphQlErrorToDiagnostic,
-} from "./utils/DiagnosticError.ts";
+import { Kind } from "../graphql/ast.ts";
+import type { DocumentNode } from "../graphql/ast.ts";
+import type { DiagnosticsWithoutLocationResult } from "./utils/DiagnosticError.ts";
 import { concatResults, ResultPipe } from "./utils/Result.ts";
-import { ok, err } from "./utils/Result.ts";
 import * as ts from "#typescript";
 import { type ExtractionSnapshot } from "./Extractor.ts";
 import { TypeContext } from "./TypeContext.ts";
-import { validateSDL } from "graphql/validation/validate.js";
 import type { ParsedCommandLineGrats } from "./config/config.ts";
 import { validateTypenames } from "./validations/validateTypenames.ts";
 import { extractSnapshotsFromProgram } from "./transforms/snapshotsFromProgram.ts";
@@ -33,12 +22,10 @@ import { resolveResolverParams } from "./transforms/resolveResolverParams.ts";
 import { customSpecValidations } from "./validations/customSpecValidations.ts";
 import { makeResolverSignature } from "./transforms/makeResolverSignature.ts";
 import { type Metadata } from "./metadata.ts";
-import { validateDirectiveArguments } from "./validations/validateDirectiveArguments.ts";
+import { validateSpec } from "./validations/validateSpec.ts";
 import { coerceDefaultEnumValues } from "./transforms/coerceDefaultEnumValues.ts";
-import { validateSomeTypesAreDefined } from "./validations/validateSomeTypesAreDefined.ts";
 
 export type SchemaAndDoc = {
-  schema: GraphQLSchema;
   doc: DocumentNode;
   resolvers: Metadata;
 };
@@ -95,7 +82,7 @@ function extractSchemaAndDoc(
         ),
       );
 
-      const docResult = new ResultPipe(validationResult)
+      return new ResultPipe(validationResult)
         // Filter out any `implements` clauses that are not GraphQL interfaces.
         .map(() => filterNonGqlInterfaces(ctx, snapshot.definitions))
         // Determine which positional resolver arguments: GraphQL arguments,
@@ -123,78 +110,18 @@ function extractSchemaAndDoc(
         .andThen((doc) => customSpecValidations(doc))
         // Sort the definitions in the document to ensure a stable output.
         .map((doc) => sortSchemaAst(doc))
-        .andThen((doc) => specValidateSDL(doc))
+        // Validate the schema with regards to the GraphQL spec.
+        .andThen((doc) => validateSpec(doc))
+        // Ensure that every type which implements an interface or is a member of a
+        // union has a __typename field.
+        .andThen((doc) => validateTypenames(doc, typesWithTypename))
+        // Validate that semantic nullability directives are not in conflict
+        // with type nullability.
+        .andThen((doc) => validateSemanticNullability(doc, config))
+        .map((doc) => ({ doc, resolvers: makeResolverSignature(doc) }))
         .result();
-
-      if (docResult.kind === "ERROR") {
-        return docResult;
-      }
-      const doc = docResult.value;
-      const resolvers = makeResolverSignature(doc);
-
-      // Build and validate the schema with regards to the GraphQL spec.
-      return (
-        new ResultPipe(buildSchema(doc))
-          // Apply the "Type Validation" sub-sections of the specification's
-          // "Type System" section.
-          .andThen((schema) => specSchemaValidation(schema))
-          // Provide a helpful getting started error if no types are detected.
-          .andThen((schema) => validateSomeTypesAreDefined(schema))
-          // Ensure that any custom validations that are not part of the spec
-          // are also applied.
-          // The above spec validation fails to catch type errors in directive
-          // arguments, so Gratos checks these manually.
-          .andThen((schema) => validateDirectiveArguments(schema, doc))
-          // Ensure that every type which implements an interface or is a member of a
-          // union has a __typename field.
-          .andThen((schema) => validateTypenames(schema, typesWithTypename))
-          // Validate that semantic nullability directives are not in conflict
-          // with type nullability.
-          .andThen((schema) => validateSemanticNullability(schema, config))
-          // Combine the schema, document and resolver metadata into a single
-          // result.
-          .map((schema) => ({ schema, doc, resolvers }))
-          .result()
-      );
     })
     .result();
-}
-
-function buildSchema(
-  doc: DocumentNode,
-): DiagnosticsWithoutLocationResult<GraphQLSchema> {
-  return ok(buildASTSchema(doc, { assumeValidSDL: true }));
-}
-
-function specValidateSDL(
-  doc: DocumentNode,
-): DiagnosticsWithoutLocationResult<DocumentNode> {
-  // TODO: Currently this does not detect definitions that shadow builtins
-  // (`String`, `Int`, etc). However, if we pass a second param (extending an
-  // existing schema) we do! So, we should find a way to validate that we don't
-  // shadow builtins.
-  return asDiagnostics(doc, validateSDL);
-}
-
-function specSchemaValidation(
-  schema: GraphQLSchema,
-): DiagnosticsWithoutLocationResult<GraphQLSchema> {
-  return asDiagnostics(schema, validateSchema);
-}
-
-// Utility to map GraphQL validation errors to a Result of
-function asDiagnostics<T>(
-  value: T,
-  validate: (value: T) => ReadonlyArray<GraphQLError>,
-): DiagnosticsWithoutLocationResult<T> {
-  const validationErrors = validate(value).filter(
-    // FIXME: Handle case where query is not defined (no location)
-    (e) => e.source && e.locations && e.positions,
-  );
-  if (validationErrors.length > 0) {
-    return err(validationErrors.map(graphQlErrorToDiagnostic));
-  }
-  return ok(value);
 }
 
 // Given a list of snapshots, merge them into a single snapshot.

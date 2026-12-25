@@ -1,10 +1,11 @@
-import {
-  type InputObjectTypeDefinitionNode,
-  type InterfaceTypeDefinitionNode,
-  type NameNode,
-  type ObjectTypeDefinitionNode,
-  type UnionTypeDefinitionNode,
-} from "graphql";
+import type {
+  TsIdentifier,
+  InputObjectTypeDefinitionNode,
+  InterfaceTypeDefinitionNode,
+  NameNode,
+  ObjectTypeDefinitionNode,
+  UnionTypeDefinitionNode,
+} from "../graphql/ast.ts";
 import * as ts from "#typescript";
 import {
   gqlErr,
@@ -46,8 +47,6 @@ export type NameDefinition = {
 };
 
 export type DeclarationDefinition = NameDefinition | DerivedResolverDefinition;
-
-import type { TsIdentifier } from "./fieldExtensions.ts";
 
 /**
  * Public interface for TypeContext.

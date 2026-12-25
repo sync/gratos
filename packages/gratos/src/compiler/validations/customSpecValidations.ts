@@ -1,11 +1,12 @@
-import { type DocumentNode, Kind } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DocumentNode } from "../../graphql/ast.ts";
 import { type DiagnosticsResult, gqlErr } from "../utils/DiagnosticError.ts";
 import { ok } from "../utils/Result.ts";
 import { type DiagnosticWithLocation } from "#typescript";
 import * as E from "../Errors.ts";
 
 /**
- * Grats depends upon graphql-js for implementing spec-compliant GraphQL schema
+ * validateSpec implements spec-compliant GraphQL schema
  * validation, but there are some cases where Grats could provide a more helpful
  * error message. This validation pass implements those custom validations messages.
  */

@@ -69,9 +69,9 @@ const PACKAGE_DIRS = new Map([
 ]);
 
 /** The peers the project installs in `min` and `newest`: every peer of either package. */
-const PEERS = ["effect", "@effect/platform-node", "graphql"] as const;
+const PEERS = ["effect", "@effect/platform-node"] as const;
 
-/** What gratos-server runs GraphQL with: its own dependency, at the catalog's exact version. */
+/** What both packages read GraphQL with: their own dependency, at the catalog's exact version. */
 const ENGINE = "@dblechoc/gqqql";
 
 const MODES = ["min", "newest", "core"] as const;
@@ -140,7 +140,7 @@ const CARET_RANGE = /^\^(\d+\.\d+\.\d+)$/;
 
 /** Each package's peers, and whether each one is optional. */
 const EXPECTED_PEERS = new Map([
-  ["gratos", { effect: false, "@effect/platform-node": false, graphql: false }],
+  ["gratos", { effect: false, "@effect/platform-node": false }],
   ["gratos-server", { effect: true }],
 ]);
 
@@ -972,7 +972,7 @@ const main = (): void => {
     expect(!loads(started.urls, COMPILER), `a production start never loads ${COMPILER}`);
     expect(copiesOf(started.urls, "effect").size === 1, "the server loads one copy of effect");
     expect(copiesOf(started.urls, ENGINE).size === 1, `the server loads one copy of ${ENGINE}`);
-    expect(!loads(started.urls, "graphql"), "a production start never loads graphql");
+    expect(installed("graphql") === undefined, "graphql is not installed");
 
     // The dev boot step, from scratch: it regenerates the schema the CLI wrote.
     const cliSchema = ts;
@@ -991,7 +991,7 @@ const main = (): void => {
       "the boot step writes the schema the CLI wrote",
     );
     expect(copiesOf(booted.urls, "effect").size === 1, "/dev loads one copy of effect");
-    expect(copiesOf(booted.urls, "graphql").size === 1, "/dev loads one copy of graphql");
+    expect(copiesOf(booted.urls, ENGINE).size === 1, `/dev loads one copy of ${ENGINE}`);
     expect(
       !booted.urls.some((url) => url.includes("typescript-baseline")),
       "/dev never loads typescript-baseline",

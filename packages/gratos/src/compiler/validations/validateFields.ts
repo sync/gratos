@@ -1,5 +1,10 @@
-import { Kind } from "graphql";
-import type { DefinitionNode, DocumentNode, FieldDefinitionNode, TypeNode } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type {
+  DefinitionNode,
+  DocumentNode,
+  FieldDefinitionNode,
+  TypeNode,
+} from "../../graphql/ast.ts";
 import type { DiagnosticWithLocation } from "#typescript";
 
 import { subscriptionFieldNotAsyncIterable } from "../Errors.ts";

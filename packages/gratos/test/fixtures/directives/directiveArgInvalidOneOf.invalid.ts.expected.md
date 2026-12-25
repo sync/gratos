@@ -27,10 +27,12 @@ export function myQueryField(): string {
 ### Error Report
 
 ```text
-GraphQL request:1:23 - error: Within OneOf Input Object type "MyInput", exactly one field must be specified, and the value for that field must be non-null.
+src/tests/fixtures/directives/directiveArgInvalidOneOf.invalid.ts:13:4 - error: Within OneOf Input Object type "MyInput", exactly one field must be specified, and the value for that field must be non-null.
 
-1 @customDirective(foo: {a: "a", b: "b"})
-                        ~~~~~~~~~~~~~~~~
+13  * @gqlAnnotate customDirective(foo: {a: "a", b: "b"})
+      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+14  */
+   ~
 
   src/tests/fixtures/directives/directiveArgInvalidOneOf.invalid.ts:4:1
     4 type MyInput = { a: string } | { b: string };

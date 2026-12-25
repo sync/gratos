@@ -1,4 +1,5 @@
-import { type DocumentNode, Kind } from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DocumentNode } from "../../graphql/ast.ts";
 import {
   type ResolverArgument,
   type ResolverDefinition,

@@ -1,7 +1,6 @@
 // The compiler's wording (src/compiler/wording.ts, docs/plan.html "Gratos names"): Gratos' by
 // default, upstream's only inside withUpstreamWording, restored even when the scope throws. The
 // internal-error messages, which no fixture reaches, name Gratos too.
-import { buildSchema } from "graphql";
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_GRATS_CONFIG } from "../src/compiler/config/config.ts";
@@ -16,6 +15,7 @@ import { libraryName } from "../src/compiler/Extractor.ts";
 import { SEMANTIC_NON_NULL_DIRECTIVE } from "../src/compiler/publicDirectives.ts";
 import { invariant, nullThrows } from "../src/compiler/utils/helpers.ts";
 import { validateSemanticNullability } from "../src/compiler/validations/validateSemanticNullability.ts";
+import { parseSdl } from "./support/parseSdl.ts";
 
 const thrown = (f: () => void): string => {
   try {
@@ -72,7 +72,7 @@ const PLACEHOLDERS: ReadonlyArray<string> = ["x", "y", "z", "w"];
 
 /**
  * Every message Errors.ts builds, each exported function called with placeholder arguments, so a
- * message no fixture reaches (noTypesDefined, say) is checked too. Functions that need other
+ * message no fixture reaches is checked too. Functions that need other
  * arguments throw and are skipped.
  */
 const everyMessage = (): Array<string> =>
@@ -116,17 +116,16 @@ describe("the internal-error messages", () => {
   });
 
   it("the semantic-nullability check names Gratos", () => {
-    // An implementor without the interface's field: graphql-js validation would reject it, so only
-    // a schema built without validation reaches the check's throw.
-    const schema = buildSchema(
+    // An implementor without the interface's field: validateSpec would reject it, so only a
+    // schema that was not validated reaches the check's throw.
+    const doc = parseSdl(
       `directive @${SEMANTIC_NON_NULL_DIRECTIVE}(levels: [Int] = [0]) on FIELD_DEFINITION
        interface Node { name: String @${SEMANTIC_NON_NULL_DIRECTIVE} }
        type User implements Node { id: String }
        type Query { node: Node }`,
-      { assumeValid: true, assumeValidSDL: true },
     );
     const message = thrown(() =>
-      validateSemanticNullability(schema, {
+      validateSemanticNullability(doc, {
         ...DEFAULT_GRATS_CONFIG,
         strictSemanticNullability: true,
       }),

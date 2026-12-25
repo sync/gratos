@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { afterAll, describe, expect, it } from "vitest";
-import { printSchema } from "graphql";
 import type { Node } from "typescript/ast";
 import { isIdentifier, isNumericLiteral } from "typescript/ast/is";
 
@@ -19,6 +18,7 @@ import { createProgram, getParsedCommandLineOfConfigFile } from "../src/ts/progr
 import type { FacadeProgram } from "../src/ts/program.ts";
 import { closeDefaultSessions, withUnchangedFiles } from "../src/ts/session.ts";
 import { buildSchemaAndDocResult } from "../src/compiler/lib.ts";
+import { print } from "../src/graphql/print.ts";
 
 const directories: Array<string> = [];
 
@@ -590,7 +590,7 @@ describe("getParsedCommandLineOfConfigFile", () => {
     if (result.kind !== "OK") {
       return;
     }
-    const sdl = printSchema(result.value.schema);
+    const sdl = print(result.value.doc);
     expect(sdl).toContain("alpha: Alpha");
     expect(sdl).toContain("beta: Beta");
     expect(sdl).toContain("gamma: Gamma");
@@ -643,7 +643,7 @@ describe("getParsedCommandLineOfConfigFile", () => {
     if (result.kind !== "OK") {
       return;
     }
-    const sdl = printSchema(result.value.schema);
+    const sdl = print(result.value.doc);
     expect(sdl).toContain("ok: String");
     expect(sdl).not.toContain("fromReplacement");
   });

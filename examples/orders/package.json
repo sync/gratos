@@ -16,7 +16,6 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "effect": "catalog:",
-    "graphql": "catalog:",
     "gratos": "workspace:*",
     "gratos-server": "workspace:*"
   },
@@ -24,6 +23,7 @@
     "@apollo/client": "catalog:",
     "@effect/vitest": "catalog:",
     "@types/node": "catalog:",
+    "graphql": "catalog:",
     "rxjs": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

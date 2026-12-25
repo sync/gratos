@@ -1,18 +1,13 @@
 import * as ts from "#typescript";
-import {
-  GraphQLInterfaceType,
-  GraphQLSchema,
-  Kind,
-  isAbstractType,
-  isType,
-} from "graphql";
+import { Kind } from "../../graphql/ast.ts";
+import type { DocumentNode } from "../../graphql/ast.ts";
+import { possibleTypes } from "../possibleTypes.ts";
 import {
   type DiagnosticsWithoutLocationResult,
   gqlErr,
   gqlRelated,
 } from "../utils/DiagnosticError.ts";
 import { err, ok } from "../utils/Result.ts";
-import { nullThrows } from "../utils/helpers.ts";
 import * as E from "../Errors.ts";
 
 /**
@@ -20,49 +15,42 @@ import * as E from "../Errors.ts";
  * union has a __typename field.
  */
 export function validateTypenames(
-  schema: GraphQLSchema,
+  doc: DocumentNode,
   hasTypename: Set<string>,
-): DiagnosticsWithoutLocationResult<GraphQLSchema> {
+): DiagnosticsWithoutLocationResult<DocumentNode> {
   const errors: ts.Diagnostic[] = [];
-  const abstractTypes = Object.values(schema.getTypeMap()).filter(
-    isAbstractType,
-  );
-  for (const type of abstractTypes) {
-    const typeImplementors = schema.getPossibleTypes(type).filter(isType);
-    for (const implementor of typeImplementors) {
-      const ast = nullThrows(implementor.astNode);
+  for (const type of doc.definitions) {
+    if (
+      type.kind !== Kind.INTERFACE_TYPE_DEFINITION &&
+      type.kind !== Kind.UNION_TYPE_DEFINITION
+    ) {
+      continue;
+    }
+    const isInterface = type.kind === Kind.INTERFACE_TYPE_DEFINITION;
+    const typeName = type.name.value;
+    for (const implementor of possibleTypes(doc, type)) {
+      const name = implementor.name.value;
       // Synthesized type cannot guarantee that they have the correct __typename field, so we
       // prevent their use in interfaces and unions.
-      if (ast.kind === Kind.OBJECT_TYPE_DEFINITION && ast.wasSynthesized) {
-        const message =
-          type instanceof GraphQLInterfaceType
-            ? E.genericTypeImplementsInterface()
-            : E.genericTypeUsedAsUnionMember();
-        errors.push(gqlErr(ast.name, message));
-      } else if (!hasTypename.has(implementor.name) && ast.exported == null) {
-        const message =
-          type instanceof GraphQLInterfaceType
-            ? E.concreteTypenameImplementingInterfaceCannotBeResolved(
-                implementor.name,
-                type.name,
-              )
-            : E.concreteTypenameInUnionCannotBeResolved(
-                implementor.name,
-                type.name,
-              );
-
-        const err = gqlErr(ast.name, message, [
-          gqlRelated(
-            nullThrows(type.astNode).name,
-            `${type.name} is defined here:`,
-          ),
-        ]);
-        errors.push(err);
+      if (implementor.wasSynthesized) {
+        const message = isInterface
+          ? E.genericTypeImplementsInterface()
+          : E.genericTypeUsedAsUnionMember();
+        errors.push(gqlErr(implementor.name, message));
+      } else if (!hasTypename.has(name) && implementor.exported == null) {
+        const message = isInterface
+          ? E.concreteTypenameImplementingInterfaceCannotBeResolved(name, typeName)
+          : E.concreteTypenameInUnionCannotBeResolved(name, typeName);
+        errors.push(
+          gqlErr(implementor.name, message, [
+            gqlRelated(type.name, `${typeName} is defined here:`),
+          ]),
+        );
       }
     }
   }
   if (errors.length > 0) {
     return err(errors);
   }
-  return ok(schema);
+  return ok(doc);
 }
