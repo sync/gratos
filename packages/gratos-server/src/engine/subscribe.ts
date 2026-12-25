@@ -15,9 +15,11 @@ import type { EngineRequest, EngineSchema } from "./schema.ts";
 /** Receives the cleanup of a source that closes though its subscription never opened. */
 export type OnSourceCleanup = (cleanup: Promise<unknown>) => void;
 
+/** An Error is never one, iterable or not: the engine takes a returned one as thrown. */
 const isSource = (value: unknown): value is AsyncIterable<unknown> =>
   typeof value === "object" &&
   value !== null &&
+  !(value instanceof Error) &&
   Symbol.asyncIterator in value &&
   typeof value[Symbol.asyncIterator] === "function";
 
@@ -110,7 +112,8 @@ class Opening {
 
   /**
    * Once the source is called, the errors are at its field: the engine leaves their path out. An
-   * abort's is about the request.
+   * abort's is about the request. Before that, the engine does not say whether a variable was
+   * wrong, which has no path, or the field's argument.
    */
   #refusal(result: GqlResult): GqlResult {
     const path = this.#signal?.aborted === true ? undefined : this.#field?.path();

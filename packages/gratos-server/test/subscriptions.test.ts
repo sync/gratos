@@ -362,6 +362,26 @@ describe("GraphQL-over-SSE", () => {
     });
   });
 
+  it("an Error that a source resolver returns is its error, though it can be iterated", async () => {
+    class Iterable extends Error {
+      async *[Symbol.asyncIterator]() {
+        yield 1;
+      }
+    }
+    const schema = makeSchema("type Query { a: Int } type Subscription { ticks: Int }", {
+      Subscription: { ticks: (payload: unknown) => payload },
+    });
+    Object.assign(schema.fields["Subscription.ticks"] ?? {}, {
+      subscribe: () => new Iterable("returned"),
+    });
+    const response = await createServer({ schema }).handle(
+      post({ query: "subscription { ticks }" }, { accept: "text/event-stream" }),
+    );
+    expect(readSse(await response.text()).payloads).toMatchObject([
+      { errors: [{ message: "returned", path: ["ticks"] }] },
+    ]);
+  });
+
   it("a source may come from any thenable", async () => {
     const schema = makeSchema("type Query { a: Int } type Subscription { ticks: Int }", {
       Subscription: { ticks: (payload: unknown) => payload },

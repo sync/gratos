@@ -548,7 +548,8 @@ describe("generated operations with @defer and @stream", () => {
       sent.resolve();
       const merged = await inTime(merge(expected), `graphql-js, ${message}`);
       const answered = await inTime(merge(result), message);
-      if (merged.failed.length === 0 && answered.failed.length === 0) {
+      const hasFailure = merged.failed.length > 0 || merged.paths.length > 0;
+      if (!hasFailure || (merged.failed.length === 0 && answered.failed.length === 0)) {
         same += 1;
         expect(sentParts(answered), message).toEqual(sentParts(merged));
       } else {

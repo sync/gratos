@@ -358,9 +358,10 @@ one, once, in the core:
   `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
   list arrives whole.
   A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
-- **What waits for what.** The items after `initialCount` wait for every unfinished `@defer` at the
-  list's object or above it, wherever the query writes it: a slow `@defer` beside a `@stream` holds
-  the stream back. When two deferred fragments select the same object, and the first payload does not
+- **What waits for what.** The items after `initialCount` wait for each `@defer` at the list's
+  object or above it that is announced (in `pending`) with the list or before it, wherever the query
+  writes it: a slow `@defer` beside a `@stream` holds the stream back. One nested in another `@defer`
+  is announced later, and may not. When two deferred fragments select the same object, and the first payload does not
   have it, what both select in it arrives at once, when all of it is ready: select the object (its
   `id`) outside them. And when a `@defer` nested in another repeats a field that is selected outside
   both (`{ a ... @defer { b ... @defer { a c } } }`), neither defers: the first payload has it all.
@@ -491,13 +492,14 @@ gqqql delivers `@defer` and `@stream`. No code or schema has to be regenerated.
 | Before 0.13 | From 0.13 |
 | --- | --- |
 | A resolver may change its arguments | They are read-only: the calls for a list's items share them |
-| `@stream`ed items arrive beside a slow `@defer` | They wait for each unfinished `@defer` at the list's object or above it |
+| `@stream`ed items arrive beside a slow `@defer` | They wait for each `@defer` at the list's object or above it that is announced with the list or before it |
 | A `@defer` nested in another defers its other fields, though one is already selected outside both | Neither fragment is deferred |
 | Two deferred fragments that select the same new object each bring their own part of it | The whole object arrives at once, when all of it is ready |
 | Past a limit of overlapping `@defer`s in one selection, everything is in one answer | They are deferred, however many: a client that accepts only JSON gets a 406 |
 | When a non-null field fails a deferred fragment, the fragments and streams beside it still arrive | Those in the same nullable object end without their data, and without an error |
 | A null variable in `@skip` or `@include` fails the fields beside it | It counts as `false` |
 | A nullable variable with a non-null default is refused for a `@oneOf` field | It is accepted |
+| A subscription's argument error has the field's `path` | It has `extensions.inputPath` only |
 | A list's source (an async iterable), streamed or not, that fails as it closes is logged, and one that opens after the client left is closed | It is not logged, and the late one is never opened. A subscription's source is still closed, and logged |
 
 "The incremental format" above explains the `@defer` and `@stream` ones.
