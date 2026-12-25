@@ -1,5 +1,13 @@
 # gratos-server
 
+## 0.12.1
+
+### Patch Changes
+
+- [#143](https://github.com/sync/gratos/pull/143) [`42ccbc3`](https://github.com/sync/gratos/commit/42ccbc33bf21f22f9895f46e8302aff962b0cf6c) Thanks [@sync](https://github.com/sync)! - Update the GraphQL engine to `@dblechoc/gqqql` 0.1.1-fork.1, which takes in the fixes of [gqqql](https://github.com/kitten/gqqql) 0.1.1. Nothing changes in how your schema compiles or how requests are answered.
+
+- [#144](https://github.com/sync/gratos/pull/144) [`104f581`](https://github.com/sync/gratos/commit/104f581e610147cd927641b7cf8fd85dc009c36e) Thanks [@sync](https://github.com/sync)! - A custom scalar's `parseValue` now always receives a `true` or `false` that a client writes in its query. When any argument or input field in your schema had the same value as its default, `{ order(token: true) }` reached the resolver without `parseValue` being called, so a scalar that refuses booleans let it through. Values sent as variables were not affected.
+
 ## 0.12.0
 
 ### Minor Changes

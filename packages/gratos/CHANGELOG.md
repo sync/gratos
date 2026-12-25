@@ -1,5 +1,11 @@
 # gratos
 
+## 0.12.1
+
+### Patch Changes
+
+- [#143](https://github.com/sync/gratos/pull/143) [`42ccbc3`](https://github.com/sync/gratos/commit/42ccbc33bf21f22f9895f46e8302aff962b0cf6c) Thanks [@sync](https://github.com/sync)! - Update the GraphQL engine to `@dblechoc/gqqql` 0.1.1-fork.1, which takes in the fixes of [gqqql](https://github.com/kitten/gqqql) 0.1.1. Nothing changes in how your schema compiles or how requests are answered.
+
 ## 0.12.0
 
 ### Minor Changes
