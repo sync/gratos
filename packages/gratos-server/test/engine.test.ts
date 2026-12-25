@@ -222,6 +222,47 @@ it("gives a resolver its argument's default as the SDL has it, and parses only w
   });
 });
 
+it("parses a client's true and false, though the SDL has the same ones as defaults", async () => {
+  const parsed: Array<unknown> = [];
+  const schema: GratosSchema = {
+    typeDefs: `
+      scalar Token
+      input Box { token: Token, on: Token = true, off: [Token] = [false] }
+      type Query { echo(token: Token = true, box: Box, flag: Boolean = false): String }`,
+    fields: { "Query.echo": { resolve: (_source, args: object) => JSON.stringify(args) } },
+    scalars: {
+      Token: {
+        parseValue: (value) => {
+          parsed.push(value);
+          if (typeof value !== "string") {
+            throw new TypeError("not a string");
+          }
+          return value;
+        },
+      },
+    },
+  };
+  const server = createServer({ schema });
+  const defaults = await gql(server, "{ echo(box: {}) }");
+  expect(defaults.body).toEqual({
+    data: { echo: '{"token":true,"box":{"on":true,"off":[false]},"flag":false}' },
+  });
+  expect(parsed).toEqual([]);
+
+  for (const query of [
+    "{ echo(token: true) }",
+    "{ echo(token: false) }",
+    "{ echo(box: { token: true }) }",
+    "{ echo(box: { off: [false] }) }",
+    "query ($token: Token = true) { echo(token: $token) }",
+  ]) {
+    parsed.length = 0;
+    const { body } = await gql(server, query);
+    expect(JSON.stringify(body), query).toContain(String.raw`Expected a value of type \"Token\"`);
+    expect(parsed, query).toEqual([query.includes("true")]);
+  }
+});
+
 /** Whether a null for @stream's `if` of this type is refused, for a variable declared so. */
 const refused = async (type: string, declared: string, variables: object): Promise<boolean> => {
   const streamed = createServer({
