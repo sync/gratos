@@ -43,14 +43,15 @@ export const checkedRule =
   (rule: ValidationRule, reported: Reported) =>
   (context: EngineRuleContext): Visitor => {
     const report: RuleContext["report"] = (message, coordinate, extensions) => {
-      if (extensions === undefined) {
+      // A coordinate that looks like one of the keys gets one too, so none is taken for another.
+      if (extensions === undefined && coordinate?.startsWith("#") !== true) {
         context.report(message, coordinate);
         return;
       }
       const key = `#${String(reported.size)}`;
       reported.set(key, {
         message,
-        extensions,
+        ...(extensions === undefined ? null : { extensions }),
         ...(coordinate === undefined ? null : { coordinate }),
       });
       context.report(message, key);

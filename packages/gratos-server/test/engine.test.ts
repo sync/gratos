@@ -339,6 +339,21 @@ describe("what the engine folder adds to gqqql", () => {
     expect(reported.map(isUnexpectedError)).toEqual([true]);
   });
 
+  it("takes a nullable variable for a @oneOf field when its default is not null", async () => {
+    const schema: GratosSchema = {
+      typeDefs: "input Choice @oneOf { y: Int z: Int } type Query { pick(choice: Choice): Int }",
+      fields: {
+        "Query.pick": { resolve: (_source, args: { choice: { y: number } }) => args.choice.y },
+      },
+    };
+    const server = createServer({ schema });
+    const pick = (type: string) => gql(server, `query ($c: ${type}) { pick(choice: { y: $c }) }`);
+    expect((await pick("Int = 2")).body).toEqual({ data: { pick: 2 } });
+    for (const type of ["Int", "Int = null"]) {
+      expect((await pick(type)).status).toBe(400);
+    }
+  });
+
   it("reads a null @skip or @include condition as false", async () => {
     const written: Array<string> = [];
     const schema: GratosSchema = {

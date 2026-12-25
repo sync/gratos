@@ -23,12 +23,14 @@ const isSource = (value: unknown): value is AsyncIterable<unknown> =>
 
 /** One subscription: its field once its source is called, and its source's cleanup. */
 class Opening {
+  readonly #signal: AbortSignal | undefined;
   readonly #onSourceCleanup: OnSourceCleanup | undefined;
   #field: ResolverField | undefined;
   #cleanup: Promise<unknown> | undefined;
   #isRefused = false;
 
-  constructor(onSourceCleanup: OnSourceCleanup | undefined) {
+  constructor(signal: AbortSignal | undefined, onSourceCleanup: OnSourceCleanup | undefined) {
+    this.#signal = signal;
     this.#onSourceCleanup = onSourceCleanup;
   }
 
@@ -42,7 +44,7 @@ class Opening {
     isSource(source)
       ? {
           [Symbol.asyncIterator]: () => {
-            const iterator = source[Symbol.asyncIterator]();
+            const iterator = this.#iteratorOf(source);
             const close = async (): Promise<IteratorResult<unknown>> => {
               await iterator.return?.();
               return { done: true, value: undefined };
@@ -83,6 +85,22 @@ class Opening {
     };
   };
 
+  /** The source's iterator. Once aborted, the engine makes it only to close it. */
+  #iteratorOf(source: AsyncIterable<unknown>): AsyncIterator<unknown> {
+    try {
+      return source[Symbol.asyncIterator]();
+    } catch (error) {
+      if (this.#signal?.aborted === true) {
+        const cleanup = Promise.reject(error);
+        // Handled here too: nobody may ask for it.
+        cleanup.catch(() => undefined);
+        this.#cleanup = cleanup;
+        this.#reportCleanup();
+      }
+      throw error;
+    }
+  }
+
   /** No result is left to say whether the cleanup of a refused subscription's source failed. */
   #reportCleanup(): void {
     if (this.#isRefused && this.#cleanup !== undefined) {
@@ -90,9 +108,12 @@ class Opening {
     }
   }
 
-  /** Once the source is called, the errors are at its field. The engine leaves their path out. */
+  /**
+   * Once the source is called, the errors are at its field: the engine leaves their path out. An
+   * abort's is about the request.
+   */
   #refusal(result: GqlResult): GqlResult {
-    const path = this.#field?.path();
+    const path = this.#signal?.aborted === true ? undefined : this.#field?.path();
     return path === undefined
       ? result
       : { ...result, errors: result.errors?.map((error) => ({ path, ...error })) };
@@ -105,14 +126,16 @@ export const subscribe = (
   request: EngineRequest,
   onSourceCleanup: OnSourceCleanup | undefined,
 ): PromiseOrValue<GqlResult | SubscriptionEvents> => {
-  const opening = new Opening(onSourceCleanup);
+  const opening = new Opening(request.signal, onSourceCleanup);
   const opened = engine.subscribe<Frame>({
     ...request,
     fallbackSubscribeResolver: (root: unknown, args: Arguments, frame, field: ResolverField) => {
       opening.called(field);
       const resolve = subscribeResolvers[field.coordinate ?? ""] ?? readProperty;
       const source = resolve(root, args, frame, field);
-      return isPromiseLike(source) ? source.then(opening.watched) : opening.watched(source);
+      return isPromiseLike(source)
+        ? Promise.resolve(source).then(opening.watched)
+        : opening.watched(source);
     },
   });
   return isPromiseLike(opened)

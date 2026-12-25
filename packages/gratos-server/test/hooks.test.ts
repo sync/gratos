@@ -123,6 +123,7 @@ const reportingRule: ValidationRule = (context) => ({
       context.report("at", at);
       context.report("coded", undefined, { code: "CODED" });
       context.report("both", at, { code: "BOTH" });
+      context.report("odd", "#0");
     }
   },
 });
@@ -134,7 +135,7 @@ it("a rule's report keeps its coordinate and extensions, beside the engine's own
   });
   const { status, body } = await gql(server, "{ missing }");
   expect(status).toBe(400);
-  expect(body?.errors).toHaveLength(5);
+  expect(body?.errors).toHaveLength(6);
   expect(body?.errors).toEqual(
     expect.arrayContaining([
       { message: "Field missing is not defined on Query.", extensions: { coordinate: "Query" } },
@@ -142,6 +143,7 @@ it("a rule's report keeps its coordinate and extensions, beside the engine's own
       { message: "at", extensions: { coordinate: "Query.missing" } },
       { message: "coded", extensions: { code: "CODED" } },
       { message: "both", extensions: { code: "BOTH", coordinate: "Query.missing" } },
+      { message: "odd", extensions: { coordinate: "#0" } },
     ]),
   );
 });

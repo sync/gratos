@@ -345,10 +345,12 @@ type Path = ReadonlyArray<string | number>;
 
 interface Merged {
   readonly data: unknown;
+  /** The first payload's, or all of it. */
+  readonly initial: unknown;
   readonly errors: ReadonlyArray<string>;
   /** The fragments and streams that failed. */
   readonly failed: ReadonlyArray<string>;
-  /** Every error's path, in the data or not, those that failed a fragment included. */
+  /** The path of each error that made something null, and not of those that failed a fragment. */
   readonly paths: ReadonlyArray<Path>;
 }
 
@@ -385,12 +387,11 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
   if (!("initialResult" in result)) {
     const { data, errors } = structuredClone({ data: result.data, errors: result.errors });
     const paths = (errors ?? []).map(({ path }) => path ?? []);
-    return { data, errors: placed(errors ?? [], data), failed: [], paths };
+    return { data, initial: data, errors: placed(errors ?? [], data), failed: [], paths };
   }
   const { initialResult, subsequentResults } = result;
   const entries: Array<Entry> = [];
   const errors: Array<SentError> = [...(initialResult.errors ?? [])];
-  const reasons: Array<SentError> = [];
   const failed = new Set<string>();
   const pending = new Map((initialResult.pending ?? []).map((entry) => [entry.id, entry]));
   for (let next = await subsequentResults.next(); next.done !== true;) {
@@ -409,7 +410,6 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
       if (completed.errors !== undefined) {
         failed.add(`${JSON.stringify(entry?.path)} ${entry?.label}`);
       }
-      reasons.push(...(completed.errors ?? []));
       pending.delete(id);
     }
     next = await subsequentResults.next();
@@ -418,9 +418,10 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
   const data = withEntries(initialResult.data, entries);
   return {
     data,
+    initial: initialResult.data,
     errors: placed(errors, data),
     failed: [...failed].toSorted(),
-    paths: [...errors, ...reasons].map(({ path }) => path ?? []),
+    paths: errors.map(({ path }) => path ?? []),
   };
 };
 
@@ -449,13 +450,15 @@ const isBelow = (path: Path, at: Path): boolean =>
 /**
  * Where a result with a failed fragment or stream contradicts graphql-js's. How much of the others
  * still arrives differs ("incremental delivery that differs", below), so either may lack a part, if
- * something failed in it, and has null only where one of its own errors says so.
+ * something failed in it, and has null only where one of its own errors says so. Ours never lacks
+ * what graphql-js has in its first payload, which nothing defers.
  */
 const contradictions = (ours: Merged, js: Merged): Array<Path> => {
   const explains = ({ paths }: Merged, at: Path): boolean =>
     paths.some((path) => isBelow(path, at));
-  const compare = (ourPart: unknown, part: unknown, at: Path): Array<Path> => {
+  const compare = (ourPart: unknown, part: unknown, initial: unknown, at: Path): Array<Path> => {
     if (isRecord(ourPart) && isRecord(part)) {
+      const first = isRecord(initial) ? initial : {};
       return [...new Set([...Object.keys(ourPart), ...Object.keys(part)])].flatMap((key) => {
         const lacking = Object.hasOwn(ourPart, key)
           ? Object.hasOwn(part, key)
@@ -464,23 +467,24 @@ const contradictions = (ours: Merged, js: Merged): Array<Path> => {
           : ours;
         const here = [...at, key];
         if (lacking === undefined) {
-          return compare(ourPart[key], part[key], here);
+          return compare(ourPart[key], part[key], first[key], here);
         }
-        return lacking.failed.length > 0 ? [] : [here];
+        const isDue = lacking === ours && Object.hasOwn(first, key);
+        return lacking.failed.length > 0 && !isDue ? [] : [here];
       });
     }
     const isNulled =
       (ourPart === null && explains(ours, at)) || (part === null && explains(js, at));
     return ourPart === part || isNulled ? [] : [at];
   };
-  return compare(ours.data, js.data, []);
+  return compare(ours.data, js.data, js.initial, []);
 };
 
 /** Every payload of `query` on both, merged. */
 const both = async (query: string, resolvers: Resolvers) => {
   const { typeDefs, fields } = withIncrementalDirectives(
     makeSchema(
-      "type Item { id: ID later: ID must: Int! } type Query { items: [Item!] a: Int slow: Int must: Int! }",
+      "type Item { id: ID later: ID must: Int! } type Query { items: [Item!] one: Item two: Item a: Int slow: Int must: Int! }",
       resolvers,
     ),
   );
@@ -549,7 +553,7 @@ describe("generated operations with @defer and @stream", () => {
         expect(sentParts(answered), message).toEqual(sentParts(merged));
       } else {
         expect(contradictions(answered, merged), message).toEqual([]);
-        expect(answered.paths.length, message).toBeGreaterThan(0);
+        expect(answered.failed.length + answered.paths.length, message).toBeGreaterThan(0);
       }
     }
     expect(incremental).toBeGreaterThan(COUNT / 4);
@@ -604,19 +608,83 @@ describe("incremental delivery that differs", () => {
     expect(ours.data).not.toHaveProperty("later");
     expect(contradictions(ours, js)).toEqual([]);
     // What a failure does not explain is still a contradiction.
-    for (const data of [{ a: 2 }, { a: null }, { a: 1, items: [{ id: "2" }] }]) {
+    for (const data of [
+      null,
+      {},
+      { a: 2 },
+      { a: null },
+      { a: 1 },
+      { a: 1, items: [{}] },
+      { a: 1, items: [{ id: "2" }] },
+    ]) {
       expect(contradictions({ ...ours, data }, js)).not.toEqual([]);
     }
     expect(contradictions({ ...ours, data: {}, failed: [] }, js)).not.toEqual([]);
   });
 
-  it("a fragment whose nested one repeats a field above it is not deferred", async () => {
+  it("a failure in one nullable object ends nothing in another", async () => {
+    const { js, ours } = await both(
+      `{ one { id ... @defer(label: "D1") { must } ... @defer(label: "D2") { later } }
+         two { id ... @defer(label: "D3") { later } } }`,
+      {
+        Query: { one: () => ({ id: "1" }), two: () => ({ id: "2" }) },
+        Item: { must: () => null, later: () => sleep(5).then(() => "late") },
+      },
+    );
+    expect(js.data).toEqual({ one: { id: "1", later: "late" }, two: { id: "2", later: "late" } });
+    expect(ours.data).toEqual({ one: { id: "1" }, two: { id: "2", later: "late" } });
+    expect(ours.failed).toEqual(js.failed);
+  });
+
+  it("an object that two fragments select arrives at once, when all of it is ready", async () => {
+    const release = gate();
+    const { typeDefs, fields } = withIncrementalDirectives(
+      makeSchema("type Item { fast: Int slow: Int } type Query { one: Item }", {
+        Query: { one: () => ({}) },
+        Item: { fast: () => 1, slow: () => release.promise.then(() => 2) },
+      }),
+    );
+    const result = await run(
+      { typeDefs, fields },
+      '{ ... @defer(label: "D1") { one { fast } } ... @defer(label: "D2") { one { slow } } }',
+    );
+    if (!("initialResult" in result)) {
+      throw new Error("not incremental");
+    }
+    const next = result.subsequentResults.next();
+    expect(await Promise.race([next, sleep(20).then(() => "waiting")])).toBe("waiting");
+    release.resolve();
+    expect(await next).toMatchObject({
+      value: { incremental: [{ data: { one: { fast: 1, slow: 2 } } }] },
+    });
+  });
+
+  it("many fragments that overlap are all deferred", async () => {
+    const fragments = Array.from(
+      { length: 64 },
+      (_, index) => `... @defer(label: "D${index}") { a a${index}: slow }`,
+    );
+    const { js, first, ours } = await both(`{ a ${fragments.join(" ")} }`, {
+      Query: { a: () => 1, slow: () => 2 },
+    });
+    expect(first).toEqual({ a: 1 });
+    expect(sentParts(ours)).toEqual(sentParts(js));
+  });
+
+  it("a fragment whose nested one repeats a field outside both is not deferred", async () => {
     const { js, first, ours } = await both(
       '{ a ... @defer(label: "D1") { slow ... @defer(label: "D2") { a later: slow } } }',
       { Query: { a: () => 1, slow: () => sleep(5).then(() => 2) } },
     );
     expect(first).toEqual({ a: 1, slow: 2, later: 2 });
-    expect(ours).toEqual(js);
+    expect(sentParts(ours)).toEqual(sentParts(js));
+    // One that repeats the outer fragment's own field is.
+    const again = await both(
+      '{ a ... @defer(label: "D1") { slow ... @defer(label: "D2") { slow later: slow } } }',
+      { Query: { a: () => 1, slow: () => 2 } },
+    );
+    expect(again.first).toEqual({ a: 1 });
+    expect(sentParts(again.ours)).toEqual(sentParts(again.js));
   });
 
   it("a stream's later items wait for every unfinished fragment at its object or above", async () => {
@@ -649,6 +717,6 @@ describe("incremental delivery that differs", () => {
       { Query: { items: () => [{ id: "1" }, { id: "2" }], a: () => 1 } },
     );
     expect(first).toEqual({ items: [{ id: "1" }, { id: "2" }], a: 1 });
-    expect(ours).toEqual(js);
+    expect(sentParts(ours)).toEqual(sentParts(js));
   });
 });

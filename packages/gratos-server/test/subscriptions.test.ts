@@ -362,6 +362,30 @@ describe("GraphQL-over-SSE", () => {
     });
   });
 
+  it("a source may come from any thenable", async () => {
+    const schema = makeSchema("type Query { a: Int } type Subscription { ticks: Int }", {
+      Subscription: { ticks: (payload: unknown) => payload },
+    });
+    Object.assign(schema.fields["Subscription.ticks"] ?? {}, {
+      subscribe: () => ({
+        // Its `then` returns nothing, unlike a promise's.
+        then: (resolve: (source: AsyncIterable<number>) => void) => {
+          queueMicrotask(() => {
+            resolve(
+              (async function* () {
+                yield 1;
+              })(),
+            );
+          });
+        },
+      }),
+    });
+    const response = await createServer({ schema }).handle(
+      post({ query: "subscription { ticks }" }, { accept: "text/event-stream" }),
+    );
+    expect(readSse(await response.text()).payloads[0]).toEqual({ data: { ticks: 1 } });
+  });
+
   it("a client that does not accept text/event-stream gets a 406 before the source resolver runs", async () => {
     const { schema, started } = fixture();
     const server = createServer({ schema });
