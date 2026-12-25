@@ -1,0 +1,322 @@
+{
+  "failedFragment": [
+    {
+      "data": {
+        "fixturePage": {
+          "id": "Rml4dHVyZVBhZ2U6cmVsYXk",
+          "title": "Relay",
+          "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+          "sections": []
+        }
+      },
+      "pending": [
+        {
+          "id": "0",
+          "path": ["fixturePage"],
+          "label": "fixtureQuery$defer$fixture_readingTime"
+        },
+        {
+          "id": "1",
+          "path": ["fixturePage", "sections"],
+          "label": "fixtureQuery$stream$sections"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "completed": [
+        {
+          "id": "0",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "path": ["fixturePage", "readingTime"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "pending": [
+        {
+          "id": "2",
+          "path": ["fixturePage", "sections", 0],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
+        },
+        {
+          "id": "3",
+          "path": ["fixturePage", "sections", 1],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
+        }
+      ],
+      "incremental": [
+        {
+          "id": "1",
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            },
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
+            }
+          ]
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "id": "2",
+          "data": {
+            "detail": "/fixture/relay#section-1"
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "2"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "id": "3",
+          "data": {
+            "detail": "/fixture/relay#section-2"
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "3"
+        }
+      ]
+    }
+  ],
+  "failedDetail": [
+    {
+      "data": {
+        "fixturePage": {
+          "id": "Rml4dHVyZVBhZ2U6cmVsYXk",
+          "title": "Relay",
+          "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+          "sections": []
+        }
+      },
+      "pending": [
+        {
+          "id": "0",
+          "path": ["fixturePage"],
+          "label": "fixtureQuery$defer$fixture_readingTime"
+        },
+        {
+          "id": "1",
+          "path": ["fixturePage", "sections"],
+          "label": "fixtureQuery$stream$sections"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "id": "0",
+          "data": {
+            "readingTime": "1 min read"
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "0"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "pending": [
+        {
+          "id": "2",
+          "path": ["fixturePage", "sections", 0],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
+        },
+        {
+          "id": "3",
+          "path": ["fixturePage", "sections", 1],
+          "label": "fixtureQuery$defer$fixture_sectionDetail"
+        }
+      ],
+      "incremental": [
+        {
+          "id": "1",
+          "items": [
+            {
+              "heading": "Node",
+              "text": "Every record has a global id, refetched through node(id:)."
+            },
+            {
+              "heading": "Defer",
+              "text": "Slow fields arrive after the first payload."
+            }
+          ]
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
+        }
+      ]
+    },
+    {
+      "hasNext": true,
+      "completed": [
+        {
+          "id": "2",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "path": ["fixturePage", "sections", 0, "detail"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "id": "3",
+          "data": {
+            "detail": "/fixture/relay#section-2"
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "3"
+        }
+      ]
+    }
+  ],
+  "failedSibling": [
+    {
+      "data": {},
+      "pending": [
+        {
+          "id": "0",
+          "path": [],
+          "label": "siblingsQuery$defer$siblings_readingTime"
+        },
+        {
+          "id": "1",
+          "path": [],
+          "label": "siblingsQuery$defer$siblings_body"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "incremental": [
+        {
+          "id": "1",
+          "data": {
+            "fixturePage": {
+              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
+            }
+          }
+        },
+        {
+          "id": "1",
+          "subPath": ["fixturePage"],
+          "data": {
+            "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server."
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "completed": [
+        {
+          "id": "0",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "path": ["fixturePage", "readingTime"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "failedAbstract": [
+    {
+      "data": {},
+      "pending": [
+        {
+          "id": "0",
+          "path": [],
+          "label": "abstractQuery$defer$abstract_readingTime"
+        },
+        {
+          "id": "1",
+          "path": [],
+          "label": "abstractQuery$defer$abstract_body"
+        }
+      ],
+      "hasNext": true
+    },
+    {
+      "hasNext": true,
+      "completed": [
+        {
+          "id": "0",
+          "errors": [
+            {
+              "message": "Unexpected error.",
+              "path": ["node", "readingTime"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "hasNext": false,
+      "incremental": [
+        {
+          "id": "1",
+          "data": {
+            "fixturePage": {
+              "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
+              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
+            }
+          }
+        }
+      ],
+      "completed": [
+        {
+          "id": "1"
+        }
+      ]
+    }
+  ]
+}

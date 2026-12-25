@@ -7,12 +7,7 @@
 import { Kind } from "@gqqql/ast";
 import type { ConstValue } from "@gqqql/ast";
 import { isSyntaxError, syntaxLocation } from "@gqqql/errors";
-import type {
-  AbstractResolver,
-  Arguments,
-  FieldResolver,
-  ResolverField,
-} from "@gqqql/execution";
+import type { AbstractResolver, Arguments, FieldResolver, ResolverField } from "@gqqql/execution";
 import type { ExecutionIntegrationOptions } from "@gqqql/execution/internal";
 import { parseSchemaCoordinate } from "@gqqql/query-parser";
 import { createGraphQL } from "@gqqql/runtime";

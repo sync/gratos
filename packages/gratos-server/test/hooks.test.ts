@@ -114,6 +114,38 @@ it("a rule written for graphql-js fails the request: its visitor would never be 
   expect(logged.map(String).join(" ")).toContain('has "Field", which is never called');
 });
 
+/** A rule that reports each field, in every way `report` can be called. */
+const reportingRule: ValidationRule = (context) => ({
+  enter: (node) => {
+    if (node.kind === Kind.Field) {
+      const at = `${context.frame.parentType?.name ?? ""}.${node.name}`;
+      context.report("plain");
+      context.report("at", at);
+      context.report("coded", undefined, { code: "CODED" });
+      context.report("both", at, { code: "BOTH" });
+    }
+  },
+});
+
+it("a rule's report keeps its coordinate and extensions, beside the engine's own errors", async () => {
+  const server = createServer({
+    schema: basicSchema(),
+    plugins: [{ validationRules: [reportingRule] }],
+  });
+  const { status, body } = await gql(server, "{ missing }");
+  expect(status).toBe(400);
+  expect(body?.errors).toHaveLength(5);
+  expect(body?.errors).toEqual(
+    expect.arrayContaining([
+      { message: "Field missing is not defined on Query.", extensions: { coordinate: "Query" } },
+      { message: "plain" },
+      { message: "at", extensions: { coordinate: "Query.missing" } },
+      { message: "coded", extensions: { code: "CODED" } },
+      { message: "both", extensions: { code: "BOTH", coordinate: "Query.missing" } },
+    ]),
+  );
+});
+
 describe("onReady", () => {
   it("runs once at startup, after every onServer hook, on the schema startup leaves", () => {
     const calls: Array<string> = [];

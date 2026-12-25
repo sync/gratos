@@ -56,6 +56,7 @@ export const checkedRule =
       context.report(message, key);
     };
     // The engine moves its own context through the document: this one reads it.
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- Object.create gives an `any`.
     const extended: RuleContext = Object.create(context, { report: { value: report } });
     return checkedVisitor(rule(extended));
   };

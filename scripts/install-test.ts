@@ -71,8 +71,11 @@ const PACKAGE_DIRS = new Map([
 /** The peers the project installs in `min` and `newest`: every peer of either package. */
 const PEERS = ["effect", "@effect/platform-node"] as const;
 
-/** What both packages read GraphQL with: their own dependency, at the catalog's exact version. */
-const ENGINE = "@dblechoc/gqqql";
+/** What both packages read GraphQL with: gqqql's packages, at the catalog's exact versions. */
+const ENGINE = "@gqqql/";
+
+/** The one that runs an operation. */
+const EXECUTOR = "@gqqql/execution";
 
 const MODES = ["min", "newest", "core"] as const;
 type Mode = (typeof MODES)[number];
@@ -176,11 +179,15 @@ const inspect = (packed: Packed): void => {
     JSON.stringify(peers.map(([peer]) => peer)),
   );
   if (name === SERVER) {
+    const dependencies = Object.entries(recordAt(manifest, "dependencies"));
     expect(
-      JSON.stringify(recordAt(manifest, "dependencies")) ===
-        JSON.stringify({ [ENGINE]: catalogVersion(ENGINE) }),
-      `${name}: its only dependency is ${ENGINE}, at the catalog's exact version`,
-      JSON.stringify(recordAt(manifest, "dependencies")),
+      dependencies.length > 0 &&
+        dependencies.every(
+          ([dependency, version]) =>
+            dependency.startsWith(ENGINE) && version === catalogVersion(dependency),
+        ),
+      `${name}: its only dependencies are gqqql's packages, at the catalog's exact versions`,
+      JSON.stringify(dependencies),
     );
   }
   const meta = recordAt(manifest, "peerDependenciesMeta");
@@ -804,8 +811,9 @@ const main = (): void => {
   const lock = parseJson(readFileSync(join(project, "package-lock.json"), "utf8"));
   const engines = Object.keys(recordAt(lock, "packages")).filter((path) => path.includes("gqqql"));
   expect(
-    engines.length === 1 && engines[0] === `node_modules/${ENGINE}`,
-    `the project has one copy of ${ENGINE}, and nothing else of gqqql's`,
+    engines.length > 0 &&
+      engines.every((path) => path.lastIndexOf("node_modules/") === 0 && path.includes(ENGINE)),
+    "the project has one copy of each of gqqql's packages",
     engines.join("\n"),
   );
   const signatures = run(project, "npm", ["audit", "signatures"]);
@@ -870,7 +878,7 @@ const main = (): void => {
       show(core.result),
     );
     expect(!loads(core.urls, "effect"), "the core loads no effect");
-    expect(copiesOf(core.urls, ENGINE).size === 1, `the core loads one copy of ${ENGINE}`);
+    expect(copiesOf(core.urls, EXECUTOR).size === 1, `the core loads one copy of ${EXECUTOR}`);
   } else {
     write("tsconfig.json", `${JSON.stringify(TSCONFIG, null, 2)}\n`);
     write("src/models.ts", MODELS);
@@ -971,7 +979,7 @@ const main = (): void => {
     expect(!loads(started.urls, "typescript"), "a production start never loads typescript");
     expect(!loads(started.urls, COMPILER), `a production start never loads ${COMPILER}`);
     expect(copiesOf(started.urls, "effect").size === 1, "the server loads one copy of effect");
-    expect(copiesOf(started.urls, ENGINE).size === 1, `the server loads one copy of ${ENGINE}`);
+    expect(copiesOf(started.urls, EXECUTOR).size === 1, `the server loads one copy of ${EXECUTOR}`);
     expect(installed("graphql") === undefined, "graphql is not installed");
 
     // The dev boot step, from scratch: it regenerates the schema the CLI wrote.
@@ -991,7 +999,7 @@ const main = (): void => {
       "the boot step writes the schema the CLI wrote",
     );
     expect(copiesOf(booted.urls, "effect").size === 1, "/dev loads one copy of effect");
-    expect(copiesOf(booted.urls, ENGINE).size === 1, `/dev loads one copy of ${ENGINE}`);
+    expect(copiesOf(booted.urls, EXECUTOR).size === 1, `/dev loads one copy of ${EXECUTOR}`);
     expect(
       !booted.urls.some((url) => url.includes("typescript-baseline")),
       "/dev never loads typescript-baseline",

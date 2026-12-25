@@ -1,6 +1,7 @@
 // How the core runs a subscription (docs/plan.html M4b). The engine calls the source's resolver,
 // reads the source and executes each event, in order. It closes the source once, when the client
-// leaves, an event fails or the stream is closed, and `return()` settles when its cleanup is over.
+// leaves, an event fails or the stream is closed. It says nothing of a cleanup it starts itself, so
+// the core watches the source: `return()` settles when the cleanup is over, and fails with it.
 import type { Arguments, ResolverField, SubscriptionResult } from "@gqqql/execution";
 
 import { hookPayload } from "./errors.ts";
@@ -11,46 +12,110 @@ import type { GqlResult, SubscriptionEvents } from "./result.ts";
 import { engine, readProperty } from "./schema.ts";
 import type { EngineRequest, EngineSchema } from "./schema.ts";
 
-/** The errors of a subscription that did not open: its source's are at the field, once it is called. */
-const refusal = (errors: GqlResult, source: ResolverField | undefined): GqlResult =>
-  source === undefined
-    ? errors
-    : { ...errors, errors: errors.errors?.map((error) => ({ path: source.path(), ...error })) };
+/** Receives the cleanup of a source that closes though its subscription never opened. */
+export type OnSourceCleanup = (cleanup: Promise<unknown>) => void;
 
-const adopt = (
-  events: SubscriptionResult,
-  source: ResolverField | undefined,
-): GqlResult | SubscriptionEvents =>
-  "errors" in events
-    ? refusal(hookPayload(events), source)
-    : {
-        events: {
-          next: async () => {
-            const pulled = await events.next();
-            return pulled.done === true
-              ? { done: true, value: undefined }
-              : { done: false, value: hookPayload(pulled.value) };
+const isSource = (value: unknown): value is AsyncIterable<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  Symbol.asyncIterator in value &&
+  typeof value[Symbol.asyncIterator] === "function";
+
+/** One subscription: its field once its source is called, and its source's cleanup. */
+class Opening {
+  readonly #onSourceCleanup: OnSourceCleanup | undefined;
+  #field: ResolverField | undefined;
+  #cleanup: Promise<unknown> | undefined;
+  #isRefused = false;
+
+  constructor(onSourceCleanup: OnSourceCleanup | undefined) {
+    this.#onSourceCleanup = onSourceCleanup;
+  }
+
+  called(field: ResolverField): void {
+    this.#field = field;
+  }
+
+  /** The source as the engine reads it. What is no source is the engine's to refuse. */
+  // oxlint-disable-next-line quality/no-unknown-returns -- the engine checks what a source gives.
+  readonly watched = (source: unknown): unknown =>
+    isSource(source)
+      ? {
+          [Symbol.asyncIterator]: () => {
+            const iterator = source[Symbol.asyncIterator]();
+            const close = async (): Promise<IteratorResult<unknown>> => {
+              await iterator.return?.();
+              return { done: true, value: undefined };
+            };
+            return {
+              next: () => iterator.next(),
+              return: () => {
+                const cleanup = close();
+                this.#cleanup = cleanup;
+                this.#reportCleanup();
+                return cleanup;
+              },
+            };
           },
-          return: async () => {
-            await events.return?.();
-          },
+        }
+      : source;
+
+  /** The core's view of what the engine opened, or refused. */
+  readonly adopt = (events: SubscriptionResult): GqlResult | SubscriptionEvents => {
+    if ("errors" in events) {
+      this.#isRefused = true;
+      this.#reportCleanup();
+      return this.#refusal(hookPayload(events));
+    }
+    return {
+      events: {
+        next: async () => {
+          const pulled = await events.next();
+          return pulled.done === true
+            ? { done: true, value: undefined }
+            : { done: false, value: hookPayload(pulled.value) };
         },
-      };
+        return: async () => {
+          await events.return?.();
+          await this.#cleanup;
+        },
+      },
+    };
+  };
+
+  /** No result is left to say whether the cleanup of a refused subscription's source failed. */
+  #reportCleanup(): void {
+    if (this.#isRefused && this.#cleanup !== undefined) {
+      this.#onSourceCleanup?.(this.#cleanup);
+    }
+  }
+
+  /** Once the source is called, the errors are at its field. The engine leaves their path out. */
+  #refusal(result: GqlResult): GqlResult {
+    const path = this.#field?.path();
+    return path === undefined
+      ? result
+      : { ...result, errors: result.errors?.map((error) => ({ path, ...error })) };
+  }
+}
 
 /** Opens a subscription: its events, or the errors-only result of one that could not start. */
 export const subscribe = (
   { subscribeResolvers }: EngineSchema,
   request: EngineRequest,
+  onSourceCleanup: OnSourceCleanup | undefined,
 ): PromiseOrValue<GqlResult | SubscriptionEvents> => {
-  let source: ResolverField | undefined;
+  const opening = new Opening(onSourceCleanup);
   const opened = engine.subscribe<Frame>({
     ...request,
     fallbackSubscribeResolver: (root: unknown, args: Arguments, frame, field: ResolverField) => {
-      source = field;
-      return (subscribeResolvers[field.coordinate ?? ""] ?? readProperty)(root, args, frame, field);
+      opening.called(field);
+      const resolve = subscribeResolvers[field.coordinate ?? ""] ?? readProperty;
+      const source = resolve(root, args, frame, field);
+      return isPromiseLike(source) ? source.then(opening.watched) : opening.watched(source);
     },
   });
   return isPromiseLike(opened)
-    ? Promise.resolve(opened).then((events) => adopt(events, source))
-    : adopt(opened, source);
+    ? Promise.resolve(opened).then(opening.adopt)
+    : opening.adopt(opened);
 };

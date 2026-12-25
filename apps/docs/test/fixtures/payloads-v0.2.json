@@ -335,7 +335,7 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "completed": [
         {
           "id": "0",
@@ -345,73 +345,9 @@
               "path": ["fixturePage", "readingTime"]
             }
           ]
-        }
-      ]
-    },
-    {
-      "hasNext": true,
-      "pending": [
-        {
-          "id": "2",
-          "path": ["fixturePage", "sections", 0],
-          "label": "fixtureQuery$defer$fixture_sectionDetail"
         },
         {
-          "id": "3",
-          "path": ["fixturePage", "sections", 1],
-          "label": "fixtureQuery$defer$fixture_sectionDetail"
-        }
-      ],
-      "incremental": [
-        {
-          "id": "1",
-          "items": [
-            {
-              "heading": "Node",
-              "text": "Every record has a global id, refetched through node(id:)."
-            },
-            {
-              "heading": "Defer",
-              "text": "Slow fields arrive after the first payload."
-            }
-          ]
-        }
-      ],
-      "completed": [
-        {
           "id": "1"
-        }
-      ]
-    },
-    {
-      "hasNext": true,
-      "incremental": [
-        {
-          "id": "2",
-          "data": {
-            "detail": "/fixture/relay#section-1"
-          }
-        }
-      ],
-      "completed": [
-        {
-          "id": "2"
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "3",
-          "data": {
-            "detail": "/fixture/relay#section-2"
-          }
-        }
-      ],
-      "completed": [
-        {
-          "id": "3"
         }
       ]
     }
@@ -492,7 +428,7 @@
       ]
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "completed": [
         {
           "id": "2",
@@ -502,20 +438,7 @@
               "path": ["fixturePage", "sections", 0, "detail"]
             }
           ]
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "3",
-          "data": {
-            "detail": "/fixture/relay#section-2"
-          }
-        }
-      ],
-      "completed": [
+        },
         {
           "id": "3"
         }
@@ -540,41 +463,27 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "incremental": [
         {
-          "id": "1",
-          "data": {
-            "fixturePage": {
-              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
-            }
-          }
-        },
-        {
-          "id": "1",
-          "subPath": ["fixturePage"],
-          "data": {
-            "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server."
-          }
-        }
-      ],
-      "completed": [
-        {
-          "id": "1"
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "completed": [
-        {
           "id": "0",
+          "data": {
+            "fixturePage": null
+          },
           "errors": [
             {
               "message": "Unexpected error.",
               "path": ["fixturePage", "readingTime"]
             }
           ]
+        }
+      ],
+      "completed": [
+        {
+          "id": "0"
+        },
+        {
+          "id": "1"
         }
       ]
     }
@@ -597,7 +506,7 @@
       "hasNext": true
     },
     {
-      "hasNext": true,
+      "hasNext": false,
       "completed": [
         {
           "id": "0",
@@ -607,23 +516,7 @@
               "path": ["node", "readingTime"]
             }
           ]
-        }
-      ]
-    },
-    {
-      "hasNext": false,
-      "incremental": [
-        {
-          "id": "1",
-          "data": {
-            "fixturePage": {
-              "body": "Relay reads a Gratos schema, with @defer and @stream over gratos-server.",
-              "id": "Rml4dHVyZVBhZ2U6cmVsYXk"
-            }
-          }
-        }
-      ],
-      "completed": [
+        },
         {
           "id": "1"
         }

@@ -146,7 +146,7 @@ export default defineConfig({
           {
             patterns: [
               {
-                group: ["@dblechoc/gqqql", "@dblechoc/gqqql/*", "@gqqql/*"],
+                group: ["@gqqql/*"],
                 message: "Import it from gratos-server/graphql, or in gratos-server's src/engine/.",
               },
             ],

@@ -288,6 +288,8 @@ describe("GraphQL's incremental format on the wire (incrementalSpec=v0.2)", () =
           id: "0",
           errors: [{ message: "Unexpected error.", path: ["failsNonNull"] }],
         },
+        // It fails the object they share, so the other fragment ends with it, without its data.
+        { id: "1" },
       ],
     });
     expect(text).not.toContain("secret");

@@ -13,6 +13,10 @@
 //   (test/relay/nullItem.ts).
 // Each name is served by the schema SCHEMAS gives it (the fixture schema by default:
 // test/support/fixtures.ts).
+// - test/fixtures/payloads-v0.2-siblings.json has the failed ones as graphql-js's delivery gives them
+//   (recorded from gratos-server 0.12): the fragments beside a failed one still arrive, where the
+//   server now ends them with it. The converter reads both, so its tests keep them. It is never
+//   recorded again.
 // `RECORD_PAYLOADS=1 pnpm exec vitest run test/convertV02.test.ts` writes the file (then
 // `pnpm fmt`).
 import { readFileSync, writeFileSync } from "node:fs";
@@ -121,22 +125,39 @@ const bodyOf = (name: QueryName): string => {
 };
 
 const FILE = new URL("../fixtures/payloads-v0.2.json", import.meta.url);
+const SIBLINGS_FILE = new URL("../fixtures/payloads-v0.2-siblings.json", import.meta.url);
 
 export type Fixtures = Record<QueryName, Array<JsonValue>>;
 
 /** The recorded parts of every name. */
-export const readFixtures = (): Fixtures => {
-  const parsed = parseJson(readFileSync(FILE, "utf8"));
+/** Reads the parts of a recorded query from a file of them. */
+const partsReader = (file: URL) => {
+  const parsed = parseJson(readFileSync(file, "utf8"));
   if (!isJsonObject(parsed)) {
-    throw new Error(`${FILE.pathname} is not an object`);
+    throw new Error(`${file.pathname} is not an object`);
   }
-  const partsOf = (name: QueryName): Array<JsonValue> => {
+  return (name: QueryName): Array<JsonValue> => {
     const parts = parsed[name];
     if (!Array.isArray(parts)) {
-      throw new Error(`${FILE.pathname} has no ${name}`);
+      throw new Error(`${file.pathname} has no ${name}`);
     }
     return parts.map((part: JsonValue) => part);
   };
+};
+
+/** The failed queries' parts in a delivery that still sends what is beside a failed fragment. */
+export const readSiblings = () => {
+  const partsOf = partsReader(SIBLINGS_FILE);
+  return {
+    failedFragment: partsOf("failedFragment"),
+    failedDetail: partsOf("failedDetail"),
+    failedSibling: partsOf("failedSibling"),
+    failedAbstract: partsOf("failedAbstract"),
+  };
+};
+
+export const readFixtures = (): Fixtures => {
+  const partsOf = partsReader(FILE);
   return {
     deferred: partsOf("deferred"),
     streamed: partsOf("streamed"),

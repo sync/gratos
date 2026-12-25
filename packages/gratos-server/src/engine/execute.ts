@@ -1,11 +1,7 @@
 // Runs an operation on the engine (gqqql).
 import type { Document, Operation } from "@gqqql/ast";
 import type { IncrementalPayload as EnginePayload, GraphQLResult } from "@gqqql/execution";
-import {
-  defaultMethod,
-  returnedErrors,
-  validatedDocument,
-} from "@gqqql/execution/internal";
+import { defaultMethod, returnedErrors, validatedDocument } from "@gqqql/execution/internal";
 
 import { errorResult, GqlError, hookPayload } from "./errors.ts";
 import type { Execution } from "./info.ts";
@@ -15,6 +11,7 @@ import type { Executed, GqlResult, IncrementalResults } from "./result.ts";
 import { callMethod, engine } from "./schema.ts";
 import type { EngineRequest, EngineSchema } from "./schema.ts";
 import { subscribe } from "./subscribe.ts";
+import type { OnSourceCleanup } from "./subscribe.ts";
 
 export interface ExecuteOptions {
   readonly schema: EngineSchema;
@@ -28,6 +25,8 @@ export interface ExecuteOptions {
   readonly execution: Execution;
   readonly rootValue?: unknown;
   readonly signal?: AbortSignal | undefined;
+  /** For a subscription's source that settles once the signal aborted. */
+  readonly onSourceCleanup?: OnSourceCleanup | undefined;
 }
 
 /** An incremental result: its first payload is waited for, and the others are pulled. */
@@ -87,7 +86,7 @@ export const executeOperation = (options: ExecuteOptions): PromiseOrValue<Execut
     ...(options.signal === undefined ? null : { signal: options.signal }),
   };
   if (operation.operation === "subscription") {
-    return subscribe(engineSchema, request);
+    return subscribe(engineSchema, request, options.onSourceCleanup);
   }
   const result = engineSchema.incremental
     ? engine.executeIncrementally(request)

@@ -59,7 +59,8 @@ catalog:
   yaml: 2.9.1
 
 minimumReleaseAgeExclude:
-  - "@gqqql/*"
+  - "@gqqql/execution@0.1.2"
+  - "@gqqql/runtime@0.1.2"
   - "@typescript/typescript-aix-ppc64@7.1.2"
   - "@typescript/typescript-android-arm64@7.1.2"
   - "@typescript/typescript-darwin-arm64@7.1.2"

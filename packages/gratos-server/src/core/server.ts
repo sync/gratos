@@ -560,7 +560,7 @@ const serve = <Ctx>(
   };
 
   /** Waits for the cleanup of a streamed result; one that fails is logged. */
-  const cleanedUp = async (cleanup: Promise<void> | undefined): Promise<void> => {
+  const cleanedUp = async (cleanup: Promise<unknown> | undefined): Promise<void> => {
     try {
       await cleanup;
     } catch (error) {
@@ -1101,6 +1101,10 @@ const serve = <Ctx>(
         rootValue: options.rootValue,
         // The core's signal goes to query and subscription execution, never to mutations.
         signal: isMutation ? undefined : run.controller.signal,
+        onSourceCleanup: (cleanup) => {
+          // Only a logger that throws can make it reject.
+          cleanedUp(cleanup).catch(() => undefined);
+        },
       }),
     );
     if (dispatched._tag === "answer") {
