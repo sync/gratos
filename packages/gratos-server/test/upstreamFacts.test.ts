@@ -1,6 +1,7 @@
 // Upstream facts (docs/plan.html F3): the raw gqqql behaviour behind each workaround in the engine
 // folder. Each test fails when gqqql changes the behaviour, and its message names the workaround to
 // review then. Run them after every upgrade (AGENTS.md, "Upgrading a pinned dependency").
+import { Kind } from "@dblechoc/gqqql/ast";
 import { parse } from "@dblechoc/gqqql/query-parser";
 import { createGraphQL } from "@dblechoc/gqqql/runtime";
 import { parseSchema } from "@dblechoc/gqqql/schema-parser";
@@ -11,6 +12,16 @@ import { makeSchema } from "./support/schema.ts";
 
 const review = (workaround: string) =>
   `An upstream fact changed: review the workaround in ${workaround}`;
+
+/** The Boolean literals in a parsed document. */
+const booleans = (node: unknown): ReadonlyArray<unknown> => {
+  if (typeof node !== "object" || node === null) {
+    return [];
+  }
+  return "kind" in node && node.kind === Kind.Boolean
+    ? [node]
+    : Object.values(node).flatMap(booleans);
+};
 
 const engine = createGraphQL({ features: { incrementalDelivery: true } });
 const { schema } = buildEngineSchema(
@@ -36,6 +47,13 @@ describe("upstream facts", () => {
       }
     }
     expect(starts, review("src/engine/errors.ts, incrementalEntry")).toEqual([[1]]);
+  });
+
+  it.each(["true", "false"])("the parsers share one node for every %s", (literal) => {
+    const [inQuery] = booleans(parse(`{ a(b: ${literal}) }`));
+    const [inSdl] = booleans(parseSchema(`type Query { a(b: Boolean = ${literal}): Int }`));
+    expect(inQuery).toBeDefined();
+    expect(inQuery === inSdl, review("src/engine/schema.ts, parseTypeDefs")).toBe(true);
   });
 
   it("the schema parser refuses a type extension", () => {

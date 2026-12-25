@@ -153,7 +153,9 @@ const parseTypeDefs = (typeDefs: string): Pick<EngineSchema, "schema" | "increme
   let built: SourceSchema;
   try {
     // An app may add an `extend type` to its typeDefs, which only this parser reads.
-    built = engine.schemaFromSDL(parseSchemaExtension(typeDefs));
+    // The copy is for `defaultLiterals`: the engine's parsers share one node for every `true`, and
+    // one for every `false`, so without it a client's would be taken for a default of the SDL.
+    built = engine.schemaFromSDL(structuredClone(parseSchemaExtension(typeDefs)));
   } catch (error) {
     if (isSyntaxError(error)) {
       const { line, column } = syntaxLocation(error);
