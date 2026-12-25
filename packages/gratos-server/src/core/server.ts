@@ -559,17 +559,21 @@ const serve = <Ctx>(
     });
   };
 
-  /** Closes a streamed result; a cleanup that fails is logged and never changes the answer. */
-  const closeStreamed = async (result: Executed): Promise<void> => {
+  /** Waits for the cleanup of a streamed result; one that fails is logged. */
+  const cleanedUp = async (cleanup: Promise<void> | undefined): Promise<void> => {
     try {
-      if ("events" in result) {
-        await result.events.return();
-      } else if ("initialResult" in result) {
-        await result.subsequentResults.return();
-      }
+      await cleanup;
     } catch (error) {
       logger.error("gratos-server: closing a streamed result failed.", error);
     }
+  };
+
+  /** Closes a streamed result; a cleanup that fails never changes the answer. */
+  const closeStreamed = (result: Executed): Promise<void> => {
+    if ("events" in result) {
+      return cleanedUp(result.events.return());
+    }
+    return cleanedUp("initialResult" in result ? result.subsequentResults.return() : undefined);
   };
 
   /**
@@ -1097,6 +1101,10 @@ const serve = <Ctx>(
         rootValue: options.rootValue,
         // The core's signal goes to query and subscription execution, never to mutations.
         signal: isMutation ? undefined : run.controller.signal,
+        onSourceCleanup: (cleanup) => {
+          // Only a logger that throws can make it reject.
+          cleanedUp(cleanup).catch(() => undefined);
+        },
       }),
     );
     if (dispatched._tag === "answer") {

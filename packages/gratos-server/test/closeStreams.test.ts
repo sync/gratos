@@ -213,6 +213,62 @@ describe("control.closeStreams()", () => {
     expect(readSse(await response.text()).names).toEqual(["next", "complete"]);
   });
 
+  it.each([
+    ["closeStreams()", "at once", 503],
+    ["closeStreams()", "later", 503],
+    ["the client leaving", "at once", 499],
+    ["the client leaving", "later", 499],
+  ])(
+    "logs the failed cleanup of a source that %s kept from opening: its setup answers %s",
+    async (cause, answers, status) => {
+      const failure = new Error("cleanup failed");
+      const logged: Array<ReadonlyArray<unknown>> = [];
+      const client = new AbortController();
+      const setup = gate();
+      let returned = 0;
+      const source = {
+        [Symbol.asyncIterator]: () => ({
+          next: () => new Promise<never>(() => {}),
+          return: () => {
+            returned += 1;
+            return Promise.reject(failure);
+          },
+        }),
+      };
+      const schema = makeSchema(`type Query { hello: String } type Subscription { late: Int }`, {
+        Query: { hello: () => "world" },
+      });
+      Object.assign(fieldOf(schema, "Subscription.late"), {
+        subscribe: () => {
+          if (cause === "closeStreams()") {
+            server.control.closeStreams();
+          } else {
+            client.abort();
+          }
+          return answers === "at once" ? source : setup.promise.then(() => source);
+        },
+      });
+      const server: Server = createServer({
+        schema,
+        logger: {
+          warn: () => {},
+          error: (...entry) => {
+            logged.push(entry);
+            // Vitest fails if a logger that throws becomes an unhandled rejection.
+            throw new Error("the logger failed");
+          },
+        },
+      });
+      const request = post({ query: "subscription { late }" }, SSE);
+      const response = await server.handle(new Request(request, { signal: client.signal }));
+      expect(response.status).toBe(status);
+      setup.resolve();
+      await waitFor(() => logged.length > 0, "the failed cleanup in the log");
+      expect(logged).toEqual([["gratos-server: closing a streamed result failed.", failure]]);
+      expect(returned).toBe(1);
+    },
+  );
+
   it("answers with the 503 at once when the call lands as the setup resolves, without waiting for the source's return()", async () => {
     // The setup resolves with a source whose return() is held, and closeStreams() is called as it
     // resolves: the race in encode still picks the result, and the call lands before encode
