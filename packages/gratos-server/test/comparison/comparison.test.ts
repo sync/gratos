@@ -18,6 +18,8 @@ import type { Resolvers } from "../support/schema.ts";
 import { generateRequest, mockSchema } from "./generate.ts";
 import { graphqlJsSchema, runGraphqlJs, runGraphqlJsIncrementally } from "./graphqlJs.ts";
 import type { Request } from "./graphqlJs.ts";
+import { reachIn } from "./reach.ts";
+import type { Path, Reach } from "./reach.ts";
 import { documents, inputs, operationsSchema } from "./operations.ts";
 
 const ROOT = join(import.meta.dirname, "../../../..");
@@ -341,8 +343,6 @@ const mergeInto = (target: Record<string, unknown>, patch: Record<string, unknow
   }
 };
 
-type Path = ReadonlyArray<string | number>;
-
 interface Merged {
   readonly data: unknown;
   /** The first payload's, or all of it. */
@@ -352,6 +352,8 @@ interface Merged {
   readonly failed: ReadonlyArray<string>;
   /** The path of each error that made something null, and not of those that failed a fragment. */
   readonly paths: ReadonlyArray<Path>;
+  /** The path of each error that failed a fragment or stream. */
+  readonly reasons: ReadonlyArray<Path>;
 }
 
 /** A later payload's entry, with its whole path. */
@@ -387,12 +389,20 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
   if (!("initialResult" in result)) {
     const { data, errors } = structuredClone({ data: result.data, errors: result.errors });
     const paths = (errors ?? []).map(({ path }) => path ?? []);
-    return { data, initial: data, errors: placed(errors ?? [], data), failed: [], paths };
+    return {
+      data,
+      initial: data,
+      errors: placed(errors ?? [], data),
+      failed: [],
+      paths,
+      reasons: [],
+    };
   }
   const { initialResult, subsequentResults } = result;
   const entries: Array<Entry> = [];
   const errors: Array<SentError> = [...(initialResult.errors ?? [])];
   const failed = new Set<string>();
+  const reasons: Array<Path> = [];
   const pending = new Map((initialResult.pending ?? []).map((entry) => [entry.id, entry]));
   for (let next = await subsequentResults.next(); next.done !== true;) {
     const payload: IncrementalPayload = next.value;
@@ -408,6 +418,7 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
       const { id } = completed;
       const entry = pending.get(id);
       if (completed.errors !== undefined) {
+        reasons.push(...completed.errors.map(({ path }) => path ?? []));
         failed.add(`${JSON.stringify(entry?.path)} ${entry?.label}`);
       }
       pending.delete(id);
@@ -422,6 +433,7 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
     errors: placed(errors, data),
     failed: [...failed].toSorted(),
     paths: errors.map(({ path }) => path ?? []),
+    reasons,
   };
 };
 
@@ -447,13 +459,25 @@ const sentParts = ({ data, errors, failed }: Merged) => ({ data, errors, failed 
 const isBelow = (path: Path, at: Path): boolean =>
   at.every((key, index) => String(key) === String(path[index]));
 
+/** The path that an error's or a failed fragment's line starts with. */
+const pathOf = (line: string): Path => {
+  const path: Path = JSON.parse(line.slice(0, line.lastIndexOf("]") + 1));
+  return path;
+};
+
+/** The value at `path`, or undefined. */
+const valueAt = (data: unknown, path: Path): unknown =>
+  path.reduce<unknown>((at, key) => (isRecord(at) ? at[key] : undefined), data);
+
 /**
  * Where a result with a failed fragment or stream contradicts graphql-js's. How much of the others
- * still arrives differs ("incremental delivery that differs", below), so either may lack a part, if
- * something failed in it, and has null only where one of its own errors says so. Ours never lacks
- * what graphql-js has in its first payload, which nothing defers.
+ * still arrives differs ("incremental delivery that differs", below). Ours may lack what one of its
+ * failures reached (`reach`), but never what graphql-js has in its first payload, which nothing
+ * defers. graphql-js may lack anything of a fragment that failed. Either has null only where one of
+ * its own errors says so, and a field that is null in both has the same error in both.
  */
-const contradictions = (ours: Merged, js: Merged): Array<Path> => {
+const contradictions = (ours: Merged, js: Merged, reach: Reach): Array<Path | string> => {
+  const lost = { ours: ours.reasons.map(reach), js: js.failed.map(pathOf) };
   const explains = ({ paths }: Merged, at: Path): boolean =>
     paths.some((path) => isBelow(path, at));
   const compare = (ourPart: unknown, part: unknown, initial: unknown, at: Path): Array<Path> => {
@@ -463,21 +487,30 @@ const contradictions = (ours: Merged, js: Merged): Array<Path> => {
         const lacking = Object.hasOwn(ourPart, key)
           ? Object.hasOwn(part, key)
             ? undefined
-            : js
-          : ours;
+            : "js"
+          : "ours";
         const here = [...at, key];
         if (lacking === undefined) {
           return compare(ourPart[key], part[key], first[key], here);
         }
-        const isDue = lacking === ours && Object.hasOwn(first, key);
-        return lacking.failed.length > 0 && !isDue ? [] : [here];
+        const isDue = lacking === "ours" && Object.hasOwn(first, key);
+        const isLost = lost[lacking].some((path) => isBelow(here, path));
+        return isLost && !isDue ? [] : [here];
       });
     }
     const isNulled =
       (ourPart === null && explains(ours, at)) || (part === null && explains(js, at));
     return ourPart === part || isNulled ? [] : [at];
   };
-  return compare(ours.data, js.data, js.initial, []);
+  const lacksError = (from: Merged, other: Merged): Array<string> =>
+    from.errors.filter((line) => {
+      return valueAt(other.data, pathOf(line)) === null && !other.errors.includes(line);
+    });
+  return [
+    ...compare(ours.data, js.data, js.initial, []),
+    ...lacksError(js, ours),
+    ...lacksError(ours, js),
+  ];
 };
 
 /** Every payload of `query` on both, merged. */
@@ -498,6 +531,7 @@ const both = async (query: string, resolvers: Resolvers) => {
     js,
     first: "initialResult" in result ? result.initialResult.data : result.data,
     ours: await merge(result),
+    reach: reachIn(graphqlJsSchema(schema), query),
   };
 };
 
@@ -553,7 +587,8 @@ describe("generated operations with @defer and @stream", () => {
         same += 1;
         expect(sentParts(answered), message).toEqual(sentParts(merged));
       } else {
-        expect(contradictions(answered, merged), message).toEqual([]);
+        const reach = reachIn(built, request.query);
+        expect(contradictions(answered, merged, reach), message).toEqual([]);
         expect(answered.failed.length + answered.paths.length, message).toBeGreaterThan(0);
       }
     }
@@ -588,7 +623,7 @@ describe("incremental delivery that differs", () => {
   });
 
   it("a non-null field that fails ends the unfinished fragments and streams beside it", async () => {
-    const { js, ours } = await both(
+    const { js, ours, reach } = await both(
       `{ a ... @defer(label: "D1") { must } ... @defer(label: "D2") { later: slow }
          items @stream(initialCount: 1, label: "S1") { id } }`,
       {
@@ -607,7 +642,7 @@ describe("incremental delivery that differs", () => {
     // They complete with neither their data nor an error.
     expect(ours).toMatchObject({ data: { a: 1, items: [{ id: "1" }] }, failed: ["[] D1"] });
     expect(ours.data).not.toHaveProperty("later");
-    expect(contradictions(ours, js)).toEqual([]);
+    expect(contradictions(ours, js, reach)).toEqual([]);
     // What a failure does not explain is still a contradiction.
     for (const data of [
       null,
@@ -618,13 +653,13 @@ describe("incremental delivery that differs", () => {
       { a: 1, items: [{}] },
       { a: 1, items: [{ id: "2" }] },
     ]) {
-      expect(contradictions({ ...ours, data }, js)).not.toEqual([]);
+      expect(contradictions({ ...ours, data }, js, reach)).not.toEqual([]);
     }
-    expect(contradictions({ ...ours, data: {}, failed: [] }, js)).not.toEqual([]);
+    expect(contradictions({ ...ours, data: {}, reasons: [] }, js, reach)).not.toEqual([]);
   });
 
   it("a failure in one nullable object ends nothing in another", async () => {
-    const { js, ours } = await both(
+    const { js, ours, reach } = await both(
       `{ one { id ... @defer(label: "D1") { must } ... @defer(label: "D2") { later } }
          two { id ... @defer(label: "D3") { later } } }`,
       {
@@ -635,6 +670,17 @@ describe("incremental delivery that differs", () => {
     expect(js.data).toEqual({ one: { id: "1", later: "late" }, two: { id: "2", later: "late" } });
     expect(ours.data).toEqual({ one: { id: "1" }, two: { id: "2", later: "late" } });
     expect(ours.failed).toEqual(js.failed);
+    expect(contradictions(ours, js, reach)).toEqual([]);
+    const lost = { ...ours, data: { one: { id: "1" }, two: { id: "2" } } };
+    expect(contradictions(lost, js, reach)).toEqual([["two", "later"]]);
+  });
+
+  it("a failed fragment does not hide a lost error", async () => {
+    const { js, ours, reach } = await both('{ a ... @defer(label: "D1") { must } }', {
+      Query: { a: () => Promise.reject(new Error("failed")), must: () => null },
+    });
+    expect(contradictions(ours, js, reach)).toEqual([]);
+    expect(contradictions({ ...ours, errors: [] }, js, reach)).toEqual(js.errors);
   });
 
   it("an object that two fragments select arrives at once, when all of it is ready", async () => {

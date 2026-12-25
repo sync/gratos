@@ -500,7 +500,7 @@ gqqql delivers `@defer` and `@stream`. No code or schema has to be regenerated.
 | A null variable in `@skip` or `@include` fails the fields beside it | It counts as `false` |
 | A nullable variable with a non-null default is refused for a `@oneOf` field | It is accepted |
 | A subscription's argument error has the field's `path` | It has `extensions.inputPath` only |
-| A list's source (an async iterable), streamed or not, that fails as it closes is logged, and one that opens after the client left is closed | It is not logged, and the late one is never opened. A subscription's source is still closed, and logged |
+| A list's source (an async iterable), streamed or not, that fails as it closes is logged, and one that opens after the client left is closed | It is not logged, and the late one is never opened: a resolver that acquires something before it returns the source releases it itself when `info.signal` aborts. A subscription's source is still closed, and logged |
 
 "The incremental format" above explains the `@defer` and `@stream` ones.
 
