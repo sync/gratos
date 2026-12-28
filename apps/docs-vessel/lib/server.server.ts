@@ -14,11 +14,13 @@ import type { InProcessGraphQL } from "../../docs/app/context.ts";
 import { getSchema } from "../../docs/src/generated/schema.ts";
 import { makeServer } from "../../docs/src/graphql.ts";
 import type { Services } from "../../docs/src/graphql.ts";
+import { makePlaygroundServer, playgroundRoute } from "../../docs/src/playground/server.ts";
 import { persistedDocuments } from "../../docs/src/host/persisted.ts";
 import { servicesWith } from "../../docs/src/host/services.ts";
 import { Content, readIndex } from "../../docs/src/services/Content.ts";
 import { Probe } from "../../docs/src/services/Probe.ts";
 import { SearchGate } from "../../docs/src/services/SearchIndex.ts";
+import { answerWith } from "./playground.server.ts";
 import type { LoaderFunctionArgs, Place } from "./router.tsx";
 import { RouterContextProvider } from "./router.tsx";
 import type { RouteData } from "./routes.ts";
@@ -40,8 +42,13 @@ export const server = makeServer(schema, services, {
   documents: persistedDocuments(generated("persisted-documents.json")),
 });
 
+const playground = makePlaygroundServer(schema, services);
+/** Answers a request to /graphql/playground. */
+export const answerPlayground = answerWith(services, playgroundRoute(playground));
+
 process.once("SIGTERM", () => {
   server.control.closeStreams();
+  playground.control.closeStreams();
 });
 onShutdown(() => runtime.dispose());
 

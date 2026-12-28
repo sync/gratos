@@ -46,7 +46,7 @@ const hold = async (page: Page, held: (url: URL, vessel: boolean) => boolean) =>
 
 /**
  * Acts once, as Vessel hands React the next page and before that page is on screen: clicks the
- * sidebar's link to `href`, or goes back and leaves the browser time to do it.
+ * sidebar's or the contents' link to `href`, or goes back and leaves the browser time to do it.
  */
 const asReactGetsThePage = (page: Page, href: string | undefined) =>
   page.evaluate((link) => {
@@ -57,7 +57,9 @@ const asReactGetsThePage = (page: Page, href: string | undefined) =>
       }
       observer.disconnect();
       if (link !== undefined) {
-        document.querySelector<HTMLElement>(`.docs-sidebar a[href="${link}"]`)?.click();
+        document
+          .querySelector<HTMLElement>(`:is(.docs-sidebar, .docs-toc) a[href="${link}"]`)
+          ?.click();
         return;
       }
       history.back();
@@ -460,14 +462,60 @@ test("a section's link means the page on screen, while a Back waits", async ({ p
   );
   await page.goBack();
   await expect.poll(() => waiting.count).toBe(1);
+  // The page is there already: nothing loads for a place on it.
+  const loaded: Array<string> = [];
+  page.on("request", (request) => {
+    loaded.push(request.url());
+  });
   await page.locator('.docs-toc a[href="#a-node-interface"]').click();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
   release();
+  await page.waitForTimeout(200);
+  expect(loaded).toEqual([]);
   await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
   await expect(title(page)).toHaveText("Relay");
   await expect(page.locator("#a-node-interface")).toBeInViewport();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await page.goBack();
   await expect(title(page)).toHaveText("Results for “connections”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("a section's link clicked before the page hydrates loads nothing", async ({ page }) => {
+  // Clicked as this app starts to listen (lib/navigate.ts), before React has the page.
+  await page.addInitScript(() => {
+    const target: EventTarget = window;
+    const listen = target.addEventListener.bind(target);
+    let clicked = false;
+    target.addEventListener = (type, ...rest) => {
+      listen(type, ...rest);
+      if (type === "popstate" && !clicked) {
+        clicked = true;
+        setTimeout(() => {
+          Object.assign(window, { early: document.documentElement.dataset["hydrated"] !== "true" });
+          document.querySelector<HTMLElement>('.docs-toc a[href="#connections"]')?.click();
+        });
+      }
+    };
+  });
+  const loaded: Array<string> = [];
+  page.on("request", (request) => {
+    // Vessel's list of routes aside, which every document fetches.
+    if (request.resourceType() === "fetch" && !request.url().includes("/_bless/routes-")) {
+      loaded.push(request.url());
+    }
+  });
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await expect(page).toHaveURL(/\/docs\/relay#connections$/);
+  expect(await page.evaluate(() => "early" in window && window.early)).toBe(true);
+  await page.waitForTimeout(200);
+  expect(loaded).toEqual([]);
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(page).toHaveURL(/\/docs\/relay-ssr$/);
+  await expect(title(page)).not.toHaveText("Relay");
+  await page.locator(".docs-toc a").nth(1).click();
+  await expect(page).toHaveURL(/\/docs\/relay-ssr#./);
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 });
 
@@ -518,4 +566,199 @@ test("a page that does not exist is a 404, with the site around it", async ({ pa
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
   await page.getByRole("link", { name: "Back to the home page" }).click();
   await expect(page.locator("#hero-title")).toBeVisible();
+});
+
+test("a fragment's playground editor writes nothing on the page Back is loading", async ({
+  page,
+}) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator(".site-nav").getByRole("link", { name: "Compile" }).click();
+  await expect(page).toHaveURL(/\/compile$/);
+  await page.evaluate(() => {
+    location.hash = "content";
+  });
+  await expect(page).toHaveURL(/#content$/);
+  const editor = page.getByRole("textbox", { name: "models.ts" });
+  await expect(editor).toBeVisible();
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/relay",
+  );
+  await page.evaluate(() => {
+    history.go(-2);
+  });
+  await expect.poll(() => waiting.count).toBe(1);
+  await editor.fill("// late");
+  // Past the editor's debounce.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  release();
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+});
+
+test("a section's link clicked as the next page is drawn opens it on its own page", async ({
+  page,
+}) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await asReactGetsThePage(page, "#a-node-interface");
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+for (const [from, what] of [
+  ["/docs/relay", "a page"],
+  ["/docs/no-such-page", "a 404"],
+] as const) {
+  test(`${what} whose address changed before it loaded is the address's`, async ({ page }) => {
+    // As Forward does, to an entry of the document Back is still loading.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("moved") === null) {
+        sessionStorage.setItem("moved", "");
+        history.replaceState(null, "", "/changelog");
+      }
+    });
+    await page.goto(from);
+    await expect(title(page)).toHaveText("Changelog");
+    await hydrated(page);
+    await expect(page).toHaveURL(/\/changelog$/);
+  });
+}
+
+test("Back again as Back's playground is drawn shows its own entry's code", async ({ page }) => {
+  await page.goto("/compile");
+  await hydrated(page);
+  const editor = page.getByRole("textbox", { name: "models.ts" });
+  const example = await editor.inputValue();
+  await page.evaluate(() => {
+    location.hash = `code=${btoa("// pasted")}`;
+  });
+  await expect(editor).toHaveValue("// pasted");
+  const keys = () =>
+    page.evaluate(() => {
+      const state: unknown = history.state;
+      return typeof state === "object" && state !== null && "key" in state ? state.key : undefined;
+    });
+  const pasted = await keys();
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await asReactGetsThePage(page, undefined);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/compile$/);
+  await expect(editor).toHaveValue(example);
+  expect(await keys()).not.toBe(pasted);
+  await page.goForward();
+  await expect(page).toHaveURL(/#code=/);
+  await expect(editor).toHaveValue("// pasted");
+  expect(await keys()).toBe(pasted);
+});
+
+test("the pages work on a plain address, where the browser has no randomUUID", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, "randomUUID", { value: undefined });
+  });
+  await page.goto("/compile");
+  await hydrated(page);
+  await page.getByRole("link", { name: "An enum" }).click();
+  await expect(page).toHaveURL(/example=enum$/);
+});
+
+test("Forward before the page's code has loaded loads the page it goes to", async ({ page }) => {
+  await page.goto("/compile?example=enum");
+  await hydrated(page);
+  /** The page's own code, last of what Vessel loads before it hydrates or hears a popstate. */
+  const code = await page.evaluate(
+    () =>
+      /"modules":\[[^\]]*"([^"]+)"\]/.exec(
+        document.getElementById("__bless")?.textContent ?? "",
+      )?.[1] ?? "",
+  );
+  expect(code).toMatch(/^\/_bless\/.*\.js$/);
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.goto("/license");
+  await hydrated(page);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  let asked = false;
+  await page.route(`**${code}`, async (route) => {
+    asked = true;
+    await held;
+    await route.continue().catch(() => undefined);
+  });
+  await page.evaluate(() => {
+    history.go(-2);
+  });
+  await expect(page).toHaveURL(/example=enum$/);
+  await expect.poll(() => asked).toBe(true);
+  // This app listens already.
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    history.forward();
+  });
+  await expect(page).toHaveURL(/getting-started$/);
+  // Long enough for its query to answer.
+  await page.waitForTimeout(500);
+  release();
+  await expect(title(page)).toHaveText("Getting started");
+  await hydrated(page);
+  await expect(page.locator("#compile-source")).toHaveCount(0);
+  await expect(page).toHaveURL(/getting-started$/);
+});
+
+test("Forward twice, before and after an older page's code has loaded, never edits the entry", async ({
+  page,
+}) => {
+  await page.goto("/compile?example=enum");
+  await hydrated(page);
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.locator('.docs-toc a[href="#install"]').click();
+  await expect(page).toHaveURL(/#install$/);
+  await page.goto("/license");
+  await hydrated(page);
+  // The scripts of the compile page, then the document that loads in its place.
+  const scripts = Promise.withResolvers<void>();
+  const documents = Promise.withResolvers<void>();
+  await page.route(/\/_bless\/app-[^/]*\.js$/, async (route) => {
+    await scripts.promise;
+    await route.continue().catch(() => undefined);
+  });
+  await page.route("**/docs/getting-started", async (route) => {
+    await documents.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const asked = page.waitForRequest(/\/_bless\/app-[^/]*\.js$/);
+  await page.evaluate(() => {
+    history.go(-3);
+  });
+  await asked;
+  await expect(page).toHaveURL(/example=enum$/);
+  await page.evaluate(() => {
+    history.forward();
+  });
+  await expect(page).toHaveURL(/getting-started$/);
+  // From in the page: Playwright waits for the document to come. Once the compile page is on screen,
+  // Forward again, then typing in its editor.
+  await page.evaluate(() => {
+    setTimeout(() => {
+      history.forward();
+    }, 500);
+    setTimeout(() => {
+      const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+      if (field !== null) {
+        field.focus();
+        field.value += "// late";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }, 800);
+  });
+  scripts.resolve();
+  await page.waitForTimeout(1500);
+  documents.resolve();
+  await expect(title(page)).toHaveText("Getting started");
+  await expect(page).toHaveURL(/getting-started#install$/);
 });

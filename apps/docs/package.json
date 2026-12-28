@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "imports": {
+    "#compiler": "./app/compile/compilerUrl.ts",
     "#host": "./app/host.ts",
     "#license": "./app/license.ts",
     "#version": "./app/version.ts"

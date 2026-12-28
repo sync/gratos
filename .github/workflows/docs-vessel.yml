@@ -11,6 +11,8 @@ on:
       - apps/docs-vessel/**
       - apps/docs/**
       - packages/gratos-server/**
+      # The compile page's compiler, and the licence page's text.
+      - packages/gratos/src/**
       - packages/gratos/LICENSE
       - packages/gratos/package.json
       - pnpm-lock.yaml

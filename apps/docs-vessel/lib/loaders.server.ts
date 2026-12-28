@@ -15,8 +15,8 @@ export const changelogLoader = (request: Request) => loadPage(request, {}, chang
 
 export const searchLoader = (request: Request) => loadPage(request, {}, search);
 
-/** The licence loads nothing. */
-export const licenseLoader = (request: Request) => loadPage(request, {}, async () => null);
+/** The licence and the playgrounds load nothing. */
+export const stillLoader = (request: Request) => loadPage(request, {}, async () => null);
 
 export const pageLoader = (request: Request, slug: string) =>
   loadPage(request, { slug: existing(slug) }, page);

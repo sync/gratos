@@ -1,5 +1,5 @@
 // The site's routes as the browser needs them: which one an address is, and its code, loaded when a
-// navigation first needs it. A page not in this list is Vessel's alone to open (a 404, for now).
+// navigation first needs it. A page not in this list is Vessel's alone to open (a 404).
 import type { ComponentType } from "react";
 
 import type { OperationType } from "relay-runtime";
@@ -18,12 +18,15 @@ export interface RouteModule {
 
 export interface SiteRoute {
   readonly id: string;
+  /** Whether it loads nothing for an address: a move to another of its addresses stays on the page. */
+  readonly loadsNothing: boolean;
   readonly params: Readonly<Record<string, string>>;
 }
 
 const ROUTES: ReadonlyArray<{
   readonly id: string;
   readonly path: RegExp;
+  readonly loadsNothing?: true;
   readonly load: () => Promise<RouteModule>;
 }> = [
   { id: "home", path: /^\/$/, load: () => import("./routes/home.ts") },
@@ -33,7 +36,24 @@ const ROUTES: ReadonlyArray<{
     load: () => import("./routes/page.ts"),
   },
   { id: "changelog", path: /^\/changelog\/?$/, load: () => import("./routes/changelog.ts") },
-  { id: "license", path: /^\/license\/?$/, load: () => import("./routes/license.ts") },
+  {
+    id: "compile",
+    path: /^\/compile\/?$/,
+    loadsNothing: true,
+    load: () => import("./routes/compile.ts"),
+  },
+  {
+    id: "license",
+    path: /^\/license\/?$/,
+    loadsNothing: true,
+    load: () => import("./routes/license.ts"),
+  },
+  {
+    id: "playground",
+    path: /^\/playground\/?$/,
+    loadsNothing: true,
+    load: () => import("./routes/playground.ts"),
+  },
   { id: "search", path: /^\/search\/?$/, load: () => import("./routes/search.ts") },
 ];
 
@@ -51,10 +71,10 @@ const decoded = (pathname: string): string | undefined => {
 /** The route at `pathname`, if this app has it. */
 export const matchRoute = (pathname: string): SiteRoute | undefined => {
   const at = decoded(pathname) ?? "";
-  for (const { id, path } of ROUTES) {
+  for (const { id, path, loadsNothing = false } of ROUTES) {
     const match = path.exec(at);
     if (match !== null) {
-      return { id, params: { ...match.groups } };
+      return { id, params: { ...match.groups }, loadsNothing };
     }
   }
   return undefined;

@@ -221,7 +221,8 @@ const examples = (page: Page) => page.getByRole("navigation", { name: "Examples"
 const holdScripts = async (page: Page) => {
   const scripts = Promise.withResolvers<void>();
   const compiler = Promise.withResolvers<void>();
-  await page.route("**/assets/*.js", held(scripts.promise));
+  // On Vessel (apps/docs-vessel), the page's own are at /_bless/.
+  await page.route(/\/(?:assets|_bless)\/[^/]*\.js$/, held(scripts.promise));
   await page.route(COMPILER, held(compiler.promise));
   return { releaseScripts: scripts.resolve, releaseCompiler: compiler.resolve };
 };
@@ -290,8 +291,8 @@ test.describe("the code in the address", () => {
     await expect(file(page, "schema.graphql")).toBeVisible();
   });
 
-  test("the page is the same at any spelling of its address", async ({ page }) => {
-    for (const path of ["/%63ompile", "/Compile/", "/compile//"]) {
+  for (const path of ["/%63ompile", "/compile/", "/Compile", "/compile//"]) {
+    test(`the page is the same at ${path}`, async ({ page }) => {
       const { releaseScripts, releaseCompiler } = await holdScripts(page);
       await page.goto(`${path}#code=not+base64`, { waitUntil: "commit" });
       await expect(field(page)).toBeAttached();
@@ -299,9 +300,9 @@ test.describe("the code in the address", () => {
       await expect(field(page)).toBeHidden();
       releaseScripts();
       releaseCompiler();
-      await page.unrouteAll({ behavior: "ignoreErrors" });
-    }
-  });
+      await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    });
+  }
 
   test("a broken link pasted over code shows the example", async ({ page }) => {
     await page.goto(codeHref(committed("enum", "models.ts")));
@@ -361,6 +362,33 @@ test.describe("the code in the address", () => {
     // Past the first compile's deadline: it ended with its worker; the new code's compile runs.
     await page.waitForTimeout(2000);
     await expect(status(page)).toHaveAttribute("data-state", "compiling");
+  });
+
+  test("an example picked, then reloaded, still compiles and keeps an edit", async ({ page }) => {
+    await open(page);
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.reload();
+    await hydrated(page);
+    await editor(page).focus();
+    await compiled(page);
+    await editor(page).fill("/** @gqlType */\nexport class");
+    await expect(status(page)).toHaveAttribute("data-state", "Failed");
+    await expect(page).toHaveURL(/#code=/);
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue("/** @gqlType */\nexport class");
+  });
+
+  test("Back from a link pasted over an example shows the example", async ({ page }) => {
+    await open(page, "/compile?example=enum");
+    await page.evaluate((code) => {
+      location.hash = `code=${code}`;
+    }, encodeSource("// pasted"));
+    await expect(editor(page)).toHaveValue("// pasted");
+    await page.goBack();
+    await expect(page).toHaveURL(/\?example=enum$/);
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
   });
 
   test("a new fragment drops the last one's pending write", async ({ page }) => {
@@ -666,6 +694,34 @@ test.describe("one worker for the page's editors", () => {
     await compiled(page);
     expect(await workers(page)).toBe(1);
   });
+
+  for (const path of ["/compile/", "/%63ompile"]) {
+    test(`picking an example at ${path} starts no new worker`, async ({ page }) => {
+      await countWorkers(page);
+      await open(page, path);
+      await editor(page).focus();
+      await compiled(page);
+      await examples(page).getByRole("link", { name: "An enum" }).click();
+      await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+      await editor(page).focus();
+      await compiled(page);
+      expect(await workers(page)).toBe(1);
+      // And Back, to the address as it was.
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+      // A new document would have a count of its own.
+      await editor(page).focus();
+      await compiled(page);
+      expect(await workers(page)).toBe(1);
+      // A page Back must load again, then the examples: the address and the page agree still.
+      await examples(page).getByRole("link", { name: "An interface" }).click();
+      await page.getByRole("link", { name: "Getting started" }).first().click();
+      await expect(page).toHaveURL(/getting-started$/);
+      await page.goBack();
+      await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
+    });
+  }
 
   test("picked while the compiler loads, the old example is never compiled", async ({ page }) => {
     const compiler = Promise.withResolvers<void>();

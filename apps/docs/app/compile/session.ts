@@ -1,7 +1,6 @@
 // The compile playground's worker, from the page's side (docs/plan.html "A compile playground",
-// P3). The worker is P1's bundle, compiler.js, which Vite emits as it is, under a hashed name
-// (`?url&no-inline`: never bundled again as a worker entry). A session starts it on first use,
-// never on load, and then:
+// P3). The worker is P1's bundle, compiler.js (app/compile/compilerUrl.ts). A session starts it on
+// first use, never on load, and then:
 // - compiles the latest source once the worker says it is ready (its download is never timed);
 // - runs one compile at a time, each with its own deadline: a newer source waits for it, and only
 //   the latest one is kept; an edit makes the answer in flight out of date, so it never replaces
@@ -15,7 +14,7 @@
 //   is dropped, and its states go to the new editor, so a worker still loading never compiles the
 //   last editor's code. A session with a compile in flight is stopped instead, as before.
 // Each answer is matched to its request by id.
-import compilerUrl from "./compiler.js?url&no-inline";
+import { COMPILER_URL } from "#compiler";
 import type { CompileResult } from "gratos/compile";
 
 /** A compile that takes longer ends the worker. */
@@ -62,7 +61,7 @@ export class CompileSession {
     this.onState({ kind: "loading" });
     let worker: Worker;
     try {
-      worker = new Worker(compilerUrl, { type: "module" });
+      worker = new Worker(COMPILER_URL, { type: "module" });
     } catch {
       this.onState({ kind: "unavailable" });
       return;

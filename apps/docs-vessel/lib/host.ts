@@ -2,17 +2,34 @@
 // see there for each export.
 import { loadRoute, matchRoute, routeModule } from "./routes.ts";
 
-/** This page's build: the id Vessel writes into every document. */
-export const buildVersion = (): string => {
+/** The text at `path` in what Vessel writes into every document, if there is one. */
+const documentText = (...path: ReadonlyArray<string>): string | undefined => {
   const state =
     typeof document === "undefined" ? undefined : document.getElementById("__bless")?.textContent;
-  const parsed: unknown = JSON.parse(state ?? "null");
-  return typeof parsed === "object" &&
-    parsed !== null &&
-    "build" in parsed &&
-    typeof parsed.build === "string"
-    ? parsed.build
-    : "unknown";
+  const value = path.reduce<unknown>(
+    (parent, key) =>
+      typeof parent === "object" && parent !== null
+        ? Object.entries(parent).find(([name]) => name === key)?.[1]
+        : undefined,
+    JSON.parse(state ?? "null"),
+  );
+  return typeof value === "string" ? value : undefined;
+};
+
+/** This page's build. */
+export const buildVersion = (): string => documentText("build") ?? "unknown";
+
+/**
+ * The address the server answered with this document: its page's data says it, and for an error's
+ * document, which has none, the browser (not in every one's words).
+ */
+export const documentAddress = (): string | undefined => {
+  const pathname = documentText("data", "place", "pathname");
+  if (pathname !== undefined) {
+    return `${pathname}${documentText("data", "place", "search") ?? ""}`;
+  }
+  const requested = performance.getEntriesByType("navigation")[0]?.name;
+  return requested !== undefined && URL.canParse(requested) ? requested : undefined;
 };
 
 /** The route `pathname` is at, by its id, when its code has not loaded yet. */
