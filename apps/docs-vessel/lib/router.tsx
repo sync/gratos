@@ -24,6 +24,7 @@ import type {
   Params,
 } from "#react-router";
 
+import { capQuery } from "../../docs/src/services/searchQuery.ts";
 import { navigate, navigation } from "./navigate.ts";
 
 /** Where a page is. */
@@ -106,13 +107,16 @@ type FormProps = Omit<RealFormProps, "action" | "method" | "onSubmit"> & {
   readonly method: "get";
 };
 
-/** A GET form: the browser's own without JavaScript, a navigation with it. */
+/**
+ * A GET form: the browser's own without JavaScript, a navigation with it. Vessel refuses an address
+ * over 8 KB (a 414), so a value is cut here as the server cuts it: the site's one form is search's.
+ */
 export function Form({ action, ...rest }: FormProps) {
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const query = new URLSearchParams();
     for (const [name, value] of new FormData(event.currentTarget)) {
-      query.append(name, typeof value === "string" ? value : value.name);
+      query.append(name, capQuery((typeof value === "string" ? value : value.name).trim()));
     }
     navigate(`${action}?${query.toString()}`);
   };

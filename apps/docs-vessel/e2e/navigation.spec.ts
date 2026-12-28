@@ -44,6 +44,33 @@ const hold = async (page: Page, held: (url: URL, vessel: boolean) => boolean) =>
   return { release: resolve, waiting };
 };
 
+/**
+ * Acts once, as Vessel hands React the next page and before that page is on screen: clicks the
+ * sidebar's link to `href`, or goes back and leaves the browser time to do it.
+ */
+const asReactGetsThePage = (page: Page, href: string | undefined) =>
+  page.evaluate((link) => {
+    const root = document.getElementById("bless");
+    const observer = new MutationObserver(() => {
+      if (root?.hasAttribute("aria-busy") !== false) {
+        return;
+      }
+      observer.disconnect();
+      if (link !== undefined) {
+        document.querySelector<HTMLElement>(`.docs-sidebar a[href="${link}"]`)?.click();
+        return;
+      }
+      history.back();
+      const until = performance.now() + 50;
+      while (performance.now() < until) {
+        // React waits.
+      }
+    });
+    if (root !== null) {
+      observer.observe(root, { attributeFilter: ["aria-busy"] });
+    }
+  }, href);
+
 /** Opens a page of the group the sidebar shows, and waits until all of it is in the store. */
 const open = async (page: Page, slug: string, name: string) => {
   await sidebarLink(page, slug).click();
@@ -261,21 +288,7 @@ test("a click as the last page is drawn has its own progress bar, and that page 
   );
   const gate = await gateGraphql(page);
   try {
-    // As Vessel hands React the page: before it is on screen.
-    await page.evaluate(() => {
-      const root = document.getElementById("bless");
-      const observer = new MutationObserver(() => {
-        if (root?.hasAttribute("aria-busy") === false) {
-          observer.disconnect();
-          document
-            .querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')
-            ?.click();
-        }
-      });
-      if (root !== null) {
-        observer.observe(root, { attributeFilter: ["aria-busy"] });
-      }
-    });
+    await asReactGetsThePage(page, "/docs/configuration");
     await sidebarLink(page, "cli").click();
     // The page's own part; its deferred one stays held.
     await gate.next();
@@ -409,6 +422,31 @@ test("the search form navigates, and each search has its history entry", async (
   await expect(title(page)).toHaveText("Results for “relay”");
   await expect(field).toHaveValue("relay");
   expect(documents).toEqual([]);
+});
+
+test("Back as the next results are drawn shows the last ones", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  const count = await page.getByTestId("search-count").textContent();
+  await asReactGetsThePage(page, undefined);
+  await page.locator("#search-page-query").fill("schema");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(page).toHaveURL(/q=relay$/);
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await page.waitForTimeout(300);
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(page.getByTestId("search-count")).toHaveText(count ?? "");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.goForward();
+  await expect(title(page)).toHaveText("Results for “schema”");
+});
+
+test("a very long search is cut, not refused", async ({ page }) => {
+  await page.goto("/search");
+  await hydrated(page);
+  await page.locator("#search-page-query").fill("🎉".repeat(800));
+  await page.locator("#search-page-query").press("Enter");
+  await expect(title(page)).toHaveText(`Results for “${"🎉".repeat(100)}”`);
 });
 
 test("a failed search shows the site's error page, and Back works", async ({ page }) => {
