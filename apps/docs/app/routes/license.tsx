@@ -1,6 +1,6 @@
-// Grats' MIT notice, quoted whole (packages/gratos/LICENSE, read at build time): Gratos is based
-// on Grats, and its documentation adapts Grats' own. Every page's footer links here.
-import gratsLicense from "../../../../packages/gratos/LICENSE?raw";
+// Grats' MIT notice, quoted whole: Gratos is based on Grats, and its documentation adapts Grats' own.
+// Every page's footer links here.
+import { GRATS_LICENSE } from "#license";
 
 export default function License() {
   return (
@@ -13,7 +13,7 @@ export default function License() {
         Eldredge, and its documentation adapts Grats&apos; own. Grats is used under the MIT License:
       </p>
       <pre className="license" data-testid="grats-license">
-        {gratsLicense}
+        {GRATS_LICENSE}
       </pre>
     </main>
   );

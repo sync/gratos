@@ -2,7 +2,8 @@
 // (all of it gitignored):
 // - public/: the favicon, and each page's markdown at /docs/<slug>.md. Vessel serves public/ as it
 //   is, and refuses a file named `server.*` there: app/docs/server.md/route.ts serves that page's.
-// - lib/generated/version.ts: Gratos' version, since Vessel has no build constants of our own.
+// - lib/generated/: Gratos' version, since Vessel has no build constants of our own, and Grats'
+//   licence, since its bundler has no `?raw`.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { readIndex } from "../../docs/src/services/Content.ts";
@@ -27,6 +28,12 @@ const version =
     ? String(manifest.version)
     : "";
 mkdirSync(new URL("lib/generated", root), { recursive: true });
+writeFileSync(
+  new URL("lib/generated/license.ts", root),
+  `/** Grats' licence (scripts/prepare.ts). */\nexport const GRATS_LICENSE = ${JSON.stringify(
+    readFileSync(new URL("../../packages/gratos/LICENSE", root), "utf8"),
+  )};\n`,
+);
 writeFileSync(
   new URL("lib/generated/version.ts", root),
   `/** Gratos' version (scripts/prepare.ts). */\nexport const VERSION = ${JSON.stringify(version)};\n`,

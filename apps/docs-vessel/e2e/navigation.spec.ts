@@ -390,6 +390,52 @@ test("the sidebar keeps its open groups and its place", async ({ page }) => {
   expect(await sidebar.evaluate((aside) => aside.scrollTop)).toBe(40);
 });
 
+test("the search form navigates, and each search has its history entry", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  const documents: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) {
+      documents.push(request.url());
+    }
+  });
+  const field = page.locator("#search-page-query");
+  await field.fill("effect & schema");
+  await field.press("Enter");
+  await expect(title(page)).toHaveText("Results for “effect & schema”");
+  await expect(page).toHaveURL(/\/search\?q=effect\+%26\+schema$/);
+  await expect(field).toHaveValue("effect & schema");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(field).toHaveValue("relay");
+  expect(documents).toEqual([]);
+});
+
+test("a failed search shows the site's error page, and Back works", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  await page.route("**/graphql", (route) =>
+    route.fulfill({ status: 200, json: { data: { search: null }, errors: [{ message: "No" }] } }),
+  );
+  await page.locator("#search-page-query").fill("effect");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(page.locator("#content h1")).toHaveText("Something went wrong");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+});
+
+test("the licence loads nothing over /graphql", async ({ page }) => {
+  await page.goto("/docs/cli");
+  await hydrated(page);
+  const requests: Array<string> = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  await page.getByRole("contentinfo").getByRole("link", { name: "MIT License" }).click();
+  await expect(page.getByTestId("grats-license")).toContainText("Permission is hereby granted");
+  expect(requests).not.toContain("/graphql");
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
+});
+
 test("a page that does not exist is a 404, with the site around it", async ({ page }) => {
   const response = await page.goto("/docs/no-such-page");
   expect(response?.status()).toBe(404);

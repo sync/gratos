@@ -5,6 +5,7 @@
   "type": "module",
   "imports": {
     "#host": "./app/host.ts",
+    "#license": "./app/license.ts",
     "#version": "./app/version.ts"
   },
   "scripts": {

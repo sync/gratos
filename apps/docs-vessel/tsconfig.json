@@ -8,6 +8,7 @@
     "jsx": "react-jsx",
     "paths": {
       "#host": ["./lib/host.ts"],
+      "#license": ["./lib/generated/license.ts"],
       "#version": ["./lib/generated/version.ts"],
       "react-router": ["./lib/router.tsx"],
       "react-relay": ["./lib/relay.ts"],

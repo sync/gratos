@@ -50,6 +50,8 @@ const busy = (): boolean => document.getElementById("bless")?.hasAttribute("aria
 let shown = "";
 /** Whether that page is an error's: opening its address again is then a new try. */
 let failed = false;
+/** The page React has and has not shown yet, when a new action started in between. */
+let drawing: string | undefined;
 /** Whether the page Vessel is opening is a Back's or Forward's. */
 let returning = false;
 
@@ -98,10 +100,11 @@ const load = (target: URL, signal: AbortSignal): Load => {
     }
     try {
       const module = await loadRoute(route.id);
-      const loaded = await module.clientLoader({
-        request: new Request(target, { signal }),
-        params: route.params,
-      });
+      const loaded =
+        (await module.clientLoader?.({
+          request: new Request(target, { signal }),
+          params: route.params,
+        })) ?? null;
       return { module, loaded };
     } catch (error) {
       return { status: statusOf(error) };
@@ -231,9 +234,15 @@ const follow = (href: string): void => {
 /** Ends what the last action started, and returns the signal of a new one. */
 const begin = (): AbortSignal => {
   // React has the last page, about to show it: its load is that page's now, which releases it.
-  if (!handed || busy()) {
+  if (handed && !busy()) {
+    drawing = keyOf(window.location);
+  } else {
     controller?.abort();
-    loads.clear();
+  }
+  for (const key of loads.keys()) {
+    if (key !== drawing) {
+      loads.delete(key);
+    }
   }
   cancelVessel();
   setPending(false);
@@ -440,6 +449,7 @@ export const listen = (): void => {
  */
 export const committed = (found: boolean): void => {
   shown = keyOf(window.location);
+  drawing = undefined;
   const settled = loads.get(shown)?.settled;
   failed = !found || (settled !== undefined && "status" in settled);
   entryId = idOf(history.state);

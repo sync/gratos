@@ -11,6 +11,8 @@ on:
       - apps/docs-vessel/**
       - apps/docs/**
       - packages/gratos-server/**
+      - packages/gratos/LICENSE
+      - packages/gratos/package.json
       - pnpm-lock.yaml
       - .github/workflows/docs-vessel.yml
   push:
