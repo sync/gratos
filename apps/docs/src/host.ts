@@ -41,12 +41,11 @@ import type { Server } from "gratos-server";
 import type { ServerBuild } from "react-router";
 
 import { getSchema } from "./generated/schema.ts";
-import { routesLayer } from "./host/app.ts";
+import { defaultServices, routesLayer } from "./host/app.ts";
 import { DEPLOYMENT_FILE, readDeployment } from "./host/deployment.ts";
 import { buildDirectory } from "./host/buildDirectory.ts";
 import { asServerBuild } from "./host/documents.ts";
 import { persistedDocuments } from "./host/persisted.ts";
-import { defaultServices } from "./host/services.ts";
 import { tracingLayer } from "./tracing.ts";
 
 const appRoot = new URL("../", import.meta.url);

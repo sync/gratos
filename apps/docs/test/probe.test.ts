@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
 import { requestBody } from "../app/relay/fetchGraphQL.ts";
 import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
-import { defaultServices } from "../src/host/services.ts";
+import { defaultServices } from "../src/host/app.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 

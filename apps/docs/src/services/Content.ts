@@ -83,9 +83,8 @@ const decodeIndex = Schema.decodeUnknownSync(Schema.fromJsonString(ContentIndex)
 
 const indexFile = new URL("../generated/content.json", import.meta.url);
 
-/** The committed index, decoded, or the one at `path` (a host whose bundle moves this module). */
-export const readIndex = (path?: string): ContentIndex =>
-  decodeIndex(readFileSync(path ?? indexFile, "utf8"));
+/** The committed index, decoded. */
+export const readIndex = (): ContentIndex => decodeIndex(readFileSync(indexFile, "utf8"));
 
 const byKey = <A>(rows: ReadonlyArray<A>, key: (row: A) => string): ReadonlyMap<string, A> =>
   new Map(rows.map((row) => [key(row), row]));

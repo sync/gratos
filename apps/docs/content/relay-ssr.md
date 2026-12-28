@@ -98,7 +98,7 @@ The loader does not fetch `/graphql` over the network: it runs the GraphQL route
 
 The host builds a Request for the query, runs `effectRoute(server)` on it, and keeps the run's scope open until the response has been read to its end: closing it earlier would count as a cancel. The run is tied to the document request's abort signal:
 
-```ts file=apps/docs/src/host/inProcess.ts
+```ts file=apps/docs/src/host/documents.ts
 export const inProcess = (server: Server, context: Context.Context<never>): InProcessGraphQL => {
   const route = effectRoute(server);
   return {
