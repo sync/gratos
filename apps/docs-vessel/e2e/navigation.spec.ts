@@ -1,6 +1,7 @@
 // What only this app's navigation can get wrong (lib/navigate.ts): Vessel asks the server for each
 // page, so a navigation has a second answer to wait for, which a newer one must win over; Vessel
-// mounts the sidebar again with each page; and a fragment's Back must not load the page.
+// mounts the sidebar again with each page; and a fragment's Back must not load the page. And what
+// a first visit loads, where this app differs from the site's own host.
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
@@ -761,4 +762,121 @@ test("Forward twice, before and after an older page's code has loaded, never edi
   documents.resolve();
   await expect(title(page)).toHaveText("Getting started");
   await expect(page).toHaveURL(/getting-started#install$/);
+});
+
+/**
+ * Back to the compile page's document, then Forward to another's before it has loaded: the
+ * browser shows the first while it loads the second, whose requests wait for release(). By then
+ * Playwright waits too, so `act` runs from in the page, once the compile page is on screen:
+ * clicks a link, or says the browser kept the page and shows it again.
+ */
+const onTheWayOut = async (page: Page, act: "click" | "kept") => {
+  await page.goto("/compile?example=enum");
+  await hydrated(page);
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.goto("/license");
+  await hydrated(page);
+  const scripts = Promise.withResolvers<void>();
+  await page.route(/\/_bless\/app-[^/]*\.js$/, async (route) => {
+    await scripts.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const requested = { count: 0 };
+  const documents = Promise.withResolvers<void>();
+  await page.route("**/docs/getting-started", async (route) => {
+    requested.count += 1;
+    await documents.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const acted = page.waitForEvent("console", (message) => message.text().startsWith("acted"));
+  const asked = page.waitForRequest(/\/_bless\/app-[^/]*\.js$/);
+  await page.evaluate(() => {
+    history.go(-2);
+  });
+  await asked;
+  await page.evaluate((what) => {
+    history.forward();
+    setTimeout(() => {
+      const onScreen = document.querySelector("#compile-source") !== null;
+      // oxlint-disable-next-line no-console -- What tells the test, which cannot ask the page.
+      console.log(`acted ${onScreen ? "on the compile page" : "elsewhere"}`);
+      if (what === "click") {
+        document.querySelector<HTMLElement>('a[href="/changelog"]')?.click();
+      } else {
+        window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+      }
+    }, 1000);
+  }, act);
+  scripts.resolve();
+  expect((await acted).text()).toBe("acted on the compile page");
+  return { requested, release: documents.resolve };
+};
+
+test("a link clicked while another document loads in the page's place wins", async ({ page }) => {
+  const { release } = await onTheWayOut(page, "click");
+  await expect(page).toHaveURL(/\/changelog$/);
+  await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
+  release();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/changelog$/);
+  // The entry the reader was going to is still there.
+  await page.goBack();
+  await expect(title(page)).toHaveText("Getting started");
+});
+
+test("a page the browser kept while it was on its way out loads its address's again", async ({
+  page,
+}) => {
+  // Playwright's browser keeps no page: this is the event of one that does.
+  const { requested, release } = await onTheWayOut(page, "kept");
+  await expect.poll(() => requested.count).toBe(2);
+  release();
+  await expect(title(page)).toHaveText("Getting started");
+  await expect(page.locator("#compile-source")).toHaveCount(0);
+});
+
+test("a page's query and Vessel's own request are on their way together", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const scripts: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") {
+      scripts.push(request.url());
+    }
+  });
+  const queries = await hold(page, (url) => url.pathname === "/graphql");
+  const answered = page.waitForResponse("**/docs/cli");
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => queries.waiting.count).toBe(1);
+  await answered;
+  // Vessel has its answer, and the reader keeps the page until the query has.
+  await page.waitForTimeout(300);
+  await expect(title(page)).toHaveText("Getting started");
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  queries.release();
+  await expect(title(page)).toHaveText("CLI");
+  await expect(page).toHaveURL(/\/docs\/cli$/);
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  // The page's code came with the document.
+  expect(scripts).toEqual([]);
+});
+
+test("a first visit preloads its two fonts, and loads each font once", async ({ page }) => {
+  const fonts: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "font") {
+      fonts.push(new URL(request.url()).pathname);
+    }
+  });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const preloaded = await page.evaluate(() =>
+    [...document.querySelectorAll('link[rel="preload"][as="font"]')].map((link) =>
+      link.getAttribute("href"),
+    ),
+  );
+  expect(preloaded).toHaveLength(2);
+  expect(new Set(fonts.slice(0, 2))).toEqual(new Set(preloaded));
+  expect(new Set(fonts).size).toBe(fonts.length);
 });

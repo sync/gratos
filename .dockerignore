@@ -4,6 +4,7 @@
 **/dist
 **/build
 **/build-next
+**/.vessel
 **/coverage
 **/test-results
 **/playwright-report

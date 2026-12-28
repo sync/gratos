@@ -3,3 +3,5 @@ public/
 lib/generated/
 test-results/
 playwright-report/
+# The deploy tests' next build (scripts/next-build.ts).
+build-next/

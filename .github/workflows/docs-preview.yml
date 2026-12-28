@@ -33,9 +33,11 @@ on:
       - "pnpm-workspace.yaml"
       - ".github/workflows/docs-preview.yml"
 
-# One preview environment: deploys queue, and none is cancelled halfway.
+# One preview environment, which docs-vessel-preview.yml deploys to as well: deploys queue, and none
+# is cancelled halfway, or replaced while it waits (`queue`: .railway/README.md).
 concurrency:
   group: docs-preview
+  queue: max
   cancel-in-progress: false
 
 permissions:

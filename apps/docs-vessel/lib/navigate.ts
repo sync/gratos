@@ -1,9 +1,10 @@
 // Client navigation (docs/plan.html, "The docs site on Vessel", decision 4). Vessel has no client
 // loader: it asks the server for the next page's data, waits for all of it, then shows the page.
-// Here each navigation first runs the route's own clientLoader, which resolves once its query's
-// first payload is in Relay's store, and only then lets Vessel navigate; the server answers that
-// request with the page's place alone (lib/server.server.ts). So the old page stays on screen, with
-// the progress bar, until the new one can render, and deferred parts arrive after it.
+// Here each navigation runs the route's own clientLoader beside Vessel's request, which the server
+// answers with the page's place alone (lib/server.server.ts), and Vessel gets that answer once the
+// loader has resolved: its query's first payload is in Relay's store (heldFetch). So the old page
+// stays on screen, with the progress bar, until the new one can render, and deferred parts arrive
+// after it.
 //
 // - A click on a Link is held here, before Vessel's own listener sees it, then made again. A
 //   navigation from code (useNavigate) makes that click too: Vessel exports no way to navigate.
@@ -16,7 +17,8 @@
 //   stays, and hears of its new spot (lib/where.ts). Vessel would mount it again, and end the
 //   compile playground's worker.
 //
-// These things here are Vessel's internals: the attribute its Link carries, how it reads a popstate
+// These things here are Vessel's internals: the attribute its Link carries, how it asks for a page
+// (heldFetch), how it reads a popstate
 // event (cancelVessel, reopen), the id it keeps in history.state, the positions it keeps for a
 // reload (savedScrolls), and the aria-busy it sets while it waits for a page.
 import { guardedNavigate, withoutReloadParam } from "../../docs/app/reload.ts";
@@ -173,6 +175,19 @@ let leaving = false;
 const leave = (): void => {
   leaving = true;
   window.location.reload();
+};
+
+/** Loads the document of `target`, which the reader chose while this one was on its way out. */
+const leaveFor = (target: URL): void => {
+  if (keyOf(target) !== keyOf(window.location)) {
+    window.location.assign(target);
+    return;
+  }
+  // The address's own, which assign() would not load for a new fragment.
+  if (target.href !== window.location.href) {
+    history.pushState(null, "", target);
+  }
+  leave();
 };
 
 /** The document's page's Where: at the search the server rendered it with. */
@@ -333,7 +348,10 @@ const begin = (): AbortSignal => {
 const atPage = (): boolean =>
   keyOf(window.location) === (drawing ?? shown) || stays(new URL(window.location.href));
 
-/** Loads `target`'s page, then lets Vessel open it (`open`), unless a newer action took over. */
+/**
+ * Loads `target`'s page while Vessel opens it (`open`), unless a newer action took over. Ends once
+ * the page has loaded: until then, `target` is where the stale-build guard reloads to.
+ */
 const hold = async (
   target: URL,
   signal: AbortSignal,
@@ -345,21 +363,22 @@ const hold = async (
   }
   setPending(true);
   const entry = load(target, signal, key);
-  await entry.promise;
-  if (signal.aborted) {
-    return;
-  }
   loads.set(keyOf(target), entry);
   keepSidebar();
   opening = keyOf(target);
   handed = true;
   returning = false;
   open();
+  await entry.promise;
 };
 
 /** Navigates to `to`, an address of this site. */
 export const navigate = (to: string): void => {
   const target = new URL(to, window.location.href);
+  if (leaving) {
+    leaveFor(target);
+    return;
+  }
   const signal = begin();
   const same = target.href === window.location.href;
   if (stays(target)) {
@@ -399,6 +418,25 @@ export const navigate = (to: string): void => {
     { to: target.href, currentUrl: window.location.href },
   );
 };
+
+/**
+ * The browser's fetch, whose answer to Vessel's request for a page waits until that page can
+ * render. An error waits too: the page's own shows, or the stale-build guard loads the document.
+ */
+const heldFetch =
+  (own: typeof fetch): typeof fetch =>
+  async (input, init) => {
+    const loading = handed ? loads.get(opening)?.promise : undefined;
+    if (
+      loading === undefined ||
+      new Headers(init?.headers).get("accept") !== "application/vnd.vessel+json"
+    ) {
+      return own(input, init);
+    }
+    const answer = own(input, init);
+    await Promise.allSettled([loading, answer]);
+    return answer;
+  };
 
 const isAnchor = (target: EventTarget): target is HTMLAnchorElement =>
   "tagName" in target && target.tagName === "A";
@@ -615,8 +653,15 @@ export const listen = (): void => {
       { capture: true, passive: true },
     );
   }
+  window.fetch = heldFetch(window.fetch.bind(window));
   document.addEventListener("click", onClick);
   window.addEventListener("popstate", onPopState, { capture: true });
+  // The browser may keep a document that was on its way out, and show it again for a Back.
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted && leaving) {
+      leave();
+    }
+  });
   window.addEventListener(
     "scroll",
     () => {
