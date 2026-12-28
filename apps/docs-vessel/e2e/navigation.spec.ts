@@ -784,10 +784,17 @@ const onTheWayOut = async (page: Page, act: "click" | "kept") => {
   });
   const requested = { count: 0 };
   const documents = Promise.withResolvers<void>();
+  const leaving = Promise.withResolvers<void>();
   await page.route("**/docs/getting-started", async (route) => {
     requested.count += 1;
+    leaving.resolve();
     await documents.promise;
     await route.continue().catch(() => undefined);
+  });
+  // Tells the page that its next document has been asked for.
+  await page.route("**/__leaving", async (route) => {
+    await leaving.promise;
+    await route.fulfill({ status: 204 });
   });
   const acted = page.waitForEvent("console", (message) => message.text().startsWith("acted"));
   const asked = page.waitForRequest(/\/_bless\/app-[^/]*\.js$/);
@@ -797,16 +804,18 @@ const onTheWayOut = async (page: Page, act: "click" | "kept") => {
   await asked;
   await page.evaluate((what) => {
     history.forward();
-    setTimeout(() => {
+    void fetch("/__leaving").then(() => {
       const onScreen = document.querySelector("#compile-source") !== null;
       // oxlint-disable-next-line no-console -- What tells the test, which cannot ask the page.
       console.log(`acted ${onScreen ? "on the compile page" : "elsewhere"}`);
       if (what === "click") {
         document.querySelector<HTMLElement>('a[href="/changelog"]')?.click();
       } else {
+        // What it was loading ended when the browser put it away.
+        window.stop();
         window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
       }
-    }, 1000);
+    });
   }, act);
   scripts.resolve();
   expect((await acted).text()).toBe("acted on the compile page");

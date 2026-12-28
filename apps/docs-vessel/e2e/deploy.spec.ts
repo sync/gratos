@@ -98,21 +98,26 @@ test("a link clicked while the next build's document is on its way wins", async 
   await page.goto(`${origin}/docs/getting-started`);
   await hydrated(page);
   const document = Promise.withResolvers<void>();
+  const leaving = Promise.withResolvers<void>();
   await page.route("**/docs/cli?_reload=*", async (route) => {
+    leaving.resolve();
     await document.promise;
     await route.continue().catch(() => undefined);
   });
+  // Tells the page that the document has been asked for.
+  await page.route("**/__leaving", async (route) => {
+    await leaving.promise;
+    await route.fulfill({ status: 204 });
+  });
 
   deploy();
-  const asked = page.waitForRequest("**/docs/cli?_reload=*");
   // From in the page: Playwright waits for a document on its way.
   await page.evaluate(() => {
     globalThis.document.querySelector<HTMLElement>('.docs-sidebar a[href="/docs/cli"]')?.click();
-    setTimeout(() => {
+    void fetch("/__leaving").then(() => {
       globalThis.document.querySelector<HTMLElement>('.site-nav a[href="/changelog"]')?.click();
-    }, 1500);
+    });
   });
-  await asked;
   // The guard has used its reload, and the changelog's script is gone too.
   await expect(page).toHaveURL(/\/changelog$/);
   await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
