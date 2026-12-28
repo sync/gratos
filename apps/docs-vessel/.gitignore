@@ -1,0 +1,5 @@
+.vessel/
+public/
+lib/generated/
+test-results/
+playwright-report/

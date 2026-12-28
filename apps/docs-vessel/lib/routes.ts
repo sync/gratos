@@ -1,0 +1,66 @@
+// The site's routes as the browser needs them: which one an address is, and its code, loaded when a
+// navigation first needs it. A page not in this list is Vessel's alone to open (a 404, for now).
+import type { ComponentType } from "react";
+
+import type { OperationType } from "relay-runtime";
+
+import type { QueryData } from "../../docs/app/relay/preloaded.ts";
+import type { ClientLoaderFunctionArgs } from "./router.tsx";
+
+/** What a route's loaders return: its query's data. */
+export type RouteData = QueryData<OperationType>;
+
+/** What a navigation needs of a route's module (lib/routes/). */
+export interface RouteModule {
+  readonly default: ComponentType;
+  readonly clientLoader: (args: ClientLoaderFunctionArgs) => Promise<RouteData>;
+}
+
+export interface SiteRoute {
+  readonly id: string;
+  readonly params: Readonly<Record<string, string>>;
+}
+
+const ROUTES: ReadonlyArray<{
+  readonly id: string;
+  readonly path: RegExp;
+  readonly load: () => Promise<RouteModule>;
+}> = [
+  { id: "home", path: /^\/$/, load: () => import("./routes/home.ts") },
+  {
+    id: "page",
+    path: /^\/docs\/(?<slug>[^/]+)\/?$/,
+    load: () => import("./routes/page.ts"),
+  },
+];
+
+const modules = new Map<string, RouteModule>();
+
+/** The route at `pathname`, if this app has it. */
+export const matchRoute = (pathname: string): SiteRoute | undefined => {
+  for (const { id, path } of ROUTES) {
+    const match = path.exec(pathname);
+    if (match !== null) {
+      return { id, params: { ...match.groups } };
+    }
+  }
+  return undefined;
+};
+
+/** The module of the route `id`, once loadRoute has loaded it. */
+export const routeModule = (id: string): RouteModule | undefined => modules.get(id);
+
+/** Loads the code of the route `id`. */
+export const loadRoute = async (id: string): Promise<RouteModule> => {
+  const known = modules.get(id);
+  if (known !== undefined) {
+    return known;
+  }
+  const route = ROUTES.find((candidate) => candidate.id === id);
+  if (route === undefined) {
+    throw new Error(`There is no route ${id}.`);
+  }
+  const module = await route.load();
+  modules.set(id, module);
+  return module;
+};

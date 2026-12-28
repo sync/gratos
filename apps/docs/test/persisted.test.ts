@@ -32,7 +32,7 @@ import { makeServer } from "../src/graphql.ts";
 import type { Services } from "../src/graphql.ts";
 import { persistedDocuments } from "../src/host/persisted.ts";
 import { Content } from "../src/services/Content.ts";
-import { servicesWith } from "../src/host/app.ts";
+import { servicesWith } from "../src/host/services.ts";
 import { serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
 

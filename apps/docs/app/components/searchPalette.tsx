@@ -1,5 +1,5 @@
 // The ⌘K palette (docs/plan.html D6), in the header's search slot: a link to /search with its shortcut
-// (⌘K on macOS, Ctrl K elsewhere; the inline platform script in root.tsx picks which one shows),
+// (⌘K on macOS, Ctrl K elsewhere; the inline platform script (app/components/shell.tsx) picks which one shows),
 // opened by ⌘K, Ctrl K or `/`, and a modal dialog that searches as you type over
 // Subscription.search.
 //

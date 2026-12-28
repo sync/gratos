@@ -1,0 +1,361 @@
+// Client navigation (docs/plan.html, "The docs site on Vessel", decision 4). Vessel has no client
+// loader: it asks the server for the next page's data, waits for all of it, then shows the page.
+// Here each navigation first runs the route's own clientLoader, which resolves once its query's
+// first payload is in Relay's store, and only then lets Vessel navigate; the server answers that
+// request with the page's place alone (lib/server.server.ts). So the old page stays on screen, with
+// the progress bar, until the new one can render, and deferred parts arrive after it.
+//
+// - A click on a Link is held here, before Vessel's own listener sees it, then made again. A
+//   navigation from code (useNavigate) makes that click too: Vessel exports no way to navigate.
+// - Back and Forward are held the same way, on the browser's popstate. The address has changed by
+//   then; the page has not.
+// - The last action wins: each one aborts a query still loading, and a navigation Vessel has
+//   started, whose late answer it then ignores (cancelVessel).
+// - Only the fragment changes: the browser scrolls, and nothing loads.
+//
+// Three things here are Vessel's internals: the attribute its Link carries, how it reads a popstate
+// event (cancelVessel), and the id it keeps in history.state.
+import { guardedNavigate } from "../../docs/app/reload.ts";
+import { popped } from "./host.ts";
+import { loadRoute, matchRoute } from "./routes.ts";
+import type { RouteData, RouteModule } from "./routes.ts";
+
+/** A page's load: its route's code and its clientLoader's result, or why it failed. */
+export type Settled =
+  | { readonly module: RouteModule; readonly loaded: RouteData }
+  | { readonly status: number };
+
+/** A load, whose result is also there to read once it settled. */
+export interface Load {
+  readonly promise: Promise<Settled>;
+  settled: Settled | undefined;
+}
+
+const attribute = "data-bless-link";
+
+/** The loads whose page has not mounted yet, by address (React may render a page many times). */
+const loads = new Map<string, Load>();
+
+const keyOf = ({ pathname, search }: { readonly pathname: string; readonly search: string }) =>
+  `${pathname}${search}`;
+
+/** Aborts what the last action started, until its page is on screen. */
+let controller: AbortController | undefined;
+/** Whether Vessel has been let navigate, and has shown no page since. */
+let handed = false;
+/** The page on screen, which the address stops naming during a Back or Forward. */
+let shown = "";
+
+// The navigation's state, for React (useNavigation).
+
+let pending = false;
+const listeners = new Set<() => void>();
+const IDLE = { state: "idle" } as const;
+const LOADING = { state: "loading" } as const;
+
+export const navigation = {
+  subscribe: (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+  get: () => (pending ? LOADING : IDLE),
+  server: () => IDLE,
+};
+
+const setPending = (value: boolean): void => {
+  if (pending !== value) {
+    pending = value;
+    for (const listener of listeners) {
+      listener();
+    }
+  }
+};
+
+/** The status a loader threw (a Response: lib/router.tsx's `data`), or 500 for a failure. */
+const statusOf = (error: unknown): number =>
+  typeof error === "object" &&
+  error !== null &&
+  "status" in error &&
+  typeof error.status === "number"
+    ? error.status
+    : 500;
+
+/** Runs the route's clientLoader for `target`, whose code guardedNavigate loaded already. */
+const load = (target: URL, signal: AbortSignal): Load => {
+  const run = async (): Promise<Settled> => {
+    const route = matchRoute(target.pathname);
+    if (route === undefined) {
+      return { status: 404 };
+    }
+    try {
+      const module = await loadRoute(route.id);
+      const loaded = await module.clientLoader({
+        request: new Request(target, { signal }),
+        params: route.params,
+      });
+      return { module, loaded };
+    } catch (error) {
+      return { status: statusOf(error) };
+    }
+  };
+  const entry: Load = { promise: run(), settled: undefined };
+  void entry.promise.then((settled) => {
+    entry.settled = settled;
+  });
+  return entry;
+};
+
+/**
+ * The load of the page at `place`, which renders it. Vessel can show a page no action here started
+ * (a save in dev): its load starts now.
+ */
+export const loadFor = (place: { readonly pathname: string; readonly search: string }): Load => {
+  const key = keyOf(place);
+  const known = loads.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const started = load(new URL(key, window.location.href), new AbortController().signal);
+  loads.set(key, started);
+  return started;
+};
+
+/** The page has taken `entry`: the next navigation to its address loads again. */
+export const taken = (
+  place: { readonly pathname: string; readonly search: string },
+  entry: Load,
+) => {
+  if (loads.get(keyOf(place)) === entry) {
+    loads.delete(keyOf(place));
+  }
+};
+
+// The sidebar, which Vessel mounts again with each page: its open groups and its scroll position.
+
+let sidebar: { readonly open: ReadonlySet<string>; readonly top: number } | undefined;
+
+const groupsOf = (aside: Element) => [...aside.querySelectorAll("details")];
+const nameOf = (group: Element) => group.querySelector("summary")?.textContent ?? "";
+
+const keepSidebar = (): void => {
+  const aside = document.querySelector(".docs-sidebar");
+  sidebar =
+    aside === null
+      ? undefined
+      : {
+          open: new Set(
+            groupsOf(aside)
+              .filter((group) => group.open)
+              .map(nameOf),
+          ),
+          top: aside.scrollTop,
+        };
+};
+
+const restoreSidebar = (): void => {
+  const aside = document.querySelector(".docs-sidebar");
+  if (aside === null || sidebar === undefined) {
+    return;
+  }
+  for (const group of groupsOf(aside)) {
+    group.open ||= sidebar.open.has(nameOf(group));
+  }
+  aside.scrollTop = sidebar.top;
+};
+
+// Vessel's side.
+
+/** The events made here, which the listeners below let through. */
+const ours = new WeakSet<Event>();
+
+const pop = (state: unknown): void => {
+  const event = new PopStateEvent("popstate", { state });
+  ours.add(event);
+  window.dispatchEvent(event);
+};
+
+/**
+ * Stops the navigation Vessel has started. Vessel does that when the browser returns to the page on
+ * screen, which this has it believe: a popstate, with that page's address for as long as it lasts.
+ */
+const cancelVessel = (): void => {
+  if (!handed) {
+    return;
+  }
+  handed = false;
+  const { href } = window.location;
+  const state: unknown = history.state;
+  if (keyOf(window.location) === shown) {
+    pop(state);
+    return;
+  }
+  history.replaceState(state, "", shown);
+  pop(null);
+  history.replaceState(state, "", href);
+};
+
+let clicking = false;
+
+/** Has Vessel open `href`: a click on a link of its own. */
+const follow = (href: string): void => {
+  const link = document.createElement("a");
+  link.href = href;
+  link.setAttribute(attribute, "");
+  link.hidden = true;
+  document.body.append(link);
+  clicking = true;
+  link.click();
+  clicking = false;
+  link.remove();
+};
+
+/** Ends what the last action started, and returns the signal of a new one. */
+const begin = (): AbortSignal => {
+  controller?.abort();
+  cancelVessel();
+  loads.clear();
+  controller = new AbortController();
+  return controller.signal;
+};
+
+/** Loads `target`'s page, then lets Vessel open it (`open`), unless a newer action took over. */
+const hold = async (target: URL, signal: AbortSignal, open: () => void): Promise<void> => {
+  if (signal.aborted) {
+    return;
+  }
+  setPending(true);
+  const entry = load(target, signal);
+  await entry.promise;
+  if (signal.aborted) {
+    return;
+  }
+  loads.set(keyOf(target), entry);
+  keepSidebar();
+  handed = true;
+  open();
+};
+
+/** Navigates to `to`, an address of this site. */
+export const navigate = (to: string): void => {
+  const target = new URL(to, window.location.href);
+  const signal = begin();
+  // Behind the stale-build guard (apps/docs/app/reload.ts), which loads the route's code first.
+  void guardedNavigate(
+    async () => {
+      await hold(target, signal, () => {
+        follow(target.href);
+      });
+      return { status: "success", error: undefined, meta: undefined };
+    },
+    { to: target.href, currentUrl: window.location.href },
+  );
+};
+
+const isAnchor = (target: EventTarget): target is HTMLAnchorElement =>
+  "tagName" in target && target.tagName === "A";
+
+const onClick = (event: MouseEvent): void => {
+  if (
+    clicking ||
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return;
+  }
+  const link = event.composedPath().find(isAnchor);
+  if (
+    link === undefined ||
+    !link.hasAttribute(attribute) ||
+    link.hasAttribute("download") ||
+    (link.target !== "" && link.target !== "_self") ||
+    link.origin !== window.location.origin ||
+    (link.hash !== "" && keyOf(link) === keyOf(window.location))
+  ) {
+    return;
+  }
+  event.preventDefault();
+  navigate(link.href);
+};
+
+/** Where each history entry of this page was scrolled to, by Vessel's id of the entry. */
+const scrolls = new Map<string, number>();
+let entryId = "";
+
+const idOf = (state: unknown): string =>
+  typeof state === "object" && state !== null && "__blessID" in state
+    ? String(state.__blessID)
+    : "";
+
+/**
+ * The fragment changed, and the page did not: nothing loads. The browser scrolls for a link's click
+ * (whose entry has no state yet), but not for a Back or Forward, since Vessel restores positions.
+ */
+const moveWithinPage = (): void => {
+  const id = idOf(history.state);
+  // Vessel gives an event with no state an id, and loads nothing for it.
+  pop(null);
+  entryId = idOf(history.state);
+  if (id === "") {
+    return;
+  }
+  const top = scrolls.get(id);
+  const target =
+    top === undefined && window.location.hash !== ""
+      ? document.getElementById(decodeURIComponent(window.location.hash.slice(1)))
+      : null;
+  if (target === null) {
+    window.scrollTo({ top: top ?? 0, behavior: "instant" });
+  } else {
+    target.scrollIntoView({ behavior: "instant" });
+  }
+};
+
+const onPopState = (event: PopStateEvent): void => {
+  if (ours.has(event)) {
+    return;
+  }
+  event.stopImmediatePropagation();
+  popped();
+  const signal = begin();
+  if (keyOf(window.location) === shown) {
+    setPending(false);
+    moveWithinPage();
+    return;
+  }
+  void hold(new URL(window.location.href), signal, () => {
+    pop(history.state);
+  });
+};
+
+/**
+ * Listens for clicks and Back and Forward. Called as the layout's module loads, which Vessel's
+ * browser code waits for before it adds its own listeners, so these see each event first.
+ */
+export const listen = (): void => {
+  document.addEventListener("click", onClick);
+  window.addEventListener("popstate", onPopState, { capture: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      scrolls.set(entryId, window.scrollY);
+    },
+    { passive: true },
+  );
+};
+
+/** A page is on screen, new or not: called by the layout as React commits it. */
+export const committed = (): void => {
+  shown = keyOf(window.location);
+  entryId = idOf(history.state);
+  if (handed) {
+    handed = false;
+    restoreSidebar();
+  }
+  setPending(false);
+};

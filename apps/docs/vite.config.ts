@@ -20,7 +20,7 @@ import type { Plugin } from "vite";
 
 const contentDir = new URL("content/", import.meta.url);
 
-/** Gratos' version, which the header shows (app/site.ts). */
+/** Gratos' version, which the header shows (app/host.ts). */
 const gratosVersion = (): string => {
   const manifest: unknown = JSON.parse(
     readFileSync(new URL("../../packages/gratos/package.json", import.meta.url), "utf8"),
@@ -101,7 +101,7 @@ const relayPreset = defineRolldownBabelPreset({
  * module missing from the list only falls back to Rolldown's default chunking).
  */
 const ROOT_SHARED =
-  /[/\\](?:node_modules[/\\](?:react-router|cookie|set-cookie-parser|turbo-stream)[/\\]|apps[/\\]docs[/\\](?:app[/\\](?:components[/\\](?:boot\.ts|drawer\.tsx|logo\.tsx|marked\.tsx|searchPalette\.tsx|staleBuild\.tsx|theme\.tsx)|relay[/\\](?:convert\.ts|convertV02\.ts|environment\.ts|eventStream\.ts|fetchGraphQL\.ts|multipart\.ts)|search[/\\](?:recent\.ts|session\.ts)|reload\.ts|site\.ts)|src[/\\](?:services[/\\]searchQuery\.ts|generated[/\\]relay[/\\]searchPaletteSubscription\.graphql\.ts))$)/;
+  /[/\\](?:node_modules[/\\](?:react-router|cookie|set-cookie-parser|turbo-stream)[/\\]|apps[/\\]docs[/\\](?:app[/\\](?:components[/\\](?:boot\.ts|drawer\.tsx|logo\.tsx|marked\.tsx|searchPalette\.tsx|shell\.tsx|staleBuild\.tsx|theme\.tsx)|relay[/\\](?:convert\.ts|convertV02\.ts|environment\.ts|eventStream\.ts|fetchGraphQL\.ts|multipart\.ts)|search[/\\](?:recent\.ts|session\.ts)|host\.ts|reload\.ts|site\.ts)|src[/\\](?:services[/\\]searchQuery\.ts|generated[/\\]relay[/\\]searchPaletteSubscription\.graphql\.ts))$)/;
 
 export default defineConfig(() => ({
   plugins: [

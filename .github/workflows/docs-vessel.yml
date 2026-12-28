@@ -1,0 +1,67 @@
+# The docs site on Vessel (apps/docs-vessel; docs/plan.html, "The docs site on Vessel, side by
+# side"): its type check, its build, and the site's own browser tests against it.
+#
+# A workflow of its own, on purpose: `ci`, the release and the production deploy never wait for it,
+# and `pnpm check` runs none of its tasks (they are named vessel:*).
+name: docs-vessel
+
+on:
+  pull_request:
+    paths: &paths
+      - apps/docs-vessel/**
+      - apps/docs/**
+      - packages/gratos-server/**
+      - pnpm-lock.yaml
+      - .github/workflows/docs-vessel.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+concurrency:
+  group: docs-vessel-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs-vessel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline --filter "docs-vessel..." --filter "docs..."
+      - name: Type check and build
+        run: pnpm --filter docs-vessel run vessel:check && pnpm --filter docs-vessel run vessel:build
+      # The cache docs-e2e keeps (ci.yml).
+      - name: Playwright's version
+        id: playwright
+        run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Restore Chromium
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install Chromium
+        run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
+      - name: Start the site
+        run: |
+          PORT=3000 DOCS_PROBE=1 nohup pnpm --filter docs-vessel run vessel:start > "$RUNNER_TEMP/site.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3000/docs/relay; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/site.log"
+          exit 1
+      - name: Browser tests
+        run: pnpm --filter docs-vessel run vessel:e2e
+        env:
+          DOCS_URL: http://127.0.0.1:3000
+      - name: The site's log
+        if: always()
+        run: cat "$RUNNER_TEMP/site.log"
