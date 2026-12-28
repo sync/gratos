@@ -1,6 +1,6 @@
-// What the site's host tells its pages (package.json's `#host`): the version it was built with, its
-// build's id, and which route code a navigation still needs. This is React Router's; the Vessel app
-// has its own (apps/docs-vessel/lib/host.ts), which its tsconfig puts in this one's place.
+// What the site's host tells its pages (package.json's `#host`): its build's id, and which route
+// code a navigation still needs. This is React Router's; the Vessel app has its own
+// (apps/docs-vessel/lib/host.ts), which its tsconfig puts in this one's place.
 import { matchRoutes } from "react-router";
 import type { RouteObject } from "react-router";
 
@@ -12,13 +12,6 @@ declare global {
     readonly __reactRouterRouteModules?: unknown;
   }
 }
-
-/**
- * Gratos' version: packages/gratos/package.json's, read when the app is built (vite.config.ts
- * defines it). The two packages share one version.
- */
-const version: unknown = import.meta.env["GRATOS_VERSION"];
-export const VERSION = typeof version === "string" ? version : "";
 
 /** One route of React Router's browser manifest (window.__reactRouterManifest.routes). */
 interface ManifestRoute {

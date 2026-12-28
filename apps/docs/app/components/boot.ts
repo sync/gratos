@@ -39,7 +39,14 @@ function pageBoot(pending: string, timeoutMs: number) {
     event.preventDefault();
     content.focus();
   });
-  if (/^\/compile\/?$/i.test(location.pathname) && /(?:^#|&)code=/.test(location.hash)) {
+  // As React Router matches it: percent-encoded, in any case, with extra slashes.
+  let path = location.pathname;
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // Not an address of any route.
+  }
+  if (/^\/+compile\/*$/i.test(path) && /(?:^#|&)code=/.test(location.hash)) {
     root.dataset[pending] = "";
     setTimeout(() => {
       delete root.dataset[pending];

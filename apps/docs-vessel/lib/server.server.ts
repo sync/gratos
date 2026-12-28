@@ -79,7 +79,7 @@ export const loadPage = async (
 ): Promise<PageData> => {
   const { pathname, search } = new URL(request.url);
   const place = { pathname, search, params };
-  if (request.headers.get("accept")?.includes("application/vnd.vessel+json") === true) {
+  if (request.headers.get("accept") === "application/vnd.vessel+json") {
     return { place };
   }
   const context = new RouterContextProvider();

@@ -45,6 +45,10 @@ let controller: AbortController | undefined;
 let handed = false;
 /** The page on screen, which the address stops naming during a Back or Forward. */
 let shown = "";
+/** Whether that page is an error's: opening its address again is then a new try. */
+let failed = false;
+/** Whether the page Vessel is opening is a Back's or Forward's. */
+let returning = false;
 
 // The navigation's state, for React (useNavigation).
 
@@ -216,6 +220,7 @@ const begin = (): AbortSignal => {
   controller?.abort();
   cancelVessel();
   loads.clear();
+  setPending(false);
   controller = new AbortController();
   return controller.signal;
 };
@@ -234,6 +239,7 @@ const hold = async (target: URL, signal: AbortSignal, open: () => void): Promise
   loads.set(keyOf(target), entry);
   keepSidebar();
   handed = true;
+  returning = false;
   open();
 };
 
@@ -241,6 +247,11 @@ const hold = async (target: URL, signal: AbortSignal, open: () => void): Promise
 export const navigate = (to: string): void => {
   const target = new URL(to, window.location.href);
   const signal = begin();
+  if (target.href === window.location.href && keyOf(target) === shown && !failed) {
+    // The page on screen: no second history entry for it.
+    window.scrollTo({ top: 0, behavior: "instant" });
+    return;
+  }
   // Behind the stale-build guard (apps/docs/app/reload.ts), which loads the route's code first.
   void guardedNavigate(
     async () => {
@@ -292,6 +303,16 @@ const idOf = (state: unknown): string =>
     ? String(state.__blessID)
     : "";
 
+/** What the address's fragment names on this page. */
+const fragmentTarget = (): Element | null => {
+  try {
+    return document.getElementById(decodeURIComponent(window.location.hash.slice(1)));
+  } catch {
+    // Not percent-encoded as it should be: it names nothing.
+    return null;
+  }
+};
+
 /**
  * The fragment changed, and the page did not: nothing loads. The browser scrolls for a link's click
  * (whose entry has no state yet), but not for a Back or Forward, since Vessel restores positions.
@@ -305,10 +326,7 @@ const moveWithinPage = (): void => {
     return;
   }
   const top = scrolls.get(id);
-  const target =
-    top === undefined && window.location.hash !== ""
-      ? document.getElementById(decodeURIComponent(window.location.hash.slice(1)))
-      : null;
+  const target = top === undefined ? fragmentTarget() : null;
   if (target === null) {
     window.scrollTo({ top: top ?? 0, behavior: "instant" });
   } else {
@@ -324,11 +342,11 @@ const onPopState = (event: PopStateEvent): void => {
   popped();
   const signal = begin();
   if (keyOf(window.location) === shown) {
-    setPending(false);
     moveWithinPage();
     return;
   }
   void hold(new URL(window.location.href), signal, () => {
+    returning = true;
     pop(history.state);
   });
 };
@@ -349,13 +367,25 @@ export const listen = (): void => {
   );
 };
 
-/** A page is on screen, new or not: called by the layout as React commits it. */
-export const committed = (): void => {
+/**
+ * A page is on screen, new or not: called by the layout as React commits it. `found` is false for
+ * Vessel's own error screens, and the 404.
+ */
+export const committed = (found: boolean): void => {
   shown = keyOf(window.location);
+  const settled = loads.get(shown)?.settled;
+  failed = !found || (settled !== undefined && "status" in settled);
   entryId = idOf(history.state);
   if (handed) {
     handed = false;
     restoreSidebar();
+    const top = scrolls.get(entryId);
+    if (returning && top !== undefined) {
+      // Vessel scrolls next, to the address's fragment even when the reader had moved on from it.
+      queueMicrotask(() => {
+        window.scrollTo({ top, behavior: "instant" });
+      });
+    }
   }
   setPending(false);
 };

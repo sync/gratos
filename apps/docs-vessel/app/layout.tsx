@@ -37,7 +37,10 @@ const useCommit = browser ? useLayoutEffect : useEffect;
 export default function Layout({ children }: { readonly children: ReactNode }) {
   const [environment] = useState(() => (browser ? clientEnvironment() : createServerEnvironment()));
   // Each page Vessel shows is a new child.
-  useCommit(committed, [children]);
+  const place = placeOf(children);
+  useCommit(() => {
+    committed(place !== NOWHERE);
+  }, [children]);
   useEffect(() => {
     // Hydrated: the browser tests wait for this before they look at the network.
     document.documentElement.dataset["hydrated"] = "true";
@@ -51,7 +54,7 @@ export default function Layout({ children }: { readonly children: ReactNode }) {
       />
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <BootScripts />
-      <At place={placeOf(children)}>
+      <At place={place}>
         <Shell>{children}</Shell>
       </At>
     </RelayEnvironmentProvider>

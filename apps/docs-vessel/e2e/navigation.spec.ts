@@ -149,6 +149,66 @@ test("Back across a fragment scrolls, and loads nothing", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
+test("Back returns to where the reader was, not to the address's fragment", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 400, behavior: "instant" });
+  });
+  await page.waitForTimeout(100);
+  // A link in view: Playwright scrolls to reach any other.
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(title(page)).toHaveText("Server rendering");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+});
+
+test("a link to the page on screen adds no history entry", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await open(page, "cli", "CLI");
+  await sidebarLink(page, "cli").click();
+  await page.goBack();
+  await expect(title(page)).toHaveText("Getting started");
+});
+
+test("a percent-encoded address is the same page, Back included", async ({ page }) => {
+  await page.goto("/docs/%72elay");
+  await hydrated(page);
+  await expect(title(page)).toHaveText("Relay");
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect(page.locator("#hero-title")).toBeVisible();
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+});
+
+test("a click that cancels a navigation and cannot load its page leaves no progress bar", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  // This build has reloaded once already, so the guard shows its notice (apps/docs/app/reload.ts).
+  await page.evaluate(() => {
+    const state: unknown = JSON.parse(document.getElementById("__bless")?.textContent ?? "{}");
+    const build =
+      typeof state === "object" && state !== null && "build" in state ? state.build : undefined;
+    sessionStorage.setItem("gratos-docs-reloaded-build", JSON.stringify([build]));
+  });
+  const { release, waiting } = await hold(page, (_url, vessel) => vessel);
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  // Home's code, which this page has not loaded, is gone.
+  await page.route("**/_bless/*.js", (route) => route.abort());
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect(page.getByTestId("stale-build")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(title(page)).toHaveText("Getting started");
+  release();
+});
+
 test("the sidebar keeps its open groups and its place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   await page.goto("/docs/getting-started");

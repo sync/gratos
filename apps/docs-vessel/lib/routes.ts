@@ -36,10 +36,20 @@ const ROUTES: ReadonlyArray<{
 
 const modules = new Map<string, RouteModule>();
 
+/** A path as Vessel's router reads it, decoded, or undefined for one it refuses. */
+const decoded = (pathname: string): string | undefined => {
+  try {
+    return /%2f/i.test(pathname) ? undefined : decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+};
+
 /** The route at `pathname`, if this app has it. */
 export const matchRoute = (pathname: string): SiteRoute | undefined => {
+  const at = decoded(pathname) ?? "";
   for (const { id, path } of ROUTES) {
-    const match = path.exec(pathname);
+    const match = path.exec(at);
     if (match !== null) {
       return { id, params: { ...match.groups } };
     }

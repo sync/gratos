@@ -4,7 +4,7 @@
 export const GITHUB = "https://github.com/sync/gratos";
 
 /** Gratos' version, which the header shows. */
-export { VERSION } from "#host";
+export { VERSION } from "#version";
 
 /** A page's markdown source, as the site serves it (vite.config.ts). */
 export const markdownHref = (slug: string): string => `/docs/${slug}.md`;

@@ -2,8 +2,6 @@
 // see there for each export.
 import { loadRoute, matchRoute, routeModule } from "./routes.ts";
 
-export { VERSION } from "./generated/version.ts";
-
 /** This page's build: the id Vessel writes into every document. */
 export const buildVersion = (): string => {
   const state =
