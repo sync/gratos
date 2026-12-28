@@ -4,6 +4,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { gateGraphql } from "../../docs/e2e/gateGraphql.ts";
+
 const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
 const title = (page: Page) => page.getByTestId("title");
 const sidebarLink = (page: Page, slug: string) =>
@@ -248,35 +250,74 @@ test("Back finds the reader's place after a reload too", async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
 });
 
-test("a click as the last page is drawn keeps its own progress bar", async ({ page }) => {
+test("a click as the last page is drawn has its own progress bar, and that page its query", async ({
+  page,
+}) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
   const { release, waiting } = await hold(
     page,
     (url, vessel) => vessel && url.pathname === "/docs/configuration",
   );
-  // As Vessel hands React the page: before it is on screen.
-  await page.evaluate(() => {
-    const root = document.getElementById("bless");
-    const observer = new MutationObserver(() => {
-      if (root?.hasAttribute("aria-busy") === false) {
-        observer.disconnect();
-        document.querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')?.click();
+  const gate = await gateGraphql(page);
+  try {
+    // As Vessel hands React the page: before it is on screen.
+    await page.evaluate(() => {
+      const root = document.getElementById("bless");
+      const observer = new MutationObserver(() => {
+        if (root?.hasAttribute("aria-busy") === false) {
+          observer.disconnect();
+          document
+            .querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')
+            ?.click();
+        }
+      });
+      if (root !== null) {
+        observer.observe(root, { attributeFilter: ["aria-busy"] });
       }
     });
-    if (root !== null) {
-      observer.observe(root, { attributeFilter: ["aria-busy"] });
-    }
-  });
-  await sidebarLink(page, "cli").click();
-  await expect.poll(() => waiting.count).toBe(1);
-  await expect(title(page)).toHaveText("CLI");
-  await expect(page.getByRole("progressbar")).toBeVisible();
-  release();
-  await expect(title(page)).toHaveText("Configuration");
-  await expect(page.getByRole("progressbar")).toHaveCount(0);
+    await sidebarLink(page, "cli").click();
+    // The page's own part; its deferred one stays held.
+    await gate.next();
+    await expect(title(page)).toHaveText("CLI");
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect.poll(gate.requests).toBe(2);
+    await gate.next();
+    await expect.poll(() => waiting.count).toBe(1);
+    await expect(page.getByTestId("related-pending")).toBeVisible();
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    release();
+    await expect(title(page)).toHaveText("Configuration");
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    expect(gate.requests()).toBe(2);
+  } finally {
+    release();
+    await gate.close();
+  }
   await page.goBack();
   await expect(title(page)).toHaveText("CLI");
+});
+
+test("Back and Forward across a fragment keep a place at the top", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  const top = () => page.evaluate(() => window.scrollY);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(top).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  // The scroll event comes with the next frame.
+  await page.waitForTimeout(100);
+  expect(await top()).toBe(0);
+  for (let turn = 0; turn < 3; turn++) {
+    await page.goBack();
+    await expect(page).toHaveURL(/\/docs\/relay$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/#connections$/);
+    await page.waitForTimeout(100);
+    expect(await top()).toBe(0);
+  }
 });
 
 test("a sidebar group opened while a page loads stays open", async ({ page }) => {

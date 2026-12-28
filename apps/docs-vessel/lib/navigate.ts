@@ -230,9 +230,12 @@ const follow = (href: string): void => {
 
 /** Ends what the last action started, and returns the signal of a new one. */
 const begin = (): AbortSignal => {
-  controller?.abort();
+  // React has the last page, about to show it: its load is that page's now, which releases it.
+  if (!handed || busy()) {
+    controller?.abort();
+    loads.clear();
+  }
   cancelVessel();
-  loads.clear();
   setPending(false);
   controller = new AbortController();
   return controller.signal;
@@ -377,6 +380,8 @@ const moveWithinPage = (): void => {
     scrollToFragment();
   } else {
     window.scrollTo({ top, behavior: "instant" });
+    // The entry has a new id, and a page that was there already sends no scroll event.
+    scrolls.set(entryId, top);
   }
 };
 
