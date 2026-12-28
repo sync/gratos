@@ -4,12 +4,11 @@ import { use, useEffect, useState } from "react";
 import type { ComponentType } from "react";
 
 import { ErrorPage } from "../../docs/app/components/shell.tsx";
-import { loadFor, taken } from "./navigate.ts";
+import { documentWhere, loadFor, taken } from "./navigate.ts";
 import { At, OnScreen, serverWhere, WithData } from "./router.tsx";
 import type { Place } from "./router.tsx";
 import type { RouteData } from "./routes.ts";
 import type { PageData } from "./server.server.ts";
-import { makeWhere, spotNow } from "./where.ts";
 
 function Navigated({ place }: { readonly place: Place }) {
   const [entry] = useState(() => loadFor(place));
@@ -41,9 +40,7 @@ function Loaded({
   readonly loaded: RouteData;
 }) {
   const [where] = useState(() =>
-    typeof window === "undefined"
-      ? serverWhere(place.search)
-      : makeWhere({ ...spotNow(), search: place.search }),
+    typeof window === "undefined" ? serverWhere(place.search) : documentWhere(place.search),
   );
   return (
     <OnScreen where={where}>

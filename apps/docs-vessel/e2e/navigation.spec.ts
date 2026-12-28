@@ -666,3 +666,45 @@ test("the pages work on a plain address, where the browser has no randomUUID", a
   await page.getByRole("link", { name: "An enum" }).click();
   await expect(page).toHaveURL(/example=enum$/);
 });
+
+test("Forward before the page's code has loaded loads the page it goes to", async ({ page }) => {
+  await page.goto("/compile?example=enum");
+  await hydrated(page);
+  /** The page's own code, last of what Vessel loads before it hydrates or hears a popstate. */
+  const code = await page.evaluate(
+    () =>
+      /"modules":\[[^\]]*"([^"]+)"\]/.exec(
+        document.getElementById("__bless")?.textContent ?? "",
+      )?.[1] ?? "",
+  );
+  expect(code).toMatch(/^\/_bless\/.*\.js$/);
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.goto("/license");
+  await hydrated(page);
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  let asked = false;
+  await page.route(`**${code}`, async (route) => {
+    asked = true;
+    await held;
+    await route.continue().catch(() => undefined);
+  });
+  await page.evaluate(() => {
+    history.go(-2);
+  });
+  await expect(page).toHaveURL(/example=enum$/);
+  await expect.poll(() => asked).toBe(true);
+  // This app listens already.
+  await page.waitForTimeout(300);
+  await page.evaluate(() => {
+    history.forward();
+  });
+  await expect(page).toHaveURL(/getting-started$/);
+  // Long enough for its query to answer.
+  await page.waitForTimeout(500);
+  release();
+  await expect(title(page)).toHaveText("Getting started");
+  await hydrated(page);
+  await expect(page.locator("#compile-source")).toHaveCount(0);
+  await expect(page).toHaveURL(/getting-started$/);
+});

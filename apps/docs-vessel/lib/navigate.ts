@@ -163,6 +163,18 @@ export const taken = (
   }
 };
 
+/** Where the document's page is, from before it hydrates. */
+let first: Where | undefined;
+/** Whether the document's page has hydrated: Vessel hears no popstate until then. */
+let started = false;
+
+/** The document's page's Where: at the search the server rendered it with. */
+export const documentWhere = (search: string): Where => {
+  first ??= makeWhere(spotNow());
+  first.set({ ...first.get(), search });
+  return first;
+};
+
 /** The page on screen: its route, and where it is on it. None for an error's. */
 let screen: { readonly route: string | undefined; readonly where: Where } | undefined;
 
@@ -478,7 +490,7 @@ const moved = (): void => {
   popHere();
   entryId = idOf(history.state);
   shown = keyOf(window.location);
-  const where = drawing === undefined ? screen?.where : loads.get(drawing)?.where;
+  const where = drawing === undefined ? (screen?.where ?? first) : loads.get(drawing)?.where;
   where?.set(spotNow());
 };
 
@@ -527,6 +539,11 @@ const onPopState = (event: PopStateEvent): void => {
     moveWithinPage();
     return;
   }
+  if (!started) {
+    // Its page would hydrate here, at the address the reader has left it for.
+    window.location.reload();
+    return;
+  }
   void hold(target, signal, spotNow().key, () => {
     returning = true;
     if (idOf(history.state) === "") {
@@ -557,10 +574,6 @@ const atDocument = (): boolean => {
  * browser code waits for before it adds its own listeners, so these see each event first.
  */
 export const listen = (): void => {
-  if (!atDocument()) {
-    // Vessel would show the document's page at the address the reader went on to.
-    window.location.reload();
-  }
   for (const [id, top] of savedScrolls()) {
     scrolls.set(id, top);
   }
@@ -569,6 +582,14 @@ export const listen = (): void => {
   vesselPath = window.location.pathname;
   entryId = idOf(history.state);
   keepKey();
+  if (atDocument()) {
+    first = makeWhere(spotNow());
+  } else {
+    // Vessel shows the document's page meanwhile, at an entry that is not its own: it has a key no
+    // entry has, so its editor writes nothing here.
+    first = makeWhere({ ...spotNow(), key: newKey() });
+    window.location.reload();
+  }
   // The sidebar still answers the reader while Vessel waits for the next page.
   for (const type of ["toggle", "scroll"]) {
     document.addEventListener(
@@ -600,6 +621,7 @@ export const listen = (): void => {
  * Vessel's own error screens, and the 404.
  */
 export const committed = (found: boolean): void => {
+  started = true;
   const address = keyOf(window.location);
   if (drawing !== undefined) {
     shown = drawing;
