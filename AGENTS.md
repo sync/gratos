@@ -11,10 +11,9 @@ source of truth for scope, milestones and acceptance criteria.
 - `gratos-server` (`packages/gratos-server`): the GraphQL server core and plugins, with the Effect layer at `gratos-server/effect`.
 - `examples/orders`: the example app. `pnpm dev` there is the live-reload loop (`gratos dev`: a save regenerates the schema and reloads the app in the same process); its Gratos config is `src/tsconfig.json`.
 - `apps/docs`: the documentation site, which is also the demo (docs/plan.html, "Documentation site plan"): a Gratos schema served by gratos-server, and a React Router app on Relay, in one Node process (`src/host.ts`). `pnpm dev` there serves Vite, the pages and `/graphql` on one port; `pnpm build` then `pnpm start` runs the production build. Its Gratos config is `src/schema/tsconfig.json`; `relay-compiler` (the `relay` task, after `codegen`) writes `src/generated/relay/`. `pnpm test` is browserless; `pnpm test:e2e` runs Playwright against a running server (`DOCS_URL`, the production container in CI).
-- `apps/docs-vessel`: the same site on [Vessel](https://vesseljs.com), beside the real one, to compare them (docs/plan.html, "The docs site on Vessel"). It holds only the host: pages, content and schema are `apps/docs`', and its tsconfig's `paths` puts `lib/` in place of `react-router`, `react-relay` and the site's `#` imports (`#host`, `#version`, `#license`, `#compiler`). `pnpm vessel:dev`, `vessel:check`, `vessel:build`, `vessel:start` and `vessel:e2e` (against `DOCS_URL`, and `DOCS_URL_B` for a server of `scripts/next-build.ts`' build) there; none is part of `pnpm check` (`.github/workflows/docs-vessel.yml` runs them). `bench/` compares the two sites (`docs-vessel-compare.yml`, both images on one runner). It has its own Dockerfile and a service in Railway's `preview` only. gratos.dev is `apps/docs`.
 
 `gratos` and `gratos-server` are publishable (public npm, docs/plan.html F7);
-`examples/orders`, `apps/docs`, `apps/docs-vessel` and the root stay `private: true`. The two packages' peers are literal caret ranges, never
+`examples/orders`, `apps/docs` and the root stay `private: true`. The two packages' peers are literal caret ranges, never
 `catalog:` (pnpm would pack the catalog's exact version), with the same packages as `catalog:`
 devDependencies.
 

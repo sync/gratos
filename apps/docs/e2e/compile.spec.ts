@@ -221,8 +221,7 @@ const examples = (page: Page) => page.getByRole("navigation", { name: "Examples"
 const holdScripts = async (page: Page) => {
   const scripts = Promise.withResolvers<void>();
   const compiler = Promise.withResolvers<void>();
-  // On Vessel (apps/docs-vessel), the page's own are at /_bless/.
-  await page.route(/\/(?:assets|_bless)\/[^/]*\.js$/, held(scripts.promise));
+  await page.route("**/assets/*.js", held(scripts.promise));
   await page.route(COMPILER, held(compiler.promise));
   return { releaseScripts: scripts.resolve, releaseCompiler: compiler.resolve };
 };

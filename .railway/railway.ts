@@ -1,15 +1,11 @@
 // The Railway project `gratos`, as Railway Infrastructure as Code (docs/plan.html D0 and D8;
-// Config as Code, railway.json, is deprecated). It declares the service `docs`: the image
+// Config as Code, railway.json, is deprecated). It declares the one service, `docs`: the image
 // the root Dockerfile builds, its healthcheck and its deploy timings, in both environments, and in
 // `production` its port. Its custom domain, gratos.dev, is attached in the dashboard: Railway's
 // configuration cannot register a custom domain (.railway/README.md). The code itself is uploaded
 // by `railway up`
 // (.github/workflows/docs-preview.yml and docs-production.yml). How to apply this file is in
 // .railway/README.md.
-//
-// A second service, `docs-vessel`, is the same site on Vessel (apps/docs-vessel; docs/plan.html,
-// "The docs site on Vessel, side by side"), beside the first in `preview` only: `production` never
-// has it.
 //
 // The same file is applied to each environment (`preview`, `production`) with that environment's
 // project token; `ctx.isEnvironment` tells them apart. One file for the whole project: omitting a
@@ -47,13 +43,5 @@ export default defineRailway((ctx) => {
       })
     : service("docs", docsSettings);
 
-  if (ctx.isEnvironment("production")) {
-    return project("gratos", { resources: [docs] });
-  }
-
-  const vessel = service("docs-vessel", {
-    ...docsSettings,
-    build: { builder: "DOCKERFILE", dockerfilePath: "apps/docs-vessel/Dockerfile" },
-  });
-  return project("gratos", { resources: [docs, vessel] });
+  return project("gratos", { resources: [docs] });
 });

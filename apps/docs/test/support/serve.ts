@@ -21,7 +21,7 @@ import { Content } from "../../src/services/Content.ts";
 import type { ContentIndex } from "../../src/services/Content.ts";
 import { Probe } from "../../src/services/Probe.ts";
 import { SearchGate } from "../../src/services/SearchIndex.ts";
-import { servicesWith } from "../../src/host/services.ts";
+import { servicesWith } from "../../src/host/app.ts";
 
 export const appDir = new URL("../../", import.meta.url);
 const buildFile = new URL("build/server/index.js", appDir);
