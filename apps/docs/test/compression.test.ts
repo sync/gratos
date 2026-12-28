@@ -160,6 +160,8 @@ describe("compressed responses", () => {
         [BROWSER, "zstd"],
         ["gzip, deflate, br", "gzip"],
         ["zstd;q=0, br, gzip", "gzip"],
+        // The host's order decides among what the request takes, not the q-values' weights.
+        ["gzip, *;q=0.1", "zstd"],
         ["br", "br"],
         ["gzip", "gzip"],
         ["identity", undefined],

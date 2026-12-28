@@ -165,8 +165,9 @@ export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
           playgroundRoute(playground, { deadlineMs: options.playgroundDeadlineMs }),
         ),
         // Static files and documents, compressed when the request accepts it (docs/plan.html "A
-        // compile playground", P2), by ON_THE_FLY's order and the request's q-values, with Effect's
-        // other defaults (text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
+        // compile playground", P2), by ON_THE_FLY's order among what the request takes (any
+        // q-value over 0, whatever its weight), with Effect's other defaults (text, JSON,
+        // JavaScript and SVG of 1 KB or more). The GraphQL routes and
         // their streams are not wrapped. A longer Accept-Encoding than any browser sends is
         // answered uncompressed, without reaching Effect's parser, whose whitespace handling
         // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces); it
