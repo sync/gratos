@@ -177,6 +177,9 @@ const gateGraphql = async (page: Page): Promise<Gate> => {
   };
   const proxy = createServer((request: IncomingMessage, response: ServerResponse) => {
     requests += 1;
+    const number = requests;
+    // next() is about the latest request's response, from now on.
+    current = undefined;
     const chunks: Array<Buffer> = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
@@ -201,8 +204,10 @@ const gateGraphql = async (page: Page): Promise<Gate> => {
           released: 0,
           done: false,
         };
-        current = state;
-        notify();
+        if (number === requests) {
+          current = state;
+          notify();
+        }
         const decoder = new TextDecoder();
         for await (const chunk of answer.body ?? []) {
           state.buffer += decoder.decode(chunk, { stream: true });
@@ -597,6 +602,8 @@ test("a highlighted block renders in light and dark from the same HTML", async (
   await page.goto("/docs/getting-started");
   const light = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
   await page.emulateMedia({ colorScheme: "dark" });
+  // The page applies the system's change on its own event, after this returns.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
   for (const [index, variable] of variables.entries()) {
     const [inLight, inDark] = [light[index], dark[index]];
