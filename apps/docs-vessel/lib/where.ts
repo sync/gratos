@@ -4,7 +4,7 @@
 
 /** What `useLocation` adds to a page's path. */
 export interface Spot {
-  /** The history entry's key, or "default" for one the browser made: a load, a fragment's click. */
+  /** The history entry's key: each has its own (keepKey), or "default" on the server. */
   readonly key: string;
   readonly search: string;
   readonly hash: string;
@@ -42,6 +42,24 @@ const keyOfState = (state: unknown): string =>
   typeof state === "object" && state !== null && "key" in state && typeof state.key === "string"
     ? state.key
     : "default";
+
+export const newKey = (): string => crypto.randomUUID();
+
+/** The history entry's state, as an object. */
+export const stateNow = (): object => {
+  const state: unknown = window.history.state;
+  return typeof state === "object" && state !== null ? state : {};
+};
+
+/**
+ * Gives the history entry a key if it has none: the browser made it, for a load or a fragment. The
+ * compile editor writes to the entry whose key is its own, so no two may share one.
+ */
+export const keepKey = (): void => {
+  if (keyOfState(window.history.state) === "default") {
+    window.history.replaceState({ ...stateNow(), key: newKey() }, "");
+  }
+};
 
 /** The spot the browser is at. */
 export const spotNow = (): Spot => ({

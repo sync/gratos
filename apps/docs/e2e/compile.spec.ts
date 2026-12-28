@@ -364,6 +364,33 @@ test.describe("the code in the address", () => {
     await expect(status(page)).toHaveAttribute("data-state", "compiling");
   });
 
+  test("an example picked, then reloaded, still compiles and keeps an edit", async ({ page }) => {
+    await open(page);
+    await examples(page).getByRole("link", { name: "An enum" }).click();
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+    await page.reload();
+    await hydrated(page);
+    await editor(page).focus();
+    await compiled(page);
+    await editor(page).fill("/** @gqlType */\nexport class");
+    await expect(status(page)).toHaveAttribute("data-state", "Failed");
+    await expect(page).toHaveURL(/#code=/);
+    await page.reload();
+    await hydrated(page);
+    await expect(editor(page)).toHaveValue("/** @gqlType */\nexport class");
+  });
+
+  test("Back from a link pasted over an example shows the example", async ({ page }) => {
+    await open(page, "/compile?example=enum");
+    await page.evaluate((code) => {
+      location.hash = `code=${code}`;
+    }, encodeSource("// pasted"));
+    await expect(editor(page)).toHaveValue("// pasted");
+    await page.goBack();
+    await expect(page).toHaveURL(/\?example=enum$/);
+    await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+  });
+
   test("a new fragment drops the last one's pending write", async ({ page }) => {
     await page.goto(codeHref("// linked\n"));
     await hydrated(page);
@@ -667,6 +694,34 @@ test.describe("one worker for the page's editors", () => {
     await compiled(page);
     expect(await workers(page)).toBe(1);
   });
+
+  for (const path of ["/compile/", "/%63ompile"]) {
+    test(`picking an example at ${path} starts no new worker`, async ({ page }) => {
+      await countWorkers(page);
+      await open(page, path);
+      await editor(page).focus();
+      await compiled(page);
+      await examples(page).getByRole("link", { name: "An enum" }).click();
+      await expect(editor(page)).toHaveValue(committed("enum", "models.ts"));
+      await editor(page).focus();
+      await compiled(page);
+      expect(await workers(page)).toBe(1);
+      // And Back, to the address as it was.
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(editor(page)).toHaveValue(committed("first-type", "models.ts"));
+      // A new document would have a count of its own.
+      await editor(page).focus();
+      await compiled(page);
+      expect(await workers(page)).toBe(1);
+      // A page Back must load again, then the examples: the address and the page agree still.
+      await examples(page).getByRole("link", { name: "An interface" }).click();
+      await page.getByRole("link", { name: "Getting started" }).first().click();
+      await expect(page).toHaveURL(/getting-started$/);
+      await page.goBack();
+      await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
+    });
+  }
 
   test("picked while the compiler loads, the old example is never compiled", async ({ page }) => {
     const compiler = Promise.withResolvers<void>();

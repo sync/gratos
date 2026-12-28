@@ -11,8 +11,12 @@ import { setTimeout } from "node:timers/promises";
 
 import { expect, test } from "@playwright/test";
 import type { APIRequestContext } from "@playwright/test";
+import { Context, Effect } from "effect";
+import { HttpServerResponse } from "effect/http";
 
+import type { Services } from "../../docs/src/graphql.ts";
 import { PLAYGROUND_LIMITS, PLAYGROUND_PATH } from "../../docs/src/playground/limits.ts";
+import { answerWith } from "../lib/playground.server.ts";
 
 const { maxConcurrent, deadlineMs, retryAfterSeconds } = PLAYGROUND_LIMITS;
 /** What a test allows after the deadline: the route's 250 ms, and a slow machine. */
@@ -107,23 +111,23 @@ const post = (
   return { answered, now: () => ({ status, body: text }), request };
 };
 
-const pause = async (ms: number) => {
-  await setTimeout(ms);
-  return "waiting" as const;
-};
-
-/** Takes `count` slots, or as many as there are, and says how many: the others had a 429. */
+/**
+ * Takes `count` slots, or as many as there are, and says how many: each has its first payload, and
+ * its deferred part held; the others had a 429.
+ */
 const take = async (origin: string, count: number = maxConcurrent) => {
-  const clients = Array.from({ length: count }, () => post(origin, HELD));
-  const outcomes = await Promise.all(
-    clients.map(({ answered }) => Promise.race([answered, pause(300)])),
+  const clients = Array.from({ length: count }, () =>
+    post(origin, HELD_DEFERRED, { accept: MULTIPART }),
   );
-  for (const outcome of outcomes) {
-    if (outcome !== "waiting") {
-      expect(outcome?.status).toBe(429);
-    }
-  }
-  return { held: outcomes.filter((outcome) => outcome === "waiting").length, clients };
+  let held = 0;
+  await expect
+    .poll(() => {
+      const refused = clients.filter(({ now }) => now().status === 429).length;
+      held = clients.filter(({ now }) => now().body.includes('"title":"Relay"')).length;
+      return refused + held;
+    })
+    .toBe(count);
+  return { held, clients };
 };
 
 /** How many slots are free, which are free again after. */
@@ -132,7 +136,7 @@ const free = async (origin: string): Promise<number> => {
   for (const { request } of clients) {
     request.destroy();
   }
-  await pause(50);
+  await setTimeout(50);
   return held;
 };
 
@@ -142,8 +146,9 @@ test("a ninth operation gets a 429, and a client that leaves gives its slot back
   baseURL,
 }) => {
   const origin = originOf(baseURL);
-  const { held, clients } = await take(origin);
-  expect(held).toBe(maxConcurrent);
+  // Before their answers begin: a plain query says nothing until it is done.
+  const clients = Array.from({ length: maxConcurrent }, () => post(origin, HELD));
+  await expect.poll(() => free(origin)).toBe(0);
   const ninth = await post(origin, "{ __typename }").answered;
   expect(ninth?.status).toBe(429);
   expect(ninth?.retryAfter).toBe(String(retryAfterSeconds));
@@ -154,14 +159,9 @@ test("a ninth operation gets a 429, and a client that leaves gives its slot back
   // Long before their deadline.
   await expect.poll(() => free(origin), { timeout: 2000 }).toBe(maxConcurrent);
   // And one that leaves with its answer begun.
-  const streams = Array.from({ length: maxConcurrent }, () =>
-    post(origin, HELD_DEFERRED, { accept: MULTIPART }),
-  );
-  await expect
-    .poll(() => streams.every(({ now }) => now().body.includes('"title":"Relay"')))
-    .toBe(true);
-  expect(await free(origin)).toBe(0);
-  for (const { request } of streams) {
+  const streams = await take(origin);
+  expect(streams.held).toBe(maxConcurrent);
+  for (const { request } of streams.clients) {
     request.destroy();
   }
   await expect.poll(() => free(origin), { timeout: 2000 }).toBe(maxConcurrent);
@@ -235,7 +235,11 @@ test("a client that stops reading holds its slots until the deadline at most", a
       .join("\r\n")
       .repeat(maxConcurrent),
   );
-  await expect.poll(() => free(origin), { timeout: 3000 }).toBeLessThan(maxConcurrent);
+  // Not for a moment, as the server works: for as long as the client reads nothing.
+  await setTimeout(deadlineMs / 2);
+  expect(await free(origin)).toBeLessThan(maxConcurrent);
+  await setTimeout(500);
+  expect(await free(origin)).toBeLessThan(maxConcurrent);
   await expect.poll(() => free(origin), { timeout: 10_000 }).toBe(maxConcurrent);
   expect(performance.now() - start).toBeLessThan(deadlineMs + MARGIN_MS + 1000);
 });
@@ -245,11 +249,43 @@ test("a body still arriving takes no slot", async ({ baseURL }) => {
   const slow = Array.from({ length: 2 * maxConcurrent }, () =>
     post(origin, "{ __typename }", { late: 1 }),
   );
-  await pause(300);
+  await setTimeout(300);
   expect(await free(origin)).toBe(maxConcurrent);
   // Each one's operation runs once its body is whole.
   for (const { request, answered } of slow) {
     request.end(" ");
     expect((await answered)?.status).toBe(200);
   }
+});
+
+test("an answer that fails as it is read gives its slot back at once", async () => {
+  let taken = 0;
+  // A route whose answer breaks after its first chunk.
+  const answer = answerWith(Context.makeUnsafe<Services>(new Map()), () =>
+    Effect.gen(function* () {
+      taken += 1;
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          taken -= 1;
+        }),
+      );
+      let reads = 0;
+      return HttpServerResponse.raw(
+        new ReadableStream({
+          pull: (controller) => {
+            reads += 1;
+            if (reads === 1) {
+              controller.enqueue(new Uint8Array([1]));
+            } else {
+              controller.error(new Error("broken"));
+            }
+          },
+        }),
+      );
+    }),
+  );
+  const response = await answer(new Request("http://127.0.0.1/", { method: "POST" }));
+  expect(taken).toBe(1);
+  await expect(response.arrayBuffer()).rejects.toThrow("broken");
+  await expect.poll(() => taken, { timeout: 500 }).toBe(0);
 });

@@ -137,6 +137,34 @@ test("the variables are sent, and a field that is not JSON says so", async ({ pa
   expect(new URL(page.url()).searchParams.get("variables")).toBe('{ "slug": "effect" }');
 });
 
+test("Run, while Back waits for the page before, leaves that page's address alone", async ({
+  page,
+}) => {
+  await page.goto("/changelog");
+  await hydrated(page);
+  // A page whose first load fails has nothing cached: Back to it fetches.
+  await page.route("**/graphql", (route) => route.abort());
+  await page.getByRole("link", { name: "Docs", exact: true }).first().click();
+  await expect(page).toHaveURL(/getting-started$/);
+  await page.unroute("**/graphql");
+  await page.getByRole("link", { name: "Playground", exact: true }).first().click();
+  await expect(editor(page)).toBeVisible();
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
+  await page.route("**/graphql", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goBack();
+  await expect(page).toHaveURL(/getting-started$/);
+  // The playground is still on screen.
+  await editor(page).press("ControlOrMeta+Enter");
+  await expect(payloads(page).first()).toBeVisible();
+  await expect(page).toHaveURL(/getting-started$/);
+  release();
+  await expect(page.getByTestId("title")).toHaveText("Getting started");
+  await expect(page).toHaveURL(/getting-started$/);
+});
+
 test("Stop aborts a running query", async ({ page }) => {
   await gate.hold(page);
   await page.goto(open(DEFERRED));

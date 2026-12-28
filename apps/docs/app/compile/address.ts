@@ -82,7 +82,7 @@ export const saveToAddress = (source: string, fields: Fields): void => {
 
 /**
  * The current history entry's React Router key (undefined for the entry a load or a pasted link
- * made). An editor writes only to the entry it was mounted on.
+ * made). An editor writes only to the entry it was mounted on, the GraphQL playground's too.
  */
 export const historyKey = (): string | undefined => {
   const state: unknown = window.history.state;

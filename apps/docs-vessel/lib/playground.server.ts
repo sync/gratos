@@ -20,7 +20,7 @@ type Route = (
 >;
 
 /**
- * `answer`, which calls `sent` as its end is read, or as its reader leaves. It reads nothing ahead:
+ * `answer`, which calls `sent` once: as its end is read, as it fails, or as its reader leaves. It reads nothing ahead:
  * Effect's own stream does, and would end while Vessel still writes its last chunk. `signal` ends
  * it short.
  */
@@ -30,8 +30,13 @@ const untilSent = (answer: Response, signal: AbortSignal, sent: () => void): Res
     return answer;
   }
   const reader = answer.body.getReader();
+  const ended = new AbortController();
+  ended.signal.addEventListener("abort", sent, { once: true });
+  const end = () => {
+    ended.abort();
+  };
   const leave = () => {
-    sent();
+    end();
     reader.cancel().catch(() => undefined);
   };
   const body = new ReadableStream<Uint8Array>(
@@ -43,16 +48,23 @@ const untilSent = (answer: Response, signal: AbortSignal, sent: () => void): Res
             controller.error(signal.reason);
             leave();
           },
-          { once: true },
+          { signal: ended.signal },
         );
       },
       pull: async (controller) => {
-        const read = await reader.read();
-        if (signal.aborted) {
+        let read;
+        try {
+          read = await reader.read();
+        } catch (error) {
+          end();
+          controller.error(error);
+          return;
+        }
+        if (ended.signal.aborted) {
           return;
         }
         if (read.done) {
-          sent();
+          end();
           controller.close();
         } else {
           controller.enqueue(read.value);

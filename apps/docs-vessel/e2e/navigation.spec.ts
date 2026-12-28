@@ -46,7 +46,7 @@ const hold = async (page: Page, held: (url: URL, vessel: boolean) => boolean) =>
 
 /**
  * Acts once, as Vessel hands React the next page and before that page is on screen: clicks the
- * sidebar's link to `href`, or goes back and leaves the browser time to do it.
+ * sidebar's or the contents' link to `href`, or goes back and leaves the browser time to do it.
  */
 const asReactGetsThePage = (page: Page, href: string | undefined) =>
   page.evaluate((link) => {
@@ -57,7 +57,9 @@ const asReactGetsThePage = (page: Page, href: string | undefined) =>
       }
       observer.disconnect();
       if (link !== undefined) {
-        document.querySelector<HTMLElement>(`.docs-sidebar a[href="${link}"]`)?.click();
+        document
+          .querySelector<HTMLElement>(`:is(.docs-sidebar, .docs-toc) a[href="${link}"]`)
+          ?.click();
         return;
       }
       history.back();
@@ -482,12 +484,10 @@ test("a section's link means the page on screen, while a Back waits", async ({ p
 test("a section's link clicked before the page hydrates loads nothing", async ({ page }) => {
   // Clicked as this app starts to listen (lib/navigate.ts), before React has the page.
   await page.addInitScript(() => {
-    const listen = window.addEventListener.bind(window);
+    const target: EventTarget = window;
+    const listen = target.addEventListener.bind(target);
     let clicked = false;
-    window.addEventListener = (
-      type: string,
-      ...rest: [EventListener, AddEventListenerOptions?]
-    ) => {
+    target.addEventListener = (type, ...rest) => {
       listen(type, ...rest);
       if (type === "popstate" && !clicked) {
         clicked = true;
@@ -566,4 +566,60 @@ test("a page that does not exist is a 404, with the site around it", async ({ pa
   await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
   await page.getByRole("link", { name: "Back to the home page" }).click();
   await expect(page.locator("#hero-title")).toBeVisible();
+});
+
+test("a fragment's playground editor writes nothing on the page Back is loading", async ({
+  page,
+}) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator(".site-nav").getByRole("link", { name: "Compile" }).click();
+  await expect(page).toHaveURL(/\/compile$/);
+  await page.evaluate(() => {
+    location.hash = "content";
+  });
+  await expect(page).toHaveURL(/#content$/);
+  const editor = page.getByRole("textbox", { name: "models.ts" });
+  await expect(editor).toBeVisible();
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/relay",
+  );
+  await page.evaluate(() => {
+    history.go(-2);
+  });
+  await expect.poll(() => waiting.count).toBe(1);
+  await editor.fill("// late");
+  // Past the editor's debounce.
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  release();
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+});
+
+test("a section's link clicked as the next page is drawn opens it on its own page", async ({
+  page,
+}) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await asReactGetsThePage(page, "#a-node-interface");
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("a page whose address changed before it loaded is the address's", async ({ page }) => {
+  // As Forward does, to an entry of the document Back is still loading.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("moved") === null) {
+      sessionStorage.setItem("moved", "");
+      history.replaceState(null, "", "/changelog");
+    }
+  });
+  await page.goto("/docs/relay");
+  await expect(title(page)).toHaveText("Changelog");
+  await hydrated(page);
+  await expect(page).toHaveURL(/\/changelog$/);
 });

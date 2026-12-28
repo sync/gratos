@@ -15,6 +15,7 @@ import type { KeyboardEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { MAX_PAGE_SIZE, PLAYGROUND_LIMITS } from "../../src/playground/limits.ts";
+import { historyKey } from "../compile/address.ts";
 import { parseVariables, runQuery } from "../playground/run.ts";
 import type { Head, Payload } from "../playground/run.ts";
 import { GITHUB } from "../site.ts";
@@ -146,7 +147,16 @@ const subscribeNothing = () => () => {};
 const onClient = () => true;
 const onServer = () => false;
 
-function Editor({ query, variables }: { readonly query: string; readonly variables: string }) {
+function Editor({
+  entryKey,
+  query,
+  variables,
+}: {
+  /** The history entry this editor was rendered for: its key (historyKey). */
+  readonly entryKey: string | undefined;
+  readonly query: string;
+  readonly variables: string;
+}) {
   const queryField = useRef<HTMLTextAreaElement>(null);
   const variablesField = useRef<HTMLTextAreaElement>(null);
   const current = useRef<AbortController | undefined>(undefined);
@@ -176,8 +186,11 @@ function Editor({ query, variables }: { readonly query: string; readonly variabl
     const controller = new AbortController();
     current.current = controller;
     const live = () => current.current === controller;
-    // The URL holds the query that ran, so it can be shared; React Router's own state is kept.
-    window.history.replaceState(window.history.state, "", playgroundHref(text, variablesText));
+    // The URL holds the query that ran, so it can be shared; React Router's own state is kept. While
+    // a Back or Forward waits for its page, the browser is on that page's entry, not this one's.
+    if (historyKey() === entryKey) {
+      window.history.replaceState(window.history.state, "", playgroundHref(text, variablesText));
+    }
     let head: Head | undefined;
     setState({ kind: "running" });
     setPayloads([]);
@@ -407,7 +420,13 @@ export default function Playground() {
         </nav>
       </header>
       {/* A new address (an example, an "Open in playground" link) opens a new editor. */}
-      <Editor key={key} query={query} variables={variables} />
+      <Editor
+        key={key}
+        // React Router's key for an entry without one (historyKey reads undefined there).
+        entryKey={key === "default" ? undefined : key}
+        query={query}
+        variables={variables}
+      />
     </main>
   );
 }
