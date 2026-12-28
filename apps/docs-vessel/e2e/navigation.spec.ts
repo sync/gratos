@@ -708,3 +708,57 @@ test("Forward before the page's code has loaded loads the page it goes to", asyn
   await expect(page.locator("#compile-source")).toHaveCount(0);
   await expect(page).toHaveURL(/getting-started$/);
 });
+
+test("Forward twice, before and after an older page's code has loaded, never edits the entry", async ({
+  page,
+}) => {
+  await page.goto("/compile?example=enum");
+  await hydrated(page);
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.locator('.docs-toc a[href="#install"]').click();
+  await expect(page).toHaveURL(/#install$/);
+  await page.goto("/license");
+  await hydrated(page);
+  // The scripts of the compile page, then the document that loads in its place.
+  const scripts = Promise.withResolvers<void>();
+  const documents = Promise.withResolvers<void>();
+  await page.route(/\/_bless\/app-[^/]*\.js$/, async (route) => {
+    await scripts.promise;
+    await route.continue().catch(() => undefined);
+  });
+  await page.route("**/docs/getting-started", async (route) => {
+    await documents.promise;
+    await route.continue().catch(() => undefined);
+  });
+  const asked = page.waitForRequest(/\/_bless\/app-[^/]*\.js$/);
+  await page.evaluate(() => {
+    history.go(-3);
+  });
+  await asked;
+  await expect(page).toHaveURL(/example=enum$/);
+  await page.evaluate(() => {
+    history.forward();
+  });
+  await expect(page).toHaveURL(/getting-started$/);
+  // From in the page: Playwright waits for the document to come. Once the compile page is on screen,
+  // Forward again, then typing in its editor.
+  await page.evaluate(() => {
+    setTimeout(() => {
+      history.forward();
+    }, 500);
+    setTimeout(() => {
+      const field = document.querySelector<HTMLTextAreaElement>("#compile-source");
+      if (field !== null) {
+        field.focus();
+        field.value += "// late";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }, 800);
+  });
+  scripts.resolve();
+  await page.waitForTimeout(1500);
+  documents.resolve();
+  await expect(title(page)).toHaveText("Getting started");
+  await expect(page).toHaveURL(/getting-started#install$/);
+});

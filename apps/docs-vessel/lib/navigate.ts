@@ -144,11 +144,10 @@ export const loadFor = (place: { readonly pathname: string; readonly search: str
   if (known !== undefined) {
     return known;
   }
-  const started = load(
-    new URL(key, window.location.href),
-    new AbortController().signal,
-    spotNow().key,
-  );
+  // With the fragment, which may hold the reader's code.
+  const target = new URL(key, window.location.href);
+  target.hash = keyOf(window.location) === key ? window.location.hash : "";
+  const started = load(target, new AbortController().signal, spotNow().key);
   loads.set(key, started);
   return started;
 };
@@ -167,6 +166,14 @@ export const taken = (
 let first: Where | undefined;
 /** Whether the document's page has hydrated: Vessel hears no popstate until then. */
 let started = false;
+/** Whether the document is on its way out: it is not the address's, and stays on screen meanwhile. */
+let leaving = false;
+
+/** Loads the address's own document. */
+const leave = (): void => {
+  leaving = true;
+  window.location.reload();
+};
 
 /** The document's page's Where: at the search the server rendered it with. */
 export const documentWhere = (search: string): Where => {
@@ -531,6 +538,11 @@ const onPopState = (event: PopStateEvent): void => {
     return;
   }
   event.stopImmediatePropagation();
+  if (leaving) {
+    // Whatever the entry, this page is not its own, and hears nothing of it.
+    leave();
+    return;
+  }
   popped();
   keepKey();
   const signal = begin();
@@ -541,7 +553,7 @@ const onPopState = (event: PopStateEvent): void => {
   }
   if (!started) {
     // Its page would hydrate here, at the address the reader has left it for.
-    window.location.reload();
+    leave();
     return;
   }
   void hold(target, signal, spotNow().key, () => {
@@ -588,7 +600,7 @@ export const listen = (): void => {
     // Vessel shows the document's page meanwhile, at an entry that is not its own: it has a key no
     // entry has, so its editor writes nothing here.
     first = makeWhere({ ...spotNow(), key: newKey() });
-    window.location.reload();
+    leave();
   }
   // The sidebar still answers the reader while Vessel waits for the next page.
   for (const type of ["toggle", "scroll"]) {
