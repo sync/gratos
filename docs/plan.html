@@ -3528,7 +3528,7 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 <tr><td><strong>It writes the document itself:</strong> a fixed <code>&lt;html lang="en"&gt;</code>, and only a title, <code>meta</code> and <code>link</code> tags reach the head</td><td><code>src/document.mjs</code></td><td>The scripts that must run before the first paint open the layout's body instead</td></tr>
 <tr><td><strong>It bundles server code,</strong> so a file read through <code>import.meta.url</code> is not found. It refuses build constants of our own, and imports ending in <code>?url</code> or <code>?raw</code></td><td><em>Probed</em></td><td>A few seams in <code>apps/docs</code> (decision 2)</td></tr>
 <tr><td><strong>Its limits are tighter:</strong> a stream silent for 9 s is cut, and ours sends a heartbeat every 30 s; on shutdown a running request has 2.5 s, not 15, and closing the runtime 2 s; at most 512 requests at once; a request's body is read whole before our code runs; gzip only; pages are always <code>private, no-store</code></td><td><em>Measured</em>: a silent stream cut at 9.0 s, a 6 s request cut 2.5 s after SIGTERM. The compile page's compiler is 1.18 MB in gzip, against 0.87 MB in Brotli</td><td>The 9 s limit is a setting on the Node listener. The 2.5 s and the rest are fixed: differences to report</td></tr>
-<tr><td><strong>First numbers,</strong> for one docs page: 2.4 ms on the server against 4.9 ms; 171 KB of JavaScript against 174 KB</td><td><em>Measured</em> on one computer, with a smaller header and no tracing on Vessel, so they flatter it</td><td>V4 measures it fairly</td></tr>
+<tr><td><strong>First numbers,</strong> for one docs page: 2.4 ms on the server against 4.9 ms; 171 KB of JavaScript against 174 KB</td><td><em>Measured</em> on one computer, with a smaller header and no tracing on Vessel, so they flatter it</td><td>V4 measured it fairly: see below</td></tr>
 </table></div>
 
 <h3>Decisions</h3>
@@ -3557,7 +3557,7 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 </ol>
 
 <h3>Milestones</h3>
-<p>One PR at a time, as full sends. No changeset: neither published package changes. If a milestone finds that <code>gratos-server</code> needs a change, that is its own PR first.</p>
+<p>One PR at a time, as full sends. No changeset: neither published package changes. <strong>All four are done</strong> (#152, #153, #154, #155), and the preview is at <a href="https://docs-vessel-preview.up.railway.app">docs-vessel-preview.up.railway.app</a>. If a milestone finds that <code>gratos-server</code> needs a change, that is its own PR first.</p>
 <div class="tw"><table>
 <tr><th></th><th>What it does</th><th>Done when</th></tr>
 <tr><td><strong>V1</strong></td><td><strong>Home and the docs pages.</strong> The app, the stand-ins, the seams, the shared layout and boot scripts, the navigation adapter, <code>/graphql</code> with live search from the header, the tests' <code>/__probe</code> and <code>/__search-gate</code>, <code>/docs/&lt;slug&gt;.md</code> (copied into <code>public/</code> by the build, except <code>server.md</code>, whose name Vessel refuses there: it gets a route of its own), and the workflow. Pages that aren't there yet are 404s</td><td>Every docs page answers 200 with the same article HTML as today. The browser tests of home, the docs pages, the drawer, the theme and the header's search pass, among them: hydration sends no request and warns about nothing; a navigation keeps the old page until the first payload, then shows the deferred part after it; Back to a complete page sends no GraphQL request; the sidebar keeps its place. New ones hold Vessel's answer for A, click B or go Back, and check that A never shows. <strong>If deferred navigation cannot pass, stop and report</strong></td></tr>
@@ -3576,6 +3576,64 @@ The package installs in an empty project, passes gqqql's own suites and typechec
   <li><strong>Working on it:</strong> a clean build ready to deploy, with its type check, the compiler worker and the compression each does; and from saving a component to seeing it, for one inside each app, since Vessel refreshes only its own folder's in place.</li>
   <li><strong>Behaviour that differs,</strong> one line each, and the lines of code each host needs. Found so far: an address matches in its own case only (<code>/License</code> is a 404); a request line over 8 KB is a 414, for a very long search without JavaScript and for a link to the GraphQL playground, whose address holds its query (one of 8,500 characters opens on gratos.dev); the same search sent again adds no history entry; focus moves to the new page's heading. For the GraphQL playground, whose request Vessel reads whole first: an upload still arriving takes none of the 8 slots, and one that never ends gets Vessel's own 504 at 9 s instead of ours at 5 s; a body over 1 MiB gets Vessel's own 413, as HTML, or empty when its length was not declared (ours answers from 32 KiB to there); a client that stops reading loses its slot at the deadline as today, but its connection stays, holding its last chunk, for up to 60 s; and on a deploy a deferred answer still running has 2.5 s.</li>
 </ul>
+
+<h3>What it measured (2026-12-28)</h3>
+<p>Medians of eight rounds on GitHub's runners (4 processors; two for the server, two for what measures it), from <a href="https://github.com/sync/gratos/actions/runs/52257655709">this run</a>, whose summary has every figure and its spread. Each leg has a runner of its own, so compare the two sites within a table, not one table with another.</p>
+<h4>The servers</h4>
+<div class="tw"><table>
+<tr><th></th><th>Today</th><th>Vessel</th><th>Vessel is</th></tr>
+<tr><td>A docs page: time per page, uncompressed, 1 client</td><td>2.7 ms</td><td>1.8 ms</td><td>−36%</td></tr>
+<tr><td>Home: time per page, uncompressed, 1 client</td><td>1.9 ms</td><td>1.0 ms</td><td>−44%</td></tr>
+<tr><td>The changelog: time per page, uncompressed, 1 client</td><td>2.8 ms</td><td>1.9 ms</td><td>−31%</td></tr>
+<tr><td>A docs page: time per page, as a browser asks, 1 client</td><td>3.9 ms</td><td>2.6 ms</td><td>−34%</td></tr>
+<tr><td>Home: time per page, as a browser asks, 1 client</td><td>2.8 ms</td><td>1.4 ms</td><td>−51%</td></tr>
+<tr><td>The changelog: time per page, as a browser asks, 1 client</td><td>4.0 ms</td><td>2.4 ms</td><td>−41%</td></tr>
+<tr><td>A docs page: time per page, as a browser asks, 16 clients</td><td>96.7 ms</td><td>35.7 ms</td><td>−63%</td></tr>
+<tr><td>A docs page: time per page, as a browser asks, 64 clients</td><td>392 ms</td><td>123 ms</td><td>−69%</td></tr>
+<tr><td>A docs page: pages per second, uncompressed, 16 clients</td><td>347</td><td>488</td><td>+40%</td></tr>
+<tr><td>A docs page: pages per second, as a browser asks, 16 clients</td><td>167</td><td>397</td><td>+137%</td></tr>
+<tr><td>Memory after the run</td><td>648 MB</td><td>590 MB</td><td>−9%</td></tr>
+<tr><td>From launch to a docs page's first 200</td><td>813 ms</td><td>724 ms</td><td>−11%</td></tr>
+</table></div>
+<p>About a third of the time goes with the host itself (uncompressed). The rest of the gain, under load, is gzip in place of Brotli: a choice of Vessel's that our own host could make too, for larger pages. Memory is level: the run before this one found no difference.</p>
+<h4>A first visit</h4>
+<div class="tw"><table>
+<tr><th></th><th>Today</th><th>Vessel</th><th>Vessel is</th></tr>
+<tr><td>Home: until it works</td><td>129 ms</td><td>106 ms</td><td>−18%</td></tr>
+<tr><td>A docs page: until it works</td><td>154 ms</td><td>128 ms</td><td>−17%</td></tr>
+<tr><td>The longest page: until it works</td><td>155 ms</td><td>137 ms</td><td>−11%</td></tr>
+<tr><td>The changelog: until it works</td><td>127 ms</td><td>122 ms</td><td>the same</td></tr>
+<tr><td>A docs page: sent in all</td><td>365 KB</td><td>392 KB</td><td>+7%</td></tr>
+<tr><td>A docs page: HTML</td><td>19.9 KB</td><td>29.9 KB</td><td>+50%</td></tr>
+<tr><td>A docs page: JavaScript</td><td>178 KB</td><td>193 KB</td><td>+8%</td></tr>
+<tr><td>A docs page: requests</td><td>18.0</td><td>31.0</td><td>+72%</td></tr>
+<tr><td>The longest page: largest paint on a slow phone (Lighthouse)</td><td>914 ms</td><td>1,056 ms</td><td>+16%</td></tr>
+<tr><td>Home: the same</td><td>788 ms</td><td>756 ms</td><td>−4%</td></tr>
+</table></div>
+<p>Lighthouse gives both 100 for performance and accessibility on all four pages, and nothing moves as they load. Vessel sends more, in more and smaller files, and its HTML is larger, mostly from gzip.</p>
+<h4>Moving around</h4>
+<div class="tw"><table>
+<tr><th></th><th>Today</th><th>Vessel</th><th>Vessel is</th></tr>
+<tr><td>A click to a docs page's title, 0 ms of delay</td><td>27.8 ms</td><td>24.7 ms</td><td>−11%</td></tr>
+<tr><td>A click to a docs page's title, 100 ms of delay</td><td>123 ms</td><td>121 ms</td><td>−1%</td></tr>
+<tr><td>Back to a docs page, 0 ms of delay</td><td>11.3 ms</td><td>12.0 ms</td><td>the same</td></tr>
+<tr><td>Back to a docs page, 100 ms of delay</td><td>11.2 ms</td><td>113 ms</td><td>+908%</td></tr>
+<tr><td>A click to the changelog, whose code is new, 0 ms of delay</td><td>25.4 ms</td><td>28.6 ms</td><td>+13%</td></tr>
+<tr><td>A click to the changelog, whose code is new, 100 ms of delay</td><td>226 ms</td><td>331 ms</td><td>+46%</td></tr>
+<tr><td>The first search result, 0 ms of delay</td><td>17.8 ms</td><td>17.5 ms</td><td>the same</td></tr>
+<tr><td>The first search result, 100 ms of delay</td><td>107 ms</td><td>108 ms</td><td>the same</td></tr>
+</table></div>
+<p>Back is the one step a reader could feel: ours shows a page it still has at once, and Vessel asks the server first, which costs a round trip. So does the first visit to a page whose code is new.</p>
+<h4>Working on it</h4>
+<div class="tw"><table>
+<tr><th></th><th>Today</th><th>Vessel</th><th>Vessel is</th></tr>
+<tr><td>A clean build, types checked</td><td>10.0 s</td><td>2.8 s</td><td>−72%</td></tr>
+<tr><td>From saving the layout, in each app's own folder, to seeing it</td><td>63.5 ms</td><td>170 ms</td><td>+167%</td></tr>
+<tr><td>From saving a component both take from <code>apps/docs</code></td><td>37.5 ms</td><td>187 ms</td><td>+399%</td></tr>
+</table></div>
+<p>The image is 195 MB to pull, against 186 MB.</p>
+<h4>The code each host needs</h4>
+<p>About 1,930 lines on Vessel against 1,400 on React Router, tests aside. 1,270 of Vessel's are the navigation adapter and the stand-ins for React Router and Relay: what this site needs that Vessel does not do, client loaders, <code>@defer</code> on a navigation and a kept page. They lean on parts of Vessel that are not documented (Risks).</p>
 
 <h3>Risks</h3>
 <div class="tw"><table>
