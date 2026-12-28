@@ -610,16 +610,59 @@ test("a section's link clicked as the next page is drawn opens it on its own pag
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 });
 
-test("a page whose address changed before it loaded is the address's", async ({ page }) => {
-  // As Forward does, to an entry of the document Back is still loading.
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem("moved") === null) {
-      sessionStorage.setItem("moved", "");
-      history.replaceState(null, "", "/changelog");
-    }
+for (const [from, what] of [
+  ["/docs/relay", "a page"],
+  ["/docs/no-such-page", "a 404"],
+] as const) {
+  test(`${what} whose address changed before it loaded is the address's`, async ({ page }) => {
+    // As Forward does, to an entry of the document Back is still loading.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("moved") === null) {
+        sessionStorage.setItem("moved", "");
+        history.replaceState(null, "", "/changelog");
+      }
+    });
+    await page.goto(from);
+    await expect(title(page)).toHaveText("Changelog");
+    await hydrated(page);
+    await expect(page).toHaveURL(/\/changelog$/);
   });
-  await page.goto("/docs/relay");
-  await expect(title(page)).toHaveText("Changelog");
+}
+
+test("Back again as Back's playground is drawn shows its own entry's code", async ({ page }) => {
+  await page.goto("/compile");
   await hydrated(page);
-  await expect(page).toHaveURL(/\/changelog$/);
+  const editor = page.getByRole("textbox", { name: "models.ts" });
+  const example = await editor.inputValue();
+  await page.evaluate(() => {
+    location.hash = `code=${btoa("// pasted")}`;
+  });
+  await expect(editor).toHaveValue("// pasted");
+  const keys = () =>
+    page.evaluate(() => {
+      const state: unknown = history.state;
+      return typeof state === "object" && state !== null && "key" in state ? state.key : undefined;
+    });
+  const pasted = await keys();
+  await page.getByRole("link", { name: "Getting started" }).first().click();
+  await expect(title(page)).toHaveText("Getting started");
+  await asReactGetsThePage(page, undefined);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/compile$/);
+  await expect(editor).toHaveValue(example);
+  expect(await keys()).not.toBe(pasted);
+  await page.goForward();
+  await expect(page).toHaveURL(/#code=/);
+  await expect(editor).toHaveValue("// pasted");
+  expect(await keys()).toBe(pasted);
+});
+
+test("the pages work on a plain address, where the browser has no randomUUID", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(crypto, "randomUUID", { value: undefined });
+  });
+  await page.goto("/compile");
+  await hydrated(page);
+  await page.getByRole("link", { name: "An enum" }).click();
+  await expect(page).toHaveURL(/example=enum$/);
 });

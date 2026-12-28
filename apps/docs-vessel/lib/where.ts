@@ -43,7 +43,8 @@ const keyOfState = (state: unknown): string =>
     ? state.key
     : "default";
 
-export const newKey = (): string => crypto.randomUUID();
+/** A new entry's key. Not randomUUID, which a page over plain HTTP does not have. */
+export const newKey = (): string => crypto.getRandomValues(new Uint32Array(3)).join("-");
 
 /** The history entry's state, as an object. */
 export const stateNow = (): object => {

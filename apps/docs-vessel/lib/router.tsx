@@ -86,6 +86,8 @@ export function OnScreen({
         });
       });
     });
+    // oxlint-disable-next-line react/set-state-in-effect -- the page may have moved after it was rendered and before it subscribed.
+    setSpot(where.get());
     return () => {
       unsubscribe();
       leave();

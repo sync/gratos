@@ -470,12 +470,16 @@ const scrollToFragment = (): void => {
   }
 };
 
-/** The page on screen is at another entry now, and tells its route so. */
+/**
+ * The page on screen, or the one React is about to show in its place, is at another entry now: its
+ * route is told so.
+ */
 const moved = (): void => {
   popHere();
   entryId = idOf(history.state);
   shown = keyOf(window.location);
-  screen?.where.set(spotNow());
+  const where = drawing === undefined ? screen?.where : loads.get(drawing)?.where;
+  where?.set(spotNow());
 };
 
 /** Puts the page on screen at `target`, in a new history entry or (`replace`) in this one's place. */

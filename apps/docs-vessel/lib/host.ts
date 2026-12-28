@@ -19,12 +19,17 @@ const documentText = (...path: ReadonlyArray<string>): string | undefined => {
 /** This page's build. */
 export const buildVersion = (): string => documentText("build") ?? "unknown";
 
-/** The address the server answered with this document, in its page's data; an error has none. */
+/**
+ * The address the server answered with this document: its page's data says it, and for an error's
+ * document, which has none, the browser (not in every one's words).
+ */
 export const documentAddress = (): string | undefined => {
   const pathname = documentText("data", "place", "pathname");
-  return pathname === undefined
-    ? undefined
-    : `${pathname}${documentText("data", "place", "search") ?? ""}`;
+  if (pathname !== undefined) {
+    return `${pathname}${documentText("data", "place", "search") ?? ""}`;
+  }
+  const requested = performance.getEntriesByType("navigation")[0]?.name;
+  return requested !== undefined && URL.canParse(requested) ? requested : undefined;
 };
 
 /** The route `pathname` is at, by its id, when its code has not loaded yet. */
