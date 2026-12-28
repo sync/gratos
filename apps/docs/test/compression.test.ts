@@ -2,7 +2,7 @@
 // src/host/caching.ts), on the host's routes over the production build. Requests go through
 // node:http, not fetch, which would decode the body itself:
 // - the pages handler (static files, then React Router's documents and `.data` answers) answers
-//   br, gzip or nothing, by the request's Accept-Encoding and its q-values, with
+//   zstd, gzip, br or nothing, by the request's Accept-Encoding and its q-values, with
 //   `Vary: Accept-Encoding` on every 200, and bytes that decode to the uncompressed answer;
 // - a static file's ETag is weak and varied on every answer (200, 206, 304: an asset, a page's
 //   Markdown, the favicon), so revalidating with a compressed answer's tag gets a 304 with its
@@ -12,14 +12,14 @@
 //   and still varies on it;
 // - /graphql is not compressed;
 // - the compile playground's compiler is sent as the build's `.br` (src/host/precompressed.ts, P4)
-//   whenever Effect's compression would choose br, with the asset's type and ETag; every other
+//   whenever the request takes br, whatever else it takes, with the asset's type and ETag; every other
 //   answer for it is the same as for any asset.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingHttpHeaders } from "node:http";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { brotliDecompressSync, gunzipSync, zstdDecompressSync } from "node:zlib";
 
 import { getRequest } from "relay-runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -86,6 +86,8 @@ const decoded = (answer: Answer): Buffer => {
       return brotliDecompressSync(answer.body);
     case "gzip":
       return gunzipSync(answer.body);
+    case "zstd":
+      return zstdDecompressSync(answer.body);
     default:
       throw new Error(`unexpected Content-Encoding ${answer.headers["content-encoding"]}`);
   }
@@ -95,6 +97,9 @@ const variesOnEncoding = (answer: Answer): boolean =>
   (answer.headers.vary ?? "")
     .split(",")
     .some((name) => name.trim().toLowerCase() === "accept-encoding");
+
+/** The Accept-Encoding of a browser that takes zstd. */
+const BROWSER = "gzip, deflate, br, zstd";
 
 const assetsDir = new URL("build/client/assets/", appDir);
 
@@ -145,16 +150,18 @@ describe("compressed responses", () => {
     }
   });
 
-  it("negotiates a page's and its .data answer's encoding the same way", async () => {
+  it("negotiates a page's and its .data answer's encoding, zstd then gzip then br", async () => {
     for (const path of ["/docs/relay", "/docs/relay.data"]) {
       const plain = await send(path);
       expect(plain.status, path).toBe(200);
       expect(plain.headers["content-encoding"], path).toBeUndefined();
       expect(variesOnEncoding(plain), path).toBe(true);
       for (const [accept, encoding] of [
+        [BROWSER, "zstd"],
+        ["gzip, deflate, br", "gzip"],
+        ["zstd;q=0, br, gzip", "gzip"],
         ["br", "br"],
         ["gzip", "gzip"],
-        ["br;q=0, gzip", "gzip"],
         ["identity", undefined],
       ] as const) {
         const answer = await send(path, { headers: { "accept-encoding": accept } });
@@ -284,7 +291,7 @@ const PRECOMPRESSED_ASSETS = [
 ] as const;
 
 describe("the precompressed compiler", () => {
-  it("chooses br as Effect's compression does", () => {
+  it("reads whether a request takes br as Effect's compression does", () => {
     for (const [header, expected] of [
       ["br", true],
       ["gzip, deflate, br, zstd", true],
@@ -328,7 +335,7 @@ describe.each(PRECOMPRESSED_ASSETS)("%s, precompressed", (_asset, pattern) => {
     const plain = await send(path);
     expect(plain.status).toBe(200);
     expect(plain.body.equals(bytes)).toBe(true);
-    for (const accept of ["br", "*", "gzip, deflate, br, zstd"]) {
+    for (const accept of ["br", "*", BROWSER]) {
       for (const method of ["GET", "HEAD"]) {
         const answer = await send(path, { method, headers: { "accept-encoding": accept } });
         const label = `${method}, Accept-Encoding: ${accept}`;
@@ -352,10 +359,10 @@ describe.each(PRECOMPRESSED_ASSETS)("%s, precompressed", (_asset, pattern) => {
   it("answers everything else as for any asset", async () => {
     const { path, bytes, brotli } = precompressedAsset(pattern);
     const { etag } = (await send(path)).headers;
-    // Effect's own choice, on the fly: `*` without br is gzip.
+    // Effect's own choice, on the fly: `*` without br is zstd.
     for (const [accept, encoding] of [
       ["gzip", "gzip"],
-      ["br;q=0, *", "gzip"],
+      ["br;q=0, *", "zstd"],
       ["identity", undefined],
     ] as const) {
       const answer = await send(path, { headers: { "accept-encoding": accept } });
