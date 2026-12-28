@@ -328,6 +328,12 @@ const onClick = (event: MouseEvent): void => {
     return;
   }
   const link = event.composedPath().find(isAnchor);
+  if (link?.getAttribute("href")?.startsWith("#") === true && !atPage()) {
+    // A Back or Forward has changed the address already: the link means the page on screen.
+    event.preventDefault();
+    navigate(`${drawing ?? shown}${link.hash}`);
+    return;
+  }
   if (
     link === undefined ||
     !link.hasAttribute(attribute) ||
@@ -423,6 +429,10 @@ const onPopState = (event: PopStateEvent): void => {
   }
   void hold(new URL(window.location.href), signal, () => {
     returning = true;
+    if (idOf(history.state) === "") {
+      // An entry the browser made: Vessel takes one with no id for a move on the page it is at.
+      history.replaceState({ __blessID: String(Math.random()) }, "");
+    }
     pop(history.state);
   });
 };

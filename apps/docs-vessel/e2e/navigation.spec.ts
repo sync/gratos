@@ -449,6 +449,43 @@ test("a very long search is cut, not refused", async ({ page }) => {
   await expect(title(page)).toHaveText(`Results for “${"🎉".repeat(100)}”`);
 });
 
+test("a section's link means the page on screen, while a Back waits", async ({ page }) => {
+  await page.goto("/search?q=connections");
+  await hydrated(page);
+  await page.locator('.search-results a[href="/docs/relay#connections"]').click();
+  await expect(title(page)).toHaveText("Relay");
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/search" && url.searchParams.get("q") !== "schema",
+  );
+  await page.goBack();
+  await expect.poll(() => waiting.count).toBe(1);
+  await page.locator('.docs-toc a[href="#a-node-interface"]').click();
+  release();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page.locator("#a-node-interface")).toBeInViewport();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “connections”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("Back opens an entry Vessel knows nothing of", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  // As the browser leaves an entry it made itself.
+  await page.evaluate(() => {
+    history.replaceState(null, "");
+  });
+  await page.locator("#search-page-query").fill("schema");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(title(page)).toHaveText("Results for “schema”");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
 test("a failed search shows the site's error page, and Back works", async ({ page }) => {
   await page.goto("/search?q=relay");
   await hydrated(page);
