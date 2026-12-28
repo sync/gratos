@@ -221,7 +221,8 @@ const examples = (page: Page) => page.getByRole("navigation", { name: "Examples"
 const holdScripts = async (page: Page) => {
   const scripts = Promise.withResolvers<void>();
   const compiler = Promise.withResolvers<void>();
-  await page.route("**/assets/*.js", held(scripts.promise));
+  // On Vessel (apps/docs-vessel), the page's own are at /_bless/.
+  await page.route(/\/(?:assets|_bless)\/[^/]*\.js$/, held(scripts.promise));
   await page.route(COMPILER, held(compiler.promise));
   return { releaseScripts: scripts.resolve, releaseCompiler: compiler.resolve };
 };
@@ -290,8 +291,8 @@ test.describe("the code in the address", () => {
     await expect(file(page, "schema.graphql")).toBeVisible();
   });
 
-  test("the page is the same at any spelling of its address", async ({ page }) => {
-    for (const path of ["/%63ompile", "/Compile/", "/compile//"]) {
+  for (const path of ["/%63ompile", "/compile/", "/Compile", "/compile//"]) {
+    test(`the page is the same at ${path}`, async ({ page }) => {
       const { releaseScripts, releaseCompiler } = await holdScripts(page);
       await page.goto(`${path}#code=not+base64`, { waitUntil: "commit" });
       await expect(field(page)).toBeAttached();
@@ -299,9 +300,9 @@ test.describe("the code in the address", () => {
       await expect(field(page)).toBeHidden();
       releaseScripts();
       releaseCompiler();
-      await page.unrouteAll({ behavior: "ignoreErrors" });
-    }
-  });
+      await expect(status(page)).toHaveAttribute("data-state", "broken-link");
+    });
+  }
 
   test("a broken link pasted over code shows the example", async ({ page }) => {
     await page.goto(codeHref(committed("enum", "models.ts")));

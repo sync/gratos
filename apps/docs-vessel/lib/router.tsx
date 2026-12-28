@@ -7,8 +7,11 @@
 // active. Navigations run through lib/navigate.ts.
 import {
   createContext as createReactContext,
+  startTransition,
   useContext,
+  useLayoutEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
 } from "react";
 import type { ReactNode, SubmitEvent } from "react";
@@ -25,7 +28,9 @@ import type {
 } from "#react-router";
 
 import { capQuery } from "../../docs/src/services/searchQuery.ts";
-import { navigate, navigation } from "./navigate.ts";
+import { navigate, navigation, onScreen } from "./navigate.ts";
+import { makeWhere } from "./where.ts";
+import type { Spot, Where } from "./where.ts";
 
 /** Where a page is. */
 export interface Place {
@@ -36,6 +41,7 @@ export interface Place {
 
 const PlaceContext = createReactContext<Place>({ pathname: "", search: "", params: {} });
 const DataContext = createReactContext<unknown>(undefined);
+const SpotContext = createReactContext<Spot | undefined>(undefined);
 
 /** Puts what is inside at `place`. */
 export function At({ place, children }: { readonly place: Place; readonly children: ReactNode }) {
@@ -53,9 +59,52 @@ export function WithData({
   return <DataContext value={data}>{children}</DataContext>;
 }
 
-export const useLocation = (): Pick<Location, "pathname" | "search"> => {
-  const { pathname, search } = useContext(PlaceContext);
-  return useMemo(() => ({ pathname, search }), [pathname, search]);
+/** The spot of a page on the server, whose address has no fragment there. */
+export const serverWhere = (search: string): Where =>
+  makeWhere({ key: "default", search, hash: "" });
+
+/**
+ * Tells a route where it is on its page, now and as the reader moves on it. A move renders after the
+ * browser's own `hashchange`, as React Router's do: in a transition, and in a task of its own, since
+ * React renders one at once from a `popstate` event and from its microtasks.
+ */
+export function OnScreen({
+  where,
+  children,
+}: {
+  readonly where: Where;
+  readonly children: ReactNode;
+}) {
+  const { pathname } = useContext(PlaceContext);
+  const [spot, setSpot] = useState(where.get);
+  useLayoutEffect(() => {
+    const leave = onScreen(pathname, where);
+    const unsubscribe = where.subscribe(() => {
+      setTimeout(() => {
+        startTransition(() => {
+          setSpot(where.get());
+        });
+      });
+    });
+    return () => {
+      unsubscribe();
+      leave();
+    };
+  }, [pathname, where]);
+  return <SpotContext value={spot}>{children}</SpotContext>;
+}
+
+export const useLocation = (): Pick<Location, "pathname" | "search" | "hash" | "key"> => {
+  const place = useContext(PlaceContext);
+  const spot = useContext(SpotContext);
+  const { pathname } = place;
+  const { search, hash, key } = spot ?? { search: place.search, hash: "", key: "default" };
+  return useMemo(() => ({ pathname, search, hash, key }), [pathname, search, hash, key]);
+};
+
+export const useSearchParams = (): readonly [URLSearchParams] => {
+  const { search } = useLocation();
+  return useMemo(() => [new URLSearchParams(search)] as const, [search]);
 };
 
 export const useParams = (): Readonly<Params> => useContext(PlaceContext).params;

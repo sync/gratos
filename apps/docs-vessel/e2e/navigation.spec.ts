@@ -460,14 +460,62 @@ test("a section's link means the page on screen, while a Back waits", async ({ p
   );
   await page.goBack();
   await expect.poll(() => waiting.count).toBe(1);
+  // The page is there already: nothing loads for a place on it.
+  const loaded: Array<string> = [];
+  page.on("request", (request) => {
+    loaded.push(request.url());
+  });
   await page.locator('.docs-toc a[href="#a-node-interface"]').click();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
   release();
+  await page.waitForTimeout(200);
+  expect(loaded).toEqual([]);
   await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
   await expect(title(page)).toHaveText("Relay");
   await expect(page.locator("#a-node-interface")).toBeInViewport();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
   await page.goBack();
   await expect(title(page)).toHaveText("Results for “connections”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("a section's link clicked before the page hydrates loads nothing", async ({ page }) => {
+  // Clicked as this app starts to listen (lib/navigate.ts), before React has the page.
+  await page.addInitScript(() => {
+    const listen = window.addEventListener.bind(window);
+    let clicked = false;
+    window.addEventListener = (
+      type: string,
+      ...rest: [EventListener, AddEventListenerOptions?]
+    ) => {
+      listen(type, ...rest);
+      if (type === "popstate" && !clicked) {
+        clicked = true;
+        setTimeout(() => {
+          Object.assign(window, { early: document.documentElement.dataset["hydrated"] !== "true" });
+          document.querySelector<HTMLElement>('.docs-toc a[href="#connections"]')?.click();
+        });
+      }
+    };
+  });
+  const loaded: Array<string> = [];
+  page.on("request", (request) => {
+    // Vessel's list of routes aside, which every document fetches.
+    if (request.resourceType() === "fetch" && !request.url().includes("/_bless/routes-")) {
+      loaded.push(request.url());
+    }
+  });
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await expect(page).toHaveURL(/\/docs\/relay#connections$/);
+  expect(await page.evaluate(() => "early" in window && window.early)).toBe(true);
+  await page.waitForTimeout(200);
+  expect(loaded).toEqual([]);
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(page).toHaveURL(/\/docs\/relay-ssr$/);
+  await expect(title(page)).not.toHaveText("Relay");
+  await page.locator(".docs-toc a").nth(1).click();
+  await expect(page).toHaveURL(/\/docs\/relay-ssr#./);
   await expect(page.getByRole("progressbar")).toHaveCount(0);
 });
 

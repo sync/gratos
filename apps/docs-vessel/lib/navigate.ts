@@ -12,6 +12,9 @@
 // - The last action wins: each one aborts a query still loading, and a navigation Vessel has
 //   started, whose late answer it then ignores (cancelVessel).
 // - Only the fragment changes: the browser scrolls, and nothing loads.
+// - The next address is the same route's, which loads nothing (the playgrounds' examples): the page
+//   stays, and hears of its new spot (lib/where.ts). Vessel would mount it again, and end the
+//   compile playground's worker.
 //
 // These things here are Vessel's internals: the attribute its Link carries, how it reads a popstate
 // event (cancelVessel, reopen), the id it keeps in history.state, the positions it keeps for a
@@ -20,6 +23,8 @@ import { guardedNavigate } from "../../docs/app/reload.ts";
 import { popped } from "./host.ts";
 import { loadRoute, matchRoute } from "./routes.ts";
 import type { RouteData, RouteModule } from "./routes.ts";
+import { makeWhere, spotNow } from "./where.ts";
+import type { Where } from "./where.ts";
 
 /** A page's load: its route's code and its clientLoader's result, or why it failed. */
 export type Settled =
@@ -28,6 +33,8 @@ export type Settled =
 
 /** A load, whose result is also there to read once it settled. */
 export interface Load {
+  /** Where the page will be on its route, once it shows. */
+  readonly where: Where;
   readonly promise: Promise<Settled>;
   settled: Settled | undefined;
 }
@@ -94,7 +101,7 @@ const statusOf = (error: unknown): number =>
     : 500;
 
 /** Runs the route's clientLoader for `target`, whose code guardedNavigate loaded already. */
-const load = (target: URL, signal: AbortSignal): Load => {
+const load = (target: URL, signal: AbortSignal, key: string): Load => {
   const run = async (): Promise<Settled> => {
     const route = matchRoute(target.pathname);
     if (route === undefined) {
@@ -112,7 +119,11 @@ const load = (target: URL, signal: AbortSignal): Load => {
       return { status: statusOf(error) };
     }
   };
-  const entry: Load = { promise: run(), settled: undefined };
+  const entry: Load = {
+    where: makeWhere({ key, search: target.search, hash: target.hash }),
+    promise: run(),
+    settled: undefined,
+  };
   void entry.promise.then((settled) => {
     entry.settled = settled;
   });
@@ -129,7 +140,11 @@ export const loadFor = (place: { readonly pathname: string; readonly search: str
   if (known !== undefined) {
     return known;
   }
-  const started = load(new URL(key, window.location.href), new AbortController().signal);
+  const started = load(
+    new URL(key, window.location.href),
+    new AbortController().signal,
+    spotNow().key,
+  );
   loads.set(key, started);
   return started;
 };
@@ -142,6 +157,32 @@ export const taken = (
   if (loads.get(keyOf(place)) === entry) {
     loads.delete(keyOf(place));
   }
+};
+
+/** The page on screen: its route, and where it is on it. None for an error's. */
+let screen: { readonly route: string | undefined; readonly where: Where } | undefined;
+
+/** A page is on screen, at `where`: called as React commits it, before the layout. */
+export const onScreen = (pathname: string, where: Where): (() => void) => {
+  const page = { route: matchRoute(pathname)?.id, where };
+  screen = page;
+  return () => {
+    if (screen === page) {
+      screen = undefined;
+    }
+  };
+};
+
+/** Whether the page on screen is `target`'s too: its route's, which loads nothing. */
+const stays = (target: URL): boolean => {
+  const route = matchRoute(target.pathname);
+  return (
+    route?.loadsNothing === true &&
+    drawing === undefined &&
+    screen?.route === route.id &&
+    // Vessel tells pages apart by their path.
+    new URL(shown, target).pathname === target.pathname
+  );
 };
 
 // The sidebar, which Vessel mounts again with each page: its open groups and its scroll position.
@@ -253,15 +294,21 @@ const begin = (): AbortSignal => {
 };
 
 /** Whether the address is the page's on screen, or about to be. */
-const atPage = (): boolean => keyOf(window.location) === (drawing ?? shown);
+const atPage = (): boolean =>
+  keyOf(window.location) === (drawing ?? shown) || stays(new URL(window.location.href));
 
 /** Loads `target`'s page, then lets Vessel open it (`open`), unless a newer action took over. */
-const hold = async (target: URL, signal: AbortSignal, open: () => void): Promise<void> => {
+const hold = async (
+  target: URL,
+  signal: AbortSignal,
+  key: string,
+  open: () => void,
+): Promise<void> => {
   if (signal.aborted) {
     return;
   }
   setPending(true);
-  const entry = load(target, signal);
+  const entry = load(target, signal, key);
   await entry.promise;
   if (signal.aborted) {
     return;
@@ -279,6 +326,11 @@ export const navigate = (to: string): void => {
   const target = new URL(to, window.location.href);
   const signal = begin();
   const same = target.href === window.location.href;
+  if (stays(target)) {
+    popped();
+    moveTo(target, same);
+    return;
+  }
   // This page, or a place on it: nothing to load, unless it failed.
   const here =
     atPage() && (same || (target.hash !== "" && keyOf(target) === keyOf(window.location)));
@@ -296,7 +348,7 @@ export const navigate = (to: string): void => {
   // Behind the stale-build guard (apps/docs/app/reload.ts), which loads the route's code first.
   void guardedNavigate(
     async () => {
-      await hold(target, signal, () => {
+      await hold(target, signal, newKey(), () => {
         if (here) {
           if (!same) {
             history.pushState({ __blessID: String(Math.random()) }, "", target.href);
@@ -331,7 +383,14 @@ const onClick = (event: MouseEvent): void => {
   if (link?.getAttribute("href")?.startsWith("#") === true && !atPage()) {
     // A Back or Forward has changed the address already: the link means the page on screen.
     event.preventDefault();
-    navigate(`${drawing ?? shown}${link.hash}`);
+    const target = new URL(`${drawing ?? shown}${link.hash}`, window.location.href);
+    if (drawing === undefined && !failed) {
+      begin();
+      popped();
+      moveTo(target, false);
+    } else {
+      navigate(target.href);
+    }
     return;
   }
   if (
@@ -369,6 +428,14 @@ const savedScrolls = (): ReadonlyArray<readonly [string, number]> => {
 const scrolls = new Map<string, number>();
 let entryId = "";
 
+const newKey = (): string => crypto.randomUUID();
+
+/** The history entry's state, as an object. */
+const stateNow = (): object => {
+  const state: unknown = history.state;
+  return typeof state === "object" && state !== null ? state : {};
+};
+
 const idOf = (state: unknown): string =>
   typeof state === "object" && state !== null && "__blessID" in state
     ? String(state.__blessID)
@@ -394,15 +461,34 @@ const scrollToFragment = (): void => {
   }
 };
 
+/** The page on screen is at another entry now, and tells its route so. */
+const moved = (): void => {
+  // Vessel gives an event with no state an id, and loads nothing for it.
+  pop(null);
+  entryId = idOf(history.state);
+  shown = keyOf(window.location);
+  screen?.where.set(spotNow());
+};
+
+/** Puts the page on screen at `target`, in a new history entry or (`replace`) in this one's place. */
+const moveTo = (target: URL, replace: boolean): void => {
+  const state = { key: newKey() };
+  if (replace) {
+    history.replaceState(state, "", target);
+  } else {
+    history.pushState(state, "", target);
+  }
+  moved();
+  scrollToFragment();
+};
+
 /**
- * The fragment changed, and the page did not: nothing loads. The browser scrolls for a link's click
+ * The address changed, and the page did not: nothing loads. The browser scrolls for a link's click
  * (whose entry has no state yet), but not for a Back or Forward, since Vessel restores positions.
  */
 const moveWithinPage = (): void => {
   const id = idOf(history.state);
-  // Vessel gives an event with no state an id, and loads nothing for it.
-  pop(null);
-  entryId = idOf(history.state);
+  moved();
   if (id === "") {
     return;
   }
@@ -423,15 +509,16 @@ const onPopState = (event: PopStateEvent): void => {
   event.stopImmediatePropagation();
   popped();
   const signal = begin();
+  const target = new URL(window.location.href);
   if (atPage()) {
     moveWithinPage();
     return;
   }
-  void hold(new URL(window.location.href), signal, () => {
+  void hold(target, signal, spotNow().key, () => {
     returning = true;
     if (idOf(history.state) === "") {
       // An entry the browser made: Vessel takes one with no id for a move on the page it is at.
-      history.replaceState({ __blessID: String(Math.random()) }, "");
+      history.replaceState({ ...stateNow(), __blessID: String(Math.random()) }, "");
     }
     pop(history.state);
   });
@@ -445,6 +532,9 @@ export const listen = (): void => {
   for (const [id, top] of savedScrolls()) {
     scrolls.set(id, top);
   }
+  // The document's page, before React commits it: its links work already.
+  shown = keyOf(window.location);
+  entryId = idOf(history.state);
   // The sidebar still answers the reader while Vessel waits for the next page.
   for (const type of ["toggle", "scroll"]) {
     document.addEventListener(
@@ -481,14 +571,17 @@ export const committed = (found: boolean): void => {
     shown = drawing;
   } else if (handed && !busy()) {
     shown = opening;
-  } else if (shown === "") {
-    shown = address;
   }
   drawing = undefined;
   const settled = loads.get(shown)?.settled;
   failed = !found || (settled !== undefined && "status" in settled);
   // A Back may have left this page's entry before the page showed: its positions are no entry's.
   entryId = shown === address ? idOf(history.state) : "";
+  const key = loads.get(shown)?.where.get().key ?? "default";
+  if (entryId !== "" && key !== spotNow().key) {
+    // Vessel made the entry, with an id alone.
+    history.replaceState({ ...stateNow(), key }, "");
+  }
   restoreSidebar();
   const top = scrolls.get(entryId);
   if (returning && top !== undefined) {
