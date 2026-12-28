@@ -3510,6 +3510,80 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 </ol>
 </section>
 
+<section id="vessel">
+<h2>The docs site on Vessel, side by side (planned 2026-12-28)</h2>
+<p>You asked for a port of the documentation site to <a href="https://vesseljs.com">Vessel</a> (<code>vessel-react</code>), a new React framework with file routes and server loaders. You chose to build it beside the current site and compare the two. <strong>gratos.dev stays on React Router until you decide otherwise.</strong> This plan ends with a working second site and measured numbers, not with a switch.</p>
+<div class="note"><strong>For the council.</strong> Score the plan out of 10, where 9 means "approve, start V1". Facts marked <em>measured</em> or <em>probed</em> were run on Node 26.15.1 with <code>vessel-react</code> 0.2.0-alpha.24, the site's own schema, content and Relay artifacts. The others are read from its source.</div>
+
+<h3>What we found</h3>
+<div class="tw"><table>
+<tr><th>Fact</th><th>Evidence</th><th>What it means here</th></tr>
+<tr><td><strong>Vessel is an alpha, days old.</strong> First published on 2026-12-24, with several releases a day. Its docs say to use test data, and its own HTTP listener, Blood, is experimental</td><td>npm, GitHub and its deployment guide, 2026-12-28</td><td>An exact pin, its Node listener (<code>--engine node</code>), and no switch in this plan</td></tr>
+<tr><td><strong>The site's own routes run on it, unchanged.</strong> <code>app/routes/page.tsx</code>, with its loader, Relay query and components, renders the right page and answers a 404, once <code>react-router</code> and <code>react-relay</code> point at two small stand-ins</td><td><em>Probed</em>: TypeScript <code>paths</code>, which both <code>tsc</code> and Vessel's bundler follow</td><td>One set of pages, two hosts. No second copy to keep in step</td></tr>
+<tr><td><strong>It takes no build plugin,</strong> so nothing compiles Relay's <code>graphql</code> tags</td><td><em>Probed</em>: a tag that looks its artifact up by name works, on the server and in the browser</td><td>The <code>react-relay</code> stand-in does that; each route registers its artifacts</td></tr>
+<tr><td><strong>It has no client loader.</strong> Every navigation, Back included, asks the server for the page's data and waits for all of it. As it comes, <code>@defer</code> on a navigation is lost</td><td><em>Probed</em>, then solved: start the Relay query on the click, let Vessel navigate once the first payload is here, and have the server loader answer a navigation with the address only. The old page stays up, the new one shows with its related pages pending, and they arrive after. Back sends no GraphQL request, only that small one</td><td>The heart of V1. It costs one small extra request per navigation</td></tr>
+<tr><td><strong>Each navigation mounts the page again,</strong> and a layout gets neither data nor the address</td><td><em>Probed</em>: the sidebar's open groups and scroll reset</td><td>Remember both outside React. The header learns the active link in the browser</td></tr>
+<tr><td><strong>It bundles server code,</strong> so a file read through <code>import.meta.url</code> is not found. It refuses build constants of our own, and imports ending in <code>?url</code></td><td><em>Probed</em></td><td>A few seams in <code>apps/docs</code> (decision 2)</td></tr>
+<tr><td><strong>Its limits are tighter:</strong> a stream silent for 9 s is cut, and ours sends a heartbeat every 30 s; on shutdown a running request has 2.5 s, not 15; at most 512 requests at once; gzip only; pages are always <code>private, no-store</code></td><td><em>Measured</em>: a silent stream cut at 9.0 s, a 6 s request cut 2.5 s after SIGTERM. The compile page's compiler is 1.18 MB in gzip, against 0.87 MB in Brotli</td><td>The time limits are settings on the Node listener. The rest are differences to report</td></tr>
+<tr><td><strong>First numbers,</strong> for one docs page: 2.4 ms on the server against 4.9 ms; 171 KB of JavaScript against 174 KB</td><td><em>Measured</em> on one computer, with a smaller header and no tracing on Vessel, so they flatter it</td><td>V4 measures it fairly</td></tr>
+</table></div>
+
+<h3>Decisions</h3>
+<ol>
+  <li><strong>A second private app, <code>apps/docs-vessel</code>, that holds only the host:</strong> Vessel's <code>app/</code> route files, the two stand-ins, the navigation adapter, and the GraphQL routes. Pages, components, styles, content, schema and Relay artifacts are imported from <code>apps/docs</code>. A page that needs a different version for Vessel is a finding to report, not a copy to keep.</li>
+  <li><strong><code>apps/docs</code> changes only at its seams,</strong> each with no visible change to gratos.dev:
+    <ul>
+      <li>a <code>#host</code> import (its <code>package.json</code>'s <code>imports</code>) for what each host supplies differently: the version, and the compiler worker's address;</li>
+      <li>the header, drawer and footer move from <code>app/root.tsx</code> into a component both hosts render;</li>
+      <li>the content index and the persisted documents can be given their file's path.</li>
+    </ul></li>
+  <li><strong>The stand-ins are typed by the real packages,</strong> and export only what the site uses. A route that starts using something else fails <code>apps/docs-vessel</code>'s type check, not at run time. An unregistered Relay artifact fails a test that reads every route's tags.</li>
+  <li><strong>The navigation adapter runs each route's own <code>clientLoader</code>,</strong> so <code>loadInitial</code> and its rules stay the one implementation. It must:
+    <ul>
+      <li>keep the old page and the progress bar until the first payload arrives;</li>
+      <li>cover links in the pages, links in the article's HTML, <code>useNavigate</code>, the search form, Back and Forward;</li>
+      <li>let the last of several quick clicks win, and release the others' queries;</li>
+      <li>show the error page when a load fails, and the 404 page for an unknown address;</li>
+      <li>keep a started query outside React until its page mounts. <em>Probed</em>: created while rendering, it is thrown away and started again without end.</li>
+    </ul></li>
+  <li><strong>GraphQL runs in the same process.</strong> <code>/graphql</code> and <code>/graphql/playground</code> are Vessel route handlers over the same <code>makeServer</code> and playground server, and the loaders run queries through them without HTTP. The Effect services live in one runtime for the process, closed on shutdown.</li>
+  <li><strong>The site's browser tests are the acceptance test.</strong> They already take a <code>DOCS_URL</code>. A list in <code>apps/docs-vessel</code> names each test that does not run there yet or cannot, with its reason, and each milestone shortens it. A test's expectation changes only when the behaviour differs on purpose and is in the report.</li>
+  <li><strong>It cannot hold up the real site.</strong> Its type check and unit tests are in <code>pnpm check</code>. Its browser tests are their own CI job, which the required <code>ci</code> check does not wait for; the PRs of this plan merge only with that job green. If Vessel ever blocks an unrelated PR, its tasks leave <code>pnpm check</code> until fixed.</li>
+  <li><strong>We don't patch or fork Vessel.</strong> A gap is worked around in <code>apps/docs-vessel</code>, or reported. You see the text of any issue before it is posted. We take a newer version between milestones, as part of the next PR, when it fixes something on the list.</li>
+</ol>
+
+<h3>Milestones</h3>
+<p>One PR at a time, as full sends. No changeset: neither published package changes. If a milestone finds that <code>gratos-server</code> needs a change, that is its own PR first.</p>
+<div class="tw"><table>
+<tr><th></th><th>What it does</th><th>Done when</th></tr>
+<tr><td><strong>V1</strong></td><td><strong>The docs pages.</strong> The app, the stand-ins, the seams, the shared header, <code>/graphql</code>, live search from the header, the navigation adapter, <code>/docs/&lt;slug&gt;.md</code>, and the CI job. Links to pages that aren't there yet load the current site's address</td><td>Every docs page answers 200 with the same article HTML as today. The browser tests of docs pages, the drawer, the theme and the header's search pass, among them: hydration sends no request and warns about nothing; a navigation keeps the old page until the first payload, then shows the deferred part after it; Back sends no GraphQL request; the sidebar keeps its place. <strong>If deferred navigation cannot pass, stop and report</strong></td></tr>
+<tr><td><strong>V2</strong></td><td><strong>Home, changelog, licence and search,</strong> with <code>@stream_connection</code>, the search form without JavaScript, and the error pages</td><td>Their browser tests pass, and every route of the site but the two playgrounds is served</td></tr>
+<tr><td><strong>V3</strong></td><td><strong>Both playgrounds:</strong> GraphQL (its own server, limits and streams) and compile (its worker)</td><td>Their browser tests pass, and the excluded list holds only the deploy tests and differences on purpose</td></tr>
+<tr><td><strong>V4</strong></td><td><strong>Run it like the real one, and measure.</strong> <code>/healthz</code>, tracing, the time limits, a clean shutdown, a container, a second service in Railway's <code>preview</code> environment only, and the comparison below</td><td>The preview answers. On SIGTERM, open searches end at once and short requests finish. A page left open across a deploy recovers. The comparison is in this plan</td></tr>
+</table></div>
+<p><strong>Then you decide:</strong> switch gratos.dev (a separate plan, with a way back), keep both, or delete <code>apps/docs-vessel</code> and its CI job. Until then nothing in the <code>production</code> environment changes.</p>
+
+<h3>The comparison (V4)</h3>
+<p>Both production builds in containers of the same base image, on the same computer, one at a time and in turns, with the same content and tracing off on both. At least eight rounds, medians and the spread; a difference smaller than the spread is reported as none.</p>
+<ul>
+  <li><strong>Server:</strong> time per page at 1, 16 and 64 clients for a docs page, home and the changelog; pages per second; memory after the run; time to start.</li>
+  <li><strong>First visit:</strong> HTML, JavaScript, CSS and fonts as sent, each with the best encoding it offers; Lighthouse on home and the longest page.</li>
+  <li><strong>Moving around:</strong> from click to the new title, and to the deferred part, at 0 and 100 ms of added network delay; Back; the first search result.</li>
+  <li><strong>Working on it:</strong> build time, and from saving a component to seeing it.</li>
+  <li><strong>Behaviour that differs,</strong> one line each, and the lines of code each host needs.</li>
+</ul>
+
+<h3>Risks</h3>
+<div class="tw"><table>
+<tr><th>Risk</th><th>Level</th><th>Mitigation</th></tr>
+<tr><td>Vessel changes or breaks from one release to the next</td><td><span class="pill risk">high</span></td><td>An exact pin, and only its public API: file routes, <code>load</code>, <code>Link</code>, <code>onShutdown</code> and its settings. Two things are not documented as API: the attribute its <code>Link</code> sets, which <code>useNavigate</code> clicks through, and the Accept header of a navigation. Each is in one file, with a test</td></tr>
+<tr><td>The stand-ins hide a real cost of leaving React Router</td><td><span class="pill dev">medium</span></td><td>The report counts them. A switch would rewrite the pages on Vessel's own API or keep them, and that plan says which</td></tr>
+<tr><td>Two sites to maintain</td><td><span class="pill dev">medium</span></td><td>One set of pages, a CI job that blocks nothing else, and a decision at the end of V4</td></tr>
+<tr><td>A new package in the supply chain</td><td><span class="pill dev">medium</span></td><td>The exact pin with its lockfile hash, pnpm's minimum release age with no exception for it, no install scripts, and none of its native binaries started. It never reaches the published packages or the production image</td></tr>
+</table></div>
+<p>Not in this plan: dropping Relay, pages rendered at build time, and Blood. The first changes what the site shows; the other two can follow a switch.</p>
+</section>
+
 </main>
 </body>
 </html>
