@@ -50,6 +50,7 @@ export const gateGraphql = async (page: Page): Promise<Gate> => {
   };
   const proxy = createServer((request: IncomingMessage, response: ServerResponse) => {
     requests += 1;
+    const number = requests;
     // next() is about the latest request's response, from now on.
     current = undefined;
     const chunks: Array<Buffer> = [];
@@ -76,8 +77,10 @@ export const gateGraphql = async (page: Page): Promise<Gate> => {
           released: 0,
           done: false,
         };
-        current = state;
-        notify();
+        if (number === requests) {
+          current = state;
+          notify();
+        }
         const decoder = new TextDecoder();
         for await (const chunk of answer.body ?? []) {
           state.buffer += decoder.decode(chunk, { stream: true });

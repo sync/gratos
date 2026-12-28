@@ -7,13 +7,13 @@ import type { OperationType } from "relay-runtime";
 import type { QueryData } from "../../docs/app/relay/preloaded.ts";
 import type { ClientLoaderFunctionArgs } from "./router.tsx";
 
-/** What a route's loaders return: its query's data. */
-export type RouteData = QueryData<OperationType>;
+/** What a route's loaders return: its query's data, or null for a route that loads nothing. */
+export type RouteData = QueryData<OperationType> | null;
 
 /** What a navigation needs of a route's module (lib/routes/). */
 export interface RouteModule {
   readonly default: ComponentType;
-  readonly clientLoader: (args: ClientLoaderFunctionArgs) => Promise<RouteData>;
+  readonly clientLoader?: (args: ClientLoaderFunctionArgs) => Promise<RouteData>;
 }
 
 export interface SiteRoute {
@@ -32,6 +32,9 @@ const ROUTES: ReadonlyArray<{
     path: /^\/docs\/(?<slug>[^/]+)\/?$/,
     load: () => import("./routes/page.ts"),
   },
+  { id: "changelog", path: /^\/changelog\/?$/, load: () => import("./routes/changelog.ts") },
+  { id: "license", path: /^\/license\/?$/, load: () => import("./routes/license.ts") },
+  { id: "search", path: /^\/search\/?$/, load: () => import("./routes/search.ts") },
 ];
 
 const modules = new Map<string, RouteModule>();

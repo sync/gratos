@@ -44,6 +44,33 @@ const hold = async (page: Page, held: (url: URL, vessel: boolean) => boolean) =>
   return { release: resolve, waiting };
 };
 
+/**
+ * Acts once, as Vessel hands React the next page and before that page is on screen: clicks the
+ * sidebar's link to `href`, or goes back and leaves the browser time to do it.
+ */
+const asReactGetsThePage = (page: Page, href: string | undefined) =>
+  page.evaluate((link) => {
+    const root = document.getElementById("bless");
+    const observer = new MutationObserver(() => {
+      if (root?.hasAttribute("aria-busy") !== false) {
+        return;
+      }
+      observer.disconnect();
+      if (link !== undefined) {
+        document.querySelector<HTMLElement>(`.docs-sidebar a[href="${link}"]`)?.click();
+        return;
+      }
+      history.back();
+      const until = performance.now() + 50;
+      while (performance.now() < until) {
+        // React waits.
+      }
+    });
+    if (root !== null) {
+      observer.observe(root, { attributeFilter: ["aria-busy"] });
+    }
+  }, href);
+
 /** Opens a page of the group the sidebar shows, and waits until all of it is in the store. */
 const open = async (page: Page, slug: string, name: string) => {
   await sidebarLink(page, slug).click();
@@ -261,21 +288,7 @@ test("a click as the last page is drawn has its own progress bar, and that page 
   );
   const gate = await gateGraphql(page);
   try {
-    // As Vessel hands React the page: before it is on screen.
-    await page.evaluate(() => {
-      const root = document.getElementById("bless");
-      const observer = new MutationObserver(() => {
-        if (root?.hasAttribute("aria-busy") === false) {
-          observer.disconnect();
-          document
-            .querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')
-            ?.click();
-        }
-      });
-      if (root !== null) {
-        observer.observe(root, { attributeFilter: ["aria-busy"] });
-      }
-    });
+    await asReactGetsThePage(page, "/docs/configuration");
     await sidebarLink(page, "cli").click();
     // The page's own part; its deferred one stays held.
     await gate.next();
@@ -388,6 +401,114 @@ test("the sidebar keeps its open groups and its place", async ({ page }) => {
     "open",
   );
   expect(await sidebar.evaluate((aside) => aside.scrollTop)).toBe(40);
+});
+
+test("the search form navigates, and each search has its history entry", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  const documents: Array<string> = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) {
+      documents.push(request.url());
+    }
+  });
+  const field = page.locator("#search-page-query");
+  await field.fill("effect & schema");
+  await field.press("Enter");
+  await expect(title(page)).toHaveText("Results for “effect & schema”");
+  await expect(page).toHaveURL(/\/search\?q=effect\+%26\+schema$/);
+  await expect(field).toHaveValue("effect & schema");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(field).toHaveValue("relay");
+  expect(documents).toEqual([]);
+});
+
+test("Back as the next results are drawn shows the last ones", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  const count = await page.getByTestId("search-count").textContent();
+  await asReactGetsThePage(page, undefined);
+  await page.locator("#search-page-query").fill("schema");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(page).toHaveURL(/q=relay$/);
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await page.waitForTimeout(300);
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(page.getByTestId("search-count")).toHaveText(count ?? "");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.goForward();
+  await expect(title(page)).toHaveText("Results for “schema”");
+});
+
+test("a very long search is cut, not refused", async ({ page }) => {
+  await page.goto("/search");
+  await hydrated(page);
+  await page.locator("#search-page-query").fill("🎉".repeat(800));
+  await page.locator("#search-page-query").press("Enter");
+  await expect(title(page)).toHaveText(`Results for “${"🎉".repeat(100)}”`);
+});
+
+test("a section's link means the page on screen, while a Back waits", async ({ page }) => {
+  await page.goto("/search?q=connections");
+  await hydrated(page);
+  await page.locator('.search-results a[href="/docs/relay#connections"]').click();
+  await expect(title(page)).toHaveText("Relay");
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/search" && url.searchParams.get("q") !== "schema",
+  );
+  await page.goBack();
+  await expect.poll(() => waiting.count).toBe(1);
+  await page.locator('.docs-toc a[href="#a-node-interface"]').click();
+  release();
+  await expect(page).toHaveURL(/\/docs\/relay#a-node-interface$/);
+  await expect(title(page)).toHaveText("Relay");
+  await expect(page.locator("#a-node-interface")).toBeInViewport();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “connections”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("Back opens an entry Vessel knows nothing of", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  // As the browser leaves an entry it made itself.
+  await page.evaluate(() => {
+    history.replaceState(null, "");
+  });
+  await page.locator("#search-page-query").fill("schema");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(title(page)).toHaveText("Results for “schema”");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("a failed search shows the site's error page, and Back works", async ({ page }) => {
+  await page.goto("/search?q=relay");
+  await hydrated(page);
+  await page.route("**/graphql", (route) =>
+    route.fulfill({ status: 200, json: { data: { search: null }, errors: [{ message: "No" }] } }),
+  );
+  await page.locator("#search-page-query").fill("effect");
+  await page.locator("#search-page-query").press("Enter");
+  await expect(page.locator("#content h1")).toHaveText("Something went wrong");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Results for “relay”");
+});
+
+test("the licence loads nothing over /graphql", async ({ page }) => {
+  await page.goto("/docs/cli");
+  await hydrated(page);
+  const requests: Array<string> = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  await page.getByRole("contentinfo").getByRole("link", { name: "MIT License" }).click();
+  await expect(page.getByTestId("grats-license")).toContainText("Permission is hereby granted");
+  expect(requests).not.toContain("/graphql");
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
 });
 
 test("a page that does not exist is a 404, with the site around it", async ({ page }) => {

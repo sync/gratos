@@ -11,6 +11,7 @@ export {
   loadQuery,
   RelayEnvironmentProvider,
   useFragment,
+  usePaginationFragment,
   usePreloadedQuery,
   useRelayEnvironment,
 } from "react-relay/index.js";
