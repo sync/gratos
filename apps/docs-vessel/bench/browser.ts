@@ -5,8 +5,15 @@
 import { chromium } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
 
-import { record, report, start, turns, wait } from "./sites.ts";
+import { record, report, turns, wait, withSite } from "./sites.ts";
 import type { Results } from "./sites.ts";
+
+declare global {
+  interface Window {
+    /** Tells `works` how long the page took, in ms. */
+    readonly benchWorks: (ms: number) => void;
+  }
+}
 
 const rounds = Number(process.argv[2] ?? 8);
 
@@ -54,6 +61,28 @@ const visit = async (browser: Browser, url: string) => {
   await wait(300);
   await context.close();
   return sums;
+};
+
+/** The time from the start of a visit to `url` until its page works, in ms, measured in the page. */
+const works = async (page: Page, url: string): Promise<number> => {
+  const at = Promise.withResolvers<number>();
+  await page.exposeFunction("benchWorks", at.resolve);
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      if (document.documentElement.dataset["hydrated"] === "true") {
+        observer.disconnect();
+        // From the start of the navigation.
+        window.benchWorks(performance.now());
+      }
+    });
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["data-hydrated"],
+    });
+  });
+  await page.goto(url, { waitUntil: "commit" });
+  return at.promise;
 };
 
 /**
@@ -173,33 +202,33 @@ const browser = await chromium.launch();
 try {
   for (let round = 0; round < rounds; round += 1) {
     for (const name of turns(round)) {
-      const site = await start(name);
-      // Both have answered everything once.
-      for (const path of Object.values(VISITS)) {
-        await fetch(`${site.origin}${path}`).then((answer) => answer.text());
-      }
-      if (round === 0) {
+      await withSite(name, async (site) => {
+        // Both have answered everything once.
+        for (const path of Object.values(VISITS)) {
+          await fetch(`${site.origin}${path}`).then((answer) => answer.text());
+        }
         for (const [what, path] of Object.entries(VISITS)) {
           for (const [kind, sum] of await visit(browser, `${site.origin}${path}`)) {
             record(visits, `${what}: ${kind}`, name, sum);
           }
         }
-      }
-      for (const [what, path] of Object.entries(VISITS)) {
-        const context = await browser.newContext();
-        const page = await context.newPage();
-        const from = performance.now();
-        await page.goto(`${site.origin}${path}`, { waitUntil: "commit" });
-        await hydrated(page);
-        record(loads, `${what}, until it works`, name, performance.now() - from);
-        await context.close();
-      }
-      for (const delay of [0, 100]) {
-        await move(browser, site.origin, delay, (what, ms) => {
-          record(moves, what, name, ms);
-        });
-      }
-      await site.stop();
+        for (const [what, path] of Object.entries(VISITS)) {
+          const context = await browser.newContext();
+          const page = await context.newPage();
+          record(
+            loads,
+            `${what}, until it works`,
+            name,
+            await works(page, `${site.origin}${path}`),
+          );
+          await context.close();
+        }
+        for (const delay of [0, 100]) {
+          await move(browser, site.origin, delay, (what, ms) => {
+            record(moves, what, name, ms);
+          });
+        }
+      });
     }
   }
 } finally {

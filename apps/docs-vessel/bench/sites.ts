@@ -26,26 +26,29 @@ export const wait = (ms: number): Promise<void> =>
 
 const answers = (url: string): Promise<boolean> =>
   new Promise((resolve) => {
-    get(url, { agent: false }, (response) => {
+    // A server that accepts and never answers is not there yet.
+    get(url, { agent: false, signal: AbortSignal.timeout(5000) }, (response) => {
       response.resume();
       response.once("end", () => {
         resolve(response.statusCode === 200);
+      });
+      response.once("error", () => {
+        resolve(false);
       });
     }).once("error", () => {
       resolve(false);
     });
   });
 
-export interface Running {
+export interface Site {
   readonly origin: string;
-  /** From the start of the process to a docs page's first 200, in ms. */
+  /** From its launch (the container's, for an image) to a docs page's first 200, in ms. */
   readonly ready: number;
   /** The memory it holds now, in MB. */
   readonly memory: () => number;
-  readonly stop: () => Promise<void>;
 }
 
-const launch = (name: Name): Pick<Running, "memory" | "stop"> => {
+const launch = (name: Name): Pick<Site, "memory"> & { readonly stop: () => Promise<void> } => {
   const port = String(PORTS[name]);
   if (images) {
     const container = `bench-${name}`;
@@ -95,18 +98,25 @@ const launch = (name: Name): Pick<Running, "memory" | "stop"> => {
   };
 };
 
-/** Starts a site, and waits until it answers a docs page. */
-export const start = async (name: Name): Promise<Running> => {
+/** Starts a site, has `measure` use it once it answers a docs page, and stops it. */
+export const withSite = async (
+  name: Name,
+  measure: (site: Site) => Promise<void>,
+): Promise<void> => {
   const from = performance.now();
-  const running = launch(name);
+  const { memory, stop } = launch(name);
   const origin = originOf(name);
-  while (!(await answers(`${origin}/docs/getting-started`))) {
-    if (performance.now() - from > 60_000) {
-      throw new Error(`${name} did not answer within a minute.`);
+  try {
+    while (!(await answers(`${origin}/docs/getting-started`))) {
+      if (performance.now() - from > 60_000) {
+        throw new Error(`${name} did not answer within a minute.`);
+      }
+      await wait(5);
     }
-    await wait(5);
+    await measure({ origin, ready: performance.now() - from, memory });
+  } finally {
+    await stop();
   }
-  return { origin, ready: performance.now() - from, ...running };
 };
 
 /** The sites in the order of round `round`: in turns, so neither is always the first. */

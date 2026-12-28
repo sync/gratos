@@ -22,7 +22,7 @@
 // event (cancelVessel, reopen), the id it keeps in history.state, the positions it keeps for a
 // reload (savedScrolls), and the aria-busy it sets while it waits for a page.
 import { guardedNavigate, withoutReloadParam } from "../../docs/app/reload.ts";
-import { documentAddress, popped } from "./host.ts";
+import { documentAddress, isLeaving, leave, loadDocument, popped } from "./host.ts";
 import { loadRoute, matchRoute } from "./routes.ts";
 import type { RouteData, RouteModule } from "./routes.ts";
 import { keepKey, makeWhere, newKey, spotNow, stateNow } from "./where.ts";
@@ -168,19 +168,11 @@ export const taken = (
 let first: Where | undefined;
 /** Whether the document's page has hydrated: Vessel hears no popstate until then. */
 let started = false;
-/** Whether the document is on its way out: it is not the address's, and stays on screen meanwhile. */
-let leaving = false;
-
-/** Loads the address's own document. */
-const leave = (): void => {
-  leaving = true;
-  window.location.reload();
-};
 
 /** Loads the document of `target`, which the reader chose while this one was on its way out. */
 const leaveFor = (target: URL): void => {
   if (keyOf(target) !== keyOf(window.location)) {
-    window.location.assign(target);
+    loadDocument(target.href);
     return;
   }
   // The address's own, which assign() would not load for a new fragment.
@@ -375,7 +367,7 @@ const hold = async (
 /** Navigates to `to`, an address of this site. */
 export const navigate = (to: string): void => {
   const target = new URL(to, window.location.href);
-  if (leaving) {
+  if (isLeaving()) {
     leaveFor(target);
     return;
   }
@@ -576,7 +568,7 @@ const onPopState = (event: PopStateEvent): void => {
     return;
   }
   event.stopImmediatePropagation();
-  if (leaving) {
+  if (isLeaving()) {
     // Whatever the entry, this page is not its own, and hears nothing of it.
     leave();
     return;
@@ -658,7 +650,7 @@ export const listen = (): void => {
   window.addEventListener("popstate", onPopState, { capture: true });
   // The browser may keep a document that was on its way out, and show it again for a Back.
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted && leaving) {
+    if (event.persisted && isLeaving()) {
       leave();
     }
   });

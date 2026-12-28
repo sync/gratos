@@ -60,3 +60,19 @@ export const popped = (): void => {
     listener();
   }
 };
+
+/** Whether the document is on its way out: it stays on screen until the next one arrives. */
+let leaving = false;
+export const isLeaving = (): boolean => leaving;
+
+/** Loads the address's own document. */
+export const leave = (): void => {
+  leaving = true;
+  window.location.reload();
+};
+
+/** Loads `href` as a new document. A link clicked before it arrives wins (lib/navigate.ts). */
+export const loadDocument = (href: string): void => {
+  leaving = true;
+  window.location.assign(href);
+};

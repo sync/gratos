@@ -66,6 +66,8 @@ RUN pnpm install --frozen-lockfile --prod --filter docs-vessel --filter gratos-s
   && ln -s ../../../apps/docs-vessel/node_modules/effect packages/gratos-server/node_modules/effect
 COPY --from=build /repo/packages/gratos-server/src packages/gratos-server/src
 COPY --from=build /repo/apps/docs/src/generated/content.json /repo/apps/docs/src/generated/persisted-documents.json apps/docs/src/generated/
+# app/docs/server.md/route.ts reads it.
+COPY --from=build /repo/apps/docs/content/server.md apps/docs/content/
 RUN useradd --system --no-create-home docs
 # Its own user's: Vessel keeps the build it runs, and its log of requests, below .vessel/.
 COPY --from=build --chown=docs /repo/apps/docs-vessel/.vessel apps/docs-vessel/.vessel

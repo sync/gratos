@@ -12,8 +12,15 @@ import { chromium } from "@playwright/test";
 import { originOf, record, report, turns, wait } from "./sites.ts";
 import type { Name, Results } from "./sites.ts";
 
-const rounds = Number(process.argv[2] ?? 5);
-const saves = Number(process.argv[3] ?? 5);
+declare global {
+  interface Window {
+    /** Says that a save shows, and when. */
+    readonly benchShown: (save: string, at: number) => void;
+  }
+}
+
+const rounds = Number(process.argv[2] ?? 8);
+const saves = Number(process.argv[3] ?? 8);
 
 const vessel = fileURLToPath(new URL("../", import.meta.url));
 const docs = fileURLToPath(new URL("../../docs/", import.meta.url));
@@ -96,6 +103,22 @@ try {
     const stop = develop(name);
     running.push(stop);
     const page = await browser.newPage();
+    /** When each save showed: the page says so, at the change that shows it. */
+    const shown = new Map<string, number>();
+    await page.exposeFunction("benchShown", (save: string, at: number) => {
+      shown.set(save, shown.get(save) ?? at);
+    });
+    // In each document: a save may load the page again.
+    await page.addInitScript(() => {
+      let last: string | undefined;
+      new MutationObserver(() => {
+        const save = document.querySelector<HTMLElement>("[data-save]")?.dataset["save"];
+        if (save !== undefined && save !== last) {
+          last = save;
+          window.benchShown(save, Date.now());
+        }
+      }).observe(document, { childList: true, subtree: true, attributeFilter: ["data-save"] });
+    });
     const url = `${originOf(name)}/docs/getting-started`;
     const deadline = performance.now() + 60_000;
     while (performance.now() < deadline) {
@@ -121,15 +144,22 @@ try {
           if (text === original) {
             throw new Error(`There is nothing to change in ${file}.`);
           }
-          const from = performance.now();
+          shown.clear();
+          const from = Date.now();
           writeFileSync(file, text);
           // The first: the logo is in the header and in the drawer.
-          const saved = page.locator(`[data-save="${String(save)}"]`).first();
-          await saved.waitFor({ state: "attached" });
-          if (save > 0) {
-            record(seen, what, name, performance.now() - from);
-          }
+          await page
+            .locator(`[data-save="${String(save)}"]`)
+            .first()
+            .waitFor({ state: "attached" });
           await wait(700);
+          const at = shown.get(String(save));
+          if (at === undefined) {
+            throw new Error(`${name}: the page never said that it shows save ${String(save)}.`);
+          }
+          if (save > 0) {
+            record(seen, what, name, at - from);
+          }
         }
       } finally {
         writeFileSync(file, original);

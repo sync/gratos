@@ -90,6 +90,38 @@ test("a retired documentId loads the target once, from the next build", async ({
   expect(documents).toEqual(["/docs/configuration"]);
 });
 
+test("a link clicked while the next build's document is on its way wins", async ({
+  page,
+  baseURL,
+}) => {
+  const { origin, failures, deploy } = await site(baseURL);
+  await page.goto(`${origin}/docs/getting-started`);
+  await hydrated(page);
+  const document = Promise.withResolvers<void>();
+  await page.route("**/docs/cli?_reload=*", async (route) => {
+    await document.promise;
+    await route.continue().catch(() => undefined);
+  });
+
+  deploy();
+  const asked = page.waitForRequest("**/docs/cli?_reload=*");
+  // From in the page: Playwright waits for a document on its way.
+  await page.evaluate(() => {
+    globalThis.document.querySelector<HTMLElement>('.docs-sidebar a[href="/docs/cli"]')?.click();
+    setTimeout(() => {
+      globalThis.document.querySelector<HTMLElement>('.site-nav a[href="/changelog"]')?.click();
+    }, 1500);
+  });
+  await asked;
+  // The guard has used its reload, and the changelog's script is gone too.
+  await expect(page).toHaveURL(/\/changelog$/);
+  await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
+  document.resolve();
+  await settled(page);
+  await expect(page).toHaveURL(/\/changelog$/);
+  expect(failures).toEqual(["retired documentId"]);
+});
+
 test("a missing script loads the target once, from the next build", async ({ page, baseURL }) => {
   const { origin, documents, failures, deploy } = await site(baseURL);
   await page.goto(`${origin}/docs/relay`);

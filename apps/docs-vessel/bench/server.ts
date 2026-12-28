@@ -1,11 +1,11 @@
 // The servers: time per page and pages per second, at 1, 16 and 64 clients, for a docs page, home
 // and the changelog, uncompressed and as a browser asks; the memory held after that; and the time
-// from the start of the process to its first page. Each round starts both sites afresh, in turns.
+// from its launch to its first page. Each round starts both sites afresh, in turns.
 //
 //   node bench/server.ts [rounds] [ms a measure]
 import { Agent, get } from "node:http";
 
-import { quantile, record, report, start, turns } from "./sites.ts";
+import { quantile, record, report, turns, withSite } from "./sites.ts";
 import type { Results } from "./sites.ts";
 
 const rounds = Number(process.argv[2] ?? 8);
@@ -55,30 +55,30 @@ const rates: Results = new Map();
 
 for (let round = 0; round < rounds; round += 1) {
   for (const name of turns(round)) {
-    const site = await start(name);
-    record(ready, "to a docs page's first 200", name, site.ready);
-    for (const path of Object.values(PAGES)) {
-      for (const encoding of Object.values(ENCODINGS)) {
-        await load(`${site.origin}${path}`, encoding, 16, measureMs / 2);
-      }
-    }
-    for (const [page, path] of Object.entries(PAGES)) {
-      for (const [how, encoding] of Object.entries(ENCODINGS)) {
-        for (const clients of CLIENTS) {
-          const what = `${page}, ${how}, ${clients} client${clients === 1 ? "" : "s"}`;
-          const { median, perSecond } = await load(
-            `${site.origin}${path}`,
-            encoding,
-            clients,
-            measureMs,
-          );
-          record(times, what, name, median);
-          record(rates, what, name, perSecond);
+    await withSite(name, async (site) => {
+      record(ready, "from launch to a docs page's first 200", name, site.ready);
+      for (const path of Object.values(PAGES)) {
+        for (const encoding of Object.values(ENCODINGS)) {
+          await load(`${site.origin}${path}`, encoding, 16, measureMs / 2);
         }
       }
-    }
-    record(memory, "after the run", name, site.memory());
-    await site.stop();
+      for (const [page, path] of Object.entries(PAGES)) {
+        for (const [how, encoding] of Object.entries(ENCODINGS)) {
+          for (const clients of CLIENTS) {
+            const what = `${page}, ${how}, ${clients} client${clients === 1 ? "" : "s"}`;
+            const { median, perSecond } = await load(
+              `${site.origin}${path}`,
+              encoding,
+              clients,
+              measureMs,
+            );
+            record(times, what, name, median);
+            record(rates, what, name, perSecond);
+          }
+        }
+      }
+      record(memory, "after the run", name, site.memory());
+    });
   }
 }
 report("Time per page", "ms", times);

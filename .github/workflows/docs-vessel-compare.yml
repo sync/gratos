@@ -75,6 +75,8 @@ jobs:
         env:
           BENCH_IMAGES: ${{ matrix.images && '1' || '' }}
           BENCH_OUT: ${{ runner.temp }}/figures
+        # With pipefail: a failed measure fails the job.
+        shell: bash
         run: |
           mkdir "$BENCH_OUT"
           lscpu | grep -E '^(Model name|CPU\(s\))'
@@ -85,3 +87,4 @@ jobs:
         with:
           name: figures-${{ matrix.name }}
           path: ${{ runner.temp }}/figures
+          if-no-files-found: error

@@ -89,7 +89,8 @@ jobs:
           deadline=$((SECONDS + 900))
           while :; do
             served=$(curl -fsS --max-time 10 "$URL/healthz" 2>/dev/null | jq -r '"\(.commit) \(.deploy)"' 2>/dev/null || true)
-            if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "$URL/docs/relay"; then
+            if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "$URL/docs/relay" \
+              && curl -fsS --max-time 10 -o /dev/null "$URL/docs/server.md"; then
               echo "The preview serves $COMMIT (deploy $DEPLOY): $URL"
               echo "### Docs on Vessel, preview: $URL" >> "$GITHUB_STEP_SUMMARY"
               exit 0

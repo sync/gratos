@@ -7,10 +7,10 @@ import { createServer } from "node:net";
 import { chromium } from "@playwright/test";
 import lighthouse from "lighthouse";
 
-import { record, report, start, turns } from "./sites.ts";
+import { record, report, turns, withSite } from "./sites.ts";
 import type { Results } from "./sites.ts";
 
-const rounds = Number(process.argv[2] ?? 5);
+const rounds = Number(process.argv[2] ?? 8);
 
 const PAGES = {
   home: "/",
@@ -43,30 +43,30 @@ const browser = await chromium.launch({ args: [`--remote-debugging-port=${String
 try {
   for (let round = 0; round < rounds; round += 1) {
     for (const name of turns(round)) {
-      const site = await start(name);
-      for (const [page, path] of Object.entries(PAGES)) {
-        const result = await lighthouse(`${site.origin}${path}`, {
-          port,
-          output: "json",
-          logLevel: "error",
-          onlyCategories: ["performance", "accessibility"],
-        });
-        if (result === undefined || result.lhr.runtimeError !== undefined) {
-          throw new Error(
-            `Lighthouse failed for ${path} on ${name}: ${result?.lhr.runtimeError?.message ?? "no result"}`,
-          );
+      await withSite(name, async (site) => {
+        for (const [page, path] of Object.entries(PAGES)) {
+          const result = await lighthouse(`${site.origin}${path}`, {
+            port,
+            output: "json",
+            logLevel: "error",
+            onlyCategories: ["performance", "accessibility"],
+          });
+          if (result === undefined || result.lhr.runtimeError !== undefined) {
+            throw new Error(
+              `Lighthouse failed for ${path} on ${name}: ${result?.lhr.runtimeError?.message ?? "no result"}`,
+            );
+          }
+          const { categories, audits } = result.lhr;
+          for (const category of ["performance", "accessibility"]) {
+            record(scores, `${page}: ${category}`, name, (categories[category]?.score ?? 0) * 100);
+          }
+          for (const [what, audit] of Object.entries(TIMES)) {
+            record(times, `${page}: ${what}`, name, audits[audit]?.numericValue ?? Number.NaN);
+          }
+          const shift = audits["cumulative-layout-shift"]?.numericValue ?? Number.NaN;
+          record(shifts, page, name, shift);
         }
-        const { categories, audits } = result.lhr;
-        for (const category of ["performance", "accessibility"]) {
-          record(scores, `${page}: ${category}`, name, (categories[category]?.score ?? 0) * 100);
-        }
-        for (const [what, audit] of Object.entries(TIMES)) {
-          record(times, `${page}: ${what}`, name, audits[audit]?.numericValue ?? Number.NaN);
-        }
-        const shift = audits["cumulative-layout-shift"]?.numericValue ?? Number.NaN;
-        record(shifts, page, name, shift);
-      }
-      await site.stop();
+      });
     }
   }
 } finally {
