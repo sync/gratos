@@ -25,6 +25,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "lighthouse": "catalog:",
     "react-router": "catalog:",
     "typescript": "catalog:"
   }

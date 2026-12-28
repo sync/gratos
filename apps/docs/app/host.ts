@@ -122,3 +122,8 @@ export const onPop = (listener: () => void): void => {
     window.addEventListener("popstate", listener);
   }
 };
+
+/** Loads `href` as a new document. */
+export const loadDocument = (href: string): void => {
+  window.location.assign(href);
+};

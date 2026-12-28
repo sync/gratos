@@ -6,6 +6,10 @@ two environments, `preview` and `production`. Railway does not read this directo
 deploy; the Railway CLI applies it, with the token of the environment it applies to, and
 `ctx.isEnvironment("production")` gives production its own settings.
 
+`preview` has a second service, `docs-vessel`: the same site on Vessel (`apps/docs-vessel`), built
+from its own Dockerfile with the same settings. `production` never has it, and a plan for one
+environment says nothing of the other's services.
+
 | Setting           | Both environments                                                              | Production only                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
 | Healthcheck       | `/healthz` (the server build loads), 60 s                                      |                                                                                                                |
@@ -29,6 +33,13 @@ project token for `preview`) as `RAILWAY_TOKEN`:
    Railway's IaC.
 4. It waits, up to 15 minutes, until the domain's `/healthz` reports the uploaded commit and
    this run's deploy id, and `/docs/relay` answers (as production does, below).
+
+`.github/workflows/docs-vessel-preview.yml` does the same for `docs-vessel`. Both apply
+`railway.ts`, so they share one queue, the concurrency group `docs-preview`, with `queue: max`
+(below). A branch from before `docs-vessel` was added would delete it: its plan is refused, and its
+preview fails until it takes in `main`. A revert that takes `docs-vessel` out of `railway.ts` is
+refused the same way, and holds up the site's own preview too: delete the service in Railway's
+`preview` first.
 
 **Production.** `.github/workflows/docs-production.yml` runs once the `ci` workflow has passed
 on a push to `main` (a `workflow_run`), never for a pull request, and only for `main`'s head:

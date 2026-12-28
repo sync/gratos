@@ -31,6 +31,12 @@ const placeOf = (page: ReactNode): Place =>
     ? (page.props.data?.place ?? NOWHERE)
     : NOWHERE;
 
+/** The fonts to preload, from the document's page's data (lib/fonts.server.ts). */
+const fontsOf = (page: ReactNode): ReadonlyArray<string> =>
+  isValidElement<{ readonly data?: { readonly fonts?: ReadonlyArray<string> } | null }>(page)
+    ? (page.props.data?.fonts ?? [])
+    : [];
+
 /** Vessel's own screen for a request that failed, which the site's error page replaces. */
 const failureOf = (page: ReactNode): { readonly status: unknown } | undefined =>
   isValidElement<{ readonly status?: unknown; readonly detail?: unknown }>(page) &&
@@ -60,6 +66,16 @@ export default function Layout({ children }: { readonly children: ReactNode }) {
         name="description"
         content="Gratos builds a GraphQL schema from your TypeScript, with Effect resolvers and a server that streams."
       />
+      {fontsOf(children).map((font) => (
+        <link
+          key={font}
+          rel="preload"
+          href={font}
+          as="font"
+          type="font/woff2"
+          crossOrigin="anonymous"
+        />
+      ))}
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <BootScripts />
       <At place={place}>

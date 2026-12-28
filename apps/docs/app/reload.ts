@@ -25,7 +25,7 @@
 // handles from the browser's popstate without calling navigate, through a popstate listener.
 import type { ClientInstrumentation } from "react-router";
 
-import { buildVersion, loadModule, missingModules, onPop } from "#host";
+import { buildVersion, loadDocument, loadModule, missingModules, onPop } from "#host";
 
 /** The sessionStorage key: the build versions that reloaded this session, as a JSON array. */
 export const RELOAD_KEY = "gratos-docs-reloaded-build";
@@ -138,7 +138,7 @@ export const reloadOnce = reloadOnceWith({
   storage: () => window.sessionStorage,
   version: buildVersion,
   load: (href) => {
-    window.location.assign(freshHref(href));
+    loadDocument(freshHref(href));
   },
 });
 

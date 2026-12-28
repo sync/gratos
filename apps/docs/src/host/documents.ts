@@ -6,19 +6,16 @@
 // (NodeHttpServer interrupts the route fiber; Effect.promise's signal follows it). Its load context
 // carries an InProcessGraphQL bound to this request's Effect context: the route fiber's context,
 // without its Scope, so the render's span is the parent of the query's spans and the app's services
-// and tracer are the route's. execute(request, read) builds an HttpServerRequest from the
-// loader's Web Request (fromWeb) and runs effectRoute(server) on it, Effect.scoped, with the
-// scope open until `read` has read the response (HttpServerResponse.toWeb) to its end. The run
-// is tied to request.signal, which the loader sets to the document request's own signal.
+// and tracer are the route's (src/host/inProcess.ts).
 import { Context, Effect, Predicate, Scope } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpServerError } from "effect/http";
 import type { Server } from "gratos-server";
-import { effectRoute } from "gratos-server/effect";
 import { createRequestHandler, RouterContextProvider } from "react-router";
 import type { RequestHandler, RouterContext, ServerBuild } from "react-router";
 
 import type { InProcessGraphQL } from "../../app/context.ts";
+import { inProcess } from "./inProcess.ts";
 
 /** The server build the host serves: loaded once in production, per request in dev (Vite). */
 export type LoadBuild = () => Promise<ServerBuild>;
@@ -49,24 +46,6 @@ export const asServerBuild = (module: unknown): ServerBuild => {
     throw new Error("The module is not a React Router server build.");
   }
   return module;
-};
-
-/** The GraphQL route, run in process inside `context` (a document request's). */
-export const inProcess = (server: Server, context: Context.Context<never>): InProcessGraphQL => {
-  const route = effectRoute(server);
-  return {
-    execute: (request, read) =>
-      Effect.runPromiseWith(context)(
-        Effect.scoped(
-          route(HttpServerRequest.fromWeb(request)).pipe(
-            Effect.flatMap((response) =>
-              Effect.promise(() => read(HttpServerResponse.toWeb(response, { context }))),
-            ),
-          ),
-        ),
-        { signal: request.signal },
-      ),
-  };
 };
 
 /** The route handler for documents (and React Router's .data requests). */

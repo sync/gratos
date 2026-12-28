@@ -1,0 +1,103 @@
+name: docs-vessel-preview
+
+# Deploys apps/docs-vessel, the docs site on Vessel, to the Railway preview (docs/plan.html, "The
+# docs site on Vessel, side by side", V4): its own service, `docs-vessel`, beside the site's in the
+# environment `preview`, and in no other. The steps are docs-preview.yml's, whose comments say why
+# each is there. gratos.dev and its deploy have nothing to do with it.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "apps/docs-vessel/**"
+      - "apps/docs/**"
+      - "packages/gratos-server/**"
+      # The compile page's compiler, and the licence page's text.
+      - "packages/gratos/src/**"
+      - "packages/gratos/LICENSE"
+      - "packages/gratos/package.json"
+      - ".dockerignore"
+      - ".node-version"
+      - ".railway/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/docs-vessel-preview.yml"
+  pull_request:
+    paths: *paths
+
+# docs-preview.yml's own queue: both apply .railway/railway.ts to the one environment.
+concurrency:
+  group: docs-preview
+  queue: max
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  RAILWAY_CLI_VERSION: 5.74.1
+  SERVICE: docs-vessel
+  DEPLOY: ${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  deploy-vessel:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter gratos-workspace
+      - name: Install the Railway CLI
+        run: npm i -g "@railway/cli@${RAILWAY_CLI_VERSION}"
+      - name: Apply .railway/railway.ts (creates the service on the first run)
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PREVIEW }}
+        run: |
+          railway config plan
+          railway config apply --yes
+      - name: Deploy
+        id: deploy
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PREVIEW }}
+          MESSAGE: >-
+            ${{ github.event_name == 'push' && github.sha || format('PR #{0} at {1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          jq -n --arg commit "$commit" --arg deploy "$DEPLOY" '{$commit, $deploy}' > apps/docs-vessel/deploy.json
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          railway up --service "$SERVICE" --ci --message "$MESSAGE"
+      - name: The service's Railway domain
+        id: domain
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN_PREVIEW }}
+        run: |
+          railway domain --service "$SERVICE" --json | tee "$RUNNER_TEMP/domain.json"
+          domain=$(grep -oE '[a-z0-9.-]+\.up\.railway\.app' "$RUNNER_TEMP/domain.json" | head -n 1)
+          test -n "$domain"
+          echo "url=https://${domain}" >> "$GITHUB_OUTPUT"
+      - name: Check that the preview serves this upload
+        timeout-minutes: 20
+        env:
+          URL: ${{ steps.domain.outputs.url }}
+          COMMIT: ${{ steps.deploy.outputs.commit }}
+        run: |
+          deadline=$((SECONDS + 900))
+          while :; do
+            served=$(curl -fsS --max-time 10 "$URL/healthz" 2>/dev/null | jq -r '"\(.commit) \(.deploy)"' 2>/dev/null || true)
+            if [ "$served" = "$COMMIT $DEPLOY" ] && curl -fsS --max-time 10 -o /dev/null "$URL/docs/relay" \
+              && curl -fsS --max-time 10 -o /dev/null "$URL/docs/server.md"; then
+              echo "The preview serves $COMMIT (deploy $DEPLOY): $URL"
+              echo "### Docs on Vessel, preview: $URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$URL still serves ${served:-nothing}, not $COMMIT $DEPLOY, 15 minutes after the upload" >&2
+              exit 1
+            fi
+            sleep 10
+          done

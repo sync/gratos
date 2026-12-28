@@ -1,0 +1,90 @@
+# The docs site on Vessel against the real one (docs/plan.html, "The comparison (V4)"): both
+# production images, on one runner, one at a time and in turns (apps/docs-vessel/bench/). By hand,
+# and when what measures them changes. Each leg prints its tables in the run's summary, and uploads
+# every round's figures.
+name: docs-vessel-compare
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - apps/docs-vessel/bench/**
+      - apps/docs-vessel/Dockerfile
+      - .github/workflows/docs-vessel-compare.yml
+
+concurrency:
+  group: docs-vessel-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: compare (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: server
+            images: true
+            # Half the processors for the server, half for what measures it.
+            run: BENCH_CPUS=0,1 taskset --cpu-list 2,3 node bench/server.ts
+          - name: browser
+            images: true
+            run: node bench/browser.ts
+          - name: lighthouse
+            images: true
+            run: node bench/lighthouse.ts
+          - name: work
+            images: false
+            run: node bench/work.ts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+        if: matrix.images
+      - name: Build the site's image
+        if: matrix.images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          tags: docs-today
+          load: true
+          cache-from: type=gha
+      - name: Build Vessel's image
+        if: matrix.images
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/docs-vessel/Dockerfile
+          tags: docs-vessel
+          load: true
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prefer-offline --filter "docs-vessel..." --filter "docs..."
+      - name: Install Chromium
+        if: matrix.name != 'server'
+        run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
+      - name: Compare
+        working-directory: apps/docs-vessel
+        env:
+          BENCH_IMAGES: ${{ matrix.images && '1' || '' }}
+          BENCH_OUT: ${{ runner.temp }}/figures
+        # With pipefail: a failed measure fails the job.
+        shell: bash
+        run: |
+          mkdir "$BENCH_OUT"
+          lscpu | grep -E '^(Model name|CPU\(s\))'
+          docker images | grep '^docs-' || true
+          ${{ matrix.run }} | tee "$RUNNER_TEMP/tables.md"
+          cat "$RUNNER_TEMP/tables.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: figures-${{ matrix.name }}
+          path: ${{ runner.temp }}/figures
+          if-no-files-found: error

@@ -29,6 +29,8 @@ export default defineConfig({
       use,
     },
     { name: "vessel", testDir: "e2e", testMatch: "navigation.spec.ts", use },
+    // Two servers, one of the next build (DOCS_URL_B), and servers these tests start themselves.
+    { name: "deploy", testDir: "e2e", testMatch: ["deploy.spec.ts", "host.spec.ts"], use },
     // These hold the server-wide search gate, or its playground's slots: alone against the server.
     {
       name: "alone",

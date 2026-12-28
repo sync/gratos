@@ -17,5 +17,5 @@
       "#react-router": ["./node_modules/react-router/dist/development/index.d.ts"]
     }
   },
-  "include": ["app/**/*", "lib/**/*", "scripts/**/*", "e2e/**/*", "*.ts"]
+  "include": ["app/**/*", "lib/**/*", "scripts/**/*", "e2e/**/*", "bench/**/*", "*.ts"]
 }

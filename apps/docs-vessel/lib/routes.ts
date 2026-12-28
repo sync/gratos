@@ -83,6 +83,14 @@ export const matchRoute = (pathname: string): SiteRoute | undefined => {
 /** The module of the route `id`, once loadRoute has loaded it. */
 export const routeModule = (id: string): RouteModule | undefined => modules.get(id);
 
+/** The document's page is on screen: its route's code is here, for the next navigation. */
+export const shownRoute = (pathname: string, module: RouteModule): void => {
+  const route = matchRoute(pathname);
+  if (route !== undefined) {
+    modules.set(route.id, module);
+  }
+};
+
 /** Loads the code of the route `id`. */
 export const loadRoute = async (id: string): Promise<RouteModule> => {
   const known = modules.get(id);

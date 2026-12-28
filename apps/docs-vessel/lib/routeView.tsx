@@ -1,13 +1,13 @@
 // A page of the site, as Vessel shows it: with its loader's data in its document, and with what the
 // browser loaded for it (lib/navigate.ts) after a navigation.
 import { use, useEffect, useState } from "react";
-import type { ComponentType } from "react";
 
 import { ErrorPage } from "../../docs/app/components/shell.tsx";
 import { documentWhere, loadFor, taken } from "./navigate.ts";
 import { At, OnScreen, serverWhere, WithData } from "./router.tsx";
 import type { Place } from "./router.tsx";
-import type { RouteData } from "./routes.ts";
+import { shownRoute } from "./routes.ts";
+import type { RouteData, RouteModule } from "./routes.ts";
 import type { PageData } from "./server.server.ts";
 
 function Navigated({ place }: { readonly place: Place }) {
@@ -31,17 +31,21 @@ function Navigated({ place }: { readonly place: Place }) {
 
 /** The document's page: the browser takes it over where its address says. */
 function Loaded({
-  route: Route,
+  route,
   place,
   loaded,
 }: {
-  readonly route: ComponentType;
+  readonly route: RouteModule;
   readonly place: Place;
   readonly loaded: RouteData;
 }) {
   const [where] = useState(() =>
     typeof window === "undefined" ? serverWhere(place.search) : documentWhere(place.search),
   );
+  useEffect(() => {
+    shownRoute(place.pathname, route);
+  }, [place, route]);
+  const { default: Route } = route;
   return (
     <OnScreen where={where}>
       <WithData data={loaded}>
@@ -53,10 +57,10 @@ function Loaded({
 
 /** The page of `route`, from its Vessel page's `data`. */
 export function RouteView({
-  route: Route,
+  route,
   data,
 }: {
-  readonly route: ComponentType;
+  readonly route: RouteModule;
   readonly data: PageData;
 }) {
   return (
@@ -64,7 +68,7 @@ export function RouteView({
       {data.loaded === undefined ? (
         <Navigated place={data.place} />
       ) : (
-        <Loaded route={Route} place={data.place} loaded={data.loaded} />
+        <Loaded route={route} place={data.place} loaded={data.loaded} />
       )}
     </At>
   );
