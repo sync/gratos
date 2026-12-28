@@ -1,0 +1,19 @@
+// The Vessel app and what it imports of apps/docs, whose seams `paths` points at this app's
+// own modules. Vessel's bundler reads the same `paths`.
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "types": ["node", "vessel-react"],
+    "jsx": "react-jsx",
+    "paths": {
+      "#host": ["./lib/host.ts"],
+      "#version": ["./lib/generated/version.ts"],
+      "react-router": ["./lib/router.tsx"],
+      "react-relay": ["./lib/relay.ts"],
+      // React Router's own types, for the stand-in.
+      "#react-router": ["./node_modules/react-router/dist/development/index.d.ts"]
+    }
+  },
+  "include": ["app/**/*", "lib/**/*", "scripts/**/*", "e2e/**/*", "*.ts"]
+}

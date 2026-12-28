@@ -9,16 +9,14 @@
 // going back to a page still in Relay's store fetches nothing. The subscription's half (its
 // events render, and leaving closes the SSE connection, with the abort kind `client`) is search's:
 // e2e/search.spec.ts.
-import { createServer } from "node:http";
-import type { IncomingMessage, ServerResponse } from "node:http";
-
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
 
 import { PAGE_SIZE } from "../app/components/changelogEntries.tsx";
-import { isJsonList, isJsonObject, parseJson } from "../app/relay/convert.ts";
+import { isJsonList, isJsonObject } from "../app/relay/convert.ts";
 import type { JsonValue } from "../app/relay/convert.ts";
 import { readIndex } from "../src/services/Content.ts";
+import { gateGraphql } from "./gateGraphql.ts";
 
 /**
  * Whether a /graphql request sends a persisted document by its id and no query text (D1: the
@@ -134,142 +132,6 @@ const countEntries = (part: JsonValue): number =>
     const edges = isJsonObject(changelog) ? changelog["edges"] : undefined;
     return count + (isJsonList(edges) ? edges.length : 0);
   }, 0);
-
-/** The response being forwarded: the bytes read so far, and how far they were let through. */
-interface Forwarded {
-  readonly response: ServerResponse;
-  /** "\r\n" + the bytes read so far, so the first delimiter matches like the others. */
-  buffer: string;
-  readonly delimiter: string;
-  /** Where each delimiter found so far ends, in `buffer`. */
-  readonly ends: Array<number>;
-  written: number;
-  released: number;
-  done: boolean;
-}
-
-interface Gate {
-  /**
-   * Lets the next part of the response through to the page, and returns its JSON; undefined
-   * once the response is over.
-   */
-  readonly next: () => Promise<JsonValue | undefined>;
-  /** How many /graphql requests went through the gate. */
-  readonly requests: () => number;
-  readonly close: () => Promise<void>;
-}
-
-/**
- * Holds back the page's /graphql responses (page.route): each request goes to a proxy in the
- * test process, which reads the site's real multipart response as it streams in, and forwards
- * its bytes one part at a time, each only when the test calls next(). A part reaches the
- * browser with the delimiter after it, which is when the page's reader hands it on.
- */
-const gateGraphql = async (page: Page): Promise<Gate> => {
-  const upstream = new URL("/graphql", test.info().project.use.baseURL ?? "http://127.0.0.1:3000");
-  let requests = 0;
-  let current: Forwarded | undefined;
-  const changed: Array<() => void> = [];
-  const notify = () => {
-    for (const wake of changed.splice(0)) {
-      wake();
-    }
-  };
-  const proxy = createServer((request: IncomingMessage, response: ServerResponse) => {
-    requests += 1;
-    const chunks: Array<Buffer> = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      void (async () => {
-        const answer = await fetch(upstream, {
-          method: request.method ?? "POST",
-          headers: {
-            "content-type": request.headers["content-type"] ?? "application/json",
-            accept: request.headers.accept ?? "*/*",
-          },
-          body: Buffer.concat(chunks),
-        });
-        const contentType = answer.headers.get("content-type") ?? "";
-        const boundary = /boundary="?([^";]+)"?/.exec(contentType)?.[1] ?? "-";
-        response.writeHead(answer.status, { "content-type": contentType });
-        const state: Forwarded = {
-          response,
-          buffer: "\r\n",
-          delimiter: `\r\n--${boundary}`,
-          ends: [],
-          written: 2,
-          released: 0,
-          done: false,
-        };
-        current = state;
-        notify();
-        const decoder = new TextDecoder();
-        for await (const chunk of answer.body ?? []) {
-          state.buffer += decoder.decode(chunk, { stream: true });
-          let from = state.ends.at(-1) ?? 0;
-          for (;;) {
-            const index = state.buffer.indexOf(state.delimiter, from);
-            if (index === -1) {
-              break;
-            }
-            from = index + state.delimiter.length;
-            state.ends.push(from);
-          }
-          notify();
-        }
-        state.done = true;
-        notify();
-      })();
-    });
-  });
-  await new Promise<void>((resolve) => {
-    proxy.listen(0, "127.0.0.1", resolve);
-  });
-  const address = proxy.address();
-  const port = typeof address === "object" && address !== null ? address.port : 0;
-  await page.route("**/graphql", (route) =>
-    route.continue({ url: `http://127.0.0.1:${port}/graphql` }),
-  );
-  const changes = () =>
-    new Promise<void>((resolve) => {
-      changed.push(resolve);
-    });
-  return {
-    next: async () => {
-      for (;;) {
-        const state = current;
-        // Part n is complete once delimiter n + 1 (the one after it) has arrived.
-        const end = state?.ends[state.released + 1];
-        if (state !== undefined && end !== undefined) {
-          const start = state.ends[state.released] ?? 0;
-          const raw = state.buffer.slice(start, end - state.delimiter.length);
-          state.response.write(state.buffer.slice(state.written, end));
-          state.written = end;
-          state.released += 1;
-          const json = raw.slice(raw.indexOf("\r\n\r\n") + 4);
-          return parseJson(json);
-        }
-        if (state?.done === true) {
-          state.response.end(state.buffer.slice(state.written));
-          state.written = state.buffer.length;
-          return undefined;
-        }
-        await changes();
-      }
-    },
-    requests: () => requests,
-    close: async () => {
-      await page.unroute("**/graphql");
-      current?.response.end();
-      proxy.closeAllConnections();
-      await new Promise<void>((resolve) => {
-        proxy.close(() => {
-          resolve();
-        });
-      });
-    },
-  };
-};
 
 test("the changelog hydrates with every streamed entry in place, and fetches nothing", async ({
   page,
@@ -597,6 +459,8 @@ test("a highlighted block renders in light and dark from the same HTML", async (
   await page.goto("/docs/getting-started");
   const light = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
   await page.emulateMedia({ colorScheme: "dark" });
+  // The page applies the system's change on its own event, after this returns.
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const dark = await Promise.all(variables.map((variable) => tokenColours(page, variable)));
   for (const [index, variable] of variables.entries()) {
     const [inLight, inDark] = [light[index], dark[index]];

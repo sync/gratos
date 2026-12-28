@@ -36,7 +36,8 @@ import { getRequest } from "relay-runtime";
 
 import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubscription.graphql.ts";
 import { getSchema } from "../src/generated/schema.ts";
-import { routesLayer, servicesWith } from "../src/host/app.ts";
+import { routesLayer } from "../src/host/app.ts";
+import { servicesWith } from "../src/host/services.ts";
 import { Content } from "../src/services/Content.ts";
 
 /** The bound: p95 from subscribe to first stage, locally. */

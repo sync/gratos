@@ -290,6 +290,19 @@ test.describe("the code in the address", () => {
     await expect(file(page, "schema.graphql")).toBeVisible();
   });
 
+  test("the page is the same at any spelling of its address", async ({ page }) => {
+    for (const path of ["/%63ompile", "/Compile/", "/compile//"]) {
+      const { releaseScripts, releaseCompiler } = await holdScripts(page);
+      await page.goto(`${path}#code=not+base64`, { waitUntil: "commit" });
+      await expect(field(page)).toBeAttached();
+      // The example waits for the link's code (app/components/boot.ts).
+      await expect(field(page)).toBeHidden();
+      releaseScripts();
+      releaseCompiler();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+
   test("a broken link pasted over code shows the example", async ({ page }) => {
     await page.goto(codeHref(committed("enum", "models.ts")));
     await hydrated(page);

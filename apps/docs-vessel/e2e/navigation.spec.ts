@@ -1,0 +1,400 @@
+// What only this app's navigation can get wrong (lib/navigate.ts): Vessel asks the server for each
+// page, so a navigation has a second answer to wait for, which a newer one must win over; Vessel
+// mounts the sidebar again with each page; and a fragment's Back must not load the page.
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+
+import { gateGraphql } from "../../docs/e2e/gateGraphql.ts";
+
+const hydrated = (page: Page) => expect(page.locator("html[data-hydrated=true]")).toBeAttached();
+const title = (page: Page) => page.getByTestId("title");
+const sidebarLink = (page: Page, slug: string) =>
+  page.locator(`.docs-sidebar a[href="/docs/${slug}"]`);
+
+/** Every heading the page shows, from now on. */
+const watchTitles = (page: Page) =>
+  page.evaluate(() => {
+    const seen: Array<string> = [];
+    Object.assign(window, { titlesSeen: seen });
+    new MutationObserver(() => {
+      seen.push(document.querySelector("[data-testid=title]")?.textContent ?? "");
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+const titlesSeen = (page: Page) =>
+  page.evaluate(() =>
+    "titlesSeen" in window && Array.isArray(window.titlesSeen)
+      ? window.titlesSeen.filter((entry: unknown) => typeof entry === "string")
+      : [],
+  );
+
+/** Holds each request `held` picks until release(). */
+const hold = async (page: Page, held: (url: URL, vessel: boolean) => boolean) => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const waiting = { count: 0 };
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    const vessel = request.headers()["accept"]?.includes("application/vnd.vessel+json") === true;
+    if (held(new URL(request.url()), vessel)) {
+      waiting.count += 1;
+      await promise;
+    }
+    // The page may have cancelled it meanwhile.
+    await route.continue().catch(() => undefined);
+  });
+  return { release: resolve, waiting };
+};
+
+/** Opens a page of the group the sidebar shows, and waits until all of it is in the store. */
+const open = async (page: Page, slug: string, name: string) => {
+  await sidebarLink(page, slug).click();
+  await expect(title(page)).toHaveText(name);
+  await expect(page.getByTestId("related")).toBeVisible();
+};
+
+test("a click takes over from a navigation Vessel has started", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/cli",
+  );
+  await watchTitles(page);
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  await sidebarLink(page, "configuration").click();
+  release();
+  await expect(title(page)).toHaveText("Configuration");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(await titlesSeen(page)).not.toContain("CLI");
+});
+
+test("Back takes over from a navigation Vessel has started", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await open(page, "configuration", "Configuration");
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/cli",
+  );
+  await watchTitles(page);
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  await page.goBack();
+  release();
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(title(page)).toHaveText("Getting started");
+  await page.waitForTimeout(300);
+  await expect(title(page)).toHaveText("Getting started");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect(await titlesSeen(page)).not.toContain("CLI");
+});
+
+test("a click takes over from a Back Vessel has started", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await open(page, "configuration", "Configuration");
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/getting-started",
+  );
+  await watchTitles(page);
+  await page.goBack();
+  await expect.poll(() => waiting.count).toBe(1);
+  await expect(title(page)).toHaveText("Configuration");
+  await open(page, "cli", "CLI");
+  release();
+  await page.waitForTimeout(300);
+  await expect(title(page)).toHaveText("CLI");
+  await expect(page).toHaveURL(/\/docs\/cli$/);
+  expect(await titlesSeen(page)).not.toContain("Getting started");
+});
+
+test("Back to a page that must load again keeps the page on screen until it has", async ({
+  page,
+}) => {
+  // A server error in place of the first page's answer: Relay's store has nothing to go back to.
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await page.route("**/graphql", (route) => route.fulfill({ status: 500, body: "{}" }));
+  await sidebarLink(page, "configuration").click();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+  // The site's own error page, inside its header.
+  await expect(page.getByRole("navigation", { name: "Site" })).toBeVisible();
+  await page.unroute("**/graphql");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Getting started");
+  const { release, waiting } = await hold(page, (url) => url.pathname === "/graphql");
+  await page.goForward();
+  await expect.poll(() => waiting.count).toBe(1);
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  await expect(title(page)).toHaveText("Getting started");
+  release();
+  await expect(title(page)).toHaveText("Configuration");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("Back across a fragment scrolls, and loads nothing", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  const requests: Array<string> = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect(page).toHaveURL(/#connections$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/docs\/relay$/);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(10);
+  await page.goForward();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  await page.waitForTimeout(300);
+  expect(requests).toEqual([]);
+});
+
+test("Back returns to where the reader was, not to the address's fragment", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 400, behavior: "instant" });
+  });
+  await page.waitForTimeout(100);
+  // A link in view: Playwright scrolls to reach any other.
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(title(page)).toHaveText("Server rendering");
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+});
+
+test("a link to the page on screen adds no history entry", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await open(page, "cli", "CLI");
+  await sidebarLink(page, "cli").click();
+  await page.goBack();
+  await expect(title(page)).toHaveText("Getting started");
+});
+
+test("a link to the page on screen ends a navigation whose code is late", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const held: Array<string> = [];
+  await page.route("**/_bless/*.js", async (route) => {
+    held.push(route.request().url());
+    await promise;
+    await route.abort();
+  });
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await sidebarLink(page, "getting-started").click();
+  resolve();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(title(page)).toHaveText("Getting started");
+});
+
+test("searching for the section on screen scrolls to it", async ({ page }) => {
+  await page.goto("/docs/relay#connections");
+  await hydrated(page);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").fill("connections");
+  await page.locator('[role=option][data-query="connections"]').first().click();
+  await expect(page).toHaveURL(/\/docs\/relay#connections$/);
+  await expect(page.locator("#connections")).toBeInViewport();
+});
+
+test("a failed page tried again keeps its history entry", async ({ page }) => {
+  await page.goto("/docs/cli");
+  await hydrated(page);
+  await page.route("**/graphql", (route) => route.fulfill({ status: 500, body: "{}" }));
+  const docs = page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Docs" });
+  await docs.click();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+  await page.unroute("**/graphql");
+  await docs.click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
+});
+
+test("the site's error page shows when Vessel's own request fails", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await page.route("**/docs/cli", (route) => route.fulfill({ status: 503, body: "Busy" }));
+  await sidebarLink(page, "cli").click();
+  await expect(page.locator("#content h1")).toHaveText("Something went wrong");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("Back finds the reader's place after a reload too", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 400, behavior: "instant" });
+  });
+  await page.waitForTimeout(100);
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(title(page)).toHaveText("Server rendering");
+  await page.reload();
+  await hydrated(page);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+});
+
+test("a click as the last page is drawn has its own progress bar, and that page its query", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/configuration",
+  );
+  const gate = await gateGraphql(page);
+  try {
+    // As Vessel hands React the page: before it is on screen.
+    await page.evaluate(() => {
+      const root = document.getElementById("bless");
+      const observer = new MutationObserver(() => {
+        if (root?.hasAttribute("aria-busy") === false) {
+          observer.disconnect();
+          document
+            .querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')
+            ?.click();
+        }
+      });
+      if (root !== null) {
+        observer.observe(root, { attributeFilter: ["aria-busy"] });
+      }
+    });
+    await sidebarLink(page, "cli").click();
+    // The page's own part; its deferred one stays held.
+    await gate.next();
+    await expect(title(page)).toHaveText("CLI");
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    await expect.poll(gate.requests).toBe(2);
+    await gate.next();
+    await expect.poll(() => waiting.count).toBe(1);
+    await expect(page.getByTestId("related-pending")).toBeVisible();
+    await expect(page.getByRole("progressbar")).toBeVisible();
+    release();
+    await expect(title(page)).toHaveText("Configuration");
+    await expect(page.getByRole("progressbar")).toHaveCount(0);
+    expect(gate.requests()).toBe(2);
+  } finally {
+    release();
+    await gate.close();
+  }
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
+});
+
+test("Back and Forward across a fragment keep a place at the top", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  const top = () => page.evaluate(() => window.scrollY);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(top).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  // The scroll event comes with the next frame.
+  await page.waitForTimeout(100);
+  expect(await top()).toBe(0);
+  for (let turn = 0; turn < 3; turn++) {
+    await page.goBack();
+    await expect(page).toHaveURL(/\/docs\/relay$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/#connections$/);
+    await page.waitForTimeout(100);
+    expect(await top()).toBe(0);
+  }
+});
+
+test("a sidebar group opened while a page loads stays open", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/cli",
+  );
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  await page.locator(".docs-sidebar summary", { hasText: "Relay" }).click();
+  await expect(sidebarLink(page, "relay")).toBeVisible();
+  release();
+  await expect(title(page)).toHaveText("CLI");
+  await expect(sidebarLink(page, "relay")).toBeVisible();
+});
+
+test("a percent-encoded address is the same page, Back included", async ({ page }) => {
+  await page.goto("/docs/%72elay");
+  await hydrated(page);
+  await expect(title(page)).toHaveText("Relay");
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect(page.locator("#hero-title")).toBeVisible();
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+});
+
+test("a click that cancels a navigation and cannot load its page leaves no progress bar", async ({
+  page,
+}) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  // This build has reloaded once already, so the guard shows its notice (apps/docs/app/reload.ts).
+  await page.evaluate(() => {
+    const state: unknown = JSON.parse(document.getElementById("__bless")?.textContent ?? "{}");
+    const build =
+      typeof state === "object" && state !== null && "build" in state ? state.build : undefined;
+    sessionStorage.setItem("gratos-docs-reloaded-build", JSON.stringify([build]));
+  });
+  const { release, waiting } = await hold(page, (_url, vessel) => vessel);
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  // Home's code, which this page has not loaded, is gone.
+  await page.route("**/_bless/*.js", (route) => route.abort());
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect(page.getByTestId("stale-build")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await expect(title(page)).toHaveText("Getting started");
+  release();
+});
+
+test("the sidebar keeps its open groups and its place", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const sidebar = page.locator(".docs-sidebar");
+  await sidebar
+    .locator("summary")
+    .filter({ hasText: /^Relay$/ })
+    .click();
+  await sidebarLink(page, "configuration").scrollIntoViewIfNeeded();
+  await sidebar.evaluate((aside) => {
+    aside.scrollTop = 40;
+  });
+  await open(page, "configuration", "Configuration");
+  await expect(sidebar.locator("details").filter({ hasText: "Relay" }).first()).toHaveAttribute(
+    "open",
+  );
+  expect(await sidebar.evaluate((aside) => aside.scrollTop)).toBe(40);
+});
+
+test("a page that does not exist is a 404, with the site around it", async ({ page }) => {
+  const response = await page.goto("/docs/no-such-page");
+  expect(response?.status()).toBe(404);
+  await hydrated(page);
+  await expect(page.getByRole("heading", { name: "Not found" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to the home page" }).click();
+  await expect(page.locator("#hero-title")).toBeVisible();
+});

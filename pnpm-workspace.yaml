@@ -54,6 +54,7 @@ catalog:
   tsrs: 7.1.0
   turbo: 2.11.14
   typescript: 7.1.2
+  vessel-react: 0.2.0-alpha.24
   vite: 8.4.1
   vitest: 5.1.2
   yaml: 2.9.1
@@ -91,6 +92,11 @@ minimumReleaseAgeExclude:
   - "@effect/tsgo-win32-arm64@0.79.0"
   - "@effect/tsgo-win32-x64@0.79.0"
   - "@effect/tsgo@0.79.0"
+  - vessel-react@0.2.0-alpha.24
+
+# vessel-react's bundler, which runs without its install script.
+allowBuilds:
+  esbuild: false
 
 permissions:
   '@apollo/client':

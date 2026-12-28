@@ -8,11 +8,11 @@ import { getRequest } from "relay-runtime";
 import type { GraphQLResponse } from "relay-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { missingModules } from "../app/host.ts";
 import { createFetch } from "../app/relay/fetchGraphQL.ts";
 import {
   freshHref,
   isStaleDocument,
-  missingModules,
   navigationGuard,
   RELOAD_KEY,
   RELOAD_PARAM,

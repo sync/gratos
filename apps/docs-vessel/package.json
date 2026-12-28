@@ -1,0 +1,31 @@
+{
+  "name": "docs-vessel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vessel:prepare": "node scripts/prepare.ts",
+    "vessel:check": "node scripts/prepare.ts && tsc -p tsconfig.json",
+    "vessel:build": "node scripts/prepare.ts && vessel build",
+    "vessel:dev": "node scripts/prepare.ts && vessel dev --engine node",
+    "vessel:start": "VESSEL_STREAM_IDLE_TIMEOUT_MS=60000 vessel start --engine node",
+    "vessel:e2e": "playwright test"
+  },
+  "dependencies": {
+    "effect": "catalog:",
+    "gratos-server": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-relay": "catalog:",
+    "relay-runtime": "catalog:",
+    "vessel-react": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react-router": "catalog:",
+    "typescript": "catalog:"
+  }
+}
