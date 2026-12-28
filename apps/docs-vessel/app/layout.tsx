@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { RelayEnvironmentProvider } from "react-relay";
 
 import "../lib/shellArtifacts.ts";
-import { BootScripts, Shell } from "../../docs/app/components/shell.tsx";
+import { BootScripts, ErrorPage, Shell } from "../../docs/app/components/shell.tsx";
 import { clientEnvironment, createServerEnvironment } from "../../docs/app/relay/environment.ts";
 import { withoutReloadParam } from "../../docs/app/reload.ts";
 import "../../docs/app/styles/site.css";
@@ -31,6 +31,13 @@ const placeOf = (page: ReactNode): Place =>
     ? (page.props.data?.place ?? NOWHERE)
     : NOWHERE;
 
+/** Vessel's own screen for a request that failed, which the site's error page replaces. */
+const failureOf = (page: ReactNode): { readonly status: unknown } | undefined =>
+  isValidElement<{ readonly status?: unknown; readonly detail?: unknown }>(page) &&
+  typeof page.props.detail === "string"
+    ? { status: page.props.status }
+    : undefined;
+
 // An effect the server skips without warning.
 const useCommit = browser ? useLayoutEffect : useEffect;
 
@@ -38,6 +45,7 @@ export default function Layout({ children }: { readonly children: ReactNode }) {
   const [environment] = useState(() => (browser ? clientEnvironment() : createServerEnvironment()));
   // Each page Vessel shows is a new child.
   const place = placeOf(children);
+  const failure = failureOf(children);
   useCommit(() => {
     committed(place !== NOWHERE);
   }, [children]);
@@ -55,7 +63,9 @@ export default function Layout({ children }: { readonly children: ReactNode }) {
       <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
       <BootScripts />
       <At place={place}>
-        <Shell>{children}</Shell>
+        <Shell>
+          {failure === undefined ? children : <ErrorPage notFound={failure.status === 404} />}
+        </Shell>
       </At>
     </RelayEnvironmentProvider>
   );

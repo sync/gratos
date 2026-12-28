@@ -175,6 +175,126 @@ test("a link to the page on screen adds no history entry", async ({ page }) => {
   await expect(title(page)).toHaveText("Getting started");
 });
 
+test("a link to the page on screen ends a navigation whose code is late", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const held: Array<string> = [];
+  await page.route("**/_bless/*.js", async (route) => {
+    held.push(route.request().url());
+    await promise;
+    await route.abort();
+  });
+  await page.getByRole("link", { name: "Gratos", exact: true }).first().click();
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await sidebarLink(page, "getting-started").click();
+  resolve();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/\/docs\/getting-started$/);
+  await expect(title(page)).toHaveText("Getting started");
+});
+
+test("searching for the section on screen scrolls to it", async ({ page }) => {
+  await page.goto("/docs/relay#connections");
+  await hydrated(page);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("combobox").fill("connections");
+  await page.locator('[role=option][data-query="connections"]').first().click();
+  await expect(page).toHaveURL(/\/docs\/relay#connections$/);
+  await expect(page.locator("#connections")).toBeInViewport();
+});
+
+test("a failed page tried again keeps its history entry", async ({ page }) => {
+  await page.goto("/docs/cli");
+  await hydrated(page);
+  await page.route("**/graphql", (route) => route.fulfill({ status: 500, body: "{}" }));
+  const docs = page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Docs" });
+  await docs.click();
+  await expect(page.getByRole("heading", { name: "Something went wrong" })).toBeVisible();
+  await page.unroute("**/graphql");
+  await docs.click();
+  await expect(title(page)).toHaveText("Getting started");
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
+});
+
+test("the site's error page shows when Vessel's own request fails", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  await page.route("**/docs/cli", (route) => route.fulfill({ status: 503, body: "Busy" }));
+  await sidebarLink(page, "cli").click();
+  await expect(page.locator("#content h1")).toHaveText("Something went wrong");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+});
+
+test("Back finds the reader's place after a reload too", async ({ page }) => {
+  await page.goto("/docs/relay");
+  await hydrated(page);
+  await page.locator('.docs-toc a[href="#connections"]').click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1000);
+  await page.evaluate(() => {
+    window.scrollTo({ top: 400, behavior: "instant" });
+  });
+  await page.waitForTimeout(100);
+  await sidebarLink(page, "relay-ssr").click();
+  await expect(title(page)).toHaveText("Server rendering");
+  await page.reload();
+  await hydrated(page);
+  await page.goBack();
+  await expect(title(page)).toHaveText("Relay");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(400);
+});
+
+test("a click as the last page is drawn keeps its own progress bar", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/configuration",
+  );
+  // As Vessel hands React the page: before it is on screen.
+  await page.evaluate(() => {
+    const root = document.getElementById("bless");
+    const observer = new MutationObserver(() => {
+      if (root?.hasAttribute("aria-busy") === false) {
+        observer.disconnect();
+        document.querySelector<HTMLElement>('.docs-sidebar a[href="/docs/configuration"]')?.click();
+      }
+    });
+    if (root !== null) {
+      observer.observe(root, { attributeFilter: ["aria-busy"] });
+    }
+  });
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  await expect(title(page)).toHaveText("CLI");
+  await expect(page.getByRole("progressbar")).toBeVisible();
+  release();
+  await expect(title(page)).toHaveText("Configuration");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await page.goBack();
+  await expect(title(page)).toHaveText("CLI");
+});
+
+test("a sidebar group opened while a page loads stays open", async ({ page }) => {
+  await page.goto("/docs/getting-started");
+  await hydrated(page);
+  const { release, waiting } = await hold(
+    page,
+    (url, vessel) => vessel && url.pathname === "/docs/cli",
+  );
+  await sidebarLink(page, "cli").click();
+  await expect.poll(() => waiting.count).toBe(1);
+  await page.locator(".docs-sidebar summary", { hasText: "Relay" }).click();
+  await expect(sidebarLink(page, "relay")).toBeVisible();
+  release();
+  await expect(title(page)).toHaveText("CLI");
+  await expect(sidebarLink(page, "relay")).toBeVisible();
+});
+
 test("a percent-encoded address is the same page, Back included", async ({ page }) => {
   await page.goto("/docs/%72elay");
   await hydrated(page);
