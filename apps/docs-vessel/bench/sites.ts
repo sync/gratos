@@ -82,7 +82,16 @@ const launch = (name: Name): Pick<Site, "memory"> & { readonly stop: () => Promi
     name === "today"
       ? ["src/host.ts"]
       : ["node_modules/vessel-react/bin/vessel.mjs", "start", "--engine", "node"],
-    { cwd: app, env: { ...process.env, NODE_ENV: "production", PORT: port }, stdio: "ignore" },
+    {
+      cwd: app,
+      env: {
+        ...process.env,
+        NODE_ENV: "production",
+        PORT: port,
+        OTEL_EXPORTER_OTLP_ENDPOINT: undefined,
+      },
+      stdio: "ignore",
+    },
   );
   const exited = new Promise((resolve) => {
     child.once("exit", resolve);

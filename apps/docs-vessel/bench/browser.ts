@@ -82,6 +82,8 @@ const works = async (page: Page, url: string): Promise<number> => {
     });
   });
   await page.goto(url, { waitUntil: "commit" });
+  // Fails in time when the page never works.
+  await hydrated(page);
   return at.promise;
 };
 
