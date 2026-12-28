@@ -91,6 +91,14 @@ export const servicesWith = (options: {
     options.probe ? Probe.layer : Probe.noop,
   ).pipe(Layer.provideMerge(Layer.mergeAll(options.content, SearchGate.layer)));
 
+/**
+ * What compresses a response as it is sent, first choice first, at Effect's default levels. Brotli
+ * costs a page about as much CPU as rendering it; zstd and gzip a fifth to two fifths of that, for a few
+ * percent more bytes (docs/plan.html, "Lighter compression for pages"). The build's `.br` files
+ * are not chosen here: a script or stylesheet stays Brotli for any request that takes it.
+ */
+const ON_THE_FLY = ["zstd", "gzip", "br", "deflate"] as const;
+
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
 export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
   Layer.unwrap(
@@ -136,7 +144,7 @@ export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
               : Effect.flatMap(files, (response) => precompressed(request, response))
             ).pipe(Effect.catchReason("HttpServerError", "RouteNotFound", () => documents(request)))
           : documents(request);
-      const compressedPages = HttpMiddleware.compression()(
+      const compressedPages = HttpMiddleware.compression({ algorithms: ON_THE_FLY })(
         Effect.flatMap(HttpServerRequest.HttpServerRequest, pages),
       );
       return Layer.mergeAll(
@@ -157,8 +165,9 @@ export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
           playgroundRoute(playground, { deadlineMs: options.playgroundDeadlineMs }),
         ),
         // Static files and documents, compressed when the request accepts it (docs/plan.html "A
-        // compile playground", P2): Effect's defaults (br, gzip or deflate, by the request's
-        // q-values; text, JSON, JavaScript and SVG of 1 KB or more). The GraphQL routes and
+        // compile playground", P2), by ON_THE_FLY's order among what the request takes (any
+        // q-value over 0, whatever its weight), with Effect's other defaults (text, JSON,
+        // JavaScript and SVG of 1 KB or more). The GraphQL routes and
         // their streams are not wrapped. A longer Accept-Encoding than any browser sends is
         // answered uncompressed, without reaching Effect's parser, whose whitespace handling
         // takes time quadratic in the header's length (about 380 ms for 16 KB of spaces); it

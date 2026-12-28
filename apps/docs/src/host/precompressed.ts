@@ -1,12 +1,12 @@
 // The build's scripts and stylesheets, sent precompressed (docs/plan.html "A compile playground",
 // P4, for the compile playground's compiler; "Faster everywhere", S7, for the rest). The build
 // writes `<asset>.br` beside each one, at brotli's best quality (scripts/precompress.ts): the
-// compiler is about 0.89 MB, where the pages handler's on-the-fly brotli (Effect's default
+// compiler is about 0.89 MB, where compressing it on the fly with brotli (Effect's default
 // quality, 4) sends 1.13 MB and spends about 40 ms of CPU on each request, and the other chunks
 // are about a seventh smaller than on the fly.
 //
 // The static handler answers first, as for any file. Only its 200 for an asset with a `.br`, to a
-// GET or HEAD with no Range whose Accept-Encoding Effect's compression would answer with br,
+// GET or HEAD with no Range whose Accept-Encoding takes br, whatever else it takes,
 // becomes the `.br` file's bytes: `Content-Encoding: br`, the `.br`'s length, and the asset's own
 // Content-Type and weak ETag (caching.ts weakens it, as for every static file), so a revalidation
 // gets the same 304 whatever the encoding. Effect's middleware passes a response that already has
@@ -35,10 +35,10 @@ const ASSET = /^\/assets\/([\w.-]+)$/;
 const ACCEPT_MEMBER = /^([a-z0-9!#$%&'*+.^_`|~-]+)(?:;q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?$/;
 
 /**
- * Whether Effect's compression (HttpMiddleware.compression, effect 4.2.0) would answer this
- * Accept-Encoding with br, its first choice: `br`, else `*`, with a positive q-value, in a header
- * whose every member parses (a malformed one gets no encoding at all). Effect does not export its
- * negotiation, so this is the same rule, over headers no longer than MAX_ACCEPT_ENCODING.
+ * Whether this Accept-Encoding takes br, as Effect's compression (HttpMiddleware.compression,
+ * effect 4.2.0) reads it: `br`, else `*`, with a positive q-value, in a header whose every member
+ * parses (a malformed one gets no encoding at all). Effect does not export its negotiation, so
+ * this is the same rule, over headers no longer than MAX_ACCEPT_ENCODING.
  */
 export const acceptsBrotli = (header: string | undefined): boolean => {
   if (header === undefined || header.length > MAX_ACCEPT_ENCODING) {

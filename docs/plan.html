@@ -1884,7 +1884,7 @@ Round 2: the page hides the example before first paint when a link holds code, a
 <h4>P4: the compiler ships precompressed</h4>
 <ul>
   <li><strong>The build writes it.</strong> After the client build, the docs <code>build</code> script runs <code>scripts/precompress.ts</code>. It writes <code>compiler-&lt;hash&gt;.js.br</code>, at brotli quality 11, beside the compiler asset in <code>build/client/assets/</code>, and fails if there is not exactly one compiler asset or if the result is not smaller. The Docker image carries it with the rest of <code>build/client</code>. The deploy test's next-build fixture (<code>scripts/next-build.ts</code>), which renames the chunks, deletes it, so the next build compresses on the fly.</li>
-  <li><strong>The host serves it.</strong> This applies to a <code>GET</code> or <code>HEAD</code> of the compiler asset with no <code>Range</code>, whose <code>Accept-Encoding</code> is at most 256 characters and for which Effect's negotiation would pick <code>br</code> (<code>br</code> or <code>*</code> with a positive q-value, and no <code>br;q=0</code>), and whose <code>.br</code> exists.
+  <li><strong>The host serves it.</strong> This applies to a <code>GET</code> or <code>HEAD</code> of the compiler asset with no <code>Range</code>, whose <code>Accept-Encoding</code> is at most 256 characters and takes <code>br</code> by Effect's reading (<code>br</code> or <code>*</code> with a positive q-value, and no <code>br;q=0</code>), and whose <code>.br</code> exists.
     <ul>
       <li>The static handler answers first, as today. When it answers 200, the body becomes the <code>.br</code> file, with <code>Content-Encoding: br</code>, the <code>.br</code>'s <code>Content-Length</code>, and the original's <code>Content-Type</code>, weak <code>ETag</code> and <code>Vary</code>. Effect's middleware leaves it as it is.</li>
       <li>Every other request is answered as today: compressed on the fly, a 206 or a 304. A request for the <code>.br</code> file itself is a plain static file, which is harmless.</li>
@@ -3596,7 +3596,7 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 <tr><td>Memory after the run</td><td>648 MB</td><td>590 MB</td><td>−9%</td></tr>
 <tr><td>From launch to a docs page's first 200</td><td>813 ms</td><td>724 ms</td><td>−11%</td></tr>
 </table></div>
-<p>About a third of the time goes with the host itself (uncompressed). The rest of the gain, under load, is gzip in place of Brotli: a choice of Vessel's that our own host could make too, for larger pages. Memory is level: the run before this one found no difference.</p>
+<p>About a third of the time goes with the host itself (uncompressed). The rest of the gain, under load, is gzip in place of Brotli: a choice of Vessel's that our own host could make too, for larger pages (it has since: "Lighter compression for pages"). Memory is level: the run before this one found no difference.</p>
 <h4>A first visit</h4>
 <div class="tw"><table>
 <tr><th></th><th>Today</th><th>Vessel</th><th>Vessel is</th></tr>
@@ -3645,6 +3645,24 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 <tr><td>A new package in the supply chain</td><td><span class="pill dev">medium</span></td><td>The exact pin with its lockfile hash, the newest version, by your choice, with an exception to pnpm's minimum release age that names it, no install scripts (its <code>esbuild</code> has one, which <code>allowBuilds</code> refuses by name), and Blood never started. It never reaches the published packages or the production image</td></tr>
 </table></div>
 <p>Not in this plan: dropping Relay, pages rendered at build time, and Blood. The first changes what the site shows; the other two can follow a switch.</p>
+</section>
+
+<section>
+<h2>Lighter compression for pages (2026-12-28)</h2>
+<p>The comparison above showed that Brotli took much of the server's work under load. It cost a page about as much CPU as rendering it. Pages, their navigation data and the Markdown are now compressed with zstd, else gzip, else Brotli, by what the request takes. The scripts and stylesheets are still the build's Brotli files, which cost no compression per request.</p>
+<div class="tw"><table>
+<tr><th>16 clients</th><th>CPU per page: Brotli 4 (before)</th><th>gzip 6</th><th>zstd 3</th><th>Bytes: Brotli 4 (before)</th><th>gzip 6</th><th>zstd 3</th></tr>
+<tr><td>A docs page</td><td>10.6 ms</td><td>6.8 ms</td><td>6.3 ms</td><td>19,593</td><td>22,289</td><td>20,770</td></tr>
+<tr><td>Home</td><td>8.2 ms</td><td>4.6 ms</td><td>4.6 ms</td><td>11,271</td><td>11,125</td><td>12,041</td></tr>
+<tr><td>The changelog</td><td>10.9 ms</td><td>7.1 ms</td><td>7.3 ms</td><td>15,982</td><td>16,617</td><td>16,465</td></tr>
+</table></div>
+<p>Medians of five rounds in turns, on a 10-core Mac, the client on the same machine. Uncompressed, the same pages took 5.4, 3.5 and 4.9 ms in an earlier run of two rounds.</p>
+<ul>
+  <li><strong>Pages per second</strong> rise 14% to 20% there, where zlib's threads have cores to spare. With fewer cores the gain should be nearer the CPU's.</li>
+  <li><strong>Why zstd first.</strong> Over all 57 pages it sends 3% to 9% more than Brotli (6% at the median). gzip's median is level with Brotli's, but it sends up to 19% more for the long pages. The CPU is about the same.</li>
+  <li><strong>Lower levels</strong> save little more CPU and send more. Brotli 3 and 2 cost nearly what 4 does; Brotli 1 is as cheap as gzip and sends 49% to 89% more.</li>
+  <li><strong>Memory</strong> under constant load is higher than with Brotli (about 545 MB against 400 to 435 MB), and as high with no compression at all (600 MB), and levels off. So it probably comes with serving more pages, not from zstd.</li>
+</ul>
 </section>
 
 </main>
