@@ -1,0 +1,17 @@
+# Keeps the workflows' actions current. Each is pinned to a commit, with its version in a comment,
+# because a tag can be moved to other code; Dependabot updates both. A week's wait leaves time for a
+# bad release to be noticed. npm packages are not here: see AGENTS.md, "Upgrading a pinned
+# dependency".
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "chore(ci)"

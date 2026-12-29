@@ -3687,6 +3687,9 @@ The package installs in an empty project, passes gqqql's own suites and typechec
   <li><strong>Caches sized by memory.</strong> The document cache estimates an entry at 2 bytes a character and 100 a token, and keeps 64 KiB for each entry it has room for; <code>apq()</code>'s store keeps 16 Ki characters for each. The oldest entries leave first.</li>
 </ul>
 
+<h2>Pinned actions (2026-12-30)</h2>
+<p>Every action in the workflows is pinned to a commit instead of a tag, which its owner, or whoever takes over their account, can move to other code; the release job can publish to npm. A weekly Dependabot PR moves the pins, for releases at least 7 days old, and a test checks that each pin is a commit with its version beside it. <code>ci.yml</code> now says that its token only reads, as the repository's default already does.</p>
+
 </main>
 </body>
 </html>

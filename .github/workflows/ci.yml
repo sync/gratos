@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -18,9 +21,9 @@ jobs:
     # environment, and so no token.
     environment: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'turbo-main' || '' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -29,7 +32,7 @@ jobs:
       # later pushes the PR's own (GitHub scopes a PR's caches to its merge ref; main never restores
       # them), about 1.5 s either way.
       - name: Restore turbo cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
           key: turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
@@ -55,7 +58,7 @@ jobs:
         run: find .turbo/cache -type f -mtime +7 -delete 2>/dev/null || true
       - name: Save turbo cache
         if: always()
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .turbo/cache
           key: turbo-v2-${{ runner.os }}-${{ github.head_ref || github.ref_name }}-${{ github.sha }}
@@ -67,9 +70,9 @@ jobs:
   bench:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -117,9 +120,9 @@ jobs:
   pack-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -131,7 +134,7 @@ jobs:
       - name: Install test, the core alone
         run: node scripts/install-test.ts "$RUNNER_TEMP/tarballs" --peers core
       - name: Upload the tested tarballs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tarballs
           path: ${{ runner.temp }}/tarballs/*.tgz
@@ -143,9 +146,9 @@ jobs:
   pack-check-newest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -194,13 +197,13 @@ jobs:
             next-build: false
             save-cache: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The image's layers are cached between runs (GitHub Actions' cache): the install layer is
       # reused until a manifest or the lockfile changes, and the build layer until docs or its
       # workspace runtime sources change (Dockerfile).
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the production image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           tags: gratos-docs:ci
@@ -212,8 +215,8 @@ jobs:
         run: >-
           docker run --detach --name docs --publish 3000:3000
           --env DOCS_PROBE=1 gratos-docs:ci
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
@@ -269,7 +272,7 @@ jobs:
         run: echo "version=$(pnpm --filter docs exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - name: Restore Chromium
         id: chromium-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -277,7 +280,7 @@ jobs:
         run: pnpm --filter docs exec playwright install --with-deps --only-shell chromium
       - name: Save Chromium
         if: matrix.save-cache && steps.chromium-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-headless-shell-${{ runner.os }}-${{ steps.playwright.outputs.version }}
@@ -334,7 +337,7 @@ jobs:
           docker logs docs-next || true
       - name: Upload the Playwright report
         if: failure() && matrix.kind == 'e2e'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docs-e2e-${{ matrix.name }}
           path: apps/docs/test-results

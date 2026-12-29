@@ -227,6 +227,15 @@ describe("the workflows, parsed as YAML", () => {
     }
   });
 
+  it("pins every action to a commit, with its version in a comment", () => {
+    const dir = new URL(".github/workflows/", root);
+    for (const file of readdirSync(dir).filter((name) => name.endsWith(".yml"))) {
+      for (const use of read(`.github/workflows/${file}`).match(/\buses: .*/g) ?? []) {
+        expect(use, file).toMatch(/^uses: [\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+      }
+    }
+  });
+
   it("binds the production deploy job, and only it, to the production environment", () => {
     const parsed: unknown = parse(workflow);
     const jobs =

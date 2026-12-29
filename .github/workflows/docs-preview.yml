@@ -5,7 +5,8 @@ name: docs-preview
 # first run), uploads the checkout with `railway up` (Railway builds the root Dockerfile),
 # generates or reads the service's Railway domain, waits until its /healthz reports the uploaded
 # commit and this run's deploy id, and prints the preview URL. On pushes to main
-# and on pull requests from this repository only: a fork's pull request gets no secrets.
+# and on pull requests from this repository only: a fork's pull request gets no secrets, and
+# neither does Dependabot's.
 on:
   push:
     branches: [main]
@@ -46,16 +47,19 @@ env:
 
 jobs:
   deploy:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     # The upload's build, then up to 15 minutes for the preview to serve it.
     timeout-minutes: 45
     # RAILWAY_TOKEN is given only to the steps that run the Railway CLI, never to checkout, the
     # Node setup or the package install.
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
