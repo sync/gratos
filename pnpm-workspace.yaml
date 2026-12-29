@@ -34,7 +34,7 @@ catalog:
   "@types/react-dom": 19.3.0
   babel-plugin-relay: 21.0.1
   effect: 4.2.1
-  graphql: 17.1.0
+  graphql: 17.2.0
   happy-dom: 21.0.4
   jsonc-parser: 3.3.1
   lighthouse: 13.7.0
@@ -91,6 +91,7 @@ minimumReleaseAgeExclude:
   - "@effect/tsgo-win32-arm64@0.79.0"
   - "@effect/tsgo-win32-x64@0.79.0"
   - "@effect/tsgo@0.79.0"
+  - graphql@17.2.0
 
 permissions:
   '@apollo/client':
