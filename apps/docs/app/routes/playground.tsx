@@ -90,6 +90,7 @@ const LIMITS = [
   `${String(PLAYGROUND_LIMITS.maxConcurrent)} operations at once`,
   `${String(PLAYGROUND_LIMITS.maxDepth)} levels deep`,
   `Aliases of ${String(PLAYGROUND_LIMITS.maxAliasLength)} characters`,
+  `${String(PLAYGROUND_LIMITS.maxDeferred)} uses of @defer and @stream`,
   // The estimate of src/playground/cost.ts: a field 1, a large one its KiB, a list times its length.
   `A cost of ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")} at most`,
   `${PLAYGROUND_LIMITS.maxTokens.toLocaleString("en")} tokens`,

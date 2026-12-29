@@ -65,6 +65,7 @@ describe("/playground without JavaScript", () => {
       "8 operations at once",
       "8 levels deep",
       "Aliases of 32 characters",
+      "8 uses of @defer and @stream",
       "A cost of 1,000 at most",
       "1,000 tokens",
       "32 KiB per request",

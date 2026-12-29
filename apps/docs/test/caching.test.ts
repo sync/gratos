@@ -23,6 +23,7 @@ import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubsc
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { appDir, serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
+import { SECURITY_HEADERS, securityMiddleware } from "../src/host/security.ts";
 
 let served: Served;
 
@@ -222,6 +223,31 @@ describe("the host's Cache-Control headers", () => {
   });
 });
 
+describe("the host's other answers", () => {
+  it("gives every response the security headers", async () => {
+    for (const [path, init] of [
+      ["/docs/relay", {}],
+      [asset(/^entry\.client-.*\.js$/), {}],
+      ["/nope", {}],
+      ["/graphql/playground", graphql({ query: "{ __typename }" })],
+    ] as const) {
+      const { headers } = await fetch(`${served.origin}${path}`, init);
+      expect(
+        Object.keys(SECURITY_HEADERS).map((name) => [name, headers.get(name)]),
+        path,
+      ).toEqual(Object.entries(SECURITY_HEADERS));
+    }
+  });
+
+  it("answers a path too long for a file name with a 404", async () => {
+    for (const path of [`/${"a".repeat(300)}`, `/${"a/".repeat(3000)}`]) {
+      expect((await cacheControl(path)).status).toBe(404);
+    }
+    // A long query string leaves the file it follows as it is.
+    expect((await cacheControl(`/favicon.svg?${"a".repeat(300)}`)).status).toBe(200);
+  });
+});
+
 describe("cacheControlFor", () => {
   it("never caches a response that varies by user, or any method but GET and HEAD", () => {
     expect(cacheControlFor("GET", "/docs/relay", 200, { "set-cookie": "a=b" })).toBe(NO_STORE);
@@ -285,6 +311,25 @@ const withEtag = (contentType: string) =>
       headers: { "content-type": contentType, etag: '"v1"' },
     }),
   );
+
+describe("securityMiddleware", () => {
+  it("covers the answer Effect makes for a route that failed", async () => {
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        securityMiddleware,
+        HttpRouter.add("GET", "/healthz", Effect.die(new Error("no build"))),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      const { status, headers } = await handler(new Request("http://localhost/healthz"));
+      expect(status).toBe(500);
+      expect(Object.fromEntries(headers)).toMatchObject(SECURITY_HEADERS);
+    } finally {
+      await dispose();
+    }
+  });
+});
 
 describe("cachingMiddleware", () => {
   it("never caches a response that sets a cookie, as a Web Response converted by fromWeb", async () => {

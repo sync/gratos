@@ -5,7 +5,13 @@
 import { createServer, incremental, selectionDepth } from "gratos-server";
 import type { ReadySchema } from "gratos-server";
 import { Kind, parse } from "gratos-server/graphql";
-import type { ValidationRule } from "gratos-server/graphql";
+import type {
+  Document,
+  Fragment,
+  Operation,
+  SelectionSet,
+  ValidationRule,
+} from "gratos-server/graphql";
 
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
@@ -41,6 +47,42 @@ export const MaxAliasLengthRule: ValidationRule = (context) => ({
   },
 });
 
+/**
+ * How many @defer and @stream `operation` uses, one in a fragment counted each time the fragment
+ * is spread. The document is assumed valid: validation refuses a fragment cycle.
+ */
+export const deferredCount = (document: Document, operation: Operation): number => {
+  const fragments = new Map<string, Fragment>();
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.Fragment) {
+      fragments.set(definition.name, definition);
+    }
+  }
+  // Counted once per fragment, so one spread many times is walked once.
+  const counted = new Map<string, number>();
+  const count = (set: SelectionSet): number => {
+    let total = 0;
+    for (const selection of set.selections) {
+      for (const { name } of selection.directives) {
+        total += name === "defer" || name === "stream" ? 1 : 0;
+      }
+      if (selection.kind !== Kind.FragmentSpread) {
+        total += selection.selectionSet === null ? 0 : count(selection.selectionSet);
+        continue;
+      }
+      const fragment = fragments.get(selection.name);
+      let inside = counted.get(selection.name);
+      if (inside === undefined) {
+        inside = fragment === undefined ? 0 : count(fragment.selectionSet);
+        counted.set(selection.name, inside);
+      }
+      total += inside;
+    }
+    return total;
+  };
+  return count(operation.selectionSet);
+};
+
 /** The playground's own validation rules, beside GraphQL's own ones. */
 export const PLAYGROUND_RULES: ReadonlyArray<ValidationRule> = [
   QueriesOnlyRule,
@@ -75,9 +117,9 @@ export const playgroundSchema = (typeDefs: string): ReadySchema => {
 
 /**
  * Why the playground would refuse `text` before running it, or nothing: an error of the server's
- * check (playgroundSchema), a depth over maxDepth, or an estimated cost over maxCost (with no
- * variables: each takes its default). The content pipeline links a block to the playground only
- * when this is empty.
+ * check (playgroundSchema), a depth over maxDepth, more @defer and @stream than maxDeferred, or an
+ * estimated cost over maxCost (with no variables: each takes its default). The content pipeline
+ * links a block to the playground only when this is empty.
  */
 export const playgroundProblems = (
   { schema, validate }: ReadySchema,
@@ -97,6 +139,12 @@ export const playgroundProblems = (
     if (depth > PLAYGROUND_LIMITS.maxDepth) {
       problems.push(
         `nested ${String(depth)} levels deep; the limit is ${String(PLAYGROUND_LIMITS.maxDepth)}`,
+      );
+    }
+    const deferred = deferredCount(document, definition);
+    if (deferred > PLAYGROUND_LIMITS.maxDeferred) {
+      problems.push(
+        `uses @defer and @stream ${String(deferred)} times; the limit is ${String(PLAYGROUND_LIMITS.maxDeferred)}`,
       );
     }
     const cost = operationCost(schema, document, definition);
