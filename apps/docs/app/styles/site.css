@@ -2059,6 +2059,37 @@ pre.shiki code {
   overflow-wrap: anywhere;
 }
 
+/* Before the tabs work, the first file alone; without a script, every file. */
+@media (scripting: enabled) {
+  .compile-file:not([hidden]) ~ .compile-file {
+    display: none;
+  }
+}
+
+/* Beside the editor, the panel keeps the editor's height and scrolls: the payloads together, or the
+   shown file under its tabs. Without a script, it shows every file whole. */
+@media (width > 56rem) and (scripting: enabled) {
+  .playground-panel {
+    height: var(--playground-height);
+    overflow: auto;
+  }
+
+  .playground-panel .playground-json {
+    max-height: none;
+  }
+
+  .compile .playground-panel {
+    display: grid;
+    overflow: hidden;
+  }
+
+  .compile-files {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+}
+
 /* The option (P6): what fields are by default, one choice of three. */
 .compile-options {
   display: flex;
@@ -2258,6 +2289,17 @@ html[data-compile-pending] .compile .compile-files {
   text-decoration: underline;
 }
 
+/* "Show more" needs a script: without one, every page shows. */
+@media (scripting: none) {
+  .home-index li[hidden] {
+    display: list-item;
+  }
+
+  .home-index button {
+    display: none;
+  }
+}
+
 /* ---------------------------------------------------------------- Responsive */
 
 /* No room for "On this page". */
@@ -2351,6 +2393,10 @@ html[data-compile-pending] .compile .compile-files {
 
   .playground-page {
     padding: 1.75rem 1rem 3rem;
+  }
+
+  .playground-bar {
+    min-height: 2.75rem;
   }
 
   .playground {

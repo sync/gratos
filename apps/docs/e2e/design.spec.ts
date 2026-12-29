@@ -195,6 +195,18 @@ test("the home page's Show more shows a section's other pages, and moves the foc
   await expect(guides.getByRole("button")).toHaveCount(0);
 });
 
+test("without JavaScript, the home page shows every page of every section", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto("/");
+  const index = page.locator(".home-index");
+  await expect(index.getByRole("button")).toHaveCount(0);
+  const links = await index.locator("li a").count();
+  expect(links).toBeGreaterThan(30);
+  await expect(index.getByRole("listitem")).toHaveCount(links);
+  await context.close();
+});
+
 test("with dark stored, no frame is light, and hydration warns about nothing", async ({ page }) => {
   const messages: Array<string> = [];
   page.on("console", (message) => {

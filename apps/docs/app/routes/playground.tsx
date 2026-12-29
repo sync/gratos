@@ -297,11 +297,6 @@ function Editor({
             </Info>
             <a href={`${GITHUB}/blob/main/apps/docs/src/generated/schema.graphql`}>View schema</a>
             <div className="playground-actions">
-              {running ? (
-                <button type="button" className="button" onClick={stop}>
-                  Stop
-                </button>
-              ) : null}
               <button
                 type="submit"
                 className="button button-primary"
@@ -364,6 +359,12 @@ function Editor({
           >
             {statusText(state, payloads.length)}
           </p>
+          {/* Here, not by Run query, where it would move the editor. */}
+          {running ? (
+            <button type="button" className="button" onClick={stop}>
+              Stop
+            </button>
+          ) : null}
         </div>
         {payloads.length === 0 ? (
           <p className="playground-panel playground-empty">

@@ -195,6 +195,51 @@ test("Stop aborts a running query", async ({ page }) => {
   await expect(payloads(page)).toHaveCount(1);
 });
 
+for (const width of [1440, 390] as const) {
+  test(`a run moves neither the editor nor the panels, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await gate.hold(page);
+    await page.goto(open(DEFERRED));
+    await hydrated(page);
+    const top = (selector: string) =>
+      page.locator(selector).evaluate((element) => element.getBoundingClientRect().top + scrollY);
+    const tops = async () => [
+      await top("#playground-query"),
+      await top("#playground-variables"),
+      await top(".playground-panel"),
+    ];
+    const before = await tops();
+    await page.getByRole("button", { name: "Run query" }).click();
+    await expect(payloads(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+    expect(await tops()).toEqual(before);
+    await gate.release(page);
+    await expect(payloads(page)).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+    expect(await tops()).toEqual(before);
+  });
+}
+
+test("beside the editor, a long response scrolls in a panel of the editor's height", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/playground");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Run query" }).click();
+  const panel = page.getByTestId("playground-payloads");
+  await expect(payloads(page)).not.toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
+  const sizes = await panel.evaluate((element) => ({
+    height: element.getBoundingClientRect().height,
+    scrolls: element.scrollHeight > element.clientHeight,
+  }));
+  const field = await editor(page).evaluate((element) => element.getBoundingClientRect().height);
+  expect(sizes).toEqual({ height: field, scrolls: true });
+});
+
 test("an Open in playground link opens its query, which runs", async ({ page }) => {
   await page.goto("/docs/relay-converter");
   await hydrated(page);

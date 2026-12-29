@@ -471,13 +471,6 @@ function Editor({
               ) : null}
             </div>
           </div>
-          {longLink === undefined ? null : (
-            <p id="compile-long-link" className="playground-help" data-testid="compile-long-link">
-              This link is {longLink.toLocaleString("en-US")} characters long. Some apps cut or
-              refuse a link longer than {LONG_LINK_CHARS.toLocaleString("en-US")} characters: to
-              share this code, you can paste the code itself.
-            </p>
-          )}
           <textarea
             id="compile-source"
             ref={field}
@@ -547,6 +540,14 @@ function Editor({
             </label>
           ))}
         </fieldset>
+        {/* Under the editor, which it would move while the reader types. */}
+        {longLink === undefined ? null : (
+          <p id="compile-long-link" className="playground-help" data-testid="compile-long-link">
+            This link is {longLink.toLocaleString("en-US")} characters long. Some apps cut or refuse
+            a link longer than {LONG_LINK_CHARS.toLocaleString("en-US")} characters: to share this
+            code, you can paste the code itself.
+          </p>
+        )}
         <noscript>
           <p className="playground-noscript">Compiling needs JavaScript.</p>
         </noscript>
