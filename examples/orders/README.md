@@ -184,7 +184,9 @@ request's trace), and the plugins.
     },
     plugins: [
       apq(),
-      incremental(),
+      // This server takes any query, so it limits what one may ask for.
+      incremental({ maxDeferred: 20 }),
+      maxDepth(10),
 ```
 
 Plugin order: `apq()` first (it turns a hash into the query the other hooks see),

@@ -16,6 +16,7 @@ import {
   gqlError,
   incremental,
   maskErrors,
+  maxDepth,
   reportErrors,
   serverTiming,
 } from "gratos-server";
@@ -73,7 +74,9 @@ export const makeServer = (
     },
     plugins: [
       apq(),
-      incremental(),
+      // This server takes any query, so it limits what one may ask for.
+      incremental({ maxDeferred: 20 }),
+      maxDepth(10),
       // `context`: resolvers find the app's services also when the server is used without a
       // route (makeServer(...).handle(request) in a test); a route forks with its own context.
       effect({ context: services }),

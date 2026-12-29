@@ -32,10 +32,21 @@ class GqlSyntaxError extends GqlError {
   }
 }
 
+/** A parsed document, and how many tokens it has. */
+export interface CountedDocument {
+  readonly document: Document;
+  readonly tokenCount: number;
+}
+
 /** Parses a document, of `maxTokens` tokens at most. Throws a GqlError, with its `locations`. */
-export const parseDocument = (query: string, maxTokens = Infinity): Document => {
+export const parseDocument = (query: string, maxTokens = Infinity): Document =>
+  parseCountedDocument(query, maxTokens).document;
+
+/** parseDocument, with the document's token count. */
+export const parseCountedDocument = (query: string, maxTokens: number): CountedDocument => {
   try {
-    return parseCounted(query, false, maxTokens).document;
+    const { document, tokenCount } = parseCounted(query, false, maxTokens);
+    return { document, tokenCount };
   } catch (error) {
     if (isSyntaxError(error)) {
       throw new GqlSyntaxError(error.message, [syntaxLocation(error)]);

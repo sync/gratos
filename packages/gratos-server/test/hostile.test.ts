@@ -1,5 +1,5 @@
 // Hostile requests (docs/plan.html, "gqqql", G4 "Hostile input"): each in a process of its own with
-// 256 MB, at the server's default limits. Each is answered or refused within a second of CPU time, and
+// 256 MB, at the server's default limits but for maxQueryLength, which is off. Each is answered or refused within a second of CPU time, and
 // refused if graphql-js refuses it.
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -47,7 +47,7 @@ describe("a hostile document", { timeout: 60_000, retry: 2 }, () => {
     const answer = await inProcess<HostileAnswer>("gratos", name);
     expect(answer.ms).toBeLessThan(LIMIT_MS);
     // A case the server refuses for its size alone tests nothing else.
-    expect(answer.error ?? "").not.toMatch(/more than 10000 tokens|body is larger/);
+    expect(answer.error ?? "").not.toMatch(/more than 10000 tokens|body is larger|characters long/);
     // Asked only when it matters: each process takes time from the suites that run beside this one.
     expect(answer.refused || !(await refusedByGraphqlJs(name))).toBe(true);
   });

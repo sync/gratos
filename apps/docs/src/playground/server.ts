@@ -12,7 +12,7 @@
 //   repeats a key once per list item and the cost estimate counts a field 1), and maxDepth(8) (400,
 //   MAX_DEPTH_EXCEEDED). The docs' own operations are 5 fields deep at most (the sidebar's
 //   navigation.pages.edges.node.id, Page.related's edges); 8 leaves a margin of 3, and a test
-//   checks every persisted operation against it. And maxDeferred(8) (400, TOO_MANY_DEFERRED): at
+//   checks every persisted operation against it. And incremental({ maxDeferred: 8 }) (400, TOO_MANY_DEFERRED): at
 //   most 8 @defer and @stream, one in a fragment counted each time it is spread.
 // - The v0.2 incremental format only, the one the page asks for: v02Only() refuses Relay's, whose
 //   flat payloads are larger (406, NOT_ACCEPTABLE).
@@ -82,7 +82,7 @@ import type { Services } from "../graphql.ts";
 import { echoed, isAppError } from "../services/errors.ts";
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
-import { deferredCount, MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
+import { MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
 
 /**
  * Queries only: QueriesOnlyRule in validation (a 400 for every client, before the core's
@@ -108,22 +108,6 @@ export const queriesOnly = (): Plugin => ({
 export const maxAliasLength = (): Plugin => ({
   name: "maxAliasLength",
   validationRules: [MaxAliasLengthRule],
-});
-
-/** Refuses an operation with more than `limit` @defer and @stream (deferredCount): a 400. */
-export const maxDeferred = (limit: number): Plugin => ({
-  name: "maxDeferred",
-  onExecute: ({ document, operation }) => {
-    const deferred = deferredCount(document, operation);
-    if (deferred > limit) {
-      throw gqlError(
-        `The operation uses @defer and @stream ${String(deferred)} times; the limit is ${String(limit)}.`,
-        400,
-        { code: "TOO_MANY_DEFERRED" },
-      );
-    }
-    return undefined;
-  },
 });
 
 /** Refuses a request that asks for Relay's incremental format (INCREMENTAL_SPEC_RELAY): a 406. */
@@ -422,11 +406,10 @@ export const makePlaygroundServer = (
     documentCacheSize: PLAYGROUND_LIMITS.documentCacheSize,
     plugins: [
       v02Only(),
-      incremental(),
+      incremental({ maxDeferred: PLAYGROUND_LIMITS.maxDeferred }),
       queriesOnly(),
       maxAliasLength(),
       maxDepth(PLAYGROUND_LIMITS.maxDepth),
-      maxDeferred(PLAYGROUND_LIMITS.maxDeferred),
       maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),
       effect({ context: services }),

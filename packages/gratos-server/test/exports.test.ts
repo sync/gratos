@@ -22,6 +22,7 @@ describe("gratos-server's public entries", () => {
       "apq",
       "cancelled",
       "createServer",
+      "deferredCount",
       "gqlError",
       "httpStatusOf",
       "incremental",

@@ -41,11 +41,11 @@ export const payloadErrors = (payload: GqlResult): ReadonlyArray<GqlResultError>
     return own;
   }
   const errors = [...own];
-  for (const entry of incrementalOf(payload)) {
-    errors.push(...(entry.errors ?? []));
-  }
-  for (const entry of completedOf(payload)) {
-    errors.push(...(entry.errors ?? []));
+  // One at a time: an entry may hold more errors than a call takes arguments.
+  for (const entry of [...incrementalOf(payload), ...completedOf(payload)]) {
+    for (const error of entry.errors ?? []) {
+      errors.push(error);
+    }
   }
   return errors;
 };

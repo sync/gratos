@@ -52,10 +52,12 @@ export type { GqlResult, GqlResultError, IncrementalPayload } from "./engine/res
 export { apq, sha256Hex } from "./plugins/apq.ts";
 export { NoIncrementalMutationsRule } from "./engine/rules.ts";
 export { incremental, withIncrementalDirectives } from "./plugins/incremental.ts";
+export type { IncrementalOptions } from "./plugins/incremental.ts";
 export type { ApqOptions, ApqStore } from "./plugins/apq.ts";
 export { isUnexpectedError, maskErrors } from "./plugins/maskErrors.ts";
 export type { MaskErrorsOptions } from "./plugins/maskErrors.ts";
 export { selectionDepth } from "./engine/depth.ts";
+export { deferredCount } from "./engine/expanded.ts";
 export { maxDepth } from "./plugins/maxDepth.ts";
 export { readOnly } from "./plugins/readOnly.ts";
 export { reportErrors } from "./plugins/reportErrors.ts";

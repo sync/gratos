@@ -179,6 +179,9 @@ const fixture = ({ referenced = false }: { readonly referenced?: boolean } = {})
       if (args.kind === "expected") {
         throw new GqlError("a deliberate source error");
       }
+      if (args.kind === "text") {
+        throw "a secret source failure";
+      }
       throw new Error("a secret source failure");
     },
   });
@@ -1147,7 +1150,8 @@ describe("over real HTTP (node:http)", () => {
 
   it.each([
     ["expected", "a deliberate source error", "a deliberate source error"],
-    ["plain", "Unexpected error.", "a secret source failure"],
+    ["plain", "Hidden.", "a secret source failure"],
+    ["text", "Hidden.", "Unexpected error."],
   ])(
     "a source that throws a %s error mid-subscription gives one error event, then complete",
     async (kind, sent, reportedMessage) => {
@@ -1160,7 +1164,7 @@ describe("over real HTTP (node:http)", () => {
             reportErrors((error) => {
               reported.push(error.message);
             }),
-            maskErrors(),
+            maskErrors({ message: "Hidden." }),
           ],
         }),
       );

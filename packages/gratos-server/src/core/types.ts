@@ -207,10 +207,22 @@ export interface BaseServerOptions {
   /** What the generated `getSchema()` returns. */
   readonly schema: GratosSchema;
   readonly rootValue?: unknown;
-  /** Size of the validated-document LRU. Default 1000. */
+  /**
+   * Size of the validated-document LRU. Default 1000. It keeps about 64 KiB of memory for each at
+   * most, on average: many times an ordinary query, so only very large ones leave room for fewer.
+   */
   readonly documentCacheSize?: number;
   /** Maximum tokens per document, comments not counted. Default 10000. */
   readonly maxTokens?: number;
+  /**
+   * The longest query a client may send as text, in characters. Default 65536 (64 Ki). A longer
+   * one is a 400 GraphQL error, `QUERY_TOO_LONG`, before it is parsed. So is one whose fields'
+   * names in the answer (aliases included) are longer than that together, once each fragment is
+   * written out where it is spread: the answer repeats them for every item of a list. A query
+   * that a plugin provides (`trustedDocuments()`, a hash `apq()` knows) is not checked. A positive
+   * safe integer, or `Infinity` for no limit; createServer throws a RangeError for anything else.
+   */
+  readonly maxQueryLength?: number | undefined;
   /**
    * The largest request body the core reads, in bytes. Default 1 MiB (1048576). A larger body gets
    * a 413 transport error (JSON with its status, for every client; onResponse still runs), before

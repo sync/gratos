@@ -259,7 +259,12 @@ const main = async (engine: string, name: string): Promise<HostileAnswer> => {
       error: result.errors?.[0]?.message,
     };
   }
-  const server = createServer({ schema, plugins: deferred ? [incremental()] : [] });
+  const server = createServer({
+    schema,
+    plugins: deferred ? [incremental()] : [],
+    // The cases test the engine: maxQueryLength's default refuses several before they reach it.
+    maxQueryLength: Infinity,
+  });
   const start = cpuMs();
   if (deferred) {
     const response = await server.handle(

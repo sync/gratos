@@ -37,6 +37,7 @@ import {
   gqlError,
   incremental,
   maskErrors,
+  maxDepth,
   reportErrors,
   serverTiming,
 } from "gratos-server";

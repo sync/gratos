@@ -38,6 +38,7 @@ The statuses below are what a JSON client gets. A client that accepts `text/even
 | A Content-Type other than `application/json`                                                         | 415                                                                                      |
 | An Accept that allows none of the four types below                                                   | 406                                                                                      |
 | A body over `maxBodyBytes`                                                                           | 413, before `onParams`: unread when a plain-decimal Content-Length says so, else counted |
+| A query over `maxQueryLength` | 400, `QUERY_TOO_LONG` |
 | `application/graphql-response+json` (the default): a parse, validation or variable error (no `data`) | 400                                                                                      |
 | `application/graphql-response+json`: a result with a `data` entry, null included                     | 200                                                                                      |
 | `application/json`, any well-formed request                                                          | 200                                                                                      |

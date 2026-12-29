@@ -81,6 +81,18 @@ describe("apq()", () => {
     expect(sent.error?.extensions?.["code"]).toBe("PERSISTED_QUERY_NOT_SUPPORTED");
   });
 
+  it("refuses a hash that is not a SHA-256, without asking the store", async () => {
+    const get = vi.fn(() => query);
+    const server = createServer({
+      schema: basicSchema(),
+      plugins: [apq({ store: { get, set: () => {} } })],
+    });
+    const sent = await send(server, post({ extensions: persisted("../count") }));
+    expect(sent.status).toBe(400);
+    expect(sent.error?.extensions?.["code"]).toBe("PERSISTED_QUERY_NOT_SUPPORTED");
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("stores only after validation passes", async () => {
     const server = createServer({ schema: basicSchema(), plugins: [apq()] });
     const invalid = "{ nope }";
