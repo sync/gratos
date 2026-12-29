@@ -6,7 +6,6 @@ export default function License() {
   return (
     <main className="license-page" id="content" tabIndex={-1}>
       <title>License · Gratos</title>
-      <p className="eyebrow">Credit</p>
       <h1>License</h1>
       <p>
         Gratos is based on <a href="https://github.com/captbaritone/grats">Grats</a>, by Jordan

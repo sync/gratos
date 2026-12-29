@@ -45,6 +45,7 @@ import { COMPILE_TIMEOUT_MS, CompileSession } from "../compile/session.ts";
 import type { SessionState } from "../compile/session.ts";
 import { COMPILE_PENDING } from "../components/boot.ts";
 import { copyText } from "../components/html.tsx";
+import { Info } from "../components/info.tsx";
 
 /** How long after the last keystroke an edit compiles: one frame. */
 const COMPILE_DEBOUNCE_MS = 16;
@@ -71,7 +72,7 @@ type Status = { readonly kind: "example" } | { readonly kind: "broken-link" } | 
 const statusText = (status: Status): string => {
   switch (status.kind) {
     case "example":
-      return "The files the Gratos CLI generates for this example. Edit the code to compile it here.";
+      return "";
     case "broken-link":
       return "The code in this link could not be read, so the page shows an example.";
     case "loading":
@@ -80,7 +81,7 @@ const statusText = (status: Status): string => {
       return "Compiling…";
     case "compiled":
       return status.result._tag === "Compiled"
-        ? `Compiled in ${String(Math.round(status.ms))} ms, in your browser.`
+        ? `Compiled in ${String(Math.round(status.ms))} ms`
         : "Gratos reported errors.";
     case "timed-out":
       return `The compile took more than ${String(COMPILE_TIMEOUT_MS / 1000)} s, so it was stopped. Edit the code to try again.`;
@@ -444,9 +445,32 @@ function Editor({
     <div className="playground compile">
       <div className="playground-editor">
         <div className="playground-field">
-          <label htmlFor="compile-source" className="playground-label">
-            models.ts
-          </label>
+          <div className="playground-bar">
+            <label htmlFor="compile-source" className="playground-label">
+              models.ts
+            </label>
+            <Info id="compile-info" label="How it compiles">
+              <p>Your code is compiled in your browser and never sent to a server.</p>
+              <p>
+                This page compiles with TypeScript 5.9.2 and the <code>gratos</code> command with
+                TypeScript 7. Both generate the same files.
+              </p>
+              <p>TypeScript&apos;s own type errors are not reported.</p>
+              <p id="compile-keys">Tab indents. Press Esc, then Tab, to leave the editor.</p>
+            </Info>
+            <div className="playground-actions">
+              {hydrated ? (
+                <button
+                  type="button"
+                  className="button"
+                  aria-describedby={longLink === undefined ? undefined : "compile-long-link"}
+                  onClick={copyLink}
+                >
+                  Copy link
+                </button>
+              ) : null}
+            </div>
+          </div>
           <textarea
             id="compile-source"
             ref={field}
@@ -497,13 +521,10 @@ function Editor({
               onCustom(true);
             }}
           />
-          <p id="compile-keys" className="playground-help">
-            Tab indents; Esc, then Tab, leaves the editor. Each edit compiles as you type.
-          </p>
         </div>
         {/* Disabled until the page runs: without JavaScript nothing compiles. */}
         <fieldset className="compile-options" disabled={!hydrated}>
-          <legend className="playground-label">Fields are</legend>
+          <legend>Fields are</legend>
           {FIELDS.map((value) => (
             <label key={value} className="compile-option">
               <input
@@ -519,29 +540,7 @@ function Editor({
             </label>
           ))}
         </fieldset>
-        <noscript>
-          <p className="playground-noscript">
-            Compiling needs JavaScript. The files shown are the ones the Gratos CLI generates for
-            this example.
-          </p>
-        </noscript>
-      </div>
-      <section className="playground-output" aria-labelledby="compile-output-title">
-        <div className="compile-output-head">
-          <h2 id="compile-output-title" className="playground-label">
-            Output
-          </h2>
-          {hydrated ? (
-            <button
-              type="button"
-              className="code-copy"
-              aria-describedby={longLink === undefined ? undefined : "compile-long-link"}
-              onClick={copyLink}
-            >
-              Copy link
-            </button>
-          ) : null}
-        </div>
+        {/* Under the editor, which it would move while the reader types. */}
         {longLink === undefined ? null : (
           <p id="compile-long-link" className="playground-help" data-testid="compile-long-link">
             This link is {longLink.toLocaleString("en-US")} characters long. Some apps cut or refuse
@@ -549,25 +548,37 @@ function Editor({
             code, you can paste the code itself.
           </p>
         )}
+        <noscript>
+          <p className="playground-noscript">Compiling needs JavaScript.</p>
+        </noscript>
+      </div>
+      <section className="playground-output" aria-labelledby="compile-output-title">
         {/* What a screen reader hears: the status, once typing has stopped. */}
         <p className="visually-hidden" role="status" data-testid="compile-announced">
           {announced}
         </p>
-        {/* The status as it is, with the compile's round trip (data-ms) for the speed test. */}
-        <p
-          className="playground-status"
-          data-state={status.kind === "compiled" ? status.result._tag : status.kind}
-          data-ms={status.kind === "compiled" ? String(Math.round(status.ms)) : undefined}
-          data-testid="compile-status"
-        >
-          {statusText(status)}{" "}
+        <div className="playground-bar">
+          <h2 id="compile-output-title" className="playground-label">
+            Output
+          </h2>
+          {/* The status as it is, with the compile's round trip (data-ms) for the speed test. */}
+          <p
+            className="playground-status"
+            data-state={status.kind === "compiled" ? status.result._tag : status.kind}
+            data-ms={status.kind === "compiled" ? String(Math.round(status.ms)) : undefined}
+            data-testid="compile-status"
+          >
+            {statusText(status)}
+          </p>
           {status.kind === "unavailable" ? (
-            <button type="button" className="button compile-retry" onClick={compileNow}>
+            <button type="button" className="button" onClick={compileNow}>
               Retry
             </button>
           ) : null}
-        </p>
-        <Output shown={shown} />
+        </div>
+        <div className="playground-panel">
+          <Output shown={shown} />
+        </div>
       </section>
     </div>
   );
@@ -592,19 +603,9 @@ export default function Compile() {
   return (
     <main className="playground-page" id="content" tabIndex={-1}>
       <title>Compile · Gratos</title>
-      <header className="playground-intro">
-        <p className="eyebrow">Compile</p>
-        <h1>Compile models</h1>
-        <p className="playground-lede">
-          Write models with Gratos&apos; docblock tags, and see the schema Gratos generates for
-          them. It compiles in your browser, with Gratos on TypeScript 5.9.2: your code never leaves
-          this page. The CLI runs on TypeScript 7, which has no browser build yet; Gratos generates
-          the same files on both, as every docs sample is checked to. TypeScript&apos;s own type
-          errors are not reported, as with the CLI&apos;s defaults; see{" "}
-          <Link to="/docs/getting-started">Getting started</Link> to set up a project.
-        </p>
+      <header className="playground-header">
+        <h1>Compile</h1>
         <nav className="playground-examples" aria-label="Examples">
-          <span className="playground-examples-title">Examples</span>
           {COMPILE_EXAMPLES.map((item) => (
             <Link
               key={item.name}

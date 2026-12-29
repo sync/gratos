@@ -1048,7 +1048,7 @@ ol.q li{margin:0 0 10px}
 
 <h3>Design</h3>
 <ul>
-  <li><strong>The shell.</strong> Three columns: sidebar, content, and "On this page". A slim header holds the logo, the version, search with a visible <kbd>⌘K</kbd> hint, a Light / Dark / System theme control, and GitHub.</li>
+  <li><strong>The shell.</strong> Three columns: sidebar, content, and "On this page". A slim header holds the logo, the version, search with a visible <kbd>⌘K</kbd> hint, a Light / Dark / System theme control, and GitHub. <em>(Amended 2026-12-29: see <a href="#simpler-site">A simpler docs site</a>.)</em></li>
   <li><strong>What we take from reactrouter.com:</strong> the grouped sidebar, "Copy page as Markdown" and "Edit on GitHub".</li>
   <li><strong>What we take from grats.capt.dev:</strong>
     <ul>
@@ -3662,6 +3662,19 @@ The package installs in an empty project, passes gqqql's own suites and typechec
   <li><strong>Why zstd first.</strong> Over all 57 pages it sends 3% to 9% more than Brotli (6% at the median). gzip's median is level with Brotli's, but it sends up to 19% more for the long pages. The CPU is about the same.</li>
   <li><strong>Lower levels</strong> save little more CPU and send more. Brotli 3 and 2 cost nearly what 4 does; Brotli 1 is as cheap as gzip and sends 49% to 89% more.</li>
   <li><strong>Memory</strong> under constant load is higher than with Brotli (about 545 MB against 400 to 435 MB), and as high with no compression at all (600 MB), and levels off. So it probably comes with serving more pages, not from zstd.</li>
+</ul>
+</section>
+
+<section>
+<h2 id="simpler-site">A simpler docs site (2026-12-29)</h2>
+<p>You asked for gratos.dev to follow <a href="https://x.com/gwevans6/status/2135441238375489556">a design checklist</a>: less text, less interface, plain words. You picked the home page from mock-ups, then the rest of the site followed. The sections above describe the site as each milestone built it; where they differ, this one is current.</p>
+<ul>
+  <li><strong>Home.</strong> A title that says what Gratos does, one sentence, "Get started", a sample beside the schema it generates, then every page of the docs by the sidebar's sections, with "Show more" in the longer ones. The four cards, the "This site is a Gratos server" box and the latest release are gone.</li>
+  <li><strong>Every page.</strong> No capitals above titles, no "·" between words, no version in the header, no coloured bars on the left, and almost no rules: a surface sets code, the current link and a panel apart. A link or a tab never changes weight when it is selected. The theme control is one button; back on the system's own theme, the site follows the system again. GitHub is its icon. The sidebar lists the docs only, since the header has the other pages.</li>
+  <li><strong>Docs pages.</strong> The guides' text is as it was. The next and previous pages, and the related ones, are links without descriptions.</li>
+  <li><strong>Changelog.</strong> One entry per version. The notes show once when they are the same for both packages, else under each package's name. Every release keeps its address (<code>#gratos-server-0.13.0</code>).</li>
+  <li><strong>Playground and Compile.</strong> The editor and what comes back start at the top, in panels of one height. The limits, the keys and how the page compiles are in a popover beside the editor's title (the browser's own <code>popover</code>, so it needs no script). The status says how many payloads came and how long they took, and the HTTP status only when it is not 200.</li>
+  <li><strong>Search.</strong> The palette has no stage bar and no key hints: the results still arrive in stages. A result names its section, or a heading's page.</li>
 </ul>
 </section>
 

@@ -20,19 +20,6 @@ import type { Plugin } from "vite";
 
 const contentDir = new URL("content/", import.meta.url);
 
-/** Gratos' version, which the header shows (app/site.ts). */
-const gratosVersion = (): string => {
-  const manifest: unknown = JSON.parse(
-    readFileSync(new URL("../../packages/gratos/package.json", import.meta.url), "utf8"),
-  );
-  return typeof manifest === "object" &&
-    manifest !== null &&
-    "version" in manifest &&
-    typeof manifest.version === "string"
-    ? manifest.version
-    : "";
-};
-
 /** Every page's slug, from content/nav.json. */
 const slugs = (): ReadonlyArray<string> => {
   const nav: unknown = JSON.parse(readFileSync(new URL("nav.json", contentDir), "utf8"));
@@ -112,7 +99,6 @@ export default defineConfig(() => ({
     reactRouter(),
     pageMarkdown(),
   ],
-  define: { "import.meta.env.GRATOS_VERSION": JSON.stringify(gratosVersion()) },
   build: {
     // Keep font files external so Vite never base64-inlines small unicode-range subsets (such as
     // Victor Mono's <4 KiB Vietnamese woff2 files) into the render-blocking stylesheet; every

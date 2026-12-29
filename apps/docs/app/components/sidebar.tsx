@@ -1,5 +1,4 @@
-// The sidebar: the navigation's sections and their pages (Query.navigation), then the changelog,
-// the playground and the compile playground.
+// The sidebar: the navigation's sections and their pages (Query.navigation).
 // Every docs route spreads `sidebar_navigation` into its own query, so the sidebar is part of the
 // route's one preloaded response (the SSR contract) and needs no request of its own.
 //
@@ -80,7 +79,7 @@ export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
         );
         const current = pages.some((page) => isActivePath(pathname, `/docs/${page.slug ?? ""}`));
         return (
-          <details key={section.id} className="sidebar-section sidebar-group" open={current}>
+          <details key={section.id} className="sidebar-section" open={current}>
             <summary className="sidebar-title">{section.title}</summary>
             <ul className="sidebar-pages">
               {pages.map((page, index) => (
@@ -94,25 +93,6 @@ export function Sidebar({ query }: { readonly query: sidebar_navigation$key }) {
           </details>
         );
       })}
-      <section className="sidebar-section">
-        <ul className="sidebar-pages">
-          <li>
-            <NavLink to="/changelog" className="sidebar-link">
-              Changelog
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/playground" className="sidebar-link">
-              Playground
-            </NavLink>
-          </li>
-          <li>
-            <NavLink to="/compile" className="sidebar-link">
-              Compile
-            </NavLink>
-          </li>
-        </ul>
-      </section>
     </nav>
   );
 }

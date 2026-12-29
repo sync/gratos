@@ -335,13 +335,9 @@ test("the stages render in order, and the ranked results are the search page's",
   await openPalette(page);
   await field(page).fill("effect layer");
   await showsStage(page, "effect layer", "TITLES");
-  const stages = palette(page).locator(".search-stages li");
-  await expect(stages.nth(0)).toHaveAttribute("data-state", "done");
-  await expect(stages.nth(1)).toHaveAttribute("data-state", "current");
   await expect(palette(page).locator(".search-hit-snippet")).toHaveCount(0);
   await gate.release(page);
   await showsStage(page, "effect layer", "RANKED");
-  await expect(stages.nth(2)).toHaveAttribute("data-state", "done");
   await expect(palette(page).locator(".search-hit-snippet").first()).toBeVisible();
   const ranked = await palette(page)
     .locator(".search-option-hit .search-hit-title")
@@ -352,7 +348,7 @@ test("the stages render in order, and the ranked results are the search page's",
     .getByRole("option", { name: /^See all \d+\+? results for “effect layer”$/ })
     .click();
   await expect(page).toHaveURL(/\/search\?q=effect%20layer$/);
-  await expect(page.getByTestId("title")).toHaveText("Results for “effect layer”");
+  await expect(page).toHaveTitle("effect layer: search · Gratos");
   const listed = await page.locator(".search-result-title").allTextContents();
   expect(listed.slice(0, ranked.length)).toEqual(ranked);
 });
@@ -448,25 +444,23 @@ test("the field's clear button empties the query and keeps the focus in the fiel
   await expect(clear).toBeHidden();
 });
 
-test("the stage bar counts what the palette shows, and no match offers no See all", async ({
-  page,
-}) => {
+test("See all counts every match, and no match offers none", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
   await openPalette(page);
-  const count = palette(page).locator(".search-progress-count");
   const seeAll = palette(page).getByRole("option", { name: /^See all/ });
+  const listed = palette(page).locator(".search-option-hit");
   // Many matches: 8 listed of all of them, and "See all N results" in the footer.
   await field(page).fill("e");
   await showsStage(page, "e", "RANKED");
-  await expect(count).toHaveText(/^8 of \d+\+?$/);
-  await expect(seeAll).toHaveText(/^See all \d+\+? results for “e”→$/);
+  await expect(listed).toHaveCount(8);
+  await expect(seeAll).toHaveText(/^See all \d{2,}\+? results for “e”$/);
   await expect(seeAll).toBeInViewport();
   await expect(listbox(page)).toHaveAttribute("aria-owns", (await seeAll.getAttribute("id")) ?? "");
   // A few: their number.
   await field(page).fill("trusted documents");
   await showsStage(page, "trusted documents", "RANKED");
-  await expect(count).toHaveText(/^\d results?$/);
+  await expect(seeAll).toHaveText(/^See all \d results? for “trusted documents”$/);
   // None: the message, and nothing to see all of.
   await field(page).fill("zzqqxx");
   await showsStage(page, "zzqqxx", "RANKED");
@@ -474,15 +468,12 @@ test("the stage bar counts what the palette shows, and no match offers no See al
   await expect(seeAll).toHaveCount(0);
 });
 
-test("a search with no hits yet says Searching… until it completes, with no key hints", async ({
-  page,
-}) => {
+test("a search with no hits yet says Searching… until it completes", async ({ page }) => {
   await page.goto("/docs/getting-started");
   await hydrated(page);
   await gate.hold(page);
   await openPalette(page);
-  const keys = palette(page).locator(".search-keys");
-  const count = palette(page).locator(".search-progress-count");
+  const footer = palette(page).locator(".search-footer");
   // The visible line (the status says it too, for a screen reader).
   const searching = palette(page).locator(".search-pending");
   // Its titles match nothing, and its full text is held: still searching.
@@ -492,8 +483,7 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await expect(searching).toBeVisible();
   // A screen reader hears it too.
   await expect(palette(page).getByRole("status")).toHaveText("Searching…");
-  await expect(count).toHaveCount(0);
-  await expect(keys).toHaveCount(0);
+  await expect(footer).toHaveCount(0);
   await expect(palette(page).getByText(/^No page matches/)).toHaveCount(0);
   // The empty listbox is hidden: not displayed, and not in the accessibility tree.
   await expect(listbox(page)).toHaveCSS("display", "none");
@@ -502,15 +492,14 @@ test("a search with no hits yet says Searching… until it completes, with no ke
   await gate.release(page);
   await showsStage(page, query, "RANKED");
   await expect(palette(page).getByText(`No page matches ${query}.`)).toBeVisible();
-  await expect(count).toHaveText("0 results");
   await expect(palette(page).getByRole("status")).toHaveText(`0 results for ${query}`);
   await expect(searching).toHaveCount(0);
-  await expect(keys).toHaveCount(0);
+  await expect(footer).toHaveCount(0);
   await expect(listbox(page)).toHaveCSS("display", "none");
-  // With options, the key hints, and the listbox.
+  // With options, the listbox and the footer.
   await field(page).fill("relay");
   await showsStage(page, "relay", "RANKED");
-  await expect(keys).toBeVisible();
+  await expect(footer).toBeVisible();
   await expect(listbox(page)).toHaveCSS("display", "grid");
   await expect(palette(page).getByRole("listbox")).toBeVisible();
 });
@@ -520,21 +509,21 @@ test("See all names a number only once it is the search page's", async ({ page }
   await hydrated(page);
   await gate.hold(page);
   await openPalette(page);
-  const count = palette(page).locator(".search-progress-count");
+  const listed = palette(page).locator(".search-option-hit");
   const seeAll = palette(page).getByRole("option", { name: /^See all/ });
   // "persisted": 1 title match, 10 full-text matches. With the titles alone, no number.
   await field(page).fill("persisted");
   await showsStage(page, "persisted", "TITLES");
-  await expect(count).toHaveText("1 result");
-  await expect(seeAll).toHaveText("See all results for “persisted”→");
+  await expect(listed).toHaveCount(1);
+  await expect(seeAll).toHaveText("See all results for “persisted”");
   // The full text: the number of matches /search shows.
   await gate.release(page);
   await showsStage(page, "persisted", "RANKED");
-  await expect(count).toHaveText("8 of 10");
-  await expect(seeAll).toHaveText("See all 10 results for “persisted”→");
+  await expect(listed).toHaveCount(8);
+  await expect(seeAll).toHaveText("See all 10 results for “persisted”");
   await seeAll.click();
   await expect(page).toHaveURL(/\/search\?q=persisted$/);
-  await expect(page.getByTestId("search-count")).toHaveText("10 results, best first.");
+  await expect(page.locator(".search-result")).toHaveCount(10);
 });
 
 test("a failed search says so in the palette, not only to a screen reader", async ({ page }) => {
@@ -553,7 +542,7 @@ test("a failed search says so in the palette, not only to a screen reader", asyn
     palette(page).getByText("The search failed. Edit the query to try again."),
   ).toBeVisible();
   await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
-  await expect(palette(page).locator(".search-keys")).toHaveCount(0);
+  await expect(palette(page).locator(".search-footer")).toHaveCount(0);
 });
 
 test("an execution error says the search failed, not 0 results", async ({ page }) => {
@@ -581,7 +570,7 @@ test("an execution error says the search failed, not 0 results", async ({ page }
     palette(page).getByText("The search failed. Edit the query to try again."),
   ).toBeVisible();
   await expect(palette(page).getByRole("status")).toHaveText("The search failed.");
-  await expect(palette(page).locator(".search-progress-count")).toHaveCount(0);
+  await expect(palette(page).locator(".search-footer")).toHaveCount(0);
 });
 
 test("a search that fails after a stage with hits shows only the failure", async ({ page }) => {
@@ -615,8 +604,6 @@ test("a search that fails after a stage with hits shows only the failure", async
   await expect(listbox(page).getByRole("option")).toHaveCount(0);
   await expect(palette(page).locator(".search-footer")).toHaveCount(0);
   await expect(palette(page).getByText(/See all/)).toHaveCount(0);
-  // Nor does the stage bar count the earlier stage's hits.
-  await expect(palette(page).locator(".search-progress-count")).toHaveCount(0);
 });
 
 test("Enter, the arrows, Home and End do nothing while an IME composes", async ({ page }) => {
@@ -665,7 +652,7 @@ test("the header's Search is a link to /search without JavaScript", async ({ bro
     await page.goto("/docs/getting-started");
     await searchLink(page).click();
     await expect(page).toHaveURL(/\/search$/);
-    await expect(page.getByTestId("title")).toHaveText("Search the docs");
+    await expect(page.getByTestId("title")).toHaveText("Search");
   } finally {
     await context.close();
   }
@@ -699,7 +686,8 @@ test("recent searches are kept, shown for an empty query, and cleared", async ({
     localStorage.removeItem("gratos-recent-searches");
   });
   await openPalette(page);
-  await expect(palette(page).getByText("Titles first, then full text")).toBeVisible();
+  // With no recent search, the field alone.
+  await expect(palette(page).locator(".search-body")).toBeHidden();
   await field(page).fill("defer");
   await showsStage(page, "defer", "RANKED");
   await page.keyboard.press("Enter");
@@ -722,7 +710,8 @@ test("recent searches are kept, shown for an empty query, and cleared", async ({
   await page.keyboard.press("Enter");
   await expect(field(page)).toBeFocused();
   await expect(recent).toBeHidden();
-  await expect(palette(page).getByText("Titles first, then full text")).toBeVisible();
+  // With no recent search, the field alone.
+  await expect(palette(page).locator(".search-body")).toBeHidden();
   expect(await page.evaluate(() => localStorage.getItem("gratos-recent-searches"))).toBeNull();
 });
 
@@ -752,13 +741,13 @@ test("/search works without JavaScript", async ({ browser }) => {
   const page = await context.newPage();
   try {
     await page.goto("/search?q=relay");
-    await expect(page.getByTestId("title")).toHaveText("Results for “relay”");
+    await expect(page).toHaveTitle("relay: search · Gratos");
     await expect(page.locator(".search-result").first()).toContainText("Relay");
     const box = page.getByRole("searchbox", { name: "Search the documentation" });
     await box.fill("effect layer");
     await box.press("Enter");
     await expect(page).toHaveURL(/\/search\?q=effect\+layer$/);
-    await expect(page.getByTestId("title")).toHaveText("Results for “effect layer”");
+    await expect(page).toHaveTitle("effect layer: search · Gratos");
     await expect(page.locator(".search-result mark").first()).toBeVisible();
   } finally {
     await context.close();
@@ -775,7 +764,7 @@ test("/search hydrates without a request, and searches again on the client", asy
   const box = page.getByRole("searchbox", { name: "Search the documentation" });
   await box.fill("subscriptions");
   await box.press("Enter");
-  await expect(page.getByTestId("title")).toHaveText("Results for “subscriptions”");
+  await expect(page).toHaveTitle("subscriptions: search · Gratos");
   expect(requests).toHaveLength(1);
   await expect(box).toHaveValue("subscriptions");
 });

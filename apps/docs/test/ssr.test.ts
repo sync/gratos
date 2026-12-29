@@ -75,7 +75,7 @@ describe("a document request", () => {
     // Every entry of the first page, the first from the initial payload and the rest streamed, all
     // in the HTML.
     expect(entries.length).toBeGreaterThan(1);
-    expect([...html.matchAll(/data-testid="changelog-entry"/g)]).toHaveLength(entries.length);
+    expect([...html.matchAll(/data-testid="changelog-release"/g)]).toHaveLength(entries.length);
     expect(html).not.toContain("-pending");
   });
 

@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<d2fd12e8045e91e9c5c1118f888ec9c0>>
- * @relayHash 9d607e9df0012152d52bda3eb4450924
+ * @generated SignedSource<<013b3a3b716ad576cff3de07c74c0655>>
+ * @relayHash 9aaf6f5456590138113f431988446e8c
  * @lightSyntaxTransform
  */
 
@@ -8,7 +8,7 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 9d0530a8ff5fbe6f6319328b9062e9a59eabd8e0ca9286dacf57cf29f5876318
+// @relayRequestID 8753d6ea66420eaed4ae7ccbc18a2eb55ec89bd16dc45ba5ad9621b5e1c7062d
 
 import type { ConcreteRequest } from 'relay-runtime';
 import type { FragmentRefs } from "relay-runtime";
@@ -26,16 +26,11 @@ export type pageQuery$data = {
     readonly html: string | null | undefined;
     readonly id: string;
     readonly next: {
-      readonly description: string | null | undefined;
       readonly slug: string | null | undefined;
       readonly title: string | null | undefined;
     } | null | undefined;
     readonly previous: {
-      readonly description: string | null | undefined;
       readonly slug: string | null | undefined;
-      readonly title: string | null | undefined;
-    } | null | undefined;
-    readonly section: {
       readonly title: string | null | undefined;
     } | null | undefined;
     readonly title: string | null | undefined;
@@ -124,23 +119,41 @@ v6 = {
   "name": "slug",
   "storageKey": null
 },
-v7 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
-  "name": "description",
-  "storageKey": null
-},
+v7 = [
+  (v6/*:: as any*/),
+  (v3/*:: as any*/)
+],
 v8 = [
   (v6/*:: as any*/),
   (v3/*:: as any*/),
-  (v7/*:: as any*/)
+  (v2/*:: as any*/)
 ],
 v9 = [
-  (v6/*:: as any*/),
-  (v3/*:: as any*/),
-  (v7/*:: as any*/),
-  (v2/*:: as any*/)
+  {
+    "alias": null,
+    "args": null,
+    "concreteType": "PageEdge",
+    "kind": "LinkedField",
+    "name": "edges",
+    "plural": true,
+    "selections": [
+      {
+        "alias": null,
+        "args": null,
+        "concreteType": "Page",
+        "kind": "LinkedField",
+        "name": "node",
+        "plural": false,
+        "selections": [
+          (v2/*:: as any*/),
+          (v6/*:: as any*/),
+          (v3/*:: as any*/)
+        ],
+        "storageKey": null
+      }
+    ],
+    "storageKey": null
+  }
 ];
 return {
   "fragment": {
@@ -160,18 +173,6 @@ return {
           (v2/*:: as any*/),
           (v3/*:: as any*/),
           (v4/*:: as any*/),
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "NavSection",
-            "kind": "LinkedField",
-            "name": "section",
-            "plural": false,
-            "selections": [
-              (v3/*:: as any*/)
-            ],
-            "storageKey": null
-          },
           (v5/*:: as any*/),
           {
             "alias": null,
@@ -180,7 +181,7 @@ return {
             "kind": "LinkedField",
             "name": "previous",
             "plural": false,
-            "selections": (v8/*:: as any*/),
+            "selections": (v7/*:: as any*/),
             "storageKey": null
           },
           {
@@ -190,7 +191,7 @@ return {
             "kind": "LinkedField",
             "name": "next",
             "plural": false,
-            "selections": (v8/*:: as any*/),
+            "selections": (v7/*:: as any*/),
             "storageKey": null
           },
           {
@@ -232,19 +233,6 @@ return {
           (v2/*:: as any*/),
           (v3/*:: as any*/),
           (v4/*:: as any*/),
-          {
-            "alias": null,
-            "args": null,
-            "concreteType": "NavSection",
-            "kind": "LinkedField",
-            "name": "section",
-            "plural": false,
-            "selections": [
-              (v3/*:: as any*/),
-              (v2/*:: as any*/)
-            ],
-            "storageKey": null
-          },
           (v5/*:: as any*/),
           {
             "alias": null,
@@ -253,7 +241,7 @@ return {
             "kind": "LinkedField",
             "name": "previous",
             "plural": false,
-            "selections": (v9/*:: as any*/),
+            "selections": (v8/*:: as any*/),
             "storageKey": null
           },
           {
@@ -263,7 +251,7 @@ return {
             "kind": "LinkedField",
             "name": "next",
             "plural": false,
-            "selections": (v9/*:: as any*/),
+            "selections": (v8/*:: as any*/),
             "storageKey": null
           },
           {
@@ -284,34 +272,7 @@ return {
                 "kind": "LinkedField",
                 "name": "related",
                 "plural": false,
-                "selections": [
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "PageEdge",
-                    "kind": "LinkedField",
-                    "name": "edges",
-                    "plural": true,
-                    "selections": [
-                      {
-                        "alias": null,
-                        "args": null,
-                        "concreteType": "Page",
-                        "kind": "LinkedField",
-                        "name": "node",
-                        "plural": false,
-                        "selections": [
-                          (v2/*:: as any*/),
-                          (v6/*:: as any*/),
-                          (v3/*:: as any*/),
-                          (v7/*:: as any*/)
-                        ],
-                        "storageKey": null
-                      }
-                    ],
-                    "storageKey": null
-                  }
-                ],
+                "selections": (v9/*:: as any*/),
                 "storageKey": "related(first:3)"
               }
             ]
@@ -342,33 +303,7 @@ return {
             "kind": "LinkedField",
             "name": "pages",
             "plural": false,
-            "selections": [
-              {
-                "alias": null,
-                "args": null,
-                "concreteType": "PageEdge",
-                "kind": "LinkedField",
-                "name": "edges",
-                "plural": true,
-                "selections": [
-                  {
-                    "alias": null,
-                    "args": null,
-                    "concreteType": "Page",
-                    "kind": "LinkedField",
-                    "name": "node",
-                    "plural": false,
-                    "selections": [
-                      (v2/*:: as any*/),
-                      (v6/*:: as any*/),
-                      (v3/*:: as any*/)
-                    ],
-                    "storageKey": null
-                  }
-                ],
-                "storageKey": null
-              }
-            ],
+            "selections": (v9/*:: as any*/),
             "storageKey": "pages(first:50)"
           }
         ],
@@ -377,7 +312,7 @@ return {
     ]
   },
   "params": {
-    "id": "9d0530a8ff5fbe6f6319328b9062e9a59eabd8e0ca9286dacf57cf29f5876318",
+    "id": "8753d6ea66420eaed4ae7ccbc18a2eb55ec89bd16dc45ba5ad9621b5e1c7062d",
     "metadata": {},
     "name": "pageQuery",
     "operationKind": "query",
@@ -386,6 +321,6 @@ return {
 };
 })();
 
-(node as any).hash = "5907675e532db1bfb1a126b9b9a77418";
+(node as any).hash = "7ea98342b3860c99ca50dd2dcf61bfd6";
 
 export default node;

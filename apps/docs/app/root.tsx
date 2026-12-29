@@ -1,8 +1,8 @@
-// The document: a skip link, the slim header (the logo, the version, the site's links (Docs,
-// Changelog, Playground, Compile), search
-// with its ⌘K palette, the theme control and GitHub), the route, and the footer, which credits Grats in one line
-// and links to /license, where Grats' MIT notice is quoted whole (docs/plan.html, "Content":
-// Credit). Below the desktop breakpoint, the header's menu button opens the navigation drawer.
+// The document: a skip link, the slim header (the logo, the site's links (Docs, Changelog,
+// Playground, Compile), search with its ⌘K palette, the theme button and GitHub), the route, and
+// the footer, which credits Grats and links to /license, where Grats' MIT notice is quoted whole
+// (docs/plan.html, "Content": Credit). Below the desktop breakpoint, the header's menu button opens
+// the navigation drawer.
 //
 // Its static imports are listed in vite.config.ts's ROOT_SHARED (the `shared` chunk): keep both
 // in step.
@@ -47,9 +47,9 @@ import { DrawerDialog, DrawerProvider, MenuButton } from "./components/drawer.ts
 import { Logo } from "./components/logo.tsx";
 import { platformScript, SearchPalette } from "./components/searchPalette.tsx";
 import { StaleBuildNotice } from "./components/staleBuild.tsx";
-import { ThemeControl, themeScript } from "./components/theme.tsx";
+import { ThemeButton, themeScript } from "./components/theme.tsx";
 import stylesheet from "./styles/site.css?url";
-import { GITHUB, VERSION } from "./site.ts";
+import { GITHUB } from "./site.ts";
 
 export const links: LinksFunction = () => [
   { rel: "preload", href: bodyFont, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
@@ -94,12 +94,11 @@ function SiteLinks() {
 
 function GitHubLink() {
   return (
-    <a className="github-link" href={GITHUB}>
+    <a className="icon-button" href={GITHUB} aria-label="GitHub" title="GitHub">
       {/* The GitHub mark (Octicons' mark-github, MIT), for a link to GitHub. */}
       <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" fill="currentColor">
         <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
       </svg>
-      <span>GitHub</span>
     </a>
   );
 }
@@ -112,16 +111,12 @@ function Header() {
         <Link to="/" className="site-logo" aria-label="Gratos">
           <Logo />
         </Link>
-        <Link to="/changelog" className="site-version">
-          v{VERSION}
-          <span className="visually-hidden">, the changelog</span>
-        </Link>
         <nav className="site-nav" aria-label="Site">
           <SiteLinks />
         </nav>
         <div className="site-tools">
           <SearchPalette />
-          <ThemeControl />
+          <ThemeButton />
           <GitHubLink />
         </div>
       </div>
@@ -133,9 +128,9 @@ function Footer() {
   return (
     <footer className="site-footer">
       <p>
-        Based on <a href="https://github.com/captbaritone/grats">Grats</a> by Jordan Eldredge ·{" "}
-        <Link to="/license">MIT License</Link>
+        Based on <a href="https://github.com/captbaritone/grats">Grats</a> by Jordan Eldredge
       </p>
+      <Link to="/license">MIT License</Link>
     </footer>
   );
 }
@@ -206,7 +201,6 @@ export function ErrorBoundary({ error }: { readonly error: unknown }) {
   return (
     <main className="error-page" id="content" tabIndex={-1}>
       <title>{notFound ? "Not found · Gratos" : "Error · Gratos"}</title>
-      <p className="eyebrow">{notFound ? "404" : "Error"}</p>
       <h1>{notFound ? "Not found" : "Something went wrong"}</h1>
       <p>
         {notFound ? "There is no page at this address." : "The page could not be rendered."}{" "}

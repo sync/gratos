@@ -456,7 +456,7 @@ describe("the search page", () => {
     expect(html).toMatch(/<form [^>]*action="\/search" method="get">/);
     expect(html).toContain('name="q"');
     expect(html).toContain('value="effect layer"');
-    expect(html).toContain('<h1 data-testid="title">Results for “effect layer”</h1>');
+    expect(html).toContain("<title>effect layer: search · Gratos</title>");
     // The best hit, linked, with its snippet's marks.
     expect(html).toContain('href="/docs/effect-layer"');
     expect(html).toMatch(/<mark>effect<\/mark>/i);
@@ -464,11 +464,17 @@ describe("the search page", () => {
     const preloaded = await preloadedOf(html, "routes/search");
     expect(preloaded.variables).toBe(JSON.stringify({ query: "effect layer" }));
     expect(preloaded.payloads.length).toBeGreaterThan(0);
+    expect(html).not.toContain("search-none");
+  });
+
+  it("says so when no page matches", async () => {
+    const html = await (await fetch(`${served.origin}/search?q=zzqqxx`)).text();
+    expect(html).toContain('<p data-testid="search-none">No page matches.</p>');
   });
 
   it("renders the form alone for no query", async () => {
     const html = await (await fetch(`${served.origin}/search`)).text();
-    expect(html).toContain('<h1 data-testid="title">Search the docs</h1>');
-    expect(html).not.toContain("search-count");
+    expect(html).toContain('<h1 data-testid="title">Search</h1>');
+    expect(html).not.toContain("search-none");
   });
 });

@@ -62,10 +62,9 @@ const fakeTransport = () => {
 };
 
 describe("a hit's path", () => {
-  it("names the section, and the page only when it is not the section's name", () => {
+  it("is a page's section, or a heading's page", () => {
     const hit = { title: "Trusted documents", pageTitle: "Plugins", section: "Server" };
-    expect(hitPath(hit)).toBe("Server › Plugins");
-    expect(hitPath({ ...hit, pageTitle: "Server" })).toBe("Server");
+    expect(hitPath(hit)).toBe("Plugins");
     expect(hitPath({ ...hit, title: "Plugins" })).toBe("Server");
   });
 });

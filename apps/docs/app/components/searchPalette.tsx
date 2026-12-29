@@ -9,7 +9,7 @@
 // - Each keystroke replaces the subscription (app/search/session.ts): the previous one is
 //   unsubscribed, which aborts its request, before the next one starts, and a result of a replaced
 //   search is dropped. Results render by stage: title matches, then full text, then ranked with
-//   snippets; the stage bar shows which have arrived.
+//   snippets.
 // - With an empty query it shows the recent searches (app/search/recent.ts), with Clear.
 // - "See all N results" opens /search?q=…, the page that works without JavaScript. It sits in the
 //   footer, always in view while there are hits, and stays the listbox's last option (aria-owns).
@@ -26,14 +26,7 @@ import type { searchPaletteSubscription } from "../../src/generated/relay/search
 import { capQuery } from "../../src/services/searchQuery.ts";
 import { addRecent, clearRecent, readRecent } from "../search/recent.ts";
 import { Marked } from "./marked.tsx";
-import {
-  createSearchSession,
-  HIT_LIMIT,
-  hitPath,
-  IDLE,
-  resultCount,
-  STAGES,
-} from "../search/session.ts";
+import { createSearchSession, hitPath, IDLE, resultCount, STAGES } from "../search/session.ts";
 import type { Hit, SearchSession, SearchState, Stage, StartSearch } from "../search/session.ts";
 
 const subscription = graphql`
@@ -54,12 +47,6 @@ const subscription = graphql`
 
 /** How many hits the palette lists; "See all results" has them all. */
 export const PALETTE_HITS = 8;
-
-const STAGE_NAMES: Readonly<Record<Stage, string>> = {
-  TITLES: "Titles",
-  FULL_TEXT: "Full text",
-  RANKED: "Ranked",
-};
 
 const isStage = (value: unknown): value is Stage =>
   typeof value === "string" && (STAGES as ReadonlyArray<string>).includes(value);
@@ -222,52 +209,6 @@ type Option =
   | { readonly kind: "hit"; readonly key: string; readonly hit: Hit }
   | { readonly kind: "recent"; readonly key: string; readonly query: string }
   | { readonly kind: "all"; readonly key: string; readonly query: string };
-
-/** The stage bar's count: "8 of 23" when the palette lists fewer hits than the stage holds. */
-export const shownCount = (count: number): string =>
-  count > PALETTE_HITS
-    ? `${PALETTE_HITS} of ${count >= HIT_LIMIT ? `${HIT_LIMIT}+` : count}`
-    : resultCount(count);
-
-/**
- * The stages as progress: three steps joined by connectors, each filled once its event arrived,
- * the next one a hollow dot that pulses while it is awaited; once all three are in, the labels
- * fade.
- */
-function StageBar({ state }: { readonly state: SearchState }) {
-  const reached = state.results === null ? -1 : STAGES.indexOf(state.results.stage);
-  const count = state.results?.hits.length ?? 0;
-  return (
-    <div className="search-progress" aria-hidden="true">
-      <ol
-        className="search-stages"
-        data-complete={reached === STAGES.length - 1 ? "true" : undefined}
-      >
-        {STAGES.map((stage, index) => (
-          <li
-            key={stage}
-            data-state={
-              index <= reached
-                ? "done"
-                : index === reached + 1 && state.status === "searching"
-                  ? "current"
-                  : "pending"
-            }
-          >
-            {STAGE_NAMES[stage]}
-          </li>
-        ))}
-      </ol>
-      {/* "0 results" only once the search is done: until then, it is still searching. A failed
-          search counts nothing: its earlier stages' hits are partial. */}
-      {state.results === null ||
-      state.status === "failed" ||
-      (count === 0 && state.status !== "done") ? null : (
-        <span className="search-progress-count">{shownCount(count)}</span>
-      )}
-    </div>
-  );
-}
 
 function SearchDialog({ onClose }: { readonly onClose: () => void }) {
   const environment = useRelayEnvironment();
@@ -480,34 +421,27 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
             <span className="visually-hidden">Close the search</span>
           </button>
         </div>
-        {trimmed === "" ? null : <StageBar state={state} />}
       </div>
       <div className="search-body">
-        {trimmed === "" ? (
-          recent.length > 0 ? (
-            <div className="search-group-header">
-              <h2 className="search-group-title" id={`${ids}-recent`}>
-                Recent searches
-              </h2>
-              <button
-                type="button"
-                className="search-clear"
-                onClick={() => {
-                  clearRecent();
-                  setRecent([]);
-                  // The button goes with the list: the focus goes back to the field.
-                  field.current?.focus();
-                }}
-              >
-                Clear
-                <span className="visually-hidden"> the recent searches</span>
-              </button>
-            </div>
-          ) : (
-            <p className="search-hint">
-              Titles first, then full text, then ranked snippets, as you type.
-            </p>
-          )
+        {trimmed === "" && recent.length > 0 ? (
+          <div className="search-group-header">
+            <h2 className="search-group-title" id={`${ids}-recent`}>
+              Recent searches
+            </h2>
+            <button
+              type="button"
+              className="search-clear"
+              onClick={() => {
+                clearRecent();
+                setRecent([]);
+                // The button goes with the list: the focus goes back to the field.
+                field.current?.focus();
+              }}
+            >
+              Clear
+              <span className="visually-hidden"> the recent searches</span>
+            </button>
+          </div>
         ) : null}
         {trimmed !== "" && state.status === "failed" ? (
           <p className="search-empty search-failed">
@@ -593,26 +527,12 @@ function SearchDialog({ onClose }: { readonly onClose: () => void }) {
       <p className="visually-hidden" role="status" aria-live="polite">
         {status}
       </p>
-      {/* The key hints only with options to move through: not while searching, with no match, or
-          after a failure. */}
-      {options.length === 0 ? null : (
-        <footer className="search-footer" data-all={all === undefined ? undefined : "true"}>
-          <span className="search-keys" aria-hidden="true">
-            <span>
-              <kbd>↑</kbd>
-              <kbd>↓</kbd> to move
-            </span>
-            <span>
-              <kbd>↵</kbd> to select
-            </span>
-          </span>
-          {all === undefined ? null : (
-            <div {...optionProps(all, allIndex)} className="search-option search-option-all">
-              See all {allCount ?? "results"}
-              <span className="visually-hidden"> for “{trimmed}”</span>
-              <span aria-hidden="true">→</span>
-            </div>
-          )}
+      {all === undefined ? null : (
+        <footer className="search-footer">
+          <div {...optionProps(all, allIndex)} className="search-option search-option-all">
+            See all {allCount ?? "results"}
+            <span className="visually-hidden"> for “{trimmed}”</span>
+          </div>
         </footer>
       )}
     </div>

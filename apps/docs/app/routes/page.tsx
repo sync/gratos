@@ -3,10 +3,9 @@
 // is HTML from the content index, highlighted at build time. The related-pages panel is deferred,
 // so on client navigation the page renders first and the panel arrives after it.
 //
-// Above the body: the page's section (unless it is the title), its title, "Copy page as Markdown"
-// (the page's source, served at /docs/<slug>.md), "Edit on GitHub", and, below the wide breakpoint,
-// "On this page". Below it: the previous and next pages, as cards with their descriptions' first
-// sentences, as Related pages shows its pages (cardDescription).
+// Above the body: its title, "Copy page as Markdown" (the page's source, served at
+// /docs/<slug>.md), "Edit on GitHub", and, below the wide breakpoint, "On this page". Below it: the
+// previous and next pages, then the related ones.
 import { Suspense } from "react";
 import { graphql, useFragment, usePreloadedQuery } from "react-relay";
 import type { PreloadedQuery } from "react-relay";
@@ -21,7 +20,7 @@ import { Toc, TocDetails } from "../components/toc.tsx";
 import { clientEnvironment } from "../relay/environment.ts";
 import { failed, found, loadInitial, preload, usePreloaded } from "../relay/preloaded.ts";
 import type { QueryData } from "../relay/preloaded.ts";
-import { cardDescription, editHref, markdownHref } from "../site.ts";
+import { editHref, markdownHref } from "../site.ts";
 
 const query = graphql`
   query pageQuery($slug: String!) {
@@ -29,9 +28,6 @@ const query = graphql`
       id
       title
       html
-      section {
-        title
-      }
       headings {
         id
         depth
@@ -41,12 +37,10 @@ const query = graphql`
       previous {
         slug
         title
-        description
       }
       next {
         slug
         title
-        description
       }
       ...page_related @defer
     }
@@ -143,7 +137,6 @@ function Related({ page }: { readonly page: page_related$key }) {
               id
               slug
               title
-              description
             }
           }
         }
@@ -158,11 +151,9 @@ function Related({ page }: { readonly page: page_related$key }) {
         if (edge.node === null || edge.node === undefined) {
           return null;
         }
-        const description = cardDescription(edge.node.description);
         return (
           <li key={edge.node.id}>
             <Link to={`/docs/${edge.node.slug ?? ""}`}>{edge.node.title}</Link>
-            {description === undefined ? null : <p>{description}</p>}
           </li>
         );
       })}
@@ -195,9 +186,6 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
       <title>{`${page.title ?? ""} · Gratos`}</title>
       <article className="page">
         <header className="page-header">
-          {page.section?.title === page.title ? null : (
-            <p className="eyebrow page-section">{page.section?.title}</p>
-          )}
           <h1 data-testid="title">{page.title}</h1>
           <PageActions slug={slug} />
           {headings.length === 0 ? null : <TocDetails headings={headings} />}
@@ -206,21 +194,15 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
       </article>
       <nav className="pager" aria-label="Previous and next">
         {page.previous === null || page.previous === undefined ? null : (
-          <Link
-            className="pager-card pager-previous"
-            rel="prev"
-            to={`/docs/${page.previous.slug ?? ""}`}
-          >
+          <Link className="pager-previous" rel="prev" to={`/docs/${page.previous.slug ?? ""}`}>
             <span className="pager-label">Previous</span>
             <span className="pager-title">{page.previous.title}</span>
-            <PagerDescription text={page.previous.description} />
           </Link>
         )}
         {page.next === null || page.next === undefined ? null : (
-          <Link className="pager-card pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
+          <Link className="pager-next" rel="next" to={`/docs/${page.next.slug ?? ""}`}>
             <span className="pager-label">Next</span>
             <span className="pager-title">{page.next.title}</span>
-            <PagerDescription text={page.next.description} />
           </Link>
         )}
       </nav>
@@ -243,14 +225,6 @@ function PageView({ queryRef }: { readonly queryRef: PreloadedQuery<pageQuery> }
         </Suspense>
       </section>
     </DocsLayout>
-  );
-}
-
-/** A pager card's description, when the target page has one that reads whole on a card. */
-function PagerDescription({ text }: { readonly text: string | null | undefined }) {
-  const description = cardDescription(text);
-  return description === undefined ? null : (
-    <span className="pager-description">{description}</span>
   );
 }
 

@@ -299,7 +299,7 @@ const sampleBlock = (sample: SampleRow, n: number): string => {
     `<figcaption class="code-tabs">`,
     `<span role="tablist" aria-label="${escapeHtml(sample.id)}: the TypeScript and the schema">`,
     tab("ts", "TypeScript", sample.file, true),
-    tab("graphql", "Generated SDL", sample.sdlFile, false),
+    tab("graphql", "Schema", sample.sdlFile, false),
     `</span>`,
     `<span class="code-file">${escapeHtml(shownFile(sample.file))}</span>`,
     // Copy, then Try it: on a phone Copy ends the first row and Try it the second, so focus
@@ -547,9 +547,13 @@ const compareVersions = (a: string, b: string): number => {
 const CREDIT =
   /^- (?:\[#(\d+)\]\((\S+?)\) )?(?:\[`([0-9a-f]+)`\]\((\S+?)\) )?(?:Thanks [^!\n]*! )?- /;
 
+/** A release's "Minor Changes" or "Patch Changes": its version says as much. */
+const BUMP = /^### (?:Major|Minor|Patch) Changes$/;
+
 /**
- * A release's entries starting with what changed: each entry's credit is dropped, and its pull
- * request and commit links move to a muted line at the end of the entry (class changelog-meta).
+ * A release's entries starting with what changed: the headings that name the bump go, each entry's
+ * credit is dropped, and its pull request's link (its commit's, when it has none) moves to a muted
+ * line at the end of the entry (class changelog-meta).
  * An entry is a top-level item (`- ` at the start of a line), up to the next line that starts
  * at the margin.
  */
@@ -573,19 +577,22 @@ const withoutCredits = (body: string): string => {
     if (/^\S/.test(line)) {
       close();
     }
+    if (BUMP.test(line)) {
+      continue;
+    }
     const credit = CREDIT.exec(line);
     if (credit === null) {
       out.push(line);
       continue;
     }
     const [, pull, pullHref, commit, commitHref] = credit;
-    const links = [
-      pull === undefined ? "" : `<a href="${escapeHtml(pullHref ?? "")}">#${pull}</a>`,
-      commit === undefined
-        ? ""
-        : `<a href="${escapeHtml(commitHref ?? "")}"><code>${commit}</code></a>`,
-    ].filter((link) => link !== "");
-    meta = links.length === 0 ? undefined : `<p class="changelog-meta">${links.join(" · ")}</p>`;
+    const link =
+      pull !== undefined
+        ? `<a href="${escapeHtml(pullHref ?? "")}">#${pull}</a>`
+        : commit !== undefined
+          ? `<a href="${escapeHtml(commitHref ?? "")}"><code>${commit}</code></a>`
+          : undefined;
+    meta = link === undefined ? undefined : `<p class="changelog-meta">${link}</p>`;
     out.push(`- ${line.slice(credit[0].length)}`);
   }
   close();

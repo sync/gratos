@@ -1,7 +1,7 @@
 // The playground page without JavaScript (docs/plan.html D7): /playground renders through the
 // production server build with its editor in the HTML, holding the URL's query and variables (or
 // the default query), Run disabled until the page hydrates, and a note that running needs
-// JavaScript. The header and the sidebar link to it.
+// JavaScript. The header links to it.
 import { Window } from "happy-dom";
 import type { Document } from "happy-dom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,7 +41,7 @@ describe("/playground without JavaScript", () => {
   it("renders the editor with the default query, Run disabled, and says running needs JavaScript", async () => {
     const document = await documentAt("/playground");
     expect(document.title).toBe("Playground · Gratos");
-    expect(document.querySelector("h1")?.textContent).toBe("Query this site");
+    expect(document.querySelector("h1")?.textContent).toBe("Playground");
     expect(fieldValue(document, "textarea#playground-query")).toBe(DEFAULT_QUERY);
     expect(document.querySelector("label[for=playground-query]")?.textContent).toBe("Query");
     expect(fieldValue(document, "textarea#playground-variables")).toBe("");
@@ -51,20 +51,21 @@ describe("/playground without JavaScript", () => {
     expect(document.querySelector("noscript")?.innerHTML).toContain(
       "Running a query needs JavaScript.",
     );
-    expect(document.querySelector("[data-testid=playground-status]")?.textContent).toBe(
-      "Run a query to see each payload as the server sends it.",
+    expect(document.querySelector("[data-testid=playground-status]")?.textContent).toBe("");
+    expect(document.querySelector(".playground-empty")?.textContent).toBe(
+      "Run a query to see its response",
     );
     // The limits, as the server keeps them.
     expect(
       [...document.querySelectorAll(".playground-limits li")].map((item) => item.textContent),
     ).toEqual([
-      "queries only",
+      "Queries only",
       "50 items per list",
       "5 s per request",
       "8 operations at once",
       "8 levels deep",
-      "aliases of 32 characters",
-      "cost 1,000 at most",
+      "Aliases of 32 characters",
+      "A cost of 1,000 at most",
       "1,000 tokens",
       "32 KiB per request",
       "1 MiB per answer",
@@ -79,12 +80,9 @@ describe("/playground without JavaScript", () => {
     expect(fieldValue(document, "#playground-variables")).toBe(variables);
   });
 
-  it("is linked from the header and the sidebar (the drawer: e2e/playground.spec.ts)", async () => {
+  it("is linked from the header (the drawer: e2e/playground.spec.ts)", async () => {
     const document = await documentAt("/docs/relay");
     expect(document.querySelector('.site-nav a[href="/playground"]')?.textContent).toBe(
-      "Playground",
-    );
-    expect(document.querySelector('.docs-sidebar a[href="/playground"]')?.textContent).toBe(
       "Playground",
     );
     const playground = await documentAt("/playground");

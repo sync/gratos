@@ -117,6 +117,35 @@ test("an edit updates both files; a Gratos error shows, then clears", async ({ p
   await expect(file(page, "schema.ts")).toContainText("email: String");
 });
 
+test("beside the editor, every file scrolls in a panel of the editor's height", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto("/compile");
+  await hydrated(page);
+  const height = (selector: string) =>
+    page.locator(selector).evaluate((element) => element.getBoundingClientRect().height);
+  const field = await height("#compile-source");
+  for (const name of ["schema.graphql", "schema.ts"]) {
+    await page.getByRole("tab", { name }).click();
+    const file = page.getByTestId(`compile-file-${name}`);
+    await expect(file).toBeVisible();
+    expect(await height(".playground-panel")).toBe(field);
+    // The end of the file can be reached, and the tabs stay.
+    await file.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const [end, panel] = await Promise.all([
+      file.evaluate((element) => element.getBoundingClientRect().bottom),
+      page
+        .locator(".playground-panel")
+        .evaluate((element) => element.getBoundingClientRect().bottom),
+    ]);
+    expect(end).toBeLessThanOrEqual(panel);
+    await expect(page.getByRole("tab", { name })).toBeInViewport();
+  }
+});
+
 test("every example compiles, in the worker, to the CLI's files", async ({ page }) => {
   // Opened on the last example, so each pick changes the editor's text: the value check below
   // then waits for the new editor, never focusing the one a pick replaces.
@@ -197,7 +226,7 @@ test("the header links to the compile playground", async ({ page }) => {
   await open(page, "/");
   await page.getByRole("banner").getByRole("link", { name: "Compile" }).click();
   await expect(page).toHaveURL(/\/compile$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compile models");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compile");
 });
 
 /** A route handler that holds each request until `gate` opens. */
@@ -478,6 +507,9 @@ test.describe("the code in the address", () => {
     // Its base64url alone, 4 characters for every 3, is past the limit.
     const long = "a".repeat((LONG_LINK_CHARS * 3) / 4 + 3);
     await open(page, codeHref(long));
+    const editorTop = () =>
+      editor(page).evaluate((element) => element.getBoundingClientRect().top + scrollY);
+    const top = await editorTop();
     const length = page.url().length;
     expect(length).toBeGreaterThan(LONG_LINK_CHARS);
     await expect(note).toHaveText(
@@ -489,6 +521,7 @@ test.describe("the code in the address", () => {
     await editor(page).fill(long.slice(0, 100));
     await expect.poll(() => addressCode(page)).toBe(long.slice(0, 100));
     await expect(note).toHaveCount(0);
+    expect(await editorTop()).toBe(top);
     await expect(copy).not.toHaveAttribute("aria-describedby");
     await editor(page).fill(`${long}a`);
     await expect(note).toBeVisible();
@@ -715,7 +748,7 @@ test.describe("one worker for the page's editors", () => {
       expect(await workers(page)).toBe(1);
       // A page Back must load again, then the examples: the address and the page agree still.
       await examples(page).getByRole("link", { name: "An interface" }).click();
-      await page.getByRole("link", { name: "Getting started" }).first().click();
+      await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
       await expect(page).toHaveURL(/getting-started$/);
       await page.goBack();
       await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
@@ -877,7 +910,7 @@ test.describe("one worker for the page's editors, handed over", () => {
     const draft = await editor(page).inputValue();
     // The docs page's first load fails, so it has nothing cached and its next one fetches.
     await page.route("**/graphql**", (route) => route.abort());
-    await page.getByRole("link", { name: "Getting started" }).first().click();
+    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
     await expect(page).toHaveURL(/getting-started/);
     await page.unroute("**/graphql**");
     await page.goBack();

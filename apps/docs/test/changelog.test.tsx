@@ -26,26 +26,35 @@ import type { Served } from "./support/serve.ts";
 
 const committed = readIndex();
 
-/** Four releases of each package, newest first, as scripts/content.ts orders them. */
-const FIXTURES: ReadonlyArray<ChangelogRow> = ["0.0.4", "0.0.3", "0.0.2", "0.0.1"].flatMap(
-  (version) =>
-    ["gratos", "gratos-server"].map((name) => ({
-      package: name,
-      version,
-      html: `<p>Fixture release ${version} of ${name}.</p>`,
-    })),
-);
+/** What the changesets write for a package a release did not change. */
+const NO_CHANGES = "<p>No changes in this release.</p>\n";
 
-/** The entries the page renders, in order, as `<package> <version>`. */
-const EXPECTED = [
-  "gratos 0.0.4",
-  "gratos-server 0.0.4",
-  "gratos 0.0.3",
-  "gratos-server 0.0.3",
-  "gratos 0.0.2",
-  "gratos-server 0.0.2",
-  "gratos 0.0.1",
-  "gratos-server 0.0.1",
+/** Four versions of both packages, newest first, as scripts/content.ts orders them. */
+const FIXTURES: ReadonlyArray<ChangelogRow> = (
+  [
+    [
+      "0.0.4",
+      "<p>Fixture release 0.0.4 of gratos.</p>",
+      "<p>Fixture release 0.0.4 of gratos-server.</p>",
+    ],
+    ["0.0.3", NO_CHANGES, "<p>Only the server changed.</p>"],
+    ["0.0.2", "<p>The same for both.</p>", "<p>The same for both.</p>"],
+    ["0.0.1", NO_CHANGES, NO_CHANGES],
+  ] as const
+).flatMap(([version, gratos, server]) => [
+  { package: "gratos", version, html: gratos },
+  { package: "gratos-server", version, html: server },
+]);
+
+/** The entries the page renders, in order: their anchors, `<package>-<version>`. */
+const EXPECTED = FIXTURES.map((entry) => `${entry.package}-${entry.version}`);
+
+/** What the page reads, version by version: the notes once when both packages have the same. */
+const SHOWN = [
+  "0.0.4gratosFixture release 0.0.4 of gratos.gratos-serverFixture release 0.0.4 of gratos-server.",
+  "0.0.3gratos-serverOnly the server changed.",
+  "0.0.2The same for both.",
+  "0.0.1No changes in this release.",
 ];
 
 // The real changelog is left out: the test pages through the fixture only.
@@ -80,15 +89,11 @@ function Changelog() {
   return <ChangelogEntries query={data} pageSize={1} />;
 }
 
-/** The entries on the page, as `<package> <version>`. */
+/** The entries on the page: their anchors. */
 const rendered = (container: {
-  readonly querySelectorAll: (
-    selector: string,
-  ) => Iterable<{ readonly textContent: string | null }>;
+  readonly querySelectorAll: (selector: string) => Iterable<{ readonly id: string }>;
 }): Array<string> =>
-  [...container.querySelectorAll('[data-testid="changelog-entry"] h2')].map(
-    (heading) => heading.textContent ?? "",
-  );
+  [...container.querySelectorAll('[data-testid="changelog-release"]')].map(({ id }) => id);
 
 describe("the changelog, paged with usePaginationFragment and first: 1", () => {
   it("renders every entry once, in order", async () => {
@@ -139,11 +144,16 @@ describe("the changelog, paged with usePaginationFragment and first: 1", () => {
     await until(() => (container.querySelector("button.show-more") === null ? true : undefined));
     expect(rendered(container)).toEqual(expected);
     expect(new Set(rendered(container)).size).toBe(expected.length);
+    expect(
+      [...container.querySelectorAll('[data-testid="changelog-entry"]')].map(
+        (version) => version.textContent,
+      ),
+    ).toEqual(SHOWN);
     // The first query and one pagination query per page after it, each by its persisted id.
     expect(requests).toHaveLength(expected.length);
     expect(
       requests.every((body) => body.includes('"documentId"') && !body.includes('"query"')),
     ).toBe(true);
-    expect(index.changelog.map(entryKey)).toEqual(EXPECTED.map((entry) => entry.replace(" ", "@")));
+    expect(index.changelog.map((entry) => entryKey(entry).replace("@", "-"))).toEqual(EXPECTED);
   });
 });

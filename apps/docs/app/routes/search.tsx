@@ -79,10 +79,9 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
   return (
     <DocsLayout query={response}>
       <title>{asked === "" ? "Search · Gratos" : `${asked}: search · Gratos`}</title>
-      <article className="page search-page">
+      <article className="page">
         <header className="page-header">
-          <p className="eyebrow page-section">Search</p>
-          <h1 data-testid="title">{asked === "" ? "Search the docs" : `Results for “${asked}”`}</h1>
+          <h1 data-testid="title">Search</h1>
         </header>
         <Form method="get" action="/search" className="search-form" role="search">
           <label htmlFor="search-page-query" className="visually-hidden">
@@ -103,15 +102,7 @@ function SearchView({ queryRef }: { readonly queryRef: PreloadedQuery<searchQuer
             Search
           </button>
         </Form>
-        {asked === "" ? null : (
-          <p className="search-count" data-testid="search-count">
-            {hits.length === 0
-              ? "No page matches."
-              : hits.length === 1
-                ? "1 result."
-                : `${hits.length} results, best first.`}
-          </p>
-        )}
+        {asked === "" || hits.length > 0 ? null : <p data-testid="search-none">No page matches.</p>}
         <ol className="search-results" data-testid="search-results">
           {hits.map((hit) => {
             const path = hitPath({

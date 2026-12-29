@@ -1,6 +1,6 @@
 /**
- * @generated SignedSource<<6d5919567daaf68fa722fc4ef1c8e5dd>>
- * @relayHash 148844cc75a2a08faa228ac4e47e32dd
+ * @generated SignedSource<<e116398327dacaca5df8497477be98fe>>
+ * @relayHash 3c4b482fd46aeac8180971cc14d8b9ed
  * @lightSyntaxTransform
  */
 
@@ -8,19 +8,11 @@
 /* eslint-disable */
 // @ts-nocheck
 
-// @relayRequestID 08c5623a36771dcc7553606fad11ecfceab0bf8b40249d16d6a67c1435438a56
+// @relayRequestID bba6f15e90dbb7112836b89bf9c3c2f83f6ba9b140c55d164b2163c225daed00
 
 import type { ConcreteRequest } from 'relay-runtime';
 export type homeQuery$variables = Record<PropertyKey, never>;
 export type homeQuery$data = {
-  readonly changelog: {
-    readonly edges: ReadonlyArray<{
-      readonly node: {
-        readonly id: string;
-        readonly version: string | null | undefined;
-      } | null | undefined;
-    }> | null | undefined;
-  } | null | undefined;
   readonly navigation: ReadonlyArray<{
     readonly id: string;
     readonly pages: {
@@ -32,7 +24,6 @@ export type homeQuery$data = {
         } | null | undefined;
       }> | null | undefined;
     } | null | undefined;
-    readonly slug: string | null | undefined;
     readonly title: string | null | undefined;
   }> | null | undefined;
   readonly page: {
@@ -62,17 +53,10 @@ v1 = {
   "alias": null,
   "args": null,
   "kind": "ScalarField",
-  "name": "slug",
-  "storageKey": null
-},
-v2 = {
-  "alias": null,
-  "args": null,
-  "kind": "ScalarField",
   "name": "title",
   "storageKey": null
 },
-v3 = {
+v2 = {
   "alias": null,
   "args": null,
   "concreteType": "NavSection",
@@ -82,7 +66,6 @@ v3 = {
   "selections": [
     (v0/*:: as any*/),
     (v1/*:: as any*/),
-    (v2/*:: as any*/),
     {
       "alias": null,
       "args": [
@@ -114,8 +97,14 @@ v3 = {
               "plural": false,
               "selections": [
                 (v0/*:: as any*/),
-                (v1/*:: as any*/),
-                (v2/*:: as any*/)
+                {
+                  "alias": null,
+                  "args": null,
+                  "kind": "ScalarField",
+                  "name": "slug",
+                  "storageKey": null
+                },
+                (v1/*:: as any*/)
               ],
               "storageKey": null
             }
@@ -128,61 +117,14 @@ v3 = {
   ],
   "storageKey": null
 },
-v4 = {
-  "alias": null,
-  "args": [
-    {
-      "kind": "Literal",
-      "name": "first",
-      "value": 1
-    }
-  ],
-  "concreteType": "ChangelogEntryConnection",
-  "kind": "LinkedField",
-  "name": "changelog",
-  "plural": false,
-  "selections": [
-    {
-      "alias": null,
-      "args": null,
-      "concreteType": "ChangelogEntryEdge",
-      "kind": "LinkedField",
-      "name": "edges",
-      "plural": true,
-      "selections": [
-        {
-          "alias": null,
-          "args": null,
-          "concreteType": "ChangelogEntry",
-          "kind": "LinkedField",
-          "name": "node",
-          "plural": false,
-          "selections": [
-            (v0/*:: as any*/),
-            {
-              "alias": null,
-              "args": null,
-              "kind": "ScalarField",
-              "name": "version",
-              "storageKey": null
-            }
-          ],
-          "storageKey": null
-        }
-      ],
-      "storageKey": null
-    }
-  ],
-  "storageKey": "changelog(first:1)"
-},
-v5 = [
+v3 = [
   {
     "kind": "Literal",
     "name": "slug",
     "value": "getting-started"
   }
 ],
-v6 = {
+v4 = {
   "alias": null,
   "args": null,
   "concreteType": "CodeSample",
@@ -229,17 +171,16 @@ return {
     "metadata": null,
     "name": "homeQuery",
     "selections": [
-      (v3/*:: as any*/),
-      (v4/*:: as any*/),
+      (v2/*:: as any*/),
       {
         "alias": null,
-        "args": (v5/*:: as any*/),
+        "args": (v3/*:: as any*/),
         "concreteType": "Page",
         "kind": "LinkedField",
         "name": "page",
         "plural": false,
         "selections": [
-          (v6/*:: as any*/)
+          (v4/*:: as any*/)
         ],
         "storageKey": "page(slug:\"getting-started\")"
       }
@@ -253,17 +194,16 @@ return {
     "kind": "Operation",
     "name": "homeQuery",
     "selections": [
-      (v3/*:: as any*/),
-      (v4/*:: as any*/),
+      (v2/*:: as any*/),
       {
         "alias": null,
-        "args": (v5/*:: as any*/),
+        "args": (v3/*:: as any*/),
         "concreteType": "Page",
         "kind": "LinkedField",
         "name": "page",
         "plural": false,
         "selections": [
-          (v6/*:: as any*/),
+          (v4/*:: as any*/),
           (v0/*:: as any*/)
         ],
         "storageKey": "page(slug:\"getting-started\")"
@@ -271,7 +211,7 @@ return {
     ]
   },
   "params": {
-    "id": "08c5623a36771dcc7553606fad11ecfceab0bf8b40249d16d6a67c1435438a56",
+    "id": "bba6f15e90dbb7112836b89bf9c3c2f83f6ba9b140c55d164b2163c225daed00",
     "metadata": {},
     "name": "homeQuery",
     "operationKind": "query",
@@ -280,6 +220,6 @@ return {
 };
 })();
 
-(node as any).hash = "6b519775d4464c9b149381ed644b8d3d";
+(node as any).hash = "598edfcc834f4670521813eb862331f0";
 
 export default node;
