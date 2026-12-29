@@ -240,7 +240,8 @@ Transport errors stay JSON with their status for every client, an SSE-only one i
 | `application/json`, any well-formed request                                                          | 200                                                                                      |
 | `gqlError(message, status)` on a result whose `data` is absent or null                               | that status (200–599, not 204, 205 or 304); with data, the status is left alone          |
 
-The query check comes after `onParams`, and an `onParams` hook can return replacement params:
+The core checks how long the client's query is before `onParams`, and that there is a query after
+it, since an `onParams` hook can return replacement params:
 `apq()` supplies the query of a hash-only request this way, and that request gets its data.
 `documentId` is a top-level string member, as in the GraphQL over HTTP persisted documents
 proposal. The core only reads it and checks it; `trustedDocuments()` turns a known one into its

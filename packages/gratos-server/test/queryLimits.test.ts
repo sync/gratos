@@ -29,31 +29,37 @@ const spread = (length: number, count: number) =>
   `{ ${Array.from({ length: count }, (_, at) => `a${at}: __type(name: "Int") { ...F }`).join(" ")} } fragment F on __Type { ${"N".repeat(length)}: name }`;
 
 describe("maxQueryLength", () => {
-  it("is 64 Ki characters by default: a longer query is refused before it is parsed", async () => {
-    const phases: Array<string> = [];
-    const server = createServer({
-      schema: basicSchema(),
-      plugins: [{ onPhase: ({ name }) => void phases.push(name) }],
-    });
-    expect((await gql(server, padded(LIMIT))).status).toBe(200);
-    phases.length = 0;
-    const sent = await gql(server, padded(LIMIT + 1));
-    expect(sent.status).toBe(400);
-    expect(sent.error).toEqual({
-      message: `The query is ${LIMIT + 1} characters long; the limit is ${LIMIT}.`,
-      extensions: { code: "QUERY_TOO_LONG" },
-    });
-    expect(phases).toEqual([]);
-  });
+  it.each(["application/json", "application/graphql-response+json"])(
+    "is 64 Ki characters by default: a longer query is refused before it is parsed (%s)",
+    async (accept) => {
+      const phases: Array<string> = [];
+      const server = createServer({
+        schema: basicSchema(),
+        plugins: [{ onPhase: ({ name }) => void phases.push(name) }],
+      });
+      expect((await gql(server, padded(LIMIT))).status).toBe(200);
+      phases.length = 0;
+      const sent = await gql(server, padded(LIMIT + 1), { accept });
+      expect(sent.status).toBe(400);
+      expect(sent.error).toEqual({
+        message: `The query is ${LIMIT + 1} characters long; the limit is ${LIMIT}.`,
+        extensions: { code: "QUERY_TOO_LONG" },
+      });
+      expect(phases).toEqual([]);
+    },
+  );
 
-  it("counts the names a fragment gives the answer each time it is spread", async () => {
-    const server = createServer({ schema: basicSchema() });
-    expect((await gql(server, spread(1000, 50))).status).toBe(200);
-    const sent = await gql(server, spread(1000, 70));
-    expect(sent.status).toBe(400);
-    expect(sent.error?.extensions).toEqual({ code: "QUERY_TOO_LONG" });
-    expect(sent.error?.message).toMatch(/^The names of the query's fields, .* are 70\d{3} char/);
-  });
+  it.each(["application/json", "application/graphql-response+json"])(
+    "counts the names a fragment gives the answer each time it is spread (%s)",
+    async (accept) => {
+      const server = createServer({ schema: basicSchema() });
+      expect((await gql(server, spread(1000, 50))).status).toBe(200);
+      const sent = await gql(server, spread(1000, 70), { accept });
+      expect(sent.status).toBe(400);
+      expect(sent.error?.extensions).toEqual({ code: "QUERY_TOO_LONG" });
+      expect(sent.error?.message).toMatch(/^The names of the query's fields, .* are 70\d{3} char/);
+    },
+  );
 
   it("can be raised, turned off, and is checked at startup", async () => {
     const off = createServer({ schema: basicSchema(), maxQueryLength: Infinity });
@@ -90,23 +96,25 @@ describe("incremental({ maxDeferred })", () => {
       schema: basicSchema(),
       plugins: [incremental({ maxDeferred: 2 })],
     });
-    const of = (query: string) => gql(server, query);
     const within = await server.handle(post({ query: `{ ${deferred} ${deferred} }` }, { accept }));
     expect(within.status).toBe(200);
     await within.text();
     for (const query of [
       `{ ${deferred} ${deferred} ${deferred} }`,
       `{ ...F ...F } fragment F on Query { ${deferred} ${deferred} }`,
-      // The selected operation's only, whatever another one uses.
       `query A { ${deferred} ...F } fragment F on Query { ... { ...G } } fragment G on Query { ${deferred} ${deferred} }`,
     ]) {
-      const sent = await of(query);
+      const sent = await gql(server, query);
       expect(sent.status, query).toBe(400);
       expect(sent.error?.extensions?.["code"]).toBe("TOO_MANY_DEFERRED");
       expect(sent.error?.message).toMatch(
         /^The operation uses @defer and @stream [34] times; the limit is 2\.$/,
       );
     }
+    // Only the operation that runs counts.
+    const two = `query A { hello } query B { ${deferred} ${deferred} ${deferred} }`;
+    expect((await gql(server, two, { operationName: "A" })).status).toBe(200);
+    expect((await gql(server, two, { operationName: "B" })).status).toBe(400);
   });
 
   it("has no limit by default, and refuses one that is not a whole number", async () => {

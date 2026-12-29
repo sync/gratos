@@ -111,7 +111,7 @@ const limitOf = (
   return limit;
 };
 
-/** The refusal of a query over `maxQueryLength`. */
+/** The refusal of a query over `maxQueryLength`: a 400 whatever JSON type the client accepts. */
 const tooLong = (message: string): GqlResult =>
   errorResult([new GqlError(message, { extensions: { code: "QUERY_TOO_LONG" } })]);
 
@@ -726,6 +726,7 @@ const serve = <Ctx>(
           tooLong(
             `The query is ${params.query.length} characters long; the limit is ${maxQueryLength}.`,
           ),
+          400,
         ),
       );
     }
@@ -765,7 +766,7 @@ const serve = <Ctx>(
     const validateStart = performance.now();
     reportPhase(run.request, "parse", parseStart, validateStart);
     const { document } = parsed;
-    if (query === run.sentQuery) {
+    if (query === run.sentQuery && maxQueryLength !== Infinity) {
       const length = fieldNamesLength(document);
       if (length > maxQueryLength) {
         return answer(
@@ -774,6 +775,7 @@ const serve = <Ctx>(
             tooLong(
               `The names of the query's fields, with its fragments written out, are ${length} characters long; the limit is ${maxQueryLength}.`,
             ),
+            400,
           ),
         );
       }
