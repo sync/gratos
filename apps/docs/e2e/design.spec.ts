@@ -4,7 +4,7 @@
 // - axe reports no serious or critical violation on any route (the home page, every page in
 //   content/nav.json, the changelog, /license, /search, /playground and /compile), in light and
 //   dark, at 1440 and 390 px: one load per route, the theme and the width switched in place;
-// - the keyboard works: the theme control, a sample's tabs (and, on a phone, the file each shows),
+// - the keyboard works: the theme button, a sample's tabs (and, on a phone, the file each shows),
 //   the copy buttons, the sidebar's collapsible groups, "On this page" (the column and the row),
 //   the mobile drawer (open, focus trap, Escape, close on navigation) and the skip link;
 // - no flash: with dark stored, no frame before or after the first paint is light, and the
@@ -22,7 +22,7 @@ type Theme = (typeof THEMES)[number];
 const LIGHT_PAPER = "rgb(250, 251, 253)";
 const DARK_PAPER = "rgb(13, 17, 32)";
 
-/** Stores a theme choice before any page script runs, as the theme control would. */
+/** Stores a theme choice before any page script runs, as the theme button would. */
 const storeTheme = (context: BrowserContext | Page, choice: Theme | "system") =>
   context.addInitScript((value) => {
     try {
@@ -89,7 +89,7 @@ test("the axe routes are every page in content/nav.json, and the site's own", ()
 
 test.describe("axe: no serious or critical violation", () => {
   // One test per route, the routes on every worker at once: each loads its page once, then
-  // switches the theme (as the theme control does) and the width in place, and runs axe in all
+  // switches the theme (as the theme button does) and the width in place, and runs axe in all
   // four. The first paint in each theme is the no-flash
   // test's (below).
   test.describe.configure({ mode: "parallel" });
@@ -101,9 +101,9 @@ test.describe("axe: no serious or critical violation", () => {
       await hydrated(page);
       const found: Array<unknown> = [];
       for (const theme of THEMES) {
-        // As the theme control's chooseTheme does (app/components/theme.tsx): store the choice,
+        // As the theme button's chooseTheme does (app/components/theme.tsx): store the choice,
         // set it on the root, and announce it, so the boot script applies it (data-theme and
-        // color-scheme) and the control checks its radio.
+        // color-scheme) and the button offers the other theme.
         await page.evaluate((value) => {
           localStorage.setItem("gratos-theme", value);
           document.documentElement.dataset["themeChoice"] = value;
@@ -112,7 +112,9 @@ test.describe("axe: no serious or critical violation", () => {
         const root = page.locator("html");
         await expect(root).toHaveAttribute("data-theme", theme);
         await expect(root).toHaveCSS("color-scheme", theme);
-        await expect(page.locator(`input[name="theme"][value="${theme}"]`).first()).toBeChecked();
+        await expect(page.locator(".theme-button")).toHaveAccessibleName(
+          theme === "dark" ? "Switch to light theme" : "Switch to dark theme",
+        );
         // The page is painted in that theme, as a load in it would be.
         await expect(page.locator("body")).toHaveCSS(
           "background-color",
@@ -141,46 +143,56 @@ test.describe("axe: no serious or critical violation", () => {
   }
 });
 
-test("the theme control works from the keyboard, and System follows the system live", async ({
+test("the theme button switches the theme, and follows the system again on its own theme", async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/docs/getting-started");
   await hydrated(page);
   const root = page.locator("html");
+  const stored = () => page.evaluate(() => localStorage.getItem("gratos-theme"));
   await expect(root).toHaveAttribute("data-theme-choice", "system");
   await expect(root).toHaveAttribute("data-theme", "light");
 
-  // Tab reaches the checked radio; the arrow keys move the choice, as in any radio group.
-  const system = page.getByRole("radio", { name: "System" });
-  await system.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
-  await expect(page.getByRole("radio", { name: "Dark" })).toBeFocused();
+  const toDark = page.getByRole("button", { name: "Switch to dark theme" });
+  const toLight = page.getByRole("button", { name: "Switch to light theme" });
+  await toDark.focus();
+  await page.keyboard.press("Enter");
+  await expect(toLight).toBeFocused();
   await expect(root).toHaveAttribute("data-theme", "dark");
-  expect(await page.evaluate(() => localStorage.getItem("gratos-theme"))).toBe("dark");
+  expect(await stored()).toBe("dark");
   await expect(page.locator("body")).toHaveCSS("background-color", DARK_PAPER);
 
-  await page.keyboard.press("ArrowLeft");
-  await expect(page.getByRole("radio", { name: "Light" })).toBeChecked();
-  await expect(root).toHaveAttribute("data-theme", "light");
-  await expect(page.locator("body")).toHaveCSS("background-color", LIGHT_PAPER);
-
-  // System follows prefers-color-scheme as it changes, with no reload.
-  await page.keyboard.press("ArrowLeft");
-  await expect(system).toBeChecked();
-  await expect(root).toHaveAttribute("data-theme", "light");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(root).toHaveAttribute("data-theme", "dark");
-  await page.emulateMedia({ colorScheme: "light" });
-  await expect(root).toHaveAttribute("data-theme", "light");
-
   // The choice survives a reload.
-  await page.getByRole("radio", { name: "Dark" }).check();
   await page.reload();
   await hydrated(page);
   await expect(root).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+
+  // Back to the system's own theme: the site follows prefers-color-scheme again, with no reload,
+  // and the button with it.
+  await toLight.click();
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("body")).toHaveCSS("background-color", LIGHT_PAPER);
+  expect(await stored()).toBe("system");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(toLight).toBeVisible();
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(toDark).toBeVisible();
+});
+
+test("the home page's Show more shows a section's other pages, and moves the focus to the first", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await hydrated(page);
+  const guides = page.getByRole("navigation", { name: "Guides" });
+  await expect(guides.getByRole("listitem")).toHaveCount(5);
+  await guides.getByRole("button", { name: "Show more in Guides" }).click();
+  await expect(guides.getByRole("listitem")).toHaveCount(11);
+  await expect(guides.getByRole("listitem").nth(5).getByRole("link")).toBeFocused();
+  await expect(guides.getByRole("button")).toHaveCount(0);
 });
 
 test("with dark stored, no frame is light, and hydration warns about nothing", async ({ page }) => {
@@ -231,7 +243,7 @@ test("a sample's tabs work from the keyboard", async ({ page }) => {
   await hydrated(page);
   const sample = page.locator(".code-sample").first();
   const typescript = sample.getByRole("tab", { name: "TypeScript" });
-  const graphql = sample.getByRole("tab", { name: "Generated SDL", exact: true });
+  const graphql = sample.getByRole("tab", { name: "Schema", exact: true });
   await expect(typescript).toHaveAttribute("aria-selected", "true");
   // The caption names the file from the sample's folder.
   await expect(sample.locator(".code-file")).toHaveText("MyClass.ts");
@@ -269,7 +281,7 @@ test("on a phone, a sample shows its shown tab's file on a row under the tabs", 
   await hydrated(page);
   const sample = page.locator(".code-sample").first();
   const typescript = sample.getByRole("tab", { name: "TypeScript" });
-  const graphql = sample.getByRole("tab", { name: "Generated SDL", exact: true });
+  const graphql = sample.getByRole("tab", { name: "Schema", exact: true });
   const file = sample.locator(".code-file");
   const copy = sample.getByRole("button", { name: "Copy" });
   const tryIt = sample.getByRole("link", { name: "Try it in the compile playground" });
@@ -321,7 +333,7 @@ test("copy buttons copy the code shown, and the page's markdown, from the keyboa
   expect(typescript).toContain("class MyClass");
   await expect(page.locator("#announcer")).toHaveText("Copied to the clipboard.");
 
-  await sample.getByRole("tab", { name: "Generated SDL", exact: true }).click();
+  await sample.getByRole("tab", { name: "Schema", exact: true }).click();
   await expect(copy).toHaveText("Copy", { timeout: 5000 });
   await copy.focus();
   await page.keyboard.press("Space");
@@ -434,60 +446,6 @@ test("without the clipboard API (a plain-HTTP origin), both copy buttons say Cop
   await expect(copyPage).toHaveText("Copy failed");
   await expect(copyPage).toHaveAttribute("data-copied", "false");
   expect(errors).toEqual([]);
-});
-
-/**
- * The card descriptions a page shows (the pager's and Related pages'), each with whether its line
- * clamp cuts it.
- */
-const cardDescriptions = (page: Page) =>
-  page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>('.pager-description, [data-testid="related"] li p'),
-    ].map((element) => ({
-      text: element.textContent,
-      cut: element.scrollHeight > element.clientHeight + 1,
-    })),
-  );
-
-test.describe("card descriptions read whole", () => {
-  // Just past each column breakpoint (896 and 1200 px) the cards are at their narrowest.
-  for (const width of [...WIDTHS, 897, 1201]) {
-    test(`on /docs/types, and the Docblock tags card shows none, at ${width} px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/docs/types");
-      await hydrated(page);
-      await expect(page.getByTestId("related")).toBeVisible();
-      const shown = await cardDescriptions(page);
-      expect(shown.filter(({ text }) => text.endsWith(":"))).toEqual([]);
-      expect(shown.filter(({ cut }) => cut)).toEqual([]);
-      // Docblock tags' first sentence (170 characters) is too long for a card.
-      const previous = page.locator(".pager-previous");
-      await expect(previous.locator(".pager-title")).toHaveText("Docblock tags");
-      await expect(previous.locator(".pager-description")).toHaveCount(0);
-      await expect(
-        page.getByTestId("related").locator("li").filter({ hasText: "Docblock tags" }).locator("p"),
-      ).toHaveCount(0);
-    });
-
-    test(`on every docs page at ${width} px`, async ({ page }) => {
-      test.setTimeout(120_000);
-      await page.setViewportSize({ width, height: 900 });
-      const failures: Array<{ path: string; text: string }> = [];
-      for (const slug of navPages(nav)) {
-        await page.goto(`/docs/${slug}`);
-        await expect(page.getByTestId("related")).toBeVisible();
-        for (const { text, cut } of await cardDescriptions(page)) {
-          if (cut || text.endsWith(":")) {
-            failures.push({ path: `/docs/${slug}`, text });
-          }
-        }
-      }
-      expect(failures).toEqual([]);
-    });
-  }
 });
 
 test("the header marks Docs on every docs page", async ({ page }) => {

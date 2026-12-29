@@ -8,6 +8,8 @@
 // its editor in the HTML with the URL's query; running it needs JavaScript, and the page says so
 // (Run is disabled until the page has hydrated). Running replaces the URL with the query that ran.
 //
+// The limits and the editor's keys are in the info popover beside "Query" (app/components/info.tsx).
+//
 // The editor is a plain textarea: Tab indents two spaces, Escape then Tab leaves it, and ⌘ Enter
 // (Ctrl Enter) runs from either field.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -15,6 +17,7 @@ import type { KeyboardEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { MAX_PAGE_SIZE, PLAYGROUND_LIMITS } from "../../src/playground/limits.ts";
+import { Info } from "../components/info.tsx";
 import { historyKey } from "../compile/address.ts";
 import { parseVariables, runQuery } from "../playground/run.ts";
 import type { Head, Payload } from "../playground/run.ts";
@@ -81,14 +84,14 @@ export const playgroundHref = (query: string, variables = ""): string => {
 
 /** The limits /graphql/playground keeps (src/playground/limits.ts). */
 const LIMITS = [
-  "queries only",
+  "Queries only",
   `${String(MAX_PAGE_SIZE)} items per list`,
   `${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s per request`,
   `${String(PLAYGROUND_LIMITS.maxConcurrent)} operations at once`,
   `${String(PLAYGROUND_LIMITS.maxDepth)} levels deep`,
-  `aliases of ${String(PLAYGROUND_LIMITS.maxAliasLength)} characters`,
+  `Aliases of ${String(PLAYGROUND_LIMITS.maxAliasLength)} characters`,
   // The estimate of src/playground/cost.ts: a field 1, a large one its KiB, a list times its length.
-  `cost ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")} at most`,
+  `A cost of ${PLAYGROUND_LIMITS.maxCost.toLocaleString("en")} at most`,
   `${PLAYGROUND_LIMITS.maxTokens.toLocaleString("en")} tokens`,
   `${String(PLAYGROUND_LIMITS.maxBodyBytes / 1024)} KiB per request`,
   `${String(PLAYGROUND_LIMITS.maxResponseBytes / 1024 / 1024)} MiB per answer`,
@@ -104,32 +107,27 @@ type State =
 
 const plural = (count: number, one: string) => `${String(count)} ${one}${count === 1 ? "" : "s"}`;
 
-/** The format a Content-Type names, for the status line. */
-const formatOf = (contentType: string): string => {
-  const type = contentType.split(";")[0]?.trim() ?? "";
-  const spec = /incrementalSpec=("?)([^";]+)\1/i.exec(contentType);
-  return spec === null ? type : `${type}, incrementalSpec=${spec[2] ?? ""}`;
-};
-
-const headText = (head: Head) => `${String(head.status)} · ${formatOf(head.contentType)}`;
-
-/** What the status line says. */
+/** What the status line says: nothing before the first run, and the HTTP status only when not 200. */
 const statusText = (state: State, payloads: number): string => {
+  const http =
+    "head" in state && state.head !== undefined && state.head.status !== 200
+      ? `HTTP ${String(state.head.status)}, `
+      : "";
   switch (state.kind) {
     case "idle":
-      return "Run a query to see each payload as the server sends it.";
+      return "";
     case "invalid":
       return `The variables are not valid JSON: ${state.message}`;
     case "running":
       return state.head === undefined
         ? "Running…"
-        : `${headText(state.head)} · ${plural(payloads, "payload")} so far…`;
+        : `${http}${plural(payloads, "payload")} so far…`;
     case "done":
       return state.complete
-        ? `${headText(state.head)} · ${plural(payloads, "payload")} in ${String(Math.round(state.ms))} ms`
-        : `${headText(state.head)} · the response ended before its last payload (the ${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s deadline, or a lost connection).`;
+        ? `${http}${plural(payloads, "payload")} in ${String(Math.round(state.ms))} ms`
+        : `The response ended before its last payload: it took more than ${String(PLAYGROUND_LIMITS.deadlineMs / 1000)} s, or the connection was lost.`;
     case "stopped":
-      return `Stopped${state.head === undefined ? "" : `: ${headText(state.head)}`} · ${plural(payloads, "payload")}.`;
+      return `Stopped after ${plural(payloads, "payload")}`;
     case "failed":
       return `The request failed: ${state.message}`;
   }
@@ -280,9 +278,40 @@ function Editor({
         }}
       >
         <div className="playground-field">
-          <label htmlFor="playground-query" className="playground-label">
-            Query
-          </label>
+          <div className="playground-bar">
+            <label htmlFor="playground-query" className="playground-label">
+              Query
+            </label>
+            <Info id="playground-info" label="Limits and keys">
+              <p id="playground-keys">
+                Tab indents. Press Esc, then Tab, to leave the editor.{" "}
+                <span className="kbd-mac">⌘&nbsp;Enter</span>
+                <span className="kbd-other">Ctrl&nbsp;Enter</span> runs the query.
+              </p>
+              <p>Limits:</p>
+              <ul className="playground-limits">
+                {LIMITS.map((limit) => (
+                  <li key={limit}>{limit}</li>
+                ))}
+              </ul>
+            </Info>
+            <a href={`${GITHUB}/blob/main/apps/docs/src/generated/schema.graphql`}>View schema</a>
+            <div className="playground-actions">
+              {running ? (
+                <button type="button" className="button" onClick={stop}>
+                  Stop
+                </button>
+              ) : null}
+              <button
+                type="submit"
+                className="button button-primary"
+                disabled={!hydrated}
+                data-testid="playground-run"
+              >
+                Run query
+              </button>
+            </div>
+          </div>
           <textarea
             id="playground-query"
             ref={queryField}
@@ -298,26 +327,16 @@ function Editor({
             aria-describedby="playground-keys"
             onKeyDown={onQueryKeyDown}
           />
-          <p id="playground-keys" className="playground-help">
-            Tab indents; Esc, then Tab, leaves the editor.{" "}
-            <span className="kbd-mac">
-              <kbd>⌘</kbd> <kbd>Enter</kbd>
-            </span>
-            <span className="kbd-other">
-              <kbd>Ctrl</kbd> <kbd>Enter</kbd>
-            </span>{" "}
-            runs.
-          </p>
         </div>
         <div className="playground-field">
           <label htmlFor="playground-variables" className="playground-label">
-            Variables <span className="playground-label-note">JSON, optional</span>
+            Variables
           </label>
           <textarea
             id="playground-variables"
             ref={variablesField}
             name="variables"
-            className="playground-code playground-variables"
+            className="playground-code"
             defaultValue={variables}
             rows={3}
             spellCheck={false}
@@ -328,42 +347,30 @@ function Editor({
             placeholder={'{ "slug": "relay" }'}
           />
         </div>
-        <div className="playground-actions">
-          <button
-            type="submit"
-            className="button button-primary playground-run"
-            disabled={!hydrated}
-            data-testid="playground-run"
-          >
-            Run
-          </button>
-          {running ? (
-            <button type="button" className="button playground-stop" onClick={stop}>
-              Stop
-            </button>
-          ) : null}
-        </div>
         <noscript>
-          <p className="playground-noscript">
-            Running a query needs JavaScript. The editor works without it, and this page&apos;s
-            address keeps its query.
-          </p>
+          <p className="playground-noscript">Running a query needs JavaScript.</p>
         </noscript>
       </form>
       <section className="playground-output" aria-labelledby="playground-response-title">
-        <h2 id="playground-response-title" className="playground-label">
-          Response
-        </h2>
-        <p
-          className="playground-status"
-          role="status"
-          data-state={state.kind}
-          data-testid="playground-status"
-        >
-          {statusText(state, payloads.length)}
-        </p>
-        {payloads.length === 0 ? null : (
-          <ol className="playground-payloads" data-testid="playground-payloads">
+        <div className="playground-bar">
+          <h2 id="playground-response-title" className="playground-label">
+            Response
+          </h2>
+          <p
+            className="playground-status"
+            role="status"
+            data-state={state.kind}
+            data-testid="playground-status"
+          >
+            {statusText(state, payloads.length)}
+          </p>
+        </div>
+        {payloads.length === 0 ? (
+          <p className="playground-panel playground-empty">
+            {state.kind === "idle" ? "Run a query to see its response" : null}
+          </p>
+        ) : (
+          <ol className="playground-panel" data-testid="playground-payloads">
             {payloads.map((payload) => (
               <li key={payload.n} className="playground-payload" data-testid="playground-payload">
                 <p className="playground-payload-head">
@@ -394,24 +401,9 @@ export default function Playground() {
   return (
     <main className="playground-page" id="content" tabIndex={-1}>
       <title>Playground · Gratos</title>
-      <header className="playground-intro">
-        <p className="eyebrow">Playground</p>
-        <h1>Query this site</h1>
-        <p className="playground-lede">
-          These docs are served by a Gratos schema. Run any query against it: each payload shows as
-          the server sends it, <code>@defer</code> and <code>@stream</code> included. The schema is{" "}
-          <a href={`${GITHUB}/blob/main/apps/docs/src/generated/schema.graphql`}>
-            <code>schema.graphql</code>
-          </a>
-          ; <Link to="/docs/relay">the Relay guide</Link> shows how the site reads it.
-        </p>
-        <ul className="playground-limits" aria-label="Limits">
-          {LIMITS.map((limit) => (
-            <li key={limit}>{limit}</li>
-          ))}
-        </ul>
+      <header className="playground-header">
+        <h1>Playground</h1>
         <nav className="playground-examples" aria-label="Examples">
-          <span className="playground-examples-title">Examples</span>
           {EXAMPLES.map((example) => (
             <Link key={example.label} to={playgroundHref(example.query)}>
               {example.label}

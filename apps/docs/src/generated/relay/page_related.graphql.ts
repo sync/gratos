@@ -1,5 +1,5 @@
 /**
- * @generated SignedSource<<044f6f5ea11d6b70b5b6611fd3019934>>
+ * @generated SignedSource<<76abef4e5a42d5fdcb3187b72871cf84>>
  * @lightSyntaxTransform
  */
 
@@ -13,7 +13,6 @@ export type page_related$data = {
   readonly related: {
     readonly edges: ReadonlyArray<{
       readonly node: {
-        readonly description: string | null | undefined;
         readonly id: string;
         readonly slug: string | null | undefined;
         readonly title: string | null | undefined;
@@ -83,13 +82,6 @@ const node: ReaderFragment = {
                   "kind": "ScalarField",
                   "name": "title",
                   "storageKey": null
-                },
-                {
-                  "alias": null,
-                  "args": null,
-                  "kind": "ScalarField",
-                  "name": "description",
-                  "storageKey": null
                 }
               ],
               "storageKey": null
@@ -105,6 +97,6 @@ const node: ReaderFragment = {
   "abstractKey": null
 };
 
-(node as any).hash = "59204b4d80b27cd13403d2bad400a44c";
+(node as any).hash = "42ba1721f6e60eef23aa1940e8a90128";
 
 export default node;

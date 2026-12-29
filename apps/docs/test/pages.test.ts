@@ -67,33 +67,18 @@ const docsPaths = index.pages.map((page) => `/docs/${page.slug}`);
 const SITE = ["/", ...docsPaths, "/changelog", "/license", "/playground", "/compile"];
 
 describe("every page in the sidebar", () => {
-  it("is every page of the index, then the changelog and the two playgrounds", async () => {
+  it("is every page of the index", async () => {
     const { html } = await documentOf(docsPaths[0] ?? "/");
     const sidebar = /<nav class="sidebar"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
-    expect(linksOf(sidebar)).toEqual([
-      ...index.sections.flatMap((section) => section.pages.map((slug) => `/docs/${slug}`)),
-      "/changelog",
-      "/playground",
-      "/compile",
-    ]);
-  });
-
-  it("describes the next page by its first sentence, never cut mid-sentence", async () => {
-    // CLI's first paragraph has two sentences: the card shows the first, whole.
-    const { html } = await documentOf("/docs/getting-started");
-    const next = /<a[^>]*class="pager-card pager-next"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1];
-    const description = /<span class="pager-description">([\s\S]*?)<\/span>/.exec(next ?? "")?.[1];
-    expect(decode(description ?? "")).toBe(
-      "Gratos' interface is a command-line tool, gratos, that extracts your project's GraphQL schema.",
+    expect(linksOf(sidebar)).toEqual(
+      index.sections.flatMap((section) => section.pages.map((slug) => `/docs/${slug}`)),
     );
   });
 
-  it("shows no description for a next page whose first sentence only introduces a list", async () => {
-    // Types opens with "To define a GraphQL type, put a @gqlType docblock directly before a:".
-    const { html } = await documentOf("/docs/docblock-tags");
-    const next = /<a[^>]*class="pager-card pager-next"[^>]*>([\s\S]*?)<\/a>/.exec(html)?.[1] ?? "";
-    expect(next).toContain("Types");
-    expect(next).not.toContain("pager-description");
+  it("is on the home page too, with or without a click", async () => {
+    const { html } = await documentOf("/");
+    const main = /<main\b[\s\S]*<\/main>/.exec(html)?.[0] ?? "";
+    expect(new Set(linksOf(main))).toEqual(new Set(docsPaths));
   });
 
   it("labels a group's first page \"Overview\" when it has the group's title", async () => {
@@ -122,7 +107,7 @@ describe("every page in the sidebar", () => {
   it.each(SITE)("%s renders through SSR, completely", async (path) => {
     const { status, html } = await documentOf(path);
     expect(status).toBe(200);
-    // A title with text, perhaps marked up (the home page's has a <mark>).
+    // A title with text.
     const title = /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] ?? "";
     expect(title.replaceAll(/<[^>]*>/g, "").trim()).not.toBe("");
     // Every deferred and streamed part is in: no Suspense fallback was left in the HTML.
@@ -186,11 +171,12 @@ describe("every page in the sidebar", () => {
       // The credit: Grats, linked, and its author; then the license, linked.
       expect(
         footer
+          .replaceAll("</p>", " ")
           .replaceAll(/<[^>]*>/g, "")
           .replaceAll(/\s+/g, " ")
           .trim(),
         path,
-      ).toBe("Based on Grats by Jordan Eldredge · MIT License");
+      ).toBe("Based on Grats by Jordan Eldredge MIT License");
       expect(footer, path).toMatch(
         /<a href="https:\/\/github\.com\/captbaritone\/grats"[^>]*>Grats<\/a>/,
       );

@@ -85,11 +85,9 @@ export function MenuButton() {
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
-/** The focusable controls inside `root` that are shown, in order. */
+/** The focusable controls inside `root` that are shown, in order: none in a closed group. */
 const focusables = (root: HTMLElement): Array<HTMLElement> =>
-  [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-    (element) => element.getClientRects().length > 0,
-  );
+  [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) => element.checkVisibility());
 
 export function DrawerDialog({
   header,

@@ -67,16 +67,16 @@ const FIRST_PAGE = readIndex()
   .map((release) => `${release.package}-${release.version}`);
 
 /**
- * The ids of the changelog's releases on the page, in order: each entry's own heading (its direct
- * h2), never a heading inside its notes.
+ * The ids of the changelog's releases on the page, in order: each version's heading has one per
+ * package (app/components/changelogEntries.tsx).
  */
 const releaseIds = (page: Page) =>
   page
-    .getByTestId("changelog-entry")
-    .evaluateAll((entries) => entries.map((entry) => entry.querySelector(":scope > h2")?.id ?? ""));
+    .getByTestId("changelog-release")
+    .evaluateAll((releases) => releases.map((release) => release.id));
 
 /** The home page's title (app/routes/home.tsx). */
-const HOME_TITLE = "Your docblocks are the schema.";
+const HOME_TITLE = "Generate a GraphQL schema from TypeScript";
 
 /** Opens the sidebar's group titled `title` (only the current page's is open at first). */
 const openSidebarGroup = (page: Page, title: string) =>
@@ -562,13 +562,11 @@ test("the changelog streams its entries on a client navigation", async ({ page }
   await hydrated(page);
   const requests = graphqlRequests(page);
   await page
-    .getByRole("navigation", { name: "Documentation" })
-    .getByRole("link", {
-      name: "Changelog",
-    })
+    .getByRole("navigation", { name: "Site" })
+    .getByRole("link", { name: "Changelog" })
     .click();
   await expect(page.getByTestId("title")).toHaveText("Changelog");
-  await expect(page.getByTestId("changelog-entry").first()).toContainText("gratos");
+  await expect(page.getByTestId("changelog-entry").first()).toBeVisible();
   expect(requests).toHaveLength(1);
   expect(requests.every(sendsDocumentId)).toBe(true);
   const response = await requests[0]?.response();
@@ -614,11 +612,11 @@ test("a highlighted block renders in light and dark from the same HTML", async (
     expect(inDark?.actual, variable).toBe(inDark?.expected);
     expect(inDark?.actual, variable).not.toBe(inLight?.actual);
   }
-  // The theme control's choice wins over the system's (D5): dark, with a light system.
+  // The theme button's choice wins over the system's (D5): dark, with a light system.
   await page.emulateMedia({ colorScheme: "light" });
   await hydrated(page);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await page.getByRole("radio", { name: "Dark" }).check();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   const forced = await tokenColours(page, "--shiki-token-keyword");
   expect(forced.actual).toBe(dark[0]?.actual);

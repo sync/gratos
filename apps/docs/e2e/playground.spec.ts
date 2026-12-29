@@ -62,7 +62,7 @@ test("a deferred query with an unlabeled @defer shows each payload as it arrives
   await page.goto(open(DEFERRED));
   await hydrated(page);
   await expect(editor(page)).toHaveValue(DEFERRED);
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run query" }).click();
   // The initial payload is on screen while the deferred one is held on the server.
   await expect(payloads(page)).toHaveCount(1);
   const first = payloads(page).nth(0);
@@ -84,9 +84,7 @@ test("a deferred query with an unlabeled @defer shows each payload as it arrives
   await expect(second.locator("pre")).toContainText('"incremental"');
   await expect(second.locator("pre")).toContainText('"completed"');
   await expect(second.locator("pre")).toContainText('"hasNext": false');
-  await expect(status(page)).toHaveText(
-    /^200 · multipart\/mixed, incrementalSpec=v0\.2 · 2 payloads in \d+ ms$/,
-  );
+  await expect(status(page)).toHaveText(/^2 payloads in \d+ ms$/);
   expect(await arrivalOf(page, 1)).toBeGreaterThanOrEqual((await arrivalOf(page, 0)) + 400);
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
@@ -116,9 +114,7 @@ test("the keyboard: Tab indents, Escape then Tab leaves the editor, Ctrl Enter r
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(payloads(page)).toHaveCount(1);
   await expect(payloads(page).nth(0).locator("pre")).toContainText('"__typename": "Query"');
-  await expect(status(page)).toHaveText(
-    /^200 · application\/graphql-response\+json · 1 payload in \d+ ms$/,
-  );
+  await expect(status(page)).toHaveText(/^1 payload in \d+ ms$/);
   // The URL holds the query that ran.
   expect(new URL(page.url()).searchParams.get("query")).toBe("{\n  __typename\n}");
 });
@@ -128,11 +124,11 @@ test("the variables are sent, and a field that is not JSON says so", async ({ pa
   await hydrated(page);
   const variables = page.getByRole("textbox", { name: /^Variables/ });
   await variables.fill("{ slug: relay }");
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run query" }).click();
   await expect(status(page)).toContainText("The variables are not valid JSON");
   await expect(payloads(page)).toHaveCount(0);
   await variables.fill('{ "slug": "effect" }');
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run query" }).click();
   await expect(payloads(page).nth(0).locator("pre")).toContainText('"title": "Effect resolvers"');
   expect(new URL(page.url()).searchParams.get("variables")).toBe('{ "slug": "effect" }');
 });
@@ -165,14 +161,34 @@ test("Run, while Back waits for the page before, leaves that page's address alon
   await expect(page).toHaveURL(/getting-started$/);
 });
 
+test("an answer that is not a 200 says so", async ({ page }) => {
+  await page.goto(open("{ nope }"));
+  await hydrated(page);
+  await page.getByRole("button", { name: "Run query" }).click();
+  await expect(status(page)).toHaveText(/^HTTP 400, 1 payload in \d+ ms$/);
+});
+
+test("the info button shows the limits, and Escape closes them", async ({ page }) => {
+  await page.goto("/playground");
+  await hydrated(page);
+  const limits = page.locator(".playground-limits");
+  await expect(limits).toBeHidden();
+  const info = page.getByRole("button", { name: "Limits and keys" });
+  await info.click();
+  await expect(limits).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(limits).toBeHidden();
+  await expect(info).toBeFocused();
+});
+
 test("Stop aborts a running query", async ({ page }) => {
   await gate.hold(page);
   await page.goto(open(DEFERRED));
   await hydrated(page);
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run query" }).click();
   await expect(payloads(page)).toHaveCount(1);
   await page.getByRole("button", { name: "Stop" }).click();
-  await expect(status(page)).toHaveText(/^Stopped: 200 · .* · 1 payload\.$/);
+  await expect(status(page)).toHaveText("Stopped after 1 payload");
   await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await gate.release(page);
   await page.waitForTimeout(200);
@@ -188,9 +204,9 @@ test("an Open in playground link opens its query, which runs", async ({ page }) 
   expect(query).toContain("query RelatedPages");
   await link.click();
   await expect(page).toHaveURL(/\/playground\?query=/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Query this site");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Playground");
   await expect(editor(page)).toHaveValue(query);
-  await page.getByRole("button", { name: "Run" }).click();
+  await page.getByRole("button", { name: "Run query" }).click();
   await expect(payloads(page)).toHaveCount(2);
   await expect(page.getByTestId("playground-payloads")).not.toContainText('"errors"');
 });
@@ -202,7 +218,7 @@ test("/playground works without JavaScript as far as it can, and says what needs
   const page = await context.newPage();
   await page.goto(open("{ __typename }"));
   await expect(editor(page)).toHaveValue("{ __typename }");
-  await expect(page.getByRole("button", { name: "Run" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Run query" })).toBeDisabled();
   // getByText skips <noscript>: the note is found by its class.
   const note = page.locator(".playground-noscript");
   await expect(note).toBeVisible();
@@ -232,7 +248,7 @@ test.describe("axe, with payloads on screen", () => {
         await page.emulateMedia({ colorScheme: theme });
         await page.goto("/playground");
         await hydrated(page);
-        await page.getByRole("button", { name: "Run" }).click();
+        await page.getByRole("button", { name: "Run query" }).click();
         await expect(payloads(page)).toHaveCount(2);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         const results = await new AxeBuilder({ page }).analyze();

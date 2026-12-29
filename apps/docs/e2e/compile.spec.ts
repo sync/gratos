@@ -197,7 +197,7 @@ test("the header links to the compile playground", async ({ page }) => {
   await open(page, "/");
   await page.getByRole("banner").getByRole("link", { name: "Compile" }).click();
   await expect(page).toHaveURL(/\/compile$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compile models");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compile");
 });
 
 /** A route handler that holds each request until `gate` opens. */
@@ -715,7 +715,7 @@ test.describe("one worker for the page's editors", () => {
       expect(await workers(page)).toBe(1);
       // A page Back must load again, then the examples: the address and the page agree still.
       await examples(page).getByRole("link", { name: "An interface" }).click();
-      await page.getByRole("link", { name: "Getting started" }).first().click();
+      await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
       await expect(page).toHaveURL(/getting-started$/);
       await page.goBack();
       await expect(editor(page)).toHaveValue(committed("interface", "models.ts"));
@@ -877,7 +877,7 @@ test.describe("one worker for the page's editors, handed over", () => {
     const draft = await editor(page).inputValue();
     // The docs page's first load fails, so it has nothing cached and its next one fetches.
     await page.route("**/graphql**", (route) => route.abort());
-    await page.getByRole("link", { name: "Getting started" }).first().click();
+    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
     await expect(page).toHaveURL(/getting-started/);
     await page.unroute("**/graphql**");
     await page.goBack();
