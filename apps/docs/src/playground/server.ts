@@ -12,7 +12,10 @@
 //   repeats a key once per list item and the cost estimate counts a field 1), and maxDepth(8) (400,
 //   MAX_DEPTH_EXCEEDED). The docs' own operations are 5 fields deep at most (the sidebar's
 //   navigation.pages.edges.node.id, Page.related's edges); 8 leaves a margin of 3, and a test
-//   checks every persisted operation against it.
+//   checks every persisted operation against it. And maxDeferred(8) (400, TOO_MANY_DEFERRED): at
+//   most 8 @defer and @stream, one in a fragment counted each time it is spread.
+// - The v0.2 incremental format only, the one the page asks for: v02Only() refuses Relay's, whose
+//   flat payloads are larger (406, NOT_ACCEPTABLE).
 // - A 5 s deadline per request, from reading its body to writing its answer. The route builds the
 //   Request the core gets with a signal that aborts at the deadline (or when the route is
 //   interrupted: the client left), and with a body of its own that errors then, so a read of a
@@ -26,10 +29,10 @@
 //   The 504 has `Connection: close`: Node closes the connection once it is written, so a body
 //   still trickling in holds no keep-alive socket, and no later request is read from it.
 // - At most 8 operations at once, over every transport (JSON, multipart/mixed, SSE): a ninth gets
-//   a 429 with Retry-After: 1 (TOO_MANY_OPERATIONS). A slot is taken before the core reads the
-//   request, and released by a finalizer on the request's Scope, which closes once the transport
-//   is done with the response: on completion, on an abort (the client left, before or during the
-//   body), on an error answer, and on the deadline. NodeHttpServer closes it as it ends the
+//   a 429 with Retry-After: 1 (TOO_MANY_OPERATIONS). A slot is taken once the route has read the
+//   body, so a client that never finishes sending one holds none, and released by a finalizer on the request's Scope, which closes once the transport
+//   is done with the response: on completion, on an abort (the client left), on an error answer,
+//   and on the deadline. NodeHttpServer closes it as it ends the
 //   response, so a client that reads one answer to its end and sends its next request finds the
 //   slot free (a test sends 35 such requests through the last free slot).
 // - A cost budget. maxCost() estimates an operation before it runs (src/playground/cost.ts: every
@@ -57,6 +60,8 @@ import {
   createServer,
   gqlError,
   incremental,
+  INCREMENTAL_SPEC,
+  INCREMENTAL_SPEC_RELAY,
   isUnexpectedError,
   mapPayloadErrors,
   maskErrors,
@@ -76,7 +81,7 @@ import type { Services } from "../graphql.ts";
 import { echoed, isAppError } from "../services/errors.ts";
 import { operationCost } from "./cost.ts";
 import { PLAYGROUND_LIMITS } from "./limits.ts";
-import { MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
+import { deferredCount, MaxAliasLengthRule, QueriesOnlyRule } from "./rules.ts";
 
 /**
  * Queries only: QueriesOnlyRule in validation (a 400 for every client, before the core's
@@ -102,6 +107,46 @@ export const queriesOnly = (): Plugin => ({
 export const maxAliasLength = (): Plugin => ({
   name: "maxAliasLength",
   validationRules: [MaxAliasLengthRule],
+});
+
+/** Refuses an operation with more than `limit` @defer and @stream (deferredCount): a 400. */
+export const maxDeferred = (limit: number): Plugin => ({
+  name: "maxDeferred",
+  onExecute: ({ document, operation }) => {
+    const deferred = deferredCount(document, operation);
+    if (deferred > limit) {
+      throw gqlError(
+        `The operation uses @defer and @stream ${String(deferred)} times; the limit is ${String(limit)}.`,
+        400,
+        { code: "TOO_MANY_DEFERRED" },
+      );
+    }
+    return undefined;
+  },
+});
+
+/** Refuses a request that asks for Relay's incremental format (INCREMENTAL_SPEC_RELAY): a 406. */
+export const v02Only = (): Plugin => ({
+  name: "v02Only",
+  onRequest: (request) => {
+    const accept = request.headers.get("accept") ?? "";
+    // Wider than the core's own reading of the header, quoted parameters included: no range the
+    // core takes for Relay's format lacks the word.
+    if (!accept.replaceAll("\\", "").toLowerCase().includes(INCREMENTAL_SPEC_RELAY)) {
+      return undefined;
+    }
+    return Response.json(
+      {
+        errors: [
+          {
+            message: `The playground sends @defer and @stream as incrementalSpec=${INCREMENTAL_SPEC} only.`,
+            extensions: { code: "NOT_ACCEPTABLE" },
+          },
+        ],
+      },
+      { status: 406 },
+    );
+  },
 });
 
 /**
@@ -373,11 +418,14 @@ export const makePlaygroundServer = (
     schema: effectSchema(schema, { failure, isFailure: isAppError }),
     maxBodyBytes: PLAYGROUND_LIMITS.maxBodyBytes,
     maxTokens: PLAYGROUND_LIMITS.maxTokens,
+    documentCacheSize: PLAYGROUND_LIMITS.documentCacheSize,
     plugins: [
+      v02Only(),
       incremental(),
       queriesOnly(),
       maxAliasLength(),
       maxDepth(PLAYGROUND_LIMITS.maxDepth),
+      maxDeferred(PLAYGROUND_LIMITS.maxDeferred),
       maxCost(PLAYGROUND_LIMITS.maxCost),
       readOnly(),
       effect({ context: services }),
@@ -442,47 +490,30 @@ const errorAnswer = (
 export const DEADLINE_GRACE_MS = 250;
 
 /**
- * `body`, read through a stream of the route's own that errors when `signal` aborts: a pending
- * read rejects then, instead of waiting for a body that trickles in. The source is left as it is
- * (cancelling it could close the connection before the 504), and the transport discards its rest.
+ * `body`, read whole: to its end, or past `limit` bytes, which is enough for the core to refuse it
+ * (413). Undefined when it cannot be read. The source is left as it is (cancelling it could close
+ * the connection before the answer), and the transport discards its rest.
  */
-const bodyUntil = (
+const readBody = async (
   body: ReadableStream<Uint8Array> | null,
-  signal: AbortSignal,
-): ReadableStream<Uint8Array> | null => {
-  if (body === null) {
-    return null;
+  limit: number,
+): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+  const chunks: Array<Uint8Array> = [];
+  let received = 0;
+  try {
+    const reader = body?.getReader();
+    while (reader !== undefined && received <= limit) {
+      const read = await reader.read();
+      if (read.done) {
+        break;
+      }
+      chunks.push(read.value);
+      received += read.value.byteLength;
+    }
+  } catch {
+    return undefined;
   }
-  const reader = body.getReader();
-  let stopped = false;
-  return new ReadableStream<Uint8Array>(
-    {
-      start: (controller) => {
-        const stop = () => {
-          stopped = true;
-          controller.error(signal.reason);
-        };
-        if (signal.aborted) {
-          stop();
-        } else {
-          signal.addEventListener("abort", stop, { once: true });
-        }
-      },
-      pull: async (controller) => {
-        const read = await reader.read();
-        if (stopped) {
-          return;
-        }
-        if (read.done) {
-          controller.close();
-        } else {
-          controller.enqueue(read.value);
-        }
-      },
-      cancel: (reason) => reader.cancel(reason),
-    },
-    { highWaterMark: 0 },
-  );
+  return Buffer.concat(chunks);
 };
 
 export interface PlaygroundRouteOptions {
@@ -492,9 +523,9 @@ export interface PlaygroundRouteOptions {
 }
 
 /**
- * The route handler: a slot of the limiter (else the 429), the deadline on the whole request (its
- * body, the operation, and the transport's writing of the answer), then effectRoute(server). A
- * method other than POST goes to the core as it is, for its 405.
+ * The route handler: the deadline on the whole request (its body, the operation, and the
+ * transport's writing of the answer), a slot of the limiter once the body is read (else the 429),
+ * then effectRoute(server). A method other than POST goes to the core as it is, for its 405.
  */
 export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions = {}) => {
   const route = effectRoute(server);
@@ -522,15 +553,7 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
         if (req.method !== "POST") {
           return yield* route(req);
         }
-        const release = limiter.tryAcquire();
-        if (release === undefined) {
-          return errorAnswer(
-            429,
-            `The playground runs ${String(limiter.active())} operations at once: try again in a moment.`,
-            "TOO_MANY_OPERATIONS",
-            { "retry-after": String(PLAYGROUND_LIMITS.retryAfterSeconds) },
-          );
-        }
+        let release: (() => void) | undefined;
         // A deadline its own timer aborts, with a TimeoutError reason: not the fiber's interruption,
         // which is all Effect.abortSignal follows.
         // oxlint-disable-next-line effecttsgo/abort-controller-in-effect
@@ -550,21 +573,37 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
           Effect.sync(() => {
             clearTimeout(timer);
             clearTimeout(grace);
-            release();
+            release?.();
           }),
         );
         const source = yield* HttpServerRequest.toWeb(req);
-        const init: RequestInit & { duplex?: "half" } = {
-          method: source.method,
-          headers: source.headers,
-          signal: deadline.signal,
-        };
-        const body = bodyUntil(source.body, deadline.signal);
-        if (body !== null) {
-          init.body = body;
-          init.duplex = "half";
-        }
-        const request = new Request(source.url, init);
+        const limit = PLAYGROUND_LIMITS.maxBodyBytes;
+        const run = Effect.gen(function* () {
+          // One that says it is too large is not read: the core refuses it by its Content-Length.
+          const body =
+            Number(source.headers.get("content-length")) > limit
+              ? new Uint8Array()
+              : yield* Effect.promise(() => readBody(source.body, limit));
+          if (body === undefined) {
+            return errorAnswer(400, "The request body could not be read.", "BAD_REQUEST");
+          }
+          release = limiter.tryAcquire();
+          if (release === undefined) {
+            return errorAnswer(
+              429,
+              `The playground runs ${String(limiter.active())} operations at once: try again in a moment.`,
+              "TOO_MANY_OPERATIONS",
+              { "retry-after": String(PLAYGROUND_LIMITS.retryAfterSeconds) },
+            );
+          }
+          const request = new Request(source.url, {
+            method: source.method,
+            headers: source.headers,
+            signal: deadline.signal,
+            body,
+          });
+          return yield* route(HttpServerRequest.fromWeb(request));
+        });
         // The deadline answers at once, whatever the route waits for (a body, the operation).
         const expired = Effect.callback<HttpServerResponse.HttpServerResponse>((resume) => {
           const answer = () => {
@@ -579,10 +618,7 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
             deadline.signal.removeEventListener("abort", answer);
           });
         });
-        const response = yield* Effect.raceFirst(
-          route(HttpServerRequest.fromWeb(request)),
-          expired,
-        );
+        const response = yield* Effect.raceFirst(run, expired);
         // The core took the deadline's abort for the client leaving.
         return deadline.signal.aborted && response.status === 499 ? deadlineAnswer() : response;
       }),

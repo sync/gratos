@@ -20,12 +20,19 @@ export const PLAYGROUND_LIMITS = {
    */
   maxAliasLength: 32,
   /**
+   * How many @defer and @stream an operation may use, one in a fragment counted each time the
+   * fragment is spread: more is a 400, TOO_MANY_DEFERRED.
+   */
+  maxDeferred: 8,
+  /**
    * How long one request may take, in milliseconds, from reading its body to writing its answer:
    * it is aborted then (a 504 before the answer has started).
    */
   deadlineMs: 5000,
   /** How many operations may run at once: one more gets a 429. */
   maxConcurrent: 8,
+  /** How many documents the server keeps parsed: fewer than its default, as anyone can add one. */
+  documentCacheSize: 100,
   /** The 429's Retry-After, in seconds. */
   retryAfterSeconds: 1,
   /**

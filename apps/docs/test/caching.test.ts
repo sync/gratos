@@ -23,6 +23,7 @@ import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubsc
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { appDir, serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
+import { SECURITY_HEADERS } from "../src/host/security.ts";
 
 let served: Served;
 
@@ -219,6 +220,31 @@ describe("the host's Cache-Control headers", () => {
       status: 404,
       cacheControl: NO_STORE,
     });
+  });
+});
+
+describe("the host's other answers", () => {
+  it("gives every response the security headers", async () => {
+    for (const [path, init] of [
+      ["/docs/relay", {}],
+      [asset(/^entry\.client-.*\.js$/), {}],
+      ["/nope", {}],
+      ["/graphql/playground", graphql({ query: "{ __typename }" })],
+    ] as const) {
+      const { headers } = await fetch(`${served.origin}${path}`, init);
+      expect(
+        Object.keys(SECURITY_HEADERS).map((name) => [name, headers.get(name)]),
+        path,
+      ).toEqual(Object.entries(SECURITY_HEADERS));
+    }
+  });
+
+  it("answers a path too long for a file name with a 404", async () => {
+    for (const path of [`/${"a".repeat(300)}`, `/${"a/".repeat(3000)}`]) {
+      expect((await cacheControl(path)).status).toBe(404);
+    }
+    // A long query string leaves the file it follows as it is.
+    expect((await cacheControl(`/favicon.svg?${"a".repeat(300)}`)).status).toBe(200);
   });
 });
 

@@ -16,7 +16,8 @@
 //   deadline, with its connection closed once that is sent, and a client that stops reading a
 //   large answer has its slot freed by then;
 // - a ninth concurrent operation gets a 429, whatever the transports of the eight, and a slot is
-//   released on every end: completion, abort, error and deadline;
+//   released on every end: completion, abort, error and deadline; a body still coming in holds none;
+// - at most 8 @defer and @stream (400), and never Relay's incremental format (406);
 // - while the playground is saturated, a docs page renders within its normal time.
 import { readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -136,6 +137,13 @@ const median = (values: ReadonlyArray<number>) =>
 const deepQuery = (levels: number) =>
   `{ page(slug: "relay") { ${"next { ".repeat(levels - 2)}title${" }".repeat(levels - 2)} } }`;
 
+const defers = (count: number) => "... @defer { title } ".repeat(count);
+
+const inline = (count: number) => `{ page(slug: "relay") { ${defers(count)} } }`;
+// Two in the fragment, spread `count` times.
+const spread = (count: number) =>
+  `{ ${Array.from({ length: count }, (_, n) => `p${String(n)}: page(slug: "relay") { ...F }`).join(" ")} } fragment F on Page { ${defers(2)} }`;
+
 describe("the playground's limits", () => {
   it("answers a query sent as text, over JSON", async () => {
     const served = await open();
@@ -202,6 +210,40 @@ describe("the playground's limits", () => {
     expect(body(PLAYGROUND_LIMITS.maxBodyBytes)).toHaveLength(PLAYGROUND_LIMITS.maxBodyBytes);
     expect((await post(served, body(PLAYGROUND_LIMITS.maxBodyBytes))).status).toBe(200);
     expect((await post(served, body(PLAYGROUND_LIMITS.maxBodyBytes + 1))).status).toBe(413);
+  });
+
+  it(`refuses more than ${String(PLAYGROUND_LIMITS.maxDeferred)} @defer and @stream (400, TOO_MANY_DEFERRED), through fragments too`, async () => {
+    const { maxDeferred } = PLAYGROUND_LIMITS;
+    const schema = playgroundSchema(
+      readFileSync(new URL("../src/generated/schema.graphql", import.meta.url), "utf8"),
+    );
+    const served = await open();
+    for (const query of [inline(maxDeferred), spread(maxDeferred / 2)]) {
+      expect((await post(served, { query }, { accept: ACCEPT_V02 })).status, query).toBe(200);
+      expect(playgroundProblems(schema, query)).toEqual([]);
+    }
+    for (const [query, count] of [
+      [inline(maxDeferred + 1), maxDeferred + 1],
+      [spread(maxDeferred / 2 + 1), maxDeferred + 2],
+    ] as const) {
+      const answered = await post(served, { query }, { accept: ACCEPT_V02 });
+      expect(answered.status, query).toBe(400);
+      expect(codesOf(await jsonOf(answered))).toEqual(["TOO_MANY_DEFERRED"]);
+      expect(playgroundProblems(schema, query)).toEqual([
+        `uses @defer and @stream ${String(count)} times; the limit is ${String(maxDeferred)}`,
+      ]);
+    }
+  });
+
+  it("refuses Relay's incremental format, however the Accept header writes it (406)", async () => {
+    const served = await open();
+    const query = `{ page(slug: "relay") { title ... @defer(label: "a") { html } } }`;
+    for (const value of ["relay", '"relay"', "RELAY", String.raw`"re\lay"`]) {
+      const accept = `multipart/mixed; incrementalSpec=${value}, application/json;q=0.5`;
+      const answered = await post(served, { query }, { accept });
+      expect(answered.status, value).toBe(406);
+      expect(codesOf(await jsonOf(answered))).toEqual(["NOT_ACCEPTABLE"]);
+    }
   });
 
   it("gives 50 items to a query that asks for more, or for no number", async () => {
@@ -693,18 +735,40 @@ const stalledReader = (served: Served, query: string): Socket => {
 };
 
 describe("the deadline covers the whole request", () => {
-  it("answers a body that trickles in past the deadline with a 504 at the deadline, and frees its slot", async () => {
+  it("answers a body that trickles in past the deadline with a 504 at the deadline", async () => {
     const { schema, started } = holding();
     const served = await open({ schema, playgroundDeadlineMs: DEADLINE_MS });
-    const answer = await trickle(served, {
-      everyMs: 100,
-      totalMs: DEADLINE_MS + 2000,
+    const slow = { everyMs: 100, totalMs: DEADLINE_MS + 2000 };
+    // As many as there are slots: they hold none, so a query sent beside them runs.
+    const trickles = Array.from({ length: PLAYGROUND_LIMITS.maxConcurrent }, () =>
+      trickle(served, slow),
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
     });
+    expect((await post(served, { query: "{ __typename }" })).status).toBe(200);
+    const [answer = { status: 0, at: 0 }] = await Promise.all(trickles);
     expect(answer.status).toBe(504);
     expect(answer.at).toBeGreaterThanOrEqual(DEADLINE_MS - 50);
     expect(answer.at).toBeLessThan(DEADLINE_MS + 600);
     expect(await freeSlots(served, started)).toBe(PLAYGROUND_LIMITS.maxConcurrent);
   }, 20_000);
+
+  it("refuses a body that says it is too large before it comes in (413)", async () => {
+    const served = await open();
+    const { port } = new URL(served.origin);
+    const socket = connect(Number(port), "127.0.0.1");
+    sockets.push(socket);
+    let received = "";
+    socket.on("data", (data: Buffer) => {
+      received += data.toString("latin1");
+    });
+    socket.write(
+      `POST ${PLAYGROUND_PATH} HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\ncontent-type: application/json\r\ncontent-length: 1000000\r\n\r\n{`,
+    );
+    await until(() => (received.includes("\r\n\r\n") ? true : undefined), { timeoutMs: 2000 });
+    expect(received).toMatch(/^HTTP\/1\.1 413 /);
+  });
 
   it("closes the connection of a body still trickling in at the deadline, once the 504 is sent", async () => {
     const served = await open({ playgroundDeadlineMs: DEADLINE_MS });

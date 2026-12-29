@@ -10,7 +10,7 @@
 // outside a deploy: src/host/deployment.ts).
 // Static files and documents are compressed when the request accepts it; the build's scripts and
 // stylesheets are sent precompressed (src/host/precompressed.ts). Every response gets its
-// Cache-Control header (src/host/caching.ts). The caller provides the
+// Cache-Control header (src/host/caching.ts) and the security headers (src/host/security.ts). The caller provides the
 // services outside the
 // router (HttpRouter.serve, or the fiber that makes the dev handler), so the route fibers, and
 // the in-process queries that run in a document's context, carry them.
@@ -33,13 +33,14 @@ import { makePlaygroundServer, playgroundRoute } from "../playground/server.ts";
 import { Content } from "../services/Content.ts";
 import { Probe } from "../services/Probe.ts";
 import { SearchGate, SearchIndex } from "../services/SearchIndex.ts";
-import { cachingMiddleware, varyOnEncoding } from "./caching.ts";
+import { cachingMiddleware, pathOf, varyOnEncoding } from "./caching.ts";
 import { UNKNOWN_DEPLOYMENT } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
 import { documentRoute } from "./documents.ts";
 import { persistedDocuments } from "./persisted.ts";
 import { MAX_ACCEPT_ENCODING, precompressedAssets } from "./precompressed.ts";
 import type { LoadBuild } from "./documents.ts";
+import { securityMiddleware } from "./security.ts";
 
 export interface HostOptions {
   readonly mode: "production" | "development";
@@ -99,6 +100,12 @@ export const servicesWith = (options: {
  */
 const ON_THE_FLY = ["zstd", "gzip", "br", "deflate"] as const;
 
+/**
+ * The longest path looked up as a static file. No built file's name comes near it, and a file system
+ * fails on a longer one (ENAMETOOLONG), which would answer 500: React Router answers its 404.
+ */
+const MAX_STATIC_PATH = 255;
+
 /** The routes, as a Layer for HttpRouter.serve (production) or HttpRouter.toHttpEffect (dev). */
 export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
   Layer.unwrap(
@@ -138,7 +145,9 @@ export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
         HttpServerError.HttpServerError | HttpServerError.RequestError,
         HttpServerRequest.HttpServerRequest
       > =>
-        files !== undefined && (request.method === "GET" || request.method === "HEAD")
+        files !== undefined &&
+        (request.method === "GET" || request.method === "HEAD") &&
+        pathOf(request.url).length <= MAX_STATIC_PATH
           ? (precompressed === undefined
               ? files
               : Effect.flatMap(files, (response) => precompressed(request, response))
@@ -151,6 +160,8 @@ export const routesLayer = (schema: GratosSchema, options: HostOptions) =>
         effectRouteLayer(server),
         // Every response's Cache-Control (a global middleware, whatever its place here).
         cachingMiddleware,
+        // And its security headers.
+        securityMiddleware,
         // Railway's deploy check: the new instance takes traffic once its server build loads.
         // Its commit and deploy id tell the deploy workflow which upload answers
         // (docs-production.yml waits for its own).
