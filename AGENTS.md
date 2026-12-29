@@ -78,6 +78,8 @@ Every version is pinned exactly in `pnpm-workspace.yaml`'s `catalog:`. The weekl
    folder is no longer needed (the failure names it), and the comparison when an answer changed. Soak it once with
    `GRATOS_COMPARE=20000`, run `pnpm --filter gratos test` for the compiler's comparison, and run `pnpm --filter gratos-server bench:server`, which bounds each variant against graphql-js.
 
+The workflows' actions are pinned too, each to a commit with its version in a comment (`uses: actions/checkout@<sha> # v7.0.1`; a test checks it), because a tag can be moved to other code. Dependabot (`.github/dependabot.yml`) opens one PR a week for them. It gets no secrets, so its PRs have no preview deploy.
+
 ## Releasing
 
 Changesets versions and publishes the two packages (`.changeset/config.json`). They are `fixed`: they always share one version. `examples/orders` and the root are private and never versioned.
