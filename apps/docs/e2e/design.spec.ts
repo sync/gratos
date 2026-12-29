@@ -91,8 +91,8 @@ test.describe("axe: no serious or critical violation", () => {
   // One test per route, the routes on every worker at once: each loads its page once, then
   // switches the theme (as the theme button does) and the width in place, and runs axe in all
   // four. The first paint in each theme is the no-flash
-  // test's (below).
-  test.describe.configure({ mode: "parallel" });
+  // test's (below). The longest page's four runs take 23 s on a CI runner, and more on a slow one.
+  test.describe.configure({ mode: "parallel", timeout: 60_000 });
   for (const path of AXE_PAGES) {
     test(path, async ({ page }) => {
       await page.setViewportSize({ width: WIDTHS[0], height: 900 });
