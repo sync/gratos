@@ -249,7 +249,12 @@ const main = async (engine: string, name: string): Promise<HostileAnswer> => {
         }
         return { ms: cpuMs() - start, refused: bytes === 0, error: undefined };
       }
-      return { ms: cpuMs() - start, refused: true, error: result.errors?.[0]?.message };
+      // Or it defers nothing: past a number of deferred fragments of one field, all comes at once.
+      return {
+        ms: cpuMs() - start,
+        refused: !("data" in result),
+        error: result.errors?.[0]?.message,
+      };
     }
     const result = await runGraphqlJs(built, request);
     JSON.stringify(result);

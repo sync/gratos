@@ -274,8 +274,8 @@ catalogs:
       specifier: 4.2.1
       version: 4.2.1
     graphql:
-      specifier: 17.1.0
-      version: 17.1.0
+      specifier: 17.2.0
+      version: 17.2.0
     happy-dom:
       specifier: 21.0.4
       version: 21.0.4
@@ -458,7 +458,7 @@ importers:
         version: 21.0.1
       graphql:
         specifier: 'catalog:'
-        version: 17.1.0
+        version: 17.2.0
       gratos:
         specifier: workspace:*
         version: link:../../packages/gratos
@@ -510,7 +510,7 @@ importers:
     devDependencies:
       '@apollo/client':
         specifier: 'catalog:'
-        version: 4.3.9(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
+        version: 4.3.9(graphql@17.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.2.1(effect@4.2.1)(vitest@5.1.2(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(yaml@2.9.1)))
@@ -519,7 +519,7 @@ importers:
         version: 26.6.11
       graphql:
         specifier: 'catalog:'
-        version: 17.1.0
+        version: 17.2.0
       rxjs:
         specifier: 'catalog:'
         version: 7.8.2
@@ -568,7 +568,7 @@ importers:
         version: 4.2.1
       graphql:
         specifier: 'catalog:'
-        version: 17.1.0
+        version: 17.2.0
       typescript-baseline:
         specifier: npm:typescript@5.9.2
         version: typescript@5.9.2
@@ -623,7 +623,7 @@ importers:
         version: 4.2.1
       graphql:
         specifier: 'catalog:'
-        version: 17.1.0
+        version: 17.2.0
       gratos:
         specifier: workspace:*
         version: link:../gratos
@@ -2158,8 +2158,8 @@ packages:
     resolution: {integrity: sha512-32kz9FecohDiC/tgcViwnRXM7HFBVTPiW7pHO+DikKOI5KjhU/jNULOReXsrFqt2WAYbE9xFXsTffJw6iTO8qw==}
     engines: {node: ^12.22.0 || ^14.16.0 || ^16.0.0 || >=17.0.0}
 
-  graphql@17.1.0:
-    resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
+  graphql@17.2.0:
+    resolution: {integrity: sha512-lK/IAo0D0XU7U9cdLRhPtcNT1YzqSf1F4sutsrZhYNDe/pro6sRWk3gWGX6bhximts3AVh7Td1sPoMNSr+w1/w==}
     engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
 
   happy-dom@21.0.4:
@@ -2998,14 +2998,14 @@ packages:
 
 snapshots:
 
-  '@apollo/client@4.3.9(graphql@17.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
+  '@apollo/client@4.3.9(graphql@17.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rxjs@7.8.2)':
     dependencies:
-      '@graphql-typed-document-node/core': 3.2.0(graphql@17.1.0)
+      '@graphql-typed-document-node/core': 3.2.0(graphql@17.2.0)
       '@wry/caches': 1.0.1
       '@wry/equality': 0.5.7
       '@wry/trie': 0.5.0
-      graphql: 17.1.0
-      graphql-tag: 2.12.7(graphql@17.1.0)
+      graphql: 17.2.0
+      graphql-tag: 2.12.7(graphql@17.2.0)
       optimism: 0.18.1
       rxjs: 7.8.2
       tslib: 2.9.1
@@ -3477,9 +3477,9 @@ snapshots:
     dependencies:
       graphql: 16.15.0
 
-  '@graphql-typed-document-node/core@3.2.0(graphql@17.1.0)':
+  '@graphql-typed-document-node/core@3.2.0(graphql@17.2.0)':
     dependencies:
-      graphql: 17.1.0
+      graphql: 17.2.0
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -4265,16 +4265,16 @@ snapshots:
 
   graceful-fs@4.2.12: {}
 
-  graphql-tag@2.12.7(graphql@17.1.0):
+  graphql-tag@2.12.7(graphql@17.2.0):
     dependencies:
-      graphql: 17.1.0
+      graphql: 17.2.0
       tslib: 2.9.1
 
   graphql@15.3.0: {}
 
   graphql@16.15.0: {}
 
-  graphql@17.1.0: {}
+  graphql@17.2.0: {}
 
   happy-dom@21.0.4:
     dependencies:

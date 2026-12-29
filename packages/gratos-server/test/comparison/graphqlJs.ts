@@ -197,7 +197,9 @@ export const prepare = (
     }
     throw error;
   }
-  const errors = validate(schema, document, specifiedRules);
+  // graphql-js 17.2 refuses a document that reuses its fragments a lot. The server's own limit for
+  // that is `maxQueryLength`, outside the engine, and the hostile suite turns it off too.
+  const errors = validate(schema, document, specifiedRules, { maxFragmentReuseWork: Infinity });
   if (errors.length > 0) {
     return { errors };
   }

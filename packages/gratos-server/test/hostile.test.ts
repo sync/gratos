@@ -1,6 +1,7 @@
 // Hostile requests (docs/plan.html, "gqqql", G4 "Hostile input"): each in a process of its own with
-// 256 MB, at the server's default limits but for maxQueryLength, which is off. Each is answered or refused within a second of CPU time, and
-// refused if graphql-js refuses it.
+// 256 MB, at the server's default limits but for maxQueryLength, which is off, as graphql-js' limit
+// on reused fragments is. Each is answered or refused within a second of CPU time, and refused if
+// graphql-js refuses it.
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
