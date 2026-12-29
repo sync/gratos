@@ -2,7 +2,7 @@
 // other site shows this one in a frame, and a link to another site sends it the origin only. The
 // site has no Strict-Transport-Security: browsers already open every .dev domain over HTTPS only.
 import { Effect } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpEffect, HttpRouter, HttpServerResponse } from "effect/http";
 
 export const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -10,8 +10,13 @@ export const SECURITY_HEADERS = {
   "referrer-policy": "strict-origin-when-cross-origin",
 } as const;
 
-/** Sets SECURITY_HEADERS on every response the router sends (a global HttpRouter middleware). */
+/**
+ * Sets SECURITY_HEADERS on every response the router sends, the ones Effect makes for a route that
+ * failed included (a global HttpRouter middleware).
+ */
 export const securityMiddleware = HttpRouter.middleware(
-  (httpEffect) => Effect.map(httpEffect, HttpServerResponse.setHeaders(SECURITY_HEADERS)),
+  HttpEffect.withPreResponseHandler((_request, response) =>
+    Effect.succeed(HttpServerResponse.setHeaders(response, SECURITY_HEADERS)),
+  ),
   { global: true },
 );

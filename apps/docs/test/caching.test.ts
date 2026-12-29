@@ -23,7 +23,7 @@ import searchPaletteSubscription from "../src/generated/relay/searchPaletteSubsc
 import searchQuery from "../src/generated/relay/searchQuery.graphql.ts";
 import { appDir, serve } from "./support/serve.ts";
 import type { Served } from "./support/serve.ts";
-import { SECURITY_HEADERS } from "../src/host/security.ts";
+import { SECURITY_HEADERS, securityMiddleware } from "../src/host/security.ts";
 
 let served: Served;
 
@@ -311,6 +311,25 @@ const withEtag = (contentType: string) =>
       headers: { "content-type": contentType, etag: '"v1"' },
     }),
   );
+
+describe("securityMiddleware", () => {
+  it("covers the answer Effect makes for a route that failed", async () => {
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      Layer.mergeAll(
+        securityMiddleware,
+        HttpRouter.add("GET", "/healthz", Effect.die(new Error("no build"))),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      const { status, headers } = await handler(new Request("http://localhost/healthz"));
+      expect(status).toBe(500);
+      expect(Object.fromEntries(headers)).toMatchObject(SECURITY_HEADERS);
+    } finally {
+      await dispose();
+    }
+  });
+});
 
 describe("cachingMiddleware", () => {
   it("never caches a response that sets a cookie, as a Web Response converted by fromWeb", async () => {

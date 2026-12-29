@@ -18,8 +18,8 @@
 //   flat payloads are larger (406, NOT_ACCEPTABLE).
 // - A 5 s deadline per request, from reading its body to writing its answer. The route builds the
 //   Request the core gets with a signal that aborts at the deadline (or when the route is
-//   interrupted: the client left), and with a body of its own that errors then, so a read of a
-//   body still trickling in ends. The core takes an abort of the Request's signal for the client
+//   interrupted: the client left), and with the body the route has read; a read still waiting for
+//   more then loses the race against the deadline. The core takes an abort of the Request's signal for the client
 //   leaving, so a deadline has the abort kind `client`: the resolvers' fibers are interrupted with
 //   ClientAbort, and reportErrors() reports nothing. A deadline before the answer gets a 504
 //   (DEADLINE_EXCEEDED) at once, whatever the core is waiting for; one after the first byte ends
@@ -30,11 +30,12 @@
 //   still trickling in holds no keep-alive socket, and no later request is read from it.
 // - At most 8 operations at once, over every transport (JSON, multipart/mixed, SSE): a ninth gets
 //   a 429 with Retry-After: 1 (TOO_MANY_OPERATIONS). A slot is taken once the route has read the
-//   body, so a client that never finishes sending one holds none, and released by a finalizer on the request's Scope, which closes once the transport
-//   is done with the response: on completion, on an abort (the client left), on an error answer,
-//   and on the deadline. NodeHttpServer closes it as it ends the
-//   response, so a client that reads one answer to its end and sends its next request finds the
-//   slot free (a test sends 35 such requests through the last free slot).
+//   body, so a client that never finishes sending one holds none (nor does a body that says it is
+//   too large, refused unread). A finalizer on the request's Scope releases it; the Scope closes
+//   once the transport is done with the response: on completion, on an abort (the client left), on
+//   an error answer, and on the deadline. NodeHttpServer closes it as it ends the response, so a
+//   client that reads one answer to its end and sends its next request finds the slot
+//   free (a test sends 35 such requests through the last free slot).
 // - A cost budget. maxCost() estimates an operation before it runs (src/playground/cost.ts: every
 //   field 1, a large field its size in KiB, a list times its length, with the request's
 //   variables) and refuses one over PLAYGROUND_LIMITS.maxCost (400, QUERY_TOO_COSTLY). It is an
@@ -580,15 +581,15 @@ export const playgroundRoute = (server: Server, options: PlaygroundRouteOptions 
         const limit = PLAYGROUND_LIMITS.maxBodyBytes;
         const run = Effect.gen(function* () {
           // One that says it is too large is not read: the core refuses it by its Content-Length.
-          const body =
-            Number(source.headers.get("content-length")) > limit
-              ? new Uint8Array()
-              : yield* Effect.promise(() => readBody(source.body, limit));
+          const tooLarge = Number(source.headers.get("content-length")) > limit;
+          const body = tooLarge
+            ? new Uint8Array()
+            : yield* Effect.promise(() => readBody(source.body, limit));
           if (body === undefined) {
             return errorAnswer(400, "The request body could not be read.", "BAD_REQUEST");
           }
-          release = limiter.tryAcquire();
-          if (release === undefined) {
+          release = tooLarge ? undefined : limiter.tryAcquire();
+          if (release === undefined && !tooLarge) {
             return errorAnswer(
               429,
               `The playground runs ${String(limiter.active())} operations at once: try again in a moment.`,

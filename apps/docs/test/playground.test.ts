@@ -225,6 +225,10 @@ describe("the playground's limits", () => {
     for (const [query, count] of [
       [inline(maxDeferred + 1), maxDeferred + 1],
       [spread(maxDeferred / 2 + 1), maxDeferred + 2],
+      [
+        `{ page(slug: "relay") { ${defers(maxDeferred)} related { edges @stream { node { slug } } } } }`,
+        maxDeferred + 1,
+      ],
     ] as const) {
       const answered = await post(served, { query }, { accept: ACCEPT_V02 });
       expect(answered.status, query).toBe(400);
@@ -559,6 +563,9 @@ describe("the playground's concurrency limit", () => {
       expect(ninth.headers.get("retry-after")).toBe(String(PLAYGROUND_LIMITS.retryAfterSeconds));
       expect(codesOf(await jsonOf(ninth))).toEqual(["TOO_MANY_OPERATIONS"]);
     }
+    // A body that says it is too large needs no slot to be refused.
+    const large = await post(served, "x".repeat(PLAYGROUND_LIMITS.maxBodyBytes + 1));
+    expect(large.status).toBe(413);
   });
 
   it("releases a slot on completion, on an abort and on an error", async () => {
