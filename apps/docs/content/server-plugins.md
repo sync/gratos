@@ -9,7 +9,7 @@ Every plugin comes from `gratos-server`.
 | Plugin                            | What it does                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation.                      |
-| `incremental()`                   | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations     |
+| `incremental({ maxDeferred })`    | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations. `maxDeferred` limits how many an operation uses (400, `TOO_MANY_DEFERRED`) |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping cancelled ones                                                                    |
 | `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error.")                                                                 |
 | `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
@@ -49,6 +49,19 @@ plugins: [
 - Its `onExecute` also refuses any document that is not one of the map's texts, so a later `onParams` hook cannot swap one in, whatever the order.
 
 It has no per-route exception: a route that takes text queries (a playground) is a second `createServer` without it. How this site builds its map is in [Persisted queries](/docs/relay-persisted).
+
+## A server that takes any query
+
+If you write every client, use `trustedDocuments()`: nobody else's query runs. A server that takes any query needs limits, and only the first has a default:
+
+- **Size**: `maxBodyBytes`, `maxTokens` and `maxQueryLength` (see [the options](/docs/server#createserver)).
+- **Depth**: `maxDepth(limit)`.
+- **Deferred parts**: `incremental({ maxDeferred })`.
+- **List length**: cap `first` in your resolvers.
+- **Total cost**: an `onExecute` hook that adds up the query's fields, times the length of their lists.
+- **Load**: how many requests run at once, and for how long, in your HTTP server or proxy.
+
+[The playground](/playground) takes any query and has all of these: see [its server](https://github.com/sync/gratos/blob/main/apps/docs/src/playground/server.ts).
 
 ## Errors
 

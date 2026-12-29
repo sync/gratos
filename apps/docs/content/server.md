@@ -31,8 +31,9 @@ The options:
 | `rootValue`         | none      | The root value of every operation                                                                                                                         |
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, once the operation is known. Required when `Ctx` excludes `undefined`                                |
 | `plugins`           | `[]`      | The plugins, in order (see [Plugins](/docs/server-plugins))                                                                                               |
-| `documentCacheSize` | 1000      | The size of the validated-document cache, keyed by the schema's generation and the query's text                                                           |
+| `documentCacheSize` | 1000      | The size of the validated-document cache, keyed by the schema's generation and the query's text. Very large documents leave room for fewer                                                           |
 | `maxTokens`         | 10000     | The most lexical tokens a document may have (comments not counted)                                                                                    |
+| `maxQueryLength` | 65536 | The longest query a client may send as text, in characters, and the longest its fields' names may be together with its fragments written out; more is a 400. A positive safe integer, or `Infinity` for no limit. Trusted documents are not checked |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else throws a `RangeError` |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on an SSE stream that has sent nothing for this long, while the client reads. A positive integer, or `false` for none                  |
 | `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                   |

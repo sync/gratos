@@ -14,11 +14,19 @@ export interface ApqStore {
 }
 
 export interface ApqOptions {
-  /** Where queries are kept. Defaults to an in-memory LRU of `max` entries. */
+  /**
+   * Where queries are kept. Defaults to an in-memory LRU of `max` entries, of 16 Ki characters each
+   * on average: larger ones leave room for fewer.
+   */
   readonly store?: ApqStore;
   /** Size of the default store. Default 1000. */
   readonly max?: number;
 }
+
+/** What the default store may keep for each entry it has room for, on average. */
+const ENTRY_CHARACTERS = 16 * 1024;
+
+const SHA256 = /^[0-9a-f]{64}$/i;
 
 const hex = (bytes: ArrayBuffer): string =>
   Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -37,7 +45,11 @@ const persistedQueryOf = (
 };
 
 export const apq = (options: ApqOptions = {}): Plugin => {
-  const lru = new Lru<string, string>(options.max ?? 1000);
+  const max = options.max ?? 1000;
+  const lru = new Lru<string, string>(max, {
+    max: max * ENTRY_CHARACTERS,
+    of: (query) => query.length,
+  });
   const store: ApqStore = options.store ?? {
     get: (hash) => lru.get(hash),
     set: (hash, query) => {
@@ -53,7 +65,11 @@ export const apq = (options: ApqOptions = {}): Plugin => {
       if (persisted === undefined) {
         return undefined;
       }
-      if (persisted.version !== 1 || typeof persisted.sha256Hash !== "string") {
+      if (
+        persisted.version !== 1 ||
+        typeof persisted.sha256Hash !== "string" ||
+        !SHA256.test(persisted.sha256Hash)
+      ) {
         throw new GqlError("Unsupported persisted query version or hash.", {
           extensions: { code: "PERSISTED_QUERY_NOT_SUPPORTED" },
         });

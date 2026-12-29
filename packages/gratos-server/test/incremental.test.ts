@@ -519,6 +519,15 @@ describe("payloadErrors and mapPayloadErrors", () => {
     expect(payloadErrors({ data: {} })).toEqual([]);
   });
 
+  it("reads an entry with more errors than a call takes arguments", () => {
+    const errors = Array.from({ length: 200_000 }, () => deferred);
+    const large: IncrementalPayload = {
+      incremental: [{ id: "0", data: {}, errors }],
+      hasNext: false,
+    };
+    expect(payloadErrors(large)).toHaveLength(errors.length);
+  });
+
   it("returns the same payload when nothing changes, else a copy that keeps every field", () => {
     expect(mapPayloadErrors(payload, (error) => error)).toBe(payload);
     const renamed = mapPayloadErrors(payload, (error) =>

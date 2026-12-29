@@ -35,8 +35,9 @@ Options:
 | `rootValue`         | none      | The root value of every operation                                                                                                                                                                |
 | `context`           | none      | `(request, { operation, document, params }) => Ctx`, after the operation is known. Required when `Ctx` excludes `undefined`. Resolvers and hooks receive exactly this value                      |
 | `plugins`           | `[]`      | The plugins, in order (see below)                                                                                                                                                                |
-| `documentCacheSize` | 1000      | Size of the validated-document LRU, keyed by (schema generation, query text)                                                                                                                     |
+| `documentCacheSize` | 1000      | Size of the validated-document LRU, keyed by (schema generation, query text). It keeps 64 KiB for each on average, so only very large documents leave room for fewer                                                                                                                     |
 | `maxTokens`         | 10000     | Maximum lexical tokens per document, comments not counted                                                                                                                               |
+| `maxQueryLength` | 65536 | The longest query a client may send as text, in characters; a longer one is a 400, `QUERY_TOO_LONG`. It also bounds the names of the query's fields in the answer, together, with each fragment written out where it is spread. A query a plugin provides (`trustedDocuments()`, a hash `apq()` knows) is not checked. A positive safe integer, or `Infinity` for no limit |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else (0, a negative number, a fraction, NaN) throws a RangeError |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on a GraphQL-over-SSE stream that has sent nothing for this many milliseconds, while the client reads (see "Streams" below). A positive integer, or `false` for none          |
 | `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                                                          |
@@ -352,8 +353,8 @@ one, once, in the core:
 - **Not over SSE.** Incremental delivery is multipart only; an SSE-only client gets the 406.
 - **Limit the `@defer`s of ad hoc queries.** Under `incrementalSpec=relay`, a fragment that completes
   sends all of its object's data so far, so hundreds of `@defer`s side by side in one selection cost
-  seconds. An endpoint that takes any query needs a rule that limits them, as it needs one for depth
-  and cost; `trustedDocuments()` needs none.
+  seconds. On an endpoint that takes any query, set `incremental({ maxDeferred })`;
+  `trustedDocuments()` needs no limit.
 - **What arrives together.** Streamed items that are ready at the same time arrive in one part. A
   `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
   list arrives whole.
@@ -388,7 +389,7 @@ Every plugin comes from `gratos-server`.
 | Plugin                            | What it does                                                                                                                            |
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `apq({ store, max })`             | Apollo's automatic persisted queries. Stores a query only once it has passed validation                                             |
-| `incremental()`                   | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations     |
+| `incremental({ maxDeferred })`    | Adds `@defer` and `@stream` to the schema for queries, in the negotiated format; rejects them on mutations. `maxDeferred` refuses an operation that uses more of them, those of a fragment counted each time it is spread (400, `TOO_MANY_DEFERRED`); no limit by default |
 | `reportErrors(log)`               | Hands every error of every payload to `log`, skipping `cancelled()` ones                                                                |
 | `maskErrors({ message })`         | Replaces every unexpected error's message (default "Unexpected error.")                                        |
 | `serverTiming()`                  | A `Server-Timing` header with each phase and the total                                                                                  |
@@ -404,7 +405,9 @@ report sees the unmasked errors. Plugins that only observe or refuse (`serverTim
 ```ts file=examples/orders/src/graphql.ts
     plugins: [
       apq(),
-      incremental(),
+      // This server takes any query, so it limits what one may ask for.
+      incremental({ maxDeferred: 20 }),
+      maxDepth(10),
       // `context`: resolvers find the app's services also when the server is used without a
       // route (makeServer(...).handle(request) in a test); a route forks with its own context.
       effect({ context: services }),
@@ -437,6 +440,24 @@ writes (`persistConfig.file`):
 
 It has no per-route exception: a route that takes text queries (a playground) is a second
 `createServer` without the plugin.
+
+## A server that takes any query
+
+`trustedDocuments()` is the safest choice when you write every client: nobody else's query runs.
+A server that takes any query needs limits, and only some have a default:
+
+| Limit | How | Default |
+| --- | --- | --- |
+| The size of a request | `maxBodyBytes`, `maxTokens`, `maxQueryLength` | 1 MiB, 10,000 tokens, 64 Ki characters |
+| How deep a query goes | `maxDepth(limit)` | none |
+| How many `@defer` and `@stream` it uses | `incremental({ maxDeferred })` | none |
+| How long a list is | your resolvers: cap `first` | none |
+| What the whole query costs | an `onExecute` hook that adds up its fields, times the length of their lists | none |
+| How many run at once, and for how long | your HTTP server or proxy | none |
+
+`deferredCount(document, selectionSet)` and `selectionDepth(document, selectionSet)` are what the two
+plugins count, for a check of your own. gratos.dev's playground takes any query and has all of these
+([its server](https://github.com/sync/gratos/blob/main/apps/docs/src/playground/server.ts)).
 
 ## Shutdown
 
@@ -483,6 +504,13 @@ const closeStreams = Layer.effectDiscard(
 // for the requests that end on their own (queries, multipart responses, page renders).
 const app = closeStreams.pipe(Layer.provide(served));
 ```
+
+## Upgrading to 0.14
+
+- A query sent as text is refused over 65,536 characters (400, `QUERY_TOO_LONG`), and so is one whose
+  fields' names are longer than that with its fragments written out. If you have such queries, raise
+  `maxQueryLength`; `Infinity` turns it off. Trusted documents are not checked.
+- `apq()` refuses a `sha256Hash` that is not a SHA-256 with `PERSISTED_QUERY_NOT_SUPPORTED`.
 
 ## Upgrading to 0.13
 

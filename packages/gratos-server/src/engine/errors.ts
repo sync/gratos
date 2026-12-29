@@ -156,7 +156,7 @@ export const unexpectedError = (
 ): GqlResultError => ({
   message,
   ...(extensions === undefined ? null : { extensions }),
-  ...(error instanceof Error ? { originalError: error } : null),
+  originalError: error instanceof Error ? error : new Error(message, { cause: error }),
 });
 
 /** An errors-only result. */

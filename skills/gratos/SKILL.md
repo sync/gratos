@@ -273,6 +273,7 @@ import {
   gqlError,
   incremental,
   maskErrors,
+  maxDepth,
   reportErrors,
   serverTiming,
 } from "gratos-server";
@@ -304,7 +305,9 @@ return createServer<Ctx>({
   },
   plugins: [
     apq(),
-    incremental(),
+    // This server takes any query, so it limits what one may ask for.
+    incremental({ maxDeferred: 20 }),
+    maxDepth(10),
     // `context`: resolvers find the app's services also when the server is used without a
     // route (makeServer(...).handle(request) in a test); a route forks with its own context.
     effect({ context: services }),
@@ -320,6 +323,10 @@ return createServer<Ctx>({
 To fail with an error the client may read, throw `gqlError(message, status, extensions)` or
 `new GqlError(message, { extensions })` from `gratos-server`: `maskErrors()` hides every other one,
 graphql-js' `GraphQLError` included.
+
+A server that takes any query needs limits on depth, `@defer`s, list lengths and cost; one whose
+clients you all write is safer with `trustedDocuments()` (`server.md`, "A server that takes any
+query").
 
 Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
 the unmasked errors. On Effect's HTTP platform, `effectRouteLayer(server)` serves `/graphql` as a

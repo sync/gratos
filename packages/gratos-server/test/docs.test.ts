@@ -52,6 +52,7 @@ const OPTIONS = [
   "plugins",
   "documentCacheSize",
   "maxTokens",
+  "maxQueryLength",
   "maxBodyBytes",
   "sseHeartbeatMs",
   "logger",

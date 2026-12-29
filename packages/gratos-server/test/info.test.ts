@@ -37,7 +37,8 @@ const customerInfos = async (query: string, variables?: unknown) => {
       },
     },
   });
-  const sent = await gql(createServer({ schema }), query, { variables });
+  // A test's fragments ask for more names than maxQueryLength allows.
+  const sent = await gql(createServer({ schema, maxQueryLength: Infinity }), query, { variables });
   expect(sent.body?.errors).toBeUndefined();
   return seen;
 };

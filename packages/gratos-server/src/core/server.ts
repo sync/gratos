@@ -50,7 +50,14 @@ import type {
   ServerControl,
   ServerOptions,
 } from "./types.ts";
-import { makeValidate, parseDocument, selectOperation } from "../engine/documents.ts";
+import {
+  makeValidate,
+  parseCountedDocument,
+  parseDocument,
+  selectOperation,
+} from "../engine/documents.ts";
+import type { CountedDocument } from "../engine/documents.ts";
+import { fieldNamesLength } from "../engine/expanded.ts";
 import {
   errorResult,
   GqlError,
@@ -61,7 +68,7 @@ import {
 } from "../engine/errors.ts";
 import { executeOperation } from "../engine/execute.ts";
 import { unlabelledErrors } from "../engine/incremental.ts";
-import type { Document, Operation } from "../engine/graphql.ts";
+import type { Operation } from "../engine/graphql.ts";
 import type { Execution } from "../engine/info.ts";
 import { isPromiseLike } from "../engine/promise.ts";
 import type { PromiseOrValue } from "../engine/promise.ts";
@@ -80,22 +87,33 @@ const DEFAULT_MAX_TOKENS = 10_000;
 /** 1 MiB. */
 const DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
+/** 64 Ki characters. */
+const DEFAULT_MAX_QUERY_LENGTH = 64 * 1024;
+
 /**
- * `maxBodyBytes`, checked: a positive safe integer, or Infinity (no limit). Only `undefined`
- * means the default, so a JavaScript caller's `null` is refused, not silently replaced. A finite
- * limit stays at or below `Number.MAX_SAFE_INTEGER`, so comparing it with a declared
- * Content-Length as a Number is exact: a larger length can only round to a value that is still
- * larger than the limit.
+ * `maxBodyBytes` or `maxQueryLength`, checked: a positive safe integer, or Infinity (no limit).
+ * Only `undefined` means the default, so a JavaScript caller's `null` is refused, not silently
+ * replaced. A finite limit stays at or below `Number.MAX_SAFE_INTEGER`, so comparing it with a
+ * declared Content-Length as a Number is exact: a larger length can only round to a value that is
+ * still larger than the limit.
  */
-const maxBodyBytesOf = (value: number | undefined): number => {
-  const limit = value === undefined ? DEFAULT_MAX_BODY_BYTES : value;
+const limitOf = (
+  name: "maxBodyBytes" | "maxQueryLength",
+  value: number | undefined,
+  fallback: number,
+): number => {
+  const limit = value === undefined ? fallback : value;
   if (limit !== Number.POSITIVE_INFINITY && !(Number.isSafeInteger(limit) && limit > 0)) {
     throw new RangeError(
-      `gratos-server: maxBodyBytes must be a positive safe integer or Infinity, got ${String(limit)}.`,
+      `gratos-server: ${name} must be a positive safe integer or Infinity, got ${String(limit)}.`,
     );
   }
   return limit;
 };
+
+/** The refusal of a query over `maxQueryLength`. */
+const tooLong = (message: string): GqlResult =>
+  errorResult([new GqlError(message, { extensions: { code: "QUERY_TOO_LONG" } })]);
 
 /** 30 seconds. */
 const DEFAULT_SSE_HEARTBEAT_MS = 30_000;
@@ -339,7 +357,12 @@ const serve = <Ctx>(
   let schema = options.schema;
   /** What `schema` executes and validates with. */
   let engineSchema = buildEngineSchema(schema);
-  const maxBodyBytes = maxBodyBytesOf(options.maxBodyBytes);
+  const maxBodyBytes = limitOf("maxBodyBytes", options.maxBodyBytes, DEFAULT_MAX_BODY_BYTES);
+  const maxQueryLength = limitOf(
+    "maxQueryLength",
+    options.maxQueryLength,
+    DEFAULT_MAX_QUERY_LENGTH,
+  );
   const sseHeartbeatMs = sseHeartbeatMsOf(options.sseHeartbeatMs);
   let generation = 0;
   const cache = new DocumentCache(options.documentCacheSize ?? DEFAULT_DOCUMENT_CACHE_SIZE);
@@ -512,6 +535,8 @@ const serve = <Ctx>(
     generation: number;
     /** The JSON type single results and request errors use. */
     mediaType: MediaType;
+    /** The query as the client sent it: the text maxQueryLength bounds. */
+    sentQuery: string | undefined;
     /** What the client accepts (the streamed types too). */
     accepted: Accepted;
     /**
@@ -693,6 +718,17 @@ const serve = <Ctx>(
       return answer(transportError(run, read.message, 400));
     }
     let params = read.params;
+    run.sentQuery = params.query;
+    if (params.query !== undefined && params.query.length > maxQueryLength) {
+      return answer(
+        respond(
+          run,
+          tooLong(
+            `The query is ${params.query.length} characters long; the limit is ${maxQueryLength}.`,
+          ),
+        ),
+      );
+    }
     for (const hook of onParams) {
       try {
         params = (await settle(hook(params, request))) ?? params;
@@ -718,22 +754,36 @@ const serve = <Ctx>(
     if (cached !== undefined) {
       return cached;
     }
-    let document: Document;
+    let parsed: CountedDocument;
     const parseStart = performance.now();
     try {
-      document = parseDocument(query, maxTokens);
+      parsed = parseCountedDocument(query, maxTokens);
     } catch (error) {
       reportPhase(run.request, "parse", parseStart, performance.now());
       return answer(respond(run, errorResult([asResultError(error, "Syntax error.")])));
     }
     const validateStart = performance.now();
     reportPhase(run.request, "parse", parseStart, validateStart);
+    const { document } = parsed;
+    if (query === run.sentQuery) {
+      const length = fieldNamesLength(document);
+      if (length > maxQueryLength) {
+        return answer(
+          respond(
+            run,
+            tooLong(
+              `The names of the query's fields, with its fragments written out, are ${length} characters long; the limit is ${maxQueryLength}.`,
+            ),
+          ),
+        );
+      }
+    }
     const errors = validate(run.schema, document);
     reportPhase(run.request, "validate", validateStart, performance.now());
     if (errors.length > 0) {
       return answer(respond(run, errorResult(errors)));
     }
-    return cache.set(run.generation, query, document);
+    return cache.set(run.generation, query, parsed);
   };
 
   /** context: the factory, then onContext. A failure answers the request. */
@@ -1154,6 +1204,7 @@ const serve = <Ctx>(
       controller,
       schema: engineSchema,
       generation,
+      sentQuery: undefined,
       mediaType: GRAPHQL_RESPONSE_JSON,
       accepted: DEFAULT_ACCEPTED,
       errorsAsEvents: false,

@@ -3679,6 +3679,14 @@ The package installs in an empty project, passes gqqql's own suites and typechec
 </ul>
 </section>
 
+<h2>Limits for a server that takes any query (2026-12-30)</h2>
+<p>The defaults bounded a request by its bytes and tokens only. gratos-server 0.14 adds:</p>
+<ul>
+  <li><strong><code>maxQueryLength</code>, 64 Ki characters by default.</strong> It bounds the text a client sends, and the names its fields have in the answer with each fragment written out where it is spread, since an answer repeats them. A plugin's own document (a trusted one, a stored <code>apq()</code> one) is not checked. The largest query of the app we measured is 1,965 characters, 667 of names.</li>
+  <li><strong><code>incremental({ maxDeferred })</code>, off by default.</strong> The playground uses it, and the content check uses the same count, <code>deferredCount()</code>.</li>
+  <li><strong>Caches sized by memory.</strong> The document cache estimates an entry at 2 bytes a character and 100 a token, and keeps 64 KiB for each entry it has room for; <code>apq()</code>'s store keeps 16 Ki characters for each. The oldest entries leave first.</li>
+</ul>
+
 </main>
 </body>
 </html>
