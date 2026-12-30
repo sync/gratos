@@ -9,7 +9,7 @@ Gratos' interface is a command-line tool, `gratos`, that extracts your project's
 
 ## Build (the default)
 
-`gratos` writes a TypeScript module that exports an executable GraphQL schema, _and_ a `.graphql` file that holds the schema's text. By default, it writes them next to your `tsconfig.json`; to put them elsewhere, [configure](/docs/configuration) it in your `tsconfig.json`. It writes only the files that are out of date, and leaves the others untouched.
+`gratos` writes a TypeScript module that exports an executable GraphQL schema, _and_ a `.graphql` file that holds the schema's text. By default, it writes them next to your `tsconfig.json`; to put them elsewhere, [configure](/docs/configuration) it in your `tsconfig.json`. It creates the folders that are missing. It writes only the files that are out of date, and leaves the others untouched.
 
 ### Watch mode
 

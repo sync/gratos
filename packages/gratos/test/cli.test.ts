@@ -10,6 +10,7 @@ import {
   accessSync,
   chmodSync,
   constants,
+  existsSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -172,6 +173,33 @@ describe("gratos CLI", () => {
       expect(run.stderr).toBe("Gratos: `schema.ts` is out of date. Run `gratos`.\n");
     } finally {
       writeFileSync(tsPath, original);
+    }
+  });
+
+  it("creates the folders of its output files, which --check does not", () => {
+    const missing = smokeCopy("cli-missing-folder");
+    try {
+      const config = missing.path("tsconfig.json");
+      writeFileSync(
+        config,
+        readFileSync(config, "utf8")
+          .replace("./schema.graphql", "./sdl/deep/schema.graphql")
+          .replace("./schema.ts", "./generated/schema.ts"),
+      );
+      const checked = gratos(["--check", "--tsconfig", config]);
+      expect(checked.status).toBe(1);
+      expect(checked.stderr).toContain("`sdl/deep/schema.graphql` is out of date.");
+      expect(existsSync(missing.path("sdl"))).toBe(false);
+      expect(existsSync(missing.path("generated"))).toBe(false);
+
+      const run = gratos(["--tsconfig", config]);
+      expect(run.stderr).toBe(
+        `Gratos: Wrote \`${missing.path("sdl/deep/schema.graphql")}\`.\nGratos: Wrote \`${missing.path("generated/schema.ts")}\`.\n`,
+      );
+      expect(run.status).toBe(0);
+      expect(gratos(["--check", "--tsconfig", config]).status).toBe(0);
+    } finally {
+      missing.remove();
     }
   });
 

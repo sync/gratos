@@ -371,7 +371,8 @@ const build = Effect.fnUntraced(function* (tsconfig: string, sessions: SessionSo
 
 /**
  * Generates the schema files for `tsconfig` and writes each one whose content differs from the
- * file on disk. Unchanged files are not written (their mtime is kept).
+ * file on disk, creating its folder when it is missing. Unchanged files are not written (their
+ * mtime is kept).
  */
 export const generate = (
   tsconfig: string,
@@ -392,8 +393,11 @@ export const generateOn = (
     for (const file of result.files) {
       if (!file.upToDate) {
         yield* fs
-          .writeFileString(file.path, file.content)
-          .pipe(Effect.mapError(outputError("write", file.path)));
+          .makeDirectory(dirname(file.path), { recursive: true })
+          .pipe(
+            Effect.andThen(fs.writeFileString(file.path, file.content)),
+            Effect.mapError(outputError("write", file.path)),
+          );
       }
     }
     return result;

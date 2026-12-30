@@ -87,6 +87,7 @@ const memoryFileSystem = (
         ? Effect.fail(systemError("NotFound", "readFileString", path))
         : Effect.succeed(typeof content === "string" ? content : new TextDecoder().decode(content));
     },
+    makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>
       denied.unwritable?.includes(path) === true
         ? Effect.fail(systemError("PermissionDenied", "writeFileString", path))
