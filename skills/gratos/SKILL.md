@@ -23,8 +23,8 @@ installed version. Read it before you change anything it covers:
   its contracts, testing, and the dev loop. Read it before writing an Effect resolver.
 - `node_modules/gratos/llm-docs/gratos/server.md`: `createServer` and its options, the plugin
   hooks in call order, errors, the HTTP matrix, the incremental formats, the shipped plugins and
-  their order, trusted documents, shutdown, and what to change when upgrading to 0.10 and
-  0.11.
+  their order, trusted documents, shutdown, and what to change when upgrading ("Upgrading to …",
+  one section per version that needs it).
 - `node_modules/gratos/llm-docs/gratos/differences.md`: what Gratos renamed, removed and added
   relative to Grats.
 
@@ -326,7 +326,8 @@ graphql-js' `GraphQLError` included.
 
 A server that takes any query needs limits on depth, `@defer`s, list lengths and cost; one whose
 clients you all write is safer with `trustedDocuments()` (`server.md`, "A server that takes any
-query").
+query"). A query sent as text is refused over 65,536 characters (`QUERY_TOO_LONG`) unless
+`createServer({ maxQueryLength })` says otherwise.
 
 Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
 the unmasked errors. On Effect's HTTP platform, `effectRouteLayer(server)` serves `/graphql` as a

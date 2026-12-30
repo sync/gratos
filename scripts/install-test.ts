@@ -845,8 +845,8 @@ const main = (): void => {
     }
   }
 
-  // gratos writes into src/generated/ but, as Grats, does not create it.
-  mkdirSync(join(project, "src", "generated"), { recursive: true });
+  // Not src/generated/: gratos creates it.
+  mkdirSync(join(project, "src"), { recursive: true });
   const recorder = join(project, "record.mjs");
   writeFileSync(recorder, RECORDER);
   const write = (file: string, content: string) => writeFileSync(join(project, file), content);
