@@ -1,5 +1,11 @@
 # gratos
 
+## 0.14.1
+
+### Patch Changes
+
+- [#164](https://github.com/sync/gratos/pull/164) [`796429c`](https://github.com/sync/gratos/commit/796429cd51ce8719c53704ced2ea45bc58839e7b) Thanks [@sync](https://github.com/sync)! - `gratos` and `gratos dev` create the folder of a generated file when it is missing. They failed with "Could not write".
+
 ## 0.14.0
 
 ### Minor Changes

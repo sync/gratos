@@ -4877,6 +4877,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.14.1",
+      "html": "<ul>\n<li><p><code>gratos</code> and <code>gratos dev</code> create the folder of a generated file when it is missing. They failed with &quot;Could not write&quot;.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/164\">#164</a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.14.1",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.14.0",
       "html": "<ul>\n<li><p>New limits for a server that takes any query.</p>\n<p><strong>Breaking:</strong> a query sent as text is refused when it is longer than 65,536 characters (400, <code>QUERY_TOO_LONG</code>), or when the names of its fields are longer than that together, with each fragment written out where it is spread. Raise it with <code>createServer({ maxQueryLength })</code>, or turn it off with <code>Infinity</code>. Trusted documents are not checked.</p>\n<ul>\n<li><code>incremental({ maxDeferred })</code> refuses an operation that uses <code>@defer</code> and <code>@stream</code> more often than that (400, <code>TOO_MANY_DEFERRED</code>). There is no limit by default. <code>deferredCount()</code> is the same count, for a check of your own.</li>\n<li>The document cache and <code>apq()</code>&#39;s store also bound the memory they keep, so very large queries leave room for fewer.</li>\n<li><code>apq()</code> refuses a <code>sha256Hash</code> that is not a SHA-256 (400, <code>PERSISTED_QUERY_NOT_SUPPORTED</code>).</li>\n<li><code>maskErrors({ message })</code> now applies to a subscription whose source throws something other than an Error: it got the default message.</li>\n<li><code>reportErrors()</code> and <code>maskErrors()</code> handle a deferred part with a very large number of errors, where the response used to fail.</li>\n</ul>\n<p>&quot;A server that takes any query&quot; in <code>server.md</code> lists what else such a server needs.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/160\">#160</a></p></li>\n</ul>\n"
     },
