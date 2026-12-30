@@ -392,12 +392,13 @@ export const generateOn = (
     const result = yield* build(tsconfig, sessions);
     for (const file of result.files) {
       if (!file.upToDate) {
-        yield* fs
-          .makeDirectory(dirname(file.path), { recursive: true })
-          .pipe(
-            Effect.andThen(fs.writeFileString(file.path, file.content)),
-            Effect.mapError(outputError("write", file.path)),
-          );
+        const write = fs.writeFileString(file.path, file.content);
+        yield* write.pipe(
+          Effect.catchReason("PlatformError", "NotFound", () =>
+            Effect.andThen(fs.makeDirectory(dirname(file.path), { recursive: true }), write),
+          ),
+          Effect.mapError(outputError("write", file.path)),
+        );
       }
     }
     return result;

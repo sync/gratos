@@ -326,7 +326,7 @@ graphql-js' `GraphQLError` included.
 
 A server that takes any query needs limits on depth, `@defer`s, list lengths and cost; one whose
 clients you all write is safer with `trustedDocuments()` (`server.md`, "A server that takes any
-query"). A query sent as text is refused over 65,536 characters (400, `QUERY_TOO_LONG`) unless
+query"). A query sent as text is refused over 65,536 characters (`QUERY_TOO_LONG`) unless
 `createServer({ maxQueryLength })` says otherwise.
 
 Plugin order matters: `apq()` first; `reportErrors()` before `maskErrors()`, so the report sees
