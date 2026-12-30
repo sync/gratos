@@ -13,7 +13,8 @@
         "CI",
         "GRATOS_DEV_LATENCY_BUDGET_MS",
         "GRATOS_DEV_RELOAD_BUDGET_MS",
-        "GRATOS_DEV_CORRECTNESS_BOUND_MS"
+        "GRATOS_DEV_CORRECTNESS_BOUND_MS",
+        "GRATOS_TEST_WITHOUT_PS"
       ]
     }
   }

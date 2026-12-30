@@ -112,6 +112,9 @@ export interface Running {
   readonly exited: Promise<number | null>;
 }
 
+/** Set by Sources' checks (.sources/checks.json): their macOS sandbox refuses to start `ps`, which is setuid. */
+export const withoutPs = process.env["GRATOS_TEST_WITHOUT_PS"] === "1";
+
 /** The processes whose parent is `pid`, with their command lines. */
 export const childrenOf = (pid: number): ReadonlyArray<{ pid: number; command: string }> =>
   execFileSync("ps", ["-A", "-o", "pid=,ppid=,command="], { encoding: "utf8" })

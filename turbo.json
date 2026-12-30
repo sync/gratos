@@ -1,6 +1,7 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "globalDependencies": ["tsconfig.base.json", "vitest.shared.ts", ".node-version"],
+  "globalPassThroughEnv": ["FORCE_NO_WATCHMAN"],
   "tasks": {
     "transit": {
       "dependsOn": ["^transit"]
@@ -65,6 +66,7 @@
     },
     "gratos#test": {
       "dependsOn": ["^transit"],
+      "env": ["GRATOS_TEST_WITHOUT_PS"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
