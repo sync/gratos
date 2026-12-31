@@ -193,7 +193,10 @@ export interface ContextInput {
   readonly params: Params;
 }
 
-/** Logging used by the core (drain warnings, failing hooks). Defaults to `console`. */
+/**
+ * Logging used by the core (drain warnings, failing hooks). Defaults to `console`. A method may be
+ * async; one that throws or rejects changes no answer, and its entry goes to the console.
+ */
 export interface Logger {
   readonly warn: (message: string, details?: unknown) => void;
   readonly error: (message: string, details?: unknown) => void;

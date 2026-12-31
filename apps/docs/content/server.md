@@ -36,7 +36,7 @@ The options:
 | `maxQueryLength` | 65536 | The longest query a client may send as text, in characters, and the longest its fields' names may be together with its fragments written out; more is a 400. A positive safe integer, or `Infinity` for no limit. Trusted documents are not checked |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else throws a `RangeError` |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on an SSE stream that has sent nothing for this long, while the client reads. A positive integer, or `false` for none                  |
-| `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                   |
+| `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks. Either may be async. One that fails changes no answer: its entry goes to the console                                                                                                   |
 
 `createServer` returns `{ handle, control }`:
 

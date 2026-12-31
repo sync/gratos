@@ -22,6 +22,7 @@ import {
   TEXT_EVENT_STREAM,
 } from "./http.ts";
 import type { Accepted, MediaType } from "./http.ts";
+import { safeLogger } from "./logger.ts";
 import { mapPayloadErrors } from "./payload.ts";
 import {
   beginHandling,
@@ -40,7 +41,6 @@ import type {
   ContextInput,
   DrainOptions,
   ExecuteInput,
-  Logger,
   Params,
   Phase,
   PhaseName,
@@ -369,7 +369,7 @@ const serve = <Ctx>(
   /** Each selected operation's errors for the @defer and @stream without a label (R1). */
   const unlabelledOf = new WeakMap<object, ReadonlyArray<GqlResultError>>();
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
-  const logger: Logger = options.logger ?? console;
+  const logger = safeLogger(options.logger ?? console);
   const rules = plugins.flatMap((plugin) => plugin.validationRules ?? []);
   const validate = makeValidate(rules);
 
@@ -612,8 +612,7 @@ const serve = <Ctx>(
   const closeUnsent = (run: Run, result: Executed): void => {
     abortAs(run.controller, "unsent");
     run.controller = linkedController(run.request.signal);
-    // Only a logger that throws can make it reject.
-    closeStreamed(result).catch(() => undefined);
+    void closeStreamed(result);
   };
 
   /** Whether the request is a mutation (not started yet) and the drain has begun. */
@@ -1154,8 +1153,7 @@ const serve = <Ctx>(
         // The core's signal goes to query and subscription execution, never to mutations.
         signal: isMutation ? undefined : run.controller.signal,
         onSourceCleanup: (cleanup) => {
-          // Only a logger that throws can make it reject.
-          cleanedUp(cleanup).catch(() => undefined);
+          void cleanedUp(cleanup);
         },
       }),
     );
@@ -1184,13 +1182,9 @@ const serve = <Ctx>(
     const overlaps = !beginHandling(request);
     try {
       if (overlaps) {
-        try {
-          logger.warn(
-            "gratos-server: a Request was passed to handle() while an earlier call on it is in flight; its per-request state is shared. Give each call its own Request: a new one built with the client's signal, or a request.clone() taken before the first call, whose signal may stop following the original's.",
-          );
-        } catch {
-          // A throwing logger must not fail the request, nor leave this call counted.
-        }
+        logger.warn(
+          "gratos-server: a Request was passed to handle() while an earlier call on it is in flight; its per-request state is shared. Give each call its own Request: a new one built with the client's signal, or a request.clone() taken before the first call, whose signal may stop following the original's.",
+        );
       }
       return await handleOwned(request, start);
     } finally {

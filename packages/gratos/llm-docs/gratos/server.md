@@ -40,7 +40,7 @@ Options:
 | `maxQueryLength` | 65536 | The longest query a client may send as text, in characters; a longer one is a 400, `QUERY_TOO_LONG`. It also bounds the names of the query's fields in the answer, together, with each fragment written out where it is spread. A query a plugin provides (`trustedDocuments()`, a hash `apq()` knows) is not checked. A positive safe integer, or `Infinity` for no limit |
 | `maxBodyBytes`      | 1 MiB     | The largest request body the core reads; a larger one gets a 413. A positive safe integer, or `Infinity` for no limit; anything else (0, a negative number, a fraction, NaN) throws a RangeError |
 | `sseHeartbeatMs`    | 30000     | A `:` comment line on a GraphQL-over-SSE stream that has sent nothing for this many milliseconds, while the client reads (see "Streams" below). A positive integer, or `false` for none          |
-| `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks                                                                                                                                          |
+| `logger`            | `console` | `{ warn, error }`, for drain warnings and failing hooks. Either may be async. One that fails changes no answer: its entry goes to the console                                                                                                                                          |
 
 ```ts file=packages/gratos-server/src/core/types.ts
   readonly maxBodyBytes?: number | undefined;
