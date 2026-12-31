@@ -3,6 +3,7 @@ import type { Document, Operation } from "@gqqql/ast";
 import type { IncrementalPayload as EnginePayload, GraphQLResult } from "@gqqql/execution";
 import { defaultMethod, returnedErrors, validatedDocument } from "@gqqql/execution/internal";
 
+import { reportDropped } from "./dropped.ts";
 import { errorResult, GqlError, hookPayload } from "./errors.ts";
 import type { Execution } from "./info.ts";
 import { isPromiseLike } from "./promise.ts";
@@ -33,6 +34,7 @@ export interface ExecuteOptions {
 const incrementalResults = async (
   payloads: AsyncIterableIterator<EnginePayload>,
 ): Promise<GqlResult | IncrementalResults> => {
+  reportDropped(payloads);
   const first = await payloads.next();
   if (first.done === true) {
     // Only an abort ends it before its first payload, and nothing is sent then.

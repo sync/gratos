@@ -28,7 +28,7 @@ import {
   recordingLogger,
 } from "./support/incremental.ts";
 import { makeSchema } from "./support/schema.ts";
-import { readMultipart } from "./support/stream.ts";
+import { readMultipart, readMultipartJson } from "./support/stream.ts";
 
 const V02 = "multipart/mixed; incrementalSpec=v0.2";
 /** The format of graphql 17.0.0-alpha.2, which Gratos 0.10 still had. */
@@ -51,6 +51,12 @@ const SDL = `
     watched: [Int]
   }
 `;
+
+/** What a fragment or stream that a failure beside it ended completes with. */
+const DROPPED = {
+  message: "Not finished: a failure in the same object ended it.",
+  extensions: { code: "DEFERRED_DROPPED" },
+};
 
 const fixture = () => {
   const calls = { counted: 0 };
@@ -289,11 +295,110 @@ describe("GraphQL's incremental format on the wire (incrementalSpec=v0.2)", () =
           errors: [{ message: "Unexpected error.", path: ["failsNonNull"] }],
         },
         // It fails the object they share, so the other fragment ends with it, without its data.
-        { id: "1" },
+        { id: "1", errors: [DROPPED] },
       ],
     });
     expect(text).not.toContain("secret");
-    expect(reported.map((error) => error.message)).toEqual(["secret non-null failure"]);
+    expect(reported.map((error) => error.message)).toEqual([
+      "secret non-null failure",
+      DROPPED.message,
+    ]);
+  });
+});
+
+/**
+ * Runs `query` on an object whose `must` fails and whose `later` never settles: the body, and the
+ * errors each announced label completed with, as a result hook reads them.
+ */
+const failBeside = async (query: string, accept = V02) => {
+  const never = Promise.withResolvers<string>();
+  const labels = new Map<string, string | undefined>();
+  const completed: Record<string, ReadonlyArray<GqlResultError> | undefined> = {};
+  const read = (payload: IncrementalPayload): undefined => {
+    for (const { id, label } of payload.pending ?? []) {
+      labels.set(id, label);
+    }
+    for (const { id, errors } of payload.completed ?? []) {
+      completed[labels.get(id) ?? id] = errors;
+    }
+  };
+  const server = createServer({
+    schema: makeSchema(
+      `type Item { id: ID must: Int! later: String nested: Item }
+       type Query { one: Item list: [Int] }`,
+      {
+        Query: { one: () => ({ id: "1" }), list: () => [1, 2] },
+        Item: {
+          must: () => flush().then(() => null),
+          later: () => never.promise,
+          nested: () => ({ id: "2" }),
+        },
+      },
+    ),
+    plugins: [incremental(), { onResult: read }],
+  });
+  const response = await server.handle(post({ query }, { accept }));
+  return { text: await response.text(), completed };
+};
+
+describe("what a failure ends beside it", () => {
+  const failed = [expect.objectContaining({ path: ["one", "must"] })];
+
+  it("completes a fragment beside the failed one with an error", async () => {
+    const { completed } = await failBeside(
+      '{ one { id ... @defer(label: "F") { must } ... @defer(label: "D") { later } } }',
+    );
+    expect(completed).toEqual({ F: failed, D: [DROPPED] });
+  });
+
+  it.each([
+    [
+      "ran at two objects",
+      `{ one { id nested { id } }
+         ... @defer(label: "F") { one { must } }
+         ... @defer(label: "D") { one { later nested { later } } } }`,
+    ],
+    [
+      "shares a field with the failed one",
+      `{ one { id }
+         ... @defer(label: "F") { one { must shared: id } }
+         ... @defer(label: "D") { one { shared: id later nested { id later } } } }`,
+    ],
+  ])("does so once for a fragment that %s", async (_which, query) => {
+    const { completed } = await failBeside(query);
+    expect(completed).toEqual({ F: failed, D: [DROPPED] });
+  });
+
+  it("makes the error anew for each response, so a hook that changes it changes no other", async () => {
+    const query = '{ one { id ... @defer(label: "F") { must } ... @defer(label: "D") { later } } }';
+    const { completed: first } = await failBeside(query);
+    Object.assign(first["D"]?.[0]?.extensions ?? {}, { code: "CHANGED" });
+    const { completed: second } = await failBeside(query);
+    expect(second["D"]).toEqual([DROPPED]);
+  });
+
+  it("gives none to a fragment or a stream that was whole", async () => {
+    const { completed } = await failBeside(`{
+      list @stream(label: "S")
+      one { id ... @defer(label: "F") { must } ... @defer(label: "ok") { nested { id } } }
+    }`);
+    expect(completed).toStrictEqual({ S: undefined, F: failed, ok: undefined });
+  });
+
+  it("lists it in Relay's failures", async () => {
+    const { text } = await failBeside(
+      '{ one { id ... @defer(label: "F") { must } ... @defer(label: "D") { later } } }',
+      "multipart/mixed; incrementalSpec=relay",
+    );
+    expect(readMultipartJson(text).flat()).toContainEqual(
+      expect.objectContaining({
+        data: null,
+        failures: [
+          { label: "F", path: ["one"], errors: failed },
+          { label: "D", path: ["one"], errors: [DROPPED] },
+        ],
+      }),
+    );
   });
 });
 

@@ -360,7 +360,9 @@ one, once, in the core:
 - **What arrives together.** Streamed items that are ready at the same time arrive in one part. A
   `@stream` on a list that is also selected without it, or in a deferred fragment, is ignored: the
   list arrives whole.
-  A stream that fails drops the `@defer`s and `@stream`s its items had not finished.
+  A stream that fails ends the `@defer`s and `@stream`s its items had not finished, as below. An
+  item that arrives in the same part as the failure never announces its own: the stream's error is
+  the only one.
 - **What waits for what.** A slow `@defer` at the list's object or above it can hold back the items
   after `initialCount`, wherever the query writes it. Do not count on either order: where the slow
   field is decides it, and whether the `@defer` is nested in another. When two deferred fragments
@@ -370,9 +372,11 @@ one, once, in the core:
   (`{ a ... @defer { b ... @defer { a c } } }`), neither defers: the first payload has it all.
 - **A non-null field that fails ends what is beside it.** In a deferred fragment, it fails the nearest
   object above it that can be null, so every unfinished `@defer` and `@stream` in that object ends
-  too. Theirs are in `completed` with no `errors`, and their data never comes: a client has only the
-  failed one's error. Gratos types fields as nullable unless you use `@killsParentOnException`, and a
-  nullable field that fails is `null` with its error, and ends nothing.
+  too, without its data. Each has an error of its own in `completed`: "Not finished: a failure in the
+  same object ended it.", with the code `DEFERRED_DROPPED` and no `path`. In Relay's payloads that
+  error names no field to null, so what the fragment lacks is missing from its payload: read
+  `failures`. Gratos types fields as nullable unless you use `@killsParentOnException`, and a nullable
+  field that fails is `null` with its error, and ends nothing.
 - **Defer around a list, not inside its items.** The deferred part of `rows { id ... @defer { price } }`
   runs item by item, so a batch resolver or a loader behind `price` is called for each. With the
   `@defer` around a second selection of the list, it is called once.
@@ -526,7 +530,7 @@ gqqql delivers `@defer` and `@stream`. No code or schema has to be regenerated.
 | A `@defer` nested in another defers its other fields, though one is already selected outside both | Neither fragment is deferred |
 | Two deferred fragments that select the same new object each bring their own part of it | The whole object arrives at once, when all of it is ready |
 | Past a limit of overlapping `@defer`s in one selection, everything is in one answer | They are deferred, however many: a client that accepts only JSON gets a 406 |
-| When a non-null field fails a deferred fragment, the fragments and streams beside it still arrive | Those in the same nullable object end without their data, and without an error |
+| When a non-null field fails a deferred fragment, the fragments and streams beside it still arrive | Those in the same nullable object end without their data, and until 0.14.2 without an error (now `DEFERRED_DROPPED`) |
 | A null variable in `@skip` or `@include` fails the fields beside it | It counts as `false` |
 | A nullable variable with a non-null default is refused for a `@oneOf` field | It is accepted |
 | A subscription's argument error has the field's `path` | It has `extensions.inputPath` only |

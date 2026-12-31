@@ -73,7 +73,7 @@ The four types are `application/graphql-response+json`, `application/json`, `mul
 - **Both listed.** Quality values decide, and at equal quality the v0.2 format wins. `q=0` refuses one format only. Only a range that names `incrementalSpec=relay` selects Relay's payloads, and only those ranges give their quality. A range with an unknown `incrementalSpec`, or with the `deferSpec` of the older 2022 format, accepts none.
 - **The Content-Type** names the format sent: `multipart/mixed; boundary="-"; incrementalSpec=v0.2` or `…; incrementalSpec=relay`. The framing is the same in both.
 - **No `multipart/mixed` in the Accept.** A query whose `@defer` does not apply still runs, and one that does defer gets a 406.
-- **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a payload's own errors, each `incremental[].errors` and each `completed[].errors`, so `maskErrors()`, `reportErrors()` and the Effect layer cover both formats.
+- **Errors.** `payloadErrors(payload)` and `mapPayloadErrors(payload, map)` read and rewrite a payload's own errors, each `incremental[].errors` and each `completed[].errors`, so `maskErrors()`, `reportErrors()` and the Effect layer cover both formats. A non-null field that fails in a deferred fragment also ends the unfinished `@defer`s and `@stream`s in the same object: each completes with an error of its own, `DEFERRED_DROPPED`.
 - **Not over SSE.** Incremental delivery is multipart only.
 
 This site's fetch function offers both, Relay's payloads first:

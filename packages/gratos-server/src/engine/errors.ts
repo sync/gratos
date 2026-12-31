@@ -5,6 +5,7 @@ import type { ErrorRecord, ResponseError } from "@gqqql/errors";
 import { hasResponseErrorCause } from "@gqqql/errors/internal";
 import type { GraphQLResult, IncrementalPayload as EnginePayload } from "@gqqql/execution";
 
+import { withDroppedError } from "./dropped.ts";
 import type { GqlResult, GqlResultError, IncrementalEntry, IncrementalPayload } from "./result.ts";
 
 export interface GqlErrorOptions {
@@ -116,7 +117,11 @@ export const hookPayload = (payload: GraphQLResult | EnginePayload): Incremental
           : { incremental: payload.incremental.map(incrementalEntry) }),
         ...(payload.completed === undefined
           ? null
-          : { completed: payload.completed.map(withResultErrors) }),
+          : {
+              completed: payload.completed.map((entry) =>
+                withResultErrors(withDroppedError(entry)),
+              ),
+            }),
       }
     : adopted;
 };
