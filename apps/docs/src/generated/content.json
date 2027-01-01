@@ -4877,6 +4877,16 @@
   "changelog": [
     {
       "package": "gratos",
+      "version": "0.14.2",
+      "html": "<p>No changes in this release.</p>\n"
+    },
+    {
+      "package": "gratos-server",
+      "version": "0.14.2",
+      "html": "<ul>\n<li><p>A <code>@defer</code> or <code>@stream</code> that ends early because something beside it failed now says so. When a non-null field fails in a deferred fragment, or a stream fails, the unfinished <code>@defer</code>s and <code>@stream</code>s in the same object end too, without their data. They used to complete as if they were whole; each now has an error in <code>completed[].errors</code> (<code>failures</code> in Relay&#39;s format), with the code <code>DEFERRED_DROPPED</code>. <code>reportErrors()</code> receives it as well. A part that was never announced in <code>pending</code>, such as a <code>@defer</code> in the item a stream fails with, has no error of its own.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/166\">#166</a></p>\n</li>\n<li><p>A <code>logger</code> that fails no longer breaks a request or ends the process. A logger that threw could make <code>handle()</code> reject, and an async one that rejected was an unhandled rejection. Its entry now goes to the console, with its own error. The same holds for a <code>reportErrors()</code> log and an <code>onDefect</code> callback. An async <code>onSpanEnd</code> that rejects goes to the Effect logger, as one that throws did.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/166\">#166</a></p></li>\n</ul>\n"
+    },
+    {
+      "package": "gratos",
       "version": "0.14.1",
       "html": "<ul>\n<li><p><code>gratos</code> and <code>gratos dev</code> create the folder of a generated file when it is missing. They failed with &quot;Could not write&quot;.</p>\n<p class=\"changelog-meta\"><a href=\"https://github.com/sync/gratos/pull/164\">#164</a></p></li>\n</ul>\n"
     },

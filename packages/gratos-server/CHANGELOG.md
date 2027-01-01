@@ -1,5 +1,13 @@
 # gratos-server
 
+## 0.14.2
+
+### Patch Changes
+
+- [#166](https://github.com/sync/gratos/pull/166) [`a64bab1`](https://github.com/sync/gratos/commit/a64bab198f3e2a2b93a3cb975f417dd36bfe9ea2) Thanks [@sync](https://github.com/sync)! - A `@defer` or `@stream` that ends early because something beside it failed now says so. When a non-null field fails in a deferred fragment, or a stream fails, the unfinished `@defer`s and `@stream`s in the same object end too, without their data. They used to complete as if they were whole; each now has an error in `completed[].errors` (`failures` in Relay's format), with the code `DEFERRED_DROPPED`. `reportErrors()` receives it as well. A part that was never announced in `pending`, such as a `@defer` in the item a stream fails with, has no error of its own.
+
+- [#166](https://github.com/sync/gratos/pull/166) [`41fa1c1`](https://github.com/sync/gratos/commit/41fa1c16faa49ef0e6830baea299576ba93979c2) Thanks [@sync](https://github.com/sync)! - A `logger` that fails no longer breaks a request or ends the process. A logger that threw could make `handle()` reject, and an async one that rejected was an unhandled rejection. Its entry now goes to the console, with its own error. The same holds for a `reportErrors()` log and an `onDefect` callback. An async `onSpanEnd` that rejects goes to the Effect logger, as one that throws did.
+
 ## 0.14.1
 
 No changes in this release.
