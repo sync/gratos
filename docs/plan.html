@@ -91,7 +91,7 @@ ol.q li{margin:0 0 10px}
   <div class="card hatch"><div class="k">graphql-js</div><div class="t">17.1</div><p>Native <code>@defer</code>/<code>@stream</code>. graphql-jit 0.10.1 runs on 17.1 unpatched (<em>verified</em>). <em>(Amended 2026-12-24: <a href="#gqqql">gqqql replaces both</a>.)</em></p></div>
   <div class="card hatch"><div class="k">Monorepo</div><div class="t">pnpm + Turborepo</div><p>The generated files are committed. A task graph with a local cache, restored in CI.</p></div>
   <div class="card hatch"><div class="k">Agents</div><div class="t">One source for every agent</div><p>Skills live in <code>.agents/skills</code>, and <code>.claude/skills</code> holds symlinks to them. <code>AGENTS.md</code> holds the rules, and <code>CLAUDE.md</code> is just <code>@AGENTS.md</code>.</p></div>
-  <div class="card hatch"><div class="k">Delivery</div><div class="t">PR per milestone, full send</div><p>Each milestone follows the user's <code>full-send</code> skill: prove, run <code>sol-loop</code>, file a PR, babysit CodeRabbit and CI, and merge once the merge gate passes. When a change is uncertain, I stop and suggest a <code>council</code>.</p></div>
+  <div class="card hatch"><div class="k">Delivery</div><div class="t">PR per milestone, full send</div><p><strong>Until 30 December 2026; since then, see "Delivery" in <code>AGENTS.md</code>.</strong> Each milestone follows the user's <code>full-send</code> skill: prove, run <code>sol-loop</code>, file a PR, babysit CodeRabbit and CI, and merge once the merge gate passes. When a change is uncertain, I stop and suggest a <code>council</code>.</p></div>
 </div>
 
 <h3>Facts that shaped the plan (all verified)</h3>
@@ -230,7 +230,7 @@ ol.q li{margin:0 0 10px}
 
 <h2>Agent setup</h2>
 <ul>
-  <li><strong>Skills</strong> (installed and reviewed; recorded in <code>skills-lock.json</code>): <code>effect-ts</code> (Effect-TS/skills@155c50c), <code>turborepo</code> (vercel/turborepo@51d6ddf). The canonical copies are in <code>.agents/skills/</code>, and <code>.claude/skills/*</code> are symlinks to them. <code>npx skills experimental_install</code> restores them.</li>
+  <li><strong>Skills</strong> (installed and reviewed; recorded in <code>skills-lock.json</code>): <code>effect-ts</code> (Effect-TS/skills@155c50c), <code>turborepo</code> (vercel/turborepo@51d6ddf). The canonical copies are in <code>.agents/skills/</code>, and <code>.claude/skills/*</code> are symlinks to them. <code>npx skills experimental_install</code> restores them. The <code>sources</code> skill is committed there too, but not recorded in the lock file, because its source is a folder on the owner's Mac: <code>npx skills add ~/.sources/app --skill sources</code> updates it (then restore <code>skills-lock.json</code>, which the command writes that folder into).</li>
   <li><strong>AGENTS.md</strong> is the only source of agent rules. <code>CLAUDE.md</code> contains just <code>@AGENTS.md</code>. AGENTS.md contains:
     <ul>
       <li>the effect-ts block: read <code>node_modules/effect/AGENTS.md</code> first</li>
@@ -245,6 +245,7 @@ ol.q li{margin:0 0 10px}
 </ul>
 
 <h2>Delivery workflow (the <code>full-send</code> skill)</h2>
+<p><strong>Since 30 December 2026, pull requests are opened, reviewed and merged on Sources, not on GitHub.</strong> "Delivery" in <code>AGENTS.md</code> replaces the diagram and the review, CodeRabbit and merge items below.</p>
 <div class="flow">
   <span class="n">branch off main</span><span class="a">→</span>
   <span class="n">implement + prove<br>turbo run check + milestone proof</span><span class="a">→</span>

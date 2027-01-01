@@ -1,0 +1,6 @@
+{
+  "prepare": "pnpm install --frozen-lockfile",
+  "checks": {
+    "Check": "FORCE_NO_WATCHMAN=1 GRATOS_TEST_WITHOUT_PS=1 pnpm check"
+  }
+}

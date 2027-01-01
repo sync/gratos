@@ -14,6 +14,9 @@ import {
   treeRssKb,
 } from "../bench/rss.ts";
 
+/** Set by Sources' checks (.sources/checks.json): their macOS sandbox refuses to start `ps`, which is setuid. */
+const withoutPs = process.env["GRATOS_TEST_WITHOUT_PS"] === "1";
+
 /** A Node process that lives until killed, and the promise of its exit. */
 const sleeper = () => {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
@@ -25,6 +28,9 @@ describe("bench RSS sampler", () => {
   it("reads a failed ps as no table, not as an empty one", async () => {
     expect(await processTable(["false"])).toBeNull();
     expect(await processTable(["/nonexistent/ps"])).toBeNull();
+  });
+
+  it.skipIf(withoutPs)("finds this process in the table of a working ps", async () => {
     const table = await processTable();
     expect(table?.some((row) => row.pid === process.pid)).toBe(true);
   });
@@ -47,7 +53,7 @@ describe("bench RSS sampler", () => {
     expect(() => requireValidPeak(peak)).toThrow("no valid RSS sample");
   });
 
-  it("takes the peak over valid samples of the live process", async () => {
+  it.skipIf(withoutPs)("takes the peak over valid samples of the live process", async () => {
     const { child, exited } = sleeper();
     setTimeout(() => child.kill(), 300);
     const peak = await samplePeakRss(child.pid ?? -1, exited, { intervalMs: 5 });

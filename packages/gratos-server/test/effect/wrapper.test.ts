@@ -423,6 +423,36 @@ describe.each(executors)("the Effect wrapper ($name executor)", (executor) => {
       expect(defects[0]?.defect).toEqual(new Error("also"));
     });
 
+    it.each([
+      [
+        "throws",
+        (error: Error): void => {
+          throw error;
+        },
+      ],
+      ["rejects", (error: Error): Promise<never> => Promise.reject(error)],
+    ])("sends the typed failure when onDefect %s", async (_how, fail) => {
+      const toConsole = vi.spyOn(console, "error").mockImplementation(() => {});
+      const down = new Error("the error service is down");
+      const both = Cause.combine(
+        Cause.fail(new NotFound({ id: "both" })),
+        Cause.die(new Error("also")),
+      );
+      const built = build(
+        { Query: { value: () => Effect.failCause(both) } },
+        { onDefect: () => fail(down) },
+      );
+      const sent = await gql(built.server, "{ value }");
+      expect(sent.error).toMatchObject({ message: "both not found" });
+      expect(toConsole.mock.calls).toEqual([
+        [
+          "gratos-server: an onDefect callback failed.",
+          down,
+          expect.objectContaining({ defect: new Error("also") }),
+        ],
+      ]);
+    });
+
     it("masks an interrupt that is not a client abort", async () => {
       const built = build(
         { Query: { value: () => Effect.interrupt.pipe(Effect.delay("1 millis")) } },

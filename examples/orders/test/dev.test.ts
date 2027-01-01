@@ -21,6 +21,7 @@ import {
   post,
   start,
   until,
+  withoutPs,
 } from "./support/app.ts";
 import type { AppCopy, Answer, Payload, Running } from "./support/app.ts";
 import { budgetMisses, devLoopBounds, saveCapMs, timingsReport } from "./support/budget.ts";
@@ -740,21 +741,24 @@ describe("pnpm dev, in place", () => {
     expect(dev.restarts()).toBeGreaterThan(0);
   });
 
-  it("recovers from a killed tsgo on the next save, with no GRATOS_ERROR", async () => {
-    const { app, dev } = await startDev();
-    await firstGood(dev, ORDER, OPEN, BOOT_MS);
-    const tsgo = childrenOf(dev.pid).filter(({ command }) => /\/tsc --api\b/.test(command));
-    expect(tsgo.length).toBeGreaterThan(0);
-    for (const { pid } of tsgo) {
-      process.kill(pid, "SIGKILL");
-    }
-    await sleep(200);
+  it.skipIf(withoutPs)(
+    "recovers from a killed tsgo on the next save, with no GRATOS_ERROR",
+    async () => {
+      const { app, dev } = await startDev();
+      await firstGood(dev, ORDER, OPEN, BOOT_MS);
+      const tsgo = childrenOf(dev.pid).filter(({ command }) => /\/tsc --api\b/.test(command));
+      expect(tsgo.length).toBeGreaterThan(0);
+      for (const { pid } of tsgo) {
+        process.kill(pid, "SIGKILL");
+      }
+      await sleep(200);
 
-    save(app, MODEL, addLabel);
-    await firstGood(dev, LABEL, { order: { label: "o-1:open" } }, BOOT_MS);
-    expect(dev.output()).not.toContain("every request answers 500");
-    expectSaves(dev, false, 1);
-  });
+      save(app, MODEL, addLabel);
+      await firstGood(dev, LABEL, { order: { label: "o-1:open" } }, BOOT_MS);
+      expect(dev.output()).not.toContain("every request answers 500");
+      expectSaves(dev, false, 1);
+    },
+  );
 });
 
 describe("the restart fallback", () => {

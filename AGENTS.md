@@ -84,9 +84,29 @@ The workflows' actions are pinned too, each to a commit with its version in a co
 
 Changesets versions and publishes the two packages (`.changeset/config.json`). They are `fixed`: they always share one version. `examples/orders` and the root are private and never versioned.
 
+- **From Sources to npm.** The release workflow runs on GitHub, so `main` goes there from Sources ("Delivery" below). Publishing
+  from Sources and merging on GitHub are the owner's: an agent merges a pull request on GitHub only when the owner asks for that one, in
+  that thread. Tell the owner when a step is due.
+
+  GitHub allows only merge commits on this repository: a squash or a rebase gives the commits new ids, and the two `main` branches part.
+  Merge there with `gh pr merge <number> --merge --match-head-commit <sha>`.
+
+  1. Changesets land on Sources' `main`, each with the change it belongs to.
+  2. The owner publishes `main` from Sources' **Publish** tab to a new branch on GitHub, and opens a pull request there: GitHub's
+     `main` requires the `ci` check.
+  3. The owner merges that pull request.
+  4. The workflow opens or updates the Version Packages PR (`changeset-release/main`). The owner approves its CI (below).
+     Merging it publishes to npm, so it needs the owner's explicit word.
+  5. Run `sources sync`, then `git fetch origin`, and check that `origin/main` has the version commit before anything else merges on Sources:
+     until then it has the used changesets and the old versions. If `sources sync` opens a pull request instead, the owner merges that
+     one on Sources, which gives it a merge commit by itself.
+
+  If the two `main` branches have parted all the same, force-push nothing. Run `sources sync`: the pull request it opens joins
+  them. Tell the owner.
+
 - **Adding a changeset.** A PR that changes what a user of either package sees adds one: run `pnpm changeset`, pick the bump, and write a short user-facing summary. It lands as a file in `.changeset/`, committed with the change. A PR that changes nothing a user sees (tests, CI, docs in this repo) needs none.
 - **The scripts.** `pnpm run release` (`scripts/release.ts`) does everything before the publish, for a release by hand: it writes the publish plan (`changeset publish-plan`, the versions the registry lacks) and stops there when the plan publishes nothing; otherwise it runs the gate (`release:gate`: `pnpm check`), packs that same plan (`changeset pack --from-publish-plan … --out-dir .pack`), and runs the install test on exactly those tarballs for `min`, `newest` and `core` (`release:test`, reading `.pack/publish-plan.json`). `pnpm run release:pack` (`release.ts --pack-only`) is the plan and the pack only, for the workflow, which gates and tests the uploaded pack in a later job. `pnpm run release:publish` (`changeset publish --from-pack-dir .pack`) publishes those same tarballs (no lifecycle script runs) and tags them on the current commit. `node scripts/verify-pack.ts .pack --plan-sha256 <hex>` checks a pack output: the plan's sha256, then each planned tarball (a regular `.tgz` file inside `.pack`, never a symlink, with the plan's integrity, package and version), and that `.pack` holds nothing else.
-- **The release workflow** (`.github/workflows/release.yml`) runs on every push to `main`, in four jobs (`release`, `test`, `install-test`, `publish`). The `release` job (`contents` and `pull-requests: write`, no `id-token`) runs `changesets/action/select-mode`. While changesets are pending, it opens or updates the Version Packages PR (`changeset-release/main`, titled `chore(release): version packages`) with `changesets/action/version`. Its version step is `pnpm run release:version`: `changeset version`, then `pnpm --filter docs run content`, so the PR's `apps/docs/src/generated/content.json` renders the new changelogs and `content:check` passes. Once that PR is merged, the registry lacks the new versions, and only if the repo variable `GRATOS_PUBLISH` is exactly `true`, it runs `pnpm run release:pack`, records the plan's sha256 right after the pack, and uploads `.pack` as an artifact before any test runs; the artifact's id and the sha256 are its outputs. The `test` matrix (`contents: read` only) runs the full gate (`pnpm check`) sharded across four parallel turbo legs (`checks`, `gratos`, `orders`, `docs`; verified against `turbo run check --dry=json` by `apps/docs/test/releaseWorkflow.test.ts`), and in parallel the `install-test` matrix (`contents: read` only; `min`, `newest`, `core`) downloads that artifact by id, checks it with `scripts/verify-pack.ts` against the recorded sha256, and runs `scripts/install-test.ts` on it. The `publish` job (`id-token` and `contents: write`, nothing else; only once both `test` and `install-test` passed) downloads the same artifact by id, checks it again, and runs `pnpm run release:publish` through `changesets/action/publish`, over npm trusted publishing with provenance; the action pushes the tags, and the next step creates the GitHub releases, each only once its tag on the remote names the published commit (the action's own release creation is off, because it would tag `main` as it is by then after a failed tag push). An `actions/upload-artifact` artifact (v4 and later; the workflow uses v7) is immutable, `actions/download-artifact` v8 downloads it by id only and checks its digest, and a deleted one cannot come back under its id, so neither `test` nor `install-test` can change what `publish` publishes: the bytes published are the bytes packed before the tests and tested. While `GRATOS_PUBLISH` is unset, nothing is gated, packed or published.
+- **The release workflow** (`.github/workflows/release.yml`) runs on every push to GitHub's `main`, in four jobs (`release`, `test`, `install-test`, `publish`). The `release` job (`contents` and `pull-requests: write`, no `id-token`) runs `changesets/action/select-mode`. While changesets are pending, it opens or updates the Version Packages PR (`changeset-release/main`, titled `chore(release): version packages`) with `changesets/action/version`. Its version step is `pnpm run release:version`: `changeset version`, then `pnpm --filter docs run content`, so the PR's `apps/docs/src/generated/content.json` renders the new changelogs and `content:check` passes. Once that PR is merged, the registry lacks the new versions, and only if the repo variable `GRATOS_PUBLISH` is exactly `true`, it runs `pnpm run release:pack`, records the plan's sha256 right after the pack, and uploads `.pack` as an artifact before any test runs; the artifact's id and the sha256 are its outputs. The `test` matrix (`contents: read` only) runs the full gate (`pnpm check`) sharded across four parallel turbo legs (`checks`, `gratos`, `orders`, `docs`; verified against `turbo run check --dry=json` by `apps/docs/test/releaseWorkflow.test.ts`), and in parallel the `install-test` matrix (`contents: read` only; `min`, `newest`, `core`) downloads that artifact by id, checks it with `scripts/verify-pack.ts` against the recorded sha256, and runs `scripts/install-test.ts` on it. The `publish` job (`id-token` and `contents: write`, nothing else; only once both `test` and `install-test` passed) downloads the same artifact by id, checks it again, and runs `pnpm run release:publish` through `changesets/action/publish`, over npm trusted publishing with provenance; the action pushes the tags, and the next step creates the GitHub releases, each only once its tag on the remote names the published commit (the action's own release creation is off, because it would tag `main` as it is by then after a failed tag push). An `actions/upload-artifact` artifact (v4 and later; the workflow uses v7) is immutable, `actions/download-artifact` v8 downloads it by id only and checks its digest, and a deleted one cannot come back under its id, so neither `test` nor `install-test` can change what `publish` publishes: the bytes published are the bytes packed before the tests and tested. While `GRATOS_PUBLISH` is unset, nothing is gated, packed or published.
 - **A partial release.** If npm accepts one package and not the other, the next plan holds only the one still missing. The install test then installs its tarball beside the other package at its exact version, from the registry, and the publish publishes the missing one only. Re-run the workflow (or the failed `publish` job) once the cause is fixed.
 - **A missing GitHub release.** If npm accepted the packages and the tags were pushed, but creating a GitHub release failed, a rerun does not create it: the new plan sees the versions on npm and publishes nothing, and the action creates releases only for what it has just published. Recreate each missing release by hand from its existing tag, with that version's section of the package's `CHANGELOG.md` as its notes, once per package (`gh release view "<tag>"` says whether one exists). From a checkout of `main` at or after the release, for version `0.2.0`:
 
@@ -106,10 +126,23 @@ Changesets versions and publishes the two packages (`.changeset/config.json`). T
 
 ## Delivery
 
-One pull request per milestone, run as a full send: prove the change, review it with
-sol-loop, file the PR, babysit CodeRabbit and CI, and squash-merge with
-`gh pr merge --squash --match-head-commit <sha>` once the merge gate in `docs/plan.html`
-passes. When a change is uncertain, stop and suggest a council.
+`origin` is Sources, the owner's private code host. Pull requests are opened, reviewed and merged there; the
+`sources` skill (`.agents/skills/sources`) explains how. `upstream` is GitHub, the public copy: agents never push, open a
+pull request or release there, and merge there only when the owner asks for that one pull request ("From Sources to
+npm" above). This replaces the review and merge steps of the delivery workflow in `docs/plan.html`.
+
+One pull request per milestone: prove the change, run `pnpm check`, open it with `sources pr create`, and handle the
+council's review. Once nothing blocks it, `sources pr merge <number> --web` leaves the merge to the owner. When a change is
+uncertain, stop and ask.
+
+- **The checks.** `.sources/checks.json` says what has to pass before a merge. Sources reads it from `main`, and runs it in
+  a macOS sandbox without the internet (`FORCE_NO_WATCHMAN` keeps the Relay compiler from Watchman, and `GRATOS_TEST_WITHOUT_PS` skips three tests: neither Watchman nor `ps` works there).
+  The benchmarks, the install tests, the browser tests and the deployments run only on GitHub (`.github/workflows/`), once the
+  owner publishes there. When a change could break one of them, run it yourself where you can, and say in the pull request
+  which ones have not run.
+- **What needs GitHub.** The release workflow, the Version Packages PR, Dependabot's PRs and the docs site's deployments
+  are all on GitHub. When one of them needs something, tell the owner what to publish or merge. What is merged
+  there comes back with `sources sync`. For a release, follow "From Sources to npm" above.
 
 # Learning more about Effect
 

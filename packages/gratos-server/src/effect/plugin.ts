@@ -40,6 +40,7 @@ import { RequestEnded } from "./errors.ts";
 import { ON_EXECUTION } from "../core/contextHooks.ts";
 import type { ExecutionPlugin } from "../core/contextHooks.ts";
 import { isCancelled } from "../core/errors.ts";
+import { callGuarded } from "../core/logger.ts";
 import { payloadErrors } from "../core/payload.ts";
 import {
   answerStatusOf,
@@ -232,11 +233,12 @@ export const effect = (options: EffectPluginOptions = {}): Plugin => {
     } catch (error) {
       report(state, "gratos-server: ending the operation span failed.", error);
     }
-    try {
-      options.onSpanEnd?.(span, state.request);
-    } catch (error) {
-      report(state, "gratos-server: an onSpanEnd callback failed.", error);
-    }
+    callGuarded(
+      () => options.onSpanEnd?.(span, state.request),
+      (error) => {
+        report(state, "gratos-server: an onSpanEnd callback failed.", error);
+      },
+    );
   };
 
   /** Ends the span once every condition holds: a trigger, a span, no mutation still running. */

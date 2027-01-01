@@ -217,6 +217,45 @@ describe("reportErrors(log)", () => {
   });
 });
 
+describe.each([
+  [
+    "throws",
+    (error: Error): void => {
+      throw error;
+    },
+  ],
+  ["rejects", (error: Error): Promise<never> => Promise.reject(error)],
+])("reportErrors(log) with a log that %s", (_how, fail) => {
+  it("sends its error to the console, and the answer stays", async () => {
+    const down = new Error("the error service is down");
+    const toConsole = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const server = createServer({
+        schema: basicSchema({
+          Query: {
+            fails: () => {
+              throw new Error("a resolver failed");
+            },
+          },
+        }),
+        plugins: [reportErrors(() => fail(down))],
+      });
+      const { status, body } = await send(server, post({ query: "{ fails }" }));
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ data: { fails: null } });
+      expect(toConsole.mock.calls).toEqual([
+        [
+          "gratos-server: a reportErrors() log failed.",
+          down,
+          expect.objectContaining({ message: "a resolver failed", path: ["fails"] }),
+        ],
+      ]);
+    } finally {
+      toConsole.mockRestore();
+    }
+  });
+});
+
 describe("cancelled()", () => {
   it("is a GqlError that isCancelled tells apart, also as an originalError", () => {
     const error = cancelled();

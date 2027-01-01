@@ -418,7 +418,8 @@ const merge = async (result: IncrementalOutcome): Promise<Merged> => {
       const { id } = completed;
       const entry = pending.get(id);
       if (completed.errors !== undefined) {
-        reasons.push(...completed.errors.map(({ path }) => path ?? []));
+        // One without a path says that a failure beside it ended it: it reached nothing itself.
+        reasons.push(...completed.errors.flatMap(({ path }) => (path === undefined ? [] : [path])));
         failed.add(`${JSON.stringify(entry?.path)} ${entry?.label}`);
       }
       pending.delete(id);
@@ -472,8 +473,8 @@ const valueAt = (data: unknown, path: Path): unknown =>
 /**
  * Where a result with a failed fragment or stream contradicts graphql-js's. How much of the others
  * still arrives differs ("incremental delivery that differs", below). Ours may lack what one of its
- * failures reached (`reach`), but never what graphql-js has in its first payload, which nothing
- * defers. graphql-js may lack anything of a fragment that failed. Either has null only where one of
+ * failures reached (`reach`), at or below a fragment or stream that it reports as failed, but never
+ * what graphql-js has in its first payload, which nothing defers. graphql-js may lack anything of a fragment that failed. Either has null only where one of
  * its own errors says so, and a field that is null in both has the same error in both.
  */
 const contradictions = (ours: Merged, js: Merged, reach: Reach): Array<Path | string> => {
@@ -494,7 +495,9 @@ const contradictions = (ours: Merged, js: Merged, reach: Reach): Array<Path | st
           return compare(ourPart[key], part[key], first[key], here);
         }
         const isDue = lacking === "ours" && Object.hasOwn(first, key);
-        const isLost = lost[lacking].some((path) => isBelow(here, path));
+        const isLost =
+          lost[lacking].some((path) => isBelow(here, path)) &&
+          (lacking === "js" || ours.failed.some((line) => isBelow(here, pathOf(line))));
         return isLost && !isDue ? [] : [here];
       });
     }
@@ -599,8 +602,29 @@ describe("generated operations with @defer and @stream", () => {
   });
 });
 
+const failLater = async () => {
+  await sleep(5);
+  throw new Error("failed");
+};
+
 describe("incremental delivery that differs", () => {
-  it("a stream that fails drops what its items still deferred", async () => {
+  it("a stream that fails ends what its items still deferred, once announced", async () => {
+    const { ours } = await both(
+      '{ items @stream(initialCount: 1, label: "S1") { id ... @defer(label: "D1") { later } } }',
+      {
+        Query: {
+          items: () => [{ id: "1" }, failLater()],
+        },
+        Item: { later: () => sleep(100).then(() => "late") },
+      },
+    );
+    expect(ours).toMatchObject({
+      data: { items: [{ id: "1" }] },
+      failed: ['["items",0] D1', '["items"] S1'],
+    });
+  });
+
+  it("a stream that fails with an item drops what that item defers, never announced", async () => {
     const { js, ours } = await both(
       '{ items @stream(label: "S1") { id ... @defer(label: "D1") { later } } }',
       {
@@ -639,8 +663,11 @@ describe("incremental delivery that differs", () => {
       data: { a: 1, later: 2, items: [{ id: "1" }, { id: "2" }] },
       failed: ["[] D1"],
     });
-    // They complete with neither their data nor an error.
-    expect(ours).toMatchObject({ data: { a: 1, items: [{ id: "1" }] }, failed: ["[] D1"] });
+    // They complete without their data, and with an error that says so.
+    expect(ours).toMatchObject({
+      data: { a: 1, items: [{ id: "1" }] },
+      failed: ['["items"] S1', "[] D1", "[] D2"],
+    });
     expect(ours.data).not.toHaveProperty("later");
     expect(contradictions(ours, js, reach)).toEqual([]);
     // What a failure does not explain is still a contradiction.
@@ -669,8 +696,11 @@ describe("incremental delivery that differs", () => {
     );
     expect(js.data).toEqual({ one: { id: "1", later: "late" }, two: { id: "2", later: "late" } });
     expect(ours.data).toEqual({ one: { id: "1" }, two: { id: "2", later: "late" } });
-    expect(ours.failed).toEqual(js.failed);
+    expect(js.failed).toEqual(['["one"] D1']);
+    expect(ours.failed).toEqual(['["one"] D1', '["one"] D2']);
     expect(contradictions(ours, js, reach)).toEqual([]);
+    // Without a failure to show for it, what it lacks is a contradiction.
+    expect(contradictions({ ...ours, failed: [] }, js, reach)).toEqual([["one", "later"]]);
     const lost = { ...ours, data: { one: { id: "1" }, two: { id: "2" } } };
     expect(contradictions(lost, js, reach)).toEqual([["two", "later"]]);
   });

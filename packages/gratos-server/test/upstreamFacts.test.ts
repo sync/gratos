@@ -30,6 +30,12 @@ const { schema } = buildEngineSchema(
     type Query { list: [Int] }`),
 );
 
+const { schema: failing } = buildEngineSchema(
+  makeSchema(`
+    directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+    type Query { must: Int! later: Int }`),
+);
+
 describe("upstream facts", () => {
   it("a stream's items say where they start in a subPath, which the incremental format lacks", async () => {
     const payloads = await engine.executeIncrementally({
@@ -47,6 +53,28 @@ describe("upstream facts", () => {
       }
     }
     expect(starts, review("src/engine/errors.ts, incrementalEntry")).toEqual([[1]]);
+  });
+
+  it("a fragment that a failure beside it ends is completed with no error", async () => {
+    const payloads = await engine.executeIncrementally({
+      schema: failing,
+      document: parse('{ ... @defer(label: "F") { must } ... @defer(label: "D") { later } }'),
+      root: { must: null, later: new Promise(() => {}) },
+    });
+    if (!(Symbol.asyncIterator in payloads)) {
+      throw new Error("not incremental");
+    }
+    expect(payloads, review("src/engine/dropped.ts, reportDropped")).toMatchObject({
+      delivery: { pruneInvalidated: expect.any(Function) },
+    });
+    const ends: Array<unknown> = [];
+    for await (const { completed } of payloads) {
+      ends.push(...(completed ?? []).map(({ id, errors }) => [id, errors?.length]));
+    }
+    expect(ends, review("src/engine/dropped.ts")).toEqual([
+      ["0", 1],
+      ["1", undefined],
+    ]);
   });
 
   it.each(["true", "false"])("the parsers share one node for every %s", (literal) => {

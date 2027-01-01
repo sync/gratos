@@ -1001,6 +1001,97 @@ describe("onResponse", () => {
   });
 });
 
+/** What reached the console while `run` ran. */
+const consoleDuring = async (run: (entries: ReadonlyArray<unknown>) => Promise<void>) => {
+  const toConsole = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await run(toConsole.mock.calls);
+    // A rejection is handled a few microtasks later; Vitest fails on one that is not.
+    await flush();
+    return toConsole.mock.calls;
+  } finally {
+    toConsole.mockRestore();
+  }
+};
+
+describe("a logger that fails", () => {
+  const down = new Error("the log sink is down");
+  const failing = {
+    throws: () => {
+      throw down;
+    },
+    rejects: () => Promise.reject(down),
+  };
+  const failure = new Error("the app failed");
+  const throwing = () => {
+    throw failure;
+  };
+
+  describe.each(["throws", "rejects"] as const)("(it %s)", (how) => {
+    const logger = { warn: failing[how], error: failing[how] };
+
+    it("does not change the answer to a failed request, and its entry goes to the console", async () => {
+      const server = createServer({ schema: basicSchema(), logger, context: throwing });
+      const entries = await consoleDuring(async () => {
+        expect((await server.handle(post({ query: "{ count }" }))).status).toBe(500);
+      });
+      expect(entries).toEqual([
+        [
+          "gratos-server: the logger failed.",
+          down,
+          "gratos-server: the context phase failed.",
+          failure,
+        ],
+      ]);
+    });
+
+    it("leaves the answer of a request whose onResponse hook fails", async () => {
+      const server = createServer({
+        schema: basicSchema(),
+        logger,
+        plugins: [{ name: "throwing", onResponse: throwing }],
+      });
+      await consoleDuring(async () => {
+        const { status, body } = await send(server, post({ query: "{ count }" }));
+        expect(status).toBe(200);
+        expect(body).toEqual({ data: { count: 1 } });
+      });
+    });
+
+    it("answers a 500 after a failed startup", async () => {
+      await consoleDuring(async () => {
+        const server = createServer({
+          schema: basicSchema(),
+          logger,
+          plugins: [{ name: "failing", onServer: () => Promise.reject(failure) }],
+        });
+        expect((await server.handle(post({ query: "{ count }" }))).status).toBe(500);
+      });
+    });
+
+    it("lets a drain that warns finish", async () => {
+      const hold = gate();
+      const server = createServer({
+        schema: basicSchema({ Mutation: { bump: () => hold.promise.then(() => 1) } }),
+        logger,
+      });
+      const entries = await consoleDuring(async (soFar) => {
+        const bumped = server.handle(post({ query: "mutation { bump }" }));
+        await flush();
+        const drained = server.control.drain({ warnAfterMs: 1 });
+        try {
+          await waitFor(() => soFar.length > 1, "two warnings");
+        } finally {
+          hold.resolve();
+        }
+        await drained;
+        expect((await bumped).status).toBe(200);
+      });
+      expect(entries[0]?.slice(0, 2)).toEqual(["gratos-server: the logger failed.", down]);
+    });
+  });
+});
+
 describe("hook lists", () => {
   it("are built once at startup (a hook added later is never called)", async () => {
     const late = vi.fn(() => undefined);

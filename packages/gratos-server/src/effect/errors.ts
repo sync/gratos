@@ -14,6 +14,7 @@ import { Cause, Context, Data, Effect, Predicate, Result } from "effect";
 import { HttpServerError } from "effect/http";
 
 import { cancelled, gqlError } from "../core/errors.ts";
+import { callGuarded, reportFailure } from "../core/logger.ts";
 import type { GqlError } from "../engine/errors.ts";
 
 /**
@@ -140,7 +141,13 @@ export const fromCause = <E>(
       return new ResolverDefect(Cause.squash(cause), Cause.pretty(cause));
     }
     if (Cause.hasDies(cause)) {
-      (options.onDefect ?? defaultDefect)(defectOf(cause));
+      const defect = defectOf(cause);
+      callGuarded(
+        () => (options.onDefect ?? defaultDefect)(defect),
+        (failure) => {
+          reportFailure("gratos-server: an onDefect callback failed.", failure, defect);
+        },
+      );
     }
     return options.failure(typed.success);
   }

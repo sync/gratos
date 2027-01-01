@@ -1100,7 +1100,15 @@ describe("effect() tracing of a streamed response that fails", () => {
 });
 
 describe("effect() span bookkeeping", () => {
-  it("logs a throwing onSpanEnd, and a body cancel still reaches the source", async () => {
+  it.each([
+    [
+      "throwing",
+      (): void => {
+        throw new Error("observer failed");
+      },
+    ],
+    ["rejecting", (): Promise<never> => Promise.reject(new Error("observer failed"))],
+  ])("logs a %s onSpanEnd, and a body cancel still reaches the source", async (_how, observe) => {
     const tracer = recordingTracer();
     const logged: Array<unknown> = [];
     const logger = Logger.make(({ message }) => {
@@ -1131,9 +1139,7 @@ describe("effect() span bookkeeping", () => {
       plugins: [
         effect({
           context: Context.add(tracer.context, Logger.CurrentLoggers, new Set([logger])),
-          onSpanEnd: () => {
-            throw new Error("observer failed");
-          },
+          onSpanEnd: observe,
         }),
       ],
     });
